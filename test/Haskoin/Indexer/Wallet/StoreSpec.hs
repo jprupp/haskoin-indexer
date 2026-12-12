@@ -8,10 +8,11 @@
 module Haskoin.Indexer.Wallet.StoreSpec (spec) where
 
 import Control.Concurrent.Async (forConcurrently)
-import Control.Exception (IOException, bracket, try)
-import Control.Monad (foldM, forM)
+import Control.Exception (IOException, bracket, throwIO, try)
+import Control.Monad (foldM, forM, when)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
+import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Haskoin.Indexer.Files.Address.Fold (Changes (..))
@@ -25,16 +26,20 @@ import Haskoin.Indexer.RestNode (RestChain (..), loadRestChain)
 import Haskoin.Indexer.Wallet.Index
 import Haskoin.Indexer.Wallet.Journal (JournalEntry (..), decodeJournal, encodeJournal)
 import Haskoin.Indexer.Wallet.KeyTable (packKeys)
-import Haskoin.Indexer.Wallet.MadeChain (keyOfName)
+import Haskoin.Indexer.Wallet.MadeChain (coinbaseOf, genesisPrev, keyOfName, madeChain, spending)
+import Haskoin.Indexer.OpenedFiles (filesOpenIn)
+import Haskoin.Indexer.Scan.AddressKey (AddressKey)
 import Haskoin.Indexer.Wallet.Record (Record (..), RecordKind (..), decodeRecord, encodeRecord)
 import Haskoin.Indexer.Wallet.Rest.Block (checkBlock)
 import Haskoin.Indexer.Wallet.Seen.Coder (defaultWidth)
 import Haskoin.Indexer.Wallet.Follow.FollowerRun (chainPaying)
 import Haskoin.Indexer.Wallet.MadeChain (Made (..))
 import Haskoin.Indexer.Wallet.Seen.Snapshot (seenAmong)
-import Haskoin.Indexer.Wallet.Seen.State (Run (..), RunFile (..), SeenState (..), Tier (..), wholeRange)
-import Haskoin.Indexer.Files.Manifest (fileName)
-import Haskoin.Indexer.Wallet.Store (PlannedStep, WrittenStep, allRecords, discardStep, entryAt, storeFolder, storeHeight, writeSeenStep)
+import Haskoin.Indexer.Wallet.Seen.Writer (SeenPoint (..))
+import Haskoin.Indexer.Wallet.Seen.State (Policy (..), Run (..), RunFile (..), SeenState (..), Tier (..), defaultPolicy, wholeRange)
+import Haskoin.Indexer.Files.Manifest (fileName, fileNameText)
+import Haskoin.Indexer.Wallet.Store (FoldBlock (..), PlannedStep, StorePoint (..), WrittenStep, allRecords, discardStep, entryAt, filesToSync, foldBlocks, storeFolder, storeHeight, writeSeenStep)
+import Haskoin.Indexer.Wallet.Tip (TipBlock (..))
 import Haskoin.Indexer.Wallet.Window (WindowSettings (..))
 import Haskoin.Indexer.RegtestAddresses (NodeAddress (..), nodeAddresses, scriptAs)
 import Haskoin.Indexer.Wallet.Store.Manifest (StoreManifest (..), checkedManifest, decodeStoreManifest, emptyManifest, encodeStoreManifest, manifestOfSeen, storeManifestPath)
@@ -43,11 +48,13 @@ import Haskoin.Indexer.Wallet.WalletRun
 import Haskoin.Block.Common (headerHash)
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..))
 import Haskoin.Network.Constants (btcRegTest)
-import Haskoin.Transaction.Common (TxHash, hexToTxHash)
+import Haskoin.Transaction.Common (OutPoint (..), TxHash, hexToTxHash, txHash)
 import Data.List (sort)
+import Data.Foldable (toList)
 import Data.Maybe (fromJust)
-import System.Directory (doesFileExist)
-import System.FilePath ((</>))
+import System.Directory (doesFileExist, listDirectory, removeFile)
+import System.FilePath (makeRelative, (</>))
+import System.IO.Error (ioeGetFileName, isDoesNotExistError)
 import Test.Hspec
 
 spec :: Spec
@@ -89,6 +96,91 @@ spec = do
                 "end"
               ]
           )
+
+  -- A store at commit 5 with records, whose seen set holds runs 0 to 3 of
+  -- tier 0 (seen-0-0 to seen-0-3), and a fold of 3 blocks after it, at
+  -- commit 6, whose run takes seen-0-5
+  describe "the files that a commit syncs before its rename" $ do
+    it "are blocks.dat, the files of records, the four files of the commit and the run of a fold with a record" $
+      sort (filesToSync (atCommit5 fourRuns) (foldedAt6 1100 24 (fourRuns <> [freshRun 5])))
+        `shouldBe` ["addresses-6.dat", "blocks.dat", "journal-6.dat", "records-keys.dat", "records.dat", "seen-0-5", "spenders-6.dat", "txids-6.dat"]
+    it "leave out the files of records after a fold with no record" $
+      sort (filesToSync (atCommit5 fourRuns) (foldedAt6 900 16 (fourRuns <> [freshRun 5])))
+        `shouldBe` ["addresses-6.dat", "blocks.dat", "journal-6.dat", "seen-0-5", "spenders-6.dat", "txids-6.dat"]
+    it "leave out the table of records after a fold whose records stay in the last block of the table" $
+      sort (filesToSync (atCommit5 fourRuns) (foldedAt6 1100 16 (fourRuns <> [freshRun 5])))
+        `shouldBe` ["addresses-6.dat", "blocks.dat", "journal-6.dat", "records.dat", "seen-0-5", "spenders-6.dat", "txids-6.dat"]
+    it "hold both runs of a fold with two" $
+      sort (filesToSync (atCommit5 fourRuns) (foldedAt6 900 16 (fourRuns <> [freshRun 5, freshRun 6])))
+        `shouldBe` ["addresses-6.dat", "blocks.dat", "journal-6.dat", "seen-0-5", "seen-0-6", "spenders-6.dat", "txids-6.dat"]
+    it "leave out the run that a step of a merge committed before the fold, seen-0-4, which the manifest on the drive names" $
+      sort (filesToSync (atCommit5 [mergedRun]) (foldedAt6 900 16 [mergedRun, freshRun 5]))
+        `shouldBe` ["addresses-6.dat", "blocks.dat", "journal-6.dat", "seen-0-5", "spenders-6.dat", "txids-6.dat"]
+    it "leave out the file of a step in flight beside the fold, seen-0-5, which no manifest names" $
+      -- After the step of seen-0-4, a step reserved run 5 and seen-0-5 in
+      -- the writer alone, so the run of the fold took seen-0-6; the step
+      -- syncs its file itself
+      sort (filesToSync (atCommit5 [mergedRun]) (foldedAt6 900 16 [mergedRun, freshRun 6]))
+        `shouldBe` ["addresses-6.dat", "blocks.dat", "journal-6.dat", "seen-0-6", "spenders-6.dat", "txids-6.dat"]
+
+  -- Folds of 2 blocks that leave none in the tip layer: the fold of
+  -- blocks 0 and 1 is commit 1, and its run seen-0-0
+  describe "a fold of block 0, which pays w0, and block 1, which spends its coin" $ beforeAll (withFolderOf [] (syncPointOf spentW0)) $ do
+    it "tells, between its syncs and its commit, that it synced blocks.dat, the files of records, the four files of commit 1, its run and manifest.new" $ \point ->
+      sort point.told `shouldBe` ["addresses-1.dat", "blocks.dat", "journal-1.dat", "manifest.new", "records-keys.dat", "records.dat", "seen-0-0", "spenders-1.dat", "txids-1.dat"]
+    it "has, between its syncs and its commit, the four files of commit 1, its run and manifest.new as the only new names of its folder" $ \point ->
+      sort point.added `shouldBe` ["addresses-1.dat", "journal-1.dat", "manifest.new", "seen-0-0", "spenders-1.dat", "txids-1.dat"]
+  describe "a fold of blocks 0 and 1, which pay no watched address" $
+    it "tells, between its syncs and its commit, that it synced no file of records" $ do
+      point <- withFolderOf [] (syncPointOf (take 2 madeBlocks))
+      sort point.told `shouldBe` ["addresses-1.dat", "blocks.dat", "journal-1.dat", "manifest.new", "seen-0-0", "spenders-1.dat", "txids-1.dat"]
+
+  describe "a fold over a longer file of its commit, which a fold that did not commit left" $
+    it "leaves the file with the bytes of the fold alone: txids-1.dat holds no byte after a fold of no record" $ withFolderOf [] $ \folder -> do
+      connected <- connectedTo twoBlockFolds folder (take 2 madeBlocks)
+      BS.writeFile (folder </> "txids-1.dat") (BS.replicate 100 0xff)
+      (folded, _) <- foldTip quietHooks 1 connected >>= orFail
+      closeWallet folded
+      -- 41 bytes for each record: no record, no byte
+      BS.readFile (folder </> "txids-1.dat") `shouldReturn` BS.empty
+
+  describe "a fold that its seen set refuses, the last step that can refuse it" $
+    it "leaves no manifest.new in the folder" $ withFolderOf [] $ \folder -> do
+      connected <- connectedTo twoBlockFolds folder (take 1 madeBlocks)
+      -- Block 0 with keys of 13 bytes, which are not whole keys of 12
+      let block0 = [FoldBlock {height = b.height, entry = b.entry, records = [], changes = [], spendings = [], outputKeys = BS.replicate 13 0} | b <- toList (walletTip connected)]
+      refused <- foldBlocks (walletStore connected) Set.empty (-1) block0 (\_ -> pure ())
+      closeWallet connected
+      there <- doesFileExist (folder </> "manifest.new")
+      (either id (const "folded") refused, there) `shouldBe` ("the address keys of a fold are not whole keys", False)
+
+  -- The fold of blocks 0 and 1 commits; the fold of blocks 2 and 3 stops
+  -- once its files are synced, before its rename
+  describe "a start after a stop between the syncs of a fold and its commit" $ beforeAll (withFolderOf [] stoppedAfterSyncs) $ do
+    it "opens the store of before the fold: blocks 0 and 1, height 1" $ \start ->
+      start.height `shouldBe` 1
+    it "leaves no manifest.new in the folder" $ \start ->
+      start.newManifest `shouldBe` False
+
+  -- The fold of blocks 0 and 1 writes its run seen-0-0, which is gone
+  -- when the fold syncs it
+  describe "a fold whose sync of a file fails" $ beforeAll (withFolderOf [] lostRunAtFold) $ do
+    it "throws that seen-0-0 does not exist" $ \lost ->
+      lost.failure `shouldBe` Just (True, Just "seen-0-0")
+    it "commits nothing: a start opens the store of no block, height -1" $ \lost ->
+      lost.started.height `shouldBe` -1
+    it "leaves no manifest.new to a start" $ \lost ->
+      lost.started.newManifest `shouldBe` False
+
+  -- 22 keys, one run each: x0, x1 and y0 to y19, with blocks.dat, the
+  -- four files of the commit, manifest.new and the folder: 29 syncs
+  describe "a fold of more runs of the seen set than a group of 16 syncs" $ beforeAll (withFolderOf [] foldOfManyRuns) $ do
+    it "commits: a start finds each of its 22 keys in the seen set" $ \many ->
+      fmap sort many.found `shouldBe` Right (sort many.asked)
+    it "leaves no file of the folder open once the wallet is closed" $ \many ->
+      many.openAfter `shouldBe` []
+    it "writes a run for each of its 22 keys: the manifest that a start reads names 22 runs" $ \many ->
+      many.runs `shouldBe` Right 22
 
   describe "blocks.dat" $ aroundAll withFoldedChain $ do
     it "has the line of the whole index for each block, but the place of the block in the node's files, which is zero, and of its undo data, which is none" $ \(regtest, wallet) -> do
@@ -243,6 +335,21 @@ spec = do
       manifest <- decodeStoreManifest <$> BS.readFile (storeManifestPath folder)
       fmap (\m -> (m.commit, m.blocks, m.seen.nextRun, m.seen.nextFile, length m.seen.runs)) manifest `shouldBe` Right (5, 11, 4, 4, 4)
 
+  describe "a fold beside a planned step whose file is not on the drive yet" $
+    it "commits, and tells that it synced its own run, seen-0-5, not the file of the step, seen-0-4" $ withPlannedStep $ \plan -> do
+      removeFile (stepFile plan)
+      told <- newIORef []
+      let point = \case
+            StoreAt (Synced names) -> writeIORef told names
+            _ -> pure ()
+      -- Blocks 15 to 17: the fold at block 17, commit 5, of blocks 12 to
+      -- 14, which pay no watched address
+      folded <- foldM (stepUnmerged quietHooks {point} noSource) plan.reserved (map (.checked) (drop 15 madeBlocks))
+      closeWallet folded
+      names <- readIORef told
+      (storeHeight (walletStore folded), sort names)
+        `shouldBe` (14, ["addresses-5.dat", "blocks.dat", "journal-5.dat", "manifest.new", "seen-0-5", "spenders-5.dat", "txids-5.dat"])
+
   -- The step of 'withPlannedStep' never commits, and its file seen-0-4
   -- is deleted only when no manifest can name it
   describe "the delete of the file of a step that never commits" $ do
@@ -331,6 +438,164 @@ seenOf runs = SeenState {width = defaultWidth, lineage = 0, nextRun = 7, nextFil
 -- number, its tier, the name of its file and its count of fingerprints.
 oneFileRun :: Int -> Tier -> String -> Int -> Run
 oneFileRun number tier name count = Run {number, tier, files = [RunFile {name = fromJust (fileName name), part = wholeRange, count, blocks = 1}]}
+
+-- | Runs 0 to 3 of tier 0, of 3 keys each, in seen-0-0 to seen-0-3.
+fourRuns :: [Run]
+fourRuns = [freshRun n | n <- [0 .. 3]]
+
+-- | A run of tier 0 of 3 keys, of a number, in the file of that number.
+freshRun :: Int -> Run
+freshRun n = oneFileRun n (Fresh 0) ("seen-0-" <> show n) 3
+
+-- | The run that a step of a merge of runs 0 to 3 writes: run 4, of tier
+-- 1, of 12 keys, in seen-0-4.
+mergedRun :: Run
+mergedRun = oneFileRun 4 (Fresh 1) "seen-0-4" 12
+
+-- | The manifest of a store at commit 5, of 15 blocks, with 900 bytes of
+-- records and 16 of their table, whose seen set holds these runs.
+atCommit5 :: [Run] -> StoreManifest
+atCommit5 runs = StoreManifest {commit = 5, blocks = 15, recordsEnd = 900, keysEnd = 16, lastBlock = 0, txidsFile = 5, txidsCount = 3, spendersFile = 5, spendersCount = 1, addressesFile = 5, addressesBytes = 120, journalFile = 5, journalBytes = 300, seen = seenOf runs}
+
+-- | The manifest after a fold of 3 blocks on 'atCommit5', at commit 6,
+-- with these bytes of records and of their table, whose seen set holds
+-- these runs.
+foldedAt6 :: Int -> Int -> [Run] -> StoreManifest
+foldedAt6 recordBytes tableBytes runs = StoreManifest {commit = 6, blocks = 18, recordsEnd = recordBytes, keysEnd = tableBytes, lastBlock = 0, txidsFile = 6, txidsCount = 4, spendersFile = 6, spendersCount = 2, addressesFile = 6, addressesBytes = 160, journalFile = 6, journalBytes = 400, seen = seenOf runs}
+
+-- | The small settings with folds of 2 blocks that leave no block in the
+-- tip layer.
+twoBlockFolds :: WalletSettings
+twoBlockFolds = (smallSettings (addressKinds btcRegTest)) {keep = 0, foldSize = 2}
+
+-- | Block 0, which pays w0, and block 1, which pays x1 and spends the
+-- coin of w0 to x2.
+spentW0 :: [Made]
+spentW0 = madeChain (addressKinds btcRegTest) Map.empty genesisPrev 0 0 [[coinbaseOf 0 0 "w0" 5000000000], [coinbaseOf 1 0 "x1" 5000000000, spendOfW0]]
+  where
+    spendOfW0 = spending [OutPoint (txHash (coinbaseOf 0 0 "w0" 5000000000)) 0] [("x2", 4999990000)]
+
+-- | A wallet of some settings in a folder, which watches the chain w, and
+-- reads these blocks from height 0 with no fold.
+connectedTo :: WalletSettings -> FilePath -> [Made] -> IO Wallet
+connectedTo settings folder made = do
+  let kinds = addressKinds btcRegTest
+      source = sourceOf (Map.fromList [(one.hash, one.checked) | one <- made])
+  wallet <- openedWallet settings folder [namedChain kinds "w"] quietHooks
+  foldM (\w one -> connectBlock quietHooks source w one.checked >>= orFail) wallet made
+
+-- | What a fold tells, and what its folder holds, at its point between
+-- its syncs and its commit.
+data SyncPoint = SyncPoint
+  { -- | the files that it names
+    told :: [FilePath],
+    -- | the names of the folder then that were not there before the fold
+    added :: [FilePath]
+  }
+
+-- | A wallet of 'twoBlockFolds' in a folder that reads these blocks,
+-- then folds them: what the fold tells and leaves at its point between
+-- its syncs and its commit.
+syncPointOf :: [Made] -> FilePath -> IO SyncPoint
+syncPointOf blocks folder = do
+  connected <- connectedTo twoBlockFolds folder blocks
+  namesBefore <- Set.fromList <$> listDirectory folder
+  noted <- newIORef Nothing
+  let point = \case
+        StoreAt (Synced names) -> do
+          now <- listDirectory folder
+          writeIORef noted (Just SyncPoint {told = names, added = filter (`Set.notMember` namesBefore) now})
+        _ -> pure ()
+  (folded, _) <- foldTip quietHooks {point} (newestHeight connected) connected >>= orFail
+  closeWallet folded
+  readIORef noted >>= maybe (fail "the fold told no point between its syncs and its commit") pure
+
+-- | What a start finds: the height of its store, and whether the folder
+-- holds a manifest.new.
+data Started = Started
+  { height :: Int,
+    newManifest :: Bool
+  }
+
+-- | A wallet of 'twoBlockFolds' in a folder that reads blocks 0 to 3,
+-- stopped at the point between the syncs and the commit of its second
+-- fold, of blocks 2 and 3; then a start.
+stoppedAfterSyncs :: FilePath -> IO Started
+stoppedAfterSyncs folder = do
+  let kinds = addressKinds btcRegTest
+  syncs <- newIORef (0 :: Int)
+  let point = \case
+        StoreAt (Synced _) -> do
+          modifyIORef' syncs (+ 1)
+          readIORef syncs >>= \n -> when (n == 2) (throwIO Stop)
+        _ -> pure ()
+  wallet <- openedWallet twoBlockFolds folder [namedChain kinds "w"] quietHooks
+  stopped <- try (foldM (stepUnmerged quietHooks {point} noSource) wallet (map (.checked) (take 4 madeBlocks)))
+  -- The steps share the store of the wallet opened: closing it closes the
+  -- files of every wallet after it
+  closeWallet wallet
+  either (\Stop -> pure ()) (\_ -> expectationFailure "no stop between the syncs and the commit of the second fold") stopped
+  reopened <- openedWallet twoBlockFolds folder [namedChain kinds "w"] quietHooks
+  closeWallet reopened
+  Started (storeHeight (walletStore reopened)) <$> doesFileExist (folder </> "manifest.new")
+
+-- | What a fold leaves whose run of the seen set is deleted once written,
+-- before its syncs: if it fails, whether for a file that does not exist,
+-- and the name of that file in the folder; then a start.
+data LostRun = LostRun
+  { failure :: Maybe (Bool, Maybe FilePath),
+    started :: Started
+  }
+
+-- | A wallet of 'twoBlockFolds' in a folder that reads blocks 0 and 1,
+-- and deletes each run of the seen set once written; then a start.
+lostRunAtFold :: FilePath -> IO LostRun
+lostRunAtFold folder = do
+  let kinds = addressKinds btcRegTest
+      point = \case
+        StoreAt (SeenAt (FileWritten name)) -> removeFile (folder </> fileNameText name)
+        _ -> pure ()
+  wallet <- openedWallet twoBlockFolds folder [namedChain kinds "w"] quietHooks
+  failed <- try (foldM (stepUnmerged quietHooks {point} noSource) wallet (map (.checked) (take 2 madeBlocks)))
+  -- The steps share the store of the wallet opened, as in 'stoppedAfterSyncs'
+  closeWallet wallet
+  reopened <- openedWallet twoBlockFolds folder [namedChain kinds "w"] quietHooks
+  closeWallet reopened
+  started <- Started (storeHeight (walletStore reopened)) <$> doesFileExist (folder </> "manifest.new")
+  let failure = either (\e -> Just (isDoesNotExistError e, makeRelative folder <$> ioeGetFileName e)) (const Nothing) (failed :: Either IOException Wallet)
+  pure LostRun {failure, started}
+
+-- | What a fold of many runs leaves: the keys of its blocks, those that
+-- the seen set of a start finds, and the files of the folder open after
+-- the wallet of the fold is closed.
+data ManyRuns = ManyRuns
+  { asked :: [AddressKey],
+    found :: Either String [AddressKey],
+    openAfter :: [FilePath],
+    -- | the count of runs of the seen set that the manifest names
+    runs :: Either String Int
+  }
+
+-- | A wallet of 'twoBlockFolds' whose seen set writes a run for each key,
+-- which reads block 0, paying x0, and block 1, paying x1 and y0 to y19,
+-- and folds them; then a start.
+foldOfManyRuns :: FilePath -> IO ManyRuns
+foldOfManyRuns folder = do
+  let kinds = addressKinds btcRegTest
+      settings = twoBlockFolds {seenPolicy = defaultPolicy {foldKeys = 1}}
+      payees = ["y" <> show i | i <- [0 .. 19 :: Int]]
+      paysPayees = spending [OutPoint (txHash (coinbaseOf 0 0 "x0" 5000000000)) 0] [(payee, 200000000) | payee <- payees]
+      made = madeChain kinds Map.empty genesisPrev 0 0 [[coinbaseOf 0 0 "x0" 5000000000], [coinbaseOf 1 0 "x1" 5000000000, paysPayees]]
+      asked = map (keyOfName kinds) ("x0" : "x1" : payees)
+  wallet <- openedWallet settings folder [namedChain kinds "w"] quietHooks
+  folded <- foldM (stepUnmerged quietHooks noSource) wallet (map (.checked) made)
+  closeWallet folded
+  openAfter <- filesOpenIn folder
+  runs <- fmap (\m -> length m.seen.runs) . decodeStoreManifest <$> BS.readFile (storeManifestPath folder)
+  reopened <- openedWallet settings folder [namedChain kinds "w"] quietHooks
+  found <- seenAmong (walletSeen reopened) asked
+  closeWallet reopened
+  pure ManyRuns {asked, found, openAfter, runs}
 
 -- | Two ids of transactions: the coinbase of block 0 of Bitcoin, and of
 -- block 1.

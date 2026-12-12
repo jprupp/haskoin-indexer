@@ -32,7 +32,13 @@
 -- 1. 'writeFold' or 'writeStep' writes new files under new names, has
 --    the system write them and the names of the folder to the drive,
 --    and gives a t'Change': the new state, and the files that it drops.
---    Nothing that a state names is touched.
+--    Nothing that a state names is touched. 'writeFoldUnsynced' writes
+--    the runs of a fold with no sync, and leaves the syncs to its
+--    caller, which must sync the files of the state before it commits
+--    the state: a fold of wallet mode syncs them together with the other
+--    files of its commit ("Haskoin.Indexer.Wallet.Store"). A step of a
+--    merge is always synced where it is written, in the thread that
+--    writes it.
 -- 2. The caller commits the new state: in the manifest of its
 --    generation, or with 'commitAlone' in a manifest of the seen set
 --    alone, as the tests and the benchmark do.
@@ -84,6 +90,7 @@ module Haskoin.Indexer.Wallet.Seen.Writer
     Pieces,
     piecesOf,
     writeFold,
+    writeFoldUnsynced,
     stepDue,
     writeStep,
     applyChange,
@@ -111,7 +118,7 @@ module Haskoin.Indexer.Wallet.Seen.Writer
 where
 
 import Control.Exception (IOException, bracket, onException, try)
-import Control.Monad (forM, forM_, unless)
+import Control.Monad (forM, forM_, unless, when)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT, throwE)
 import Data.Bits (shiftL, (.|.))
@@ -244,7 +251,8 @@ addedBytes change = sum [fileBytes change.state.width file | run <- change.state
 
 -- | The points of a change, which a test stops at to play a crash there.
 data SeenPoint
-  = -- | a new file is whole on the drive
+  = -- | a new file is written whole, and on the drive, but for a run of
+    -- 'writeFoldUnsynced', whose caller syncs it before its commit
     FileWritten !FileName
   | -- | a file that a committed state dropped is deleted
     FileDropped !FileName
@@ -278,8 +286,28 @@ piecesOf pieces feed = runExceptT (mapM_ (ExceptT . feed) pieces)
 -- the size of its blocks. A block of Bitcoin Cash can pay millions of
 -- keys. The runs of a fold are in one change, so a crash leaves all of
 -- them or none.
+--
+-- Each run is on the drive, with its name, when its point is told. For
+-- the tests and the benchmark @seen-set@, which commit each change alone
+-- ('commitAlone').
 writeFold :: Writer -> Pieces -> (SeenPoint -> IO ()) -> IO (Either String Change)
-writeFold writer pieces tell = do
+writeFold = foldRuns writeRunFile
+
+-- | 'writeFold' with no sync: the caller must have the system write each
+-- file that the change adds, and the names of the folder, to the drive
+-- before it commits the state of the change. A fold of wallet mode syncs
+-- them together with the other files of its commit, in one wait
+-- ("Haskoin.Indexer.Wallet.Store"), where 'writeFold' waits for each run
+-- and for the folder after it.
+writeFoldUnsynced :: Writer -> Pieces -> (SeenPoint -> IO ()) -> IO (Either String Change)
+writeFoldUnsynced = foldRuns writeRunUnsynced
+
+-- | A writer of the file of a run: 'writeRunFile', or 'writeRunUnsynced'.
+type RunWriter = FilePath -> Width -> FileName -> Part -> Int -> ((ByteString -> IO (Either String ())) -> IO (Either String ())) -> IO (Either String (Maybe (RunFile, ByteString)))
+
+-- | 'writeFold', with a writer of the file of each run.
+foldRuns :: RunWriter -> Writer -> Pieces -> (SeenPoint -> IO ()) -> IO (Either String Change)
+foldRuns writeRun writer pieces tell = do
   held <- newIORef noneHeld
   written <- newIORef []
   let width = writer.state.width
@@ -293,7 +321,7 @@ writeFold writer pieces tell = do
           before <- lift (readIORef written)
           let name = nameAt writer.state.lineage (writer.state.nextFile + length before)
               count = BS.length fingerprints `div` widthBytes width
-          file <- ExceptT (writeRunFile writer.folder width name wholeRange count (\feed -> feed fingerprints))
+          file <- ExceptT (writeRun writer.folder width name wholeRange count (\feed -> feed fingerprints))
           lift . forM_ file $ \(runFile, table) -> do
             writeIORef written (Wrote {file = runFile, table} : before)
             tell (FileWritten runFile.name)
@@ -485,18 +513,23 @@ fingerprintsIn width table file from to = case blocksOver width table from to of
 -- in turn, of a part, of which there are about so many: the file and its
 -- table, or 'Nothing' when no fingerprint came, and then no file is
 -- left. The file, and the names of the folder, are on the drive when it
--- returns. A failure of the write removes the file; a failure of the
--- sync of the file or of the folder after it leaves the file, which no
--- state names: the next opening of the set deletes it ('openWriter').
-writeRunFile ::
-  FilePath ->
-  Width ->
-  FileName ->
-  Part ->
-  Int ->
-  ((ByteString -> IO (Either String ())) -> IO (Either String ())) ->
-  IO (Either String (Maybe (RunFile, ByteString)))
+-- returns: a step of a merge commits its file in another thread than
+-- the one that writes it, so the sync stays here. A failure of the write
+-- removes the file; a failure of the sync of the file or of the folder
+-- after it leaves the file, which no state names: the next opening of the
+-- set deletes it ('openWriter').
+writeRunFile :: RunWriter
 writeRunFile folder width name part count produce = do
+  written <- writeRunUnsynced folder width name part count produce
+  when (either (const False) isJust written) $ do
+    syncFile (folder </> fileNameText name)
+    syncFolder folder
+  pure written
+
+-- | 'writeRunFile' with no sync: the file is written whole and closed
+-- when it returns, and its caller has it written to the drive.
+writeRunUnsynced :: RunWriter
+writeRunUnsynced folder width name part count produce = do
   encoder <- newEncoder width part.bits count
   filled <- newIORef noneFilled
   let path = folder </> fileNameText name
@@ -517,10 +550,7 @@ writeRunFile folder width name part count produce = do
     Left why -> removeIfThere path >> pure (Left why)
     Right table
       | blocks == 0 -> removeIfThere path >> pure (Right Nothing)
-      | otherwise -> do
-          syncFile path
-          syncFolder folder
-          pure (Right (Just (RunFile {name, part, count = fingerprints, blocks}, table)))
+      | otherwise -> pure (Right (Just (RunFile {name, part, count = fingerprints, blocks}, table)))
 
 -- | What a file of a run holds so far, while it is written. Its fields
 -- are strict, and 'fillMore' forces the first fingerprints that it

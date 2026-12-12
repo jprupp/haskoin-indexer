@@ -17,7 +17,9 @@
 -- truth after a loss of power. So every file of a step is written to
 -- the drive, and not only given to the system, before the marker, and
 -- the marker itself is there whole or not at all ('writeDurably',
--- 'syncFile', 'syncFolder').
+-- 'syncFile', 'syncFolder'). A sync is a wait for the drive, and syncs
+-- that run at the same time share one wait: a writer of several files
+-- syncs them together ('syncTogether').
 --
 -- A flat file is written by several tasks, each at the place of its
 -- records, and read back by parts. It gets its whole size when it is
@@ -59,6 +61,7 @@ module Haskoin.Indexer.Build.Drive
     writePrivately,
     syncFile,
     syncFolder,
+    syncTogether,
     removeIfThere,
     removeDurably,
     readDecoded,
@@ -91,6 +94,7 @@ module Haskoin.Indexer.Build.Drive
   )
 where
 
+import Control.Concurrent.Async (forConcurrently_)
 import Control.Exception (IOException, bracket, onException, throwIO, try)
 import Control.Monad (forM_, when)
 import Data.ByteString (ByteString)
@@ -105,7 +109,7 @@ import Foreign.Ptr (Ptr, plusPtr)
 import Foreign.Storable (peek)
 import GHC.Clock (getMonotonicTime)
 import System.Directory (doesFileExist, removeFile, renameFile)
-import System.FilePath (takeDirectory)
+import System.FilePath (takeDirectory, (</>))
 import System.IO (Handle, IOMode (WriteMode), SeekMode (AbsoluteSeek), withBinaryFile)
 import System.IO.Error (isFullError)
 import System.Posix.Fcntl (Advice (AdviceWillNeed), fileAdvise, fileAllocate)
@@ -155,6 +159,34 @@ syncFile path = bracket (openFd path WriteOnly defaultFileFlags) closeFd fileSyn
 -- drive.
 syncFolder :: FilePath -> IO ()
 syncFolder path = bracket (openFd path ReadOnly defaultFileFlags {directory = True}) closeFd fileSynchronise
+
+-- | Has the system write files of a folder, given by name, and the names
+-- of the folder, to the drive, all at once: each sync in a thread of its
+-- own, so that they share their waits for the drive, where syncs one
+-- after the other wait in turn. A sync is a @safe@ call: without
+-- @-threaded@ the syncs run one after the other, which is correct, only
+-- slower. Each file must be closed before: a 'Handle' kept open may hold
+-- bytes that a sync through another descriptor does not see.
+--
+-- The syncs run in groups of 16 at most (@syncGroup@), one group after
+-- the other: each holds a descriptor while it waits, and a fold of very large
+-- blocks may write a thousand runs of its seen set, past the limit of
+-- descriptors of a process. Each group ends whole before the call goes
+-- on, also when a sync fails or a stop comes ('forConcurrently_'): no
+-- thread and no descriptor is left after the call. A sync that fails, or
+-- a file that is not there, throws its error then.
+syncTogether :: FilePath -> [FilePath] -> IO ()
+syncTogether folder names = mapM_ (`forConcurrently_` id) (groupsOf (syncFolder folder : [syncFile (folder </> name) | name <- names]))
+  where
+    groupsOf actions = case splitAt syncGroup actions of
+      ([], _) -> []
+      (group, rest) -> group : groupsOf rest
+
+-- | The most syncs of 'syncTogether' at once: 16, more than the files of
+-- a fold of Bitcoin (about 12), far below the usual limit of 1,024
+-- descriptors of a process.
+syncGroup :: Int
+syncGroup = 16
 
 -- | Removes a file, if it is there.
 removeIfThere :: FilePath -> IO ()

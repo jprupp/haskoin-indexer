@@ -79,6 +79,15 @@ index".
 - The files of a commit change name at each one: compare them by kind
   (`storeContents`), the seen set apart, and only the bytes that the
   manifest counts: an undo leaves lines past them for older readers.
+- A fold syncs its files together (`Store.commitFold`). A spec reads the
+  cache of the system: it sees neither a missing sync nor the bound of 16
+  syncs at once. What a fold syncs is told at `StoreAt (Synced names)`
+  (`syncPointOf` in `StoreSpec`). The proof of the order is a run under
+  `strace -f -y -e trace=fsync,rename`, with the release build.
+  Mutations that the specs catch: a numbered file opened without the cut,
+  the old manifest of `filesToSync` taken from the new one, a file missing
+  from its list, `manifest.new` written before the runs, the rename before
+  `Synced`, `syncTogether` after the rename or with its error swallowed.
 - The bench `wallet-index` takes `MadeChain` from `test`: both folders
   are its `source-dirs`, and `other-modules` names the two modules.
   `haskell-dev` does not build it: type-check it (`tests.md`), or use

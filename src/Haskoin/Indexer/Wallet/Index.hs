@@ -89,9 +89,12 @@
 --
 -- == Larger folds far behind the node
 --
--- A fold has a fixed cost, whatever its size: about 15 syncs to the
--- drive. A first sync of Bitcoin with folds of 144 blocks makes about
--- 6,800 folds, about 100,000 syncs (6,800 × 15 = 102,000).
+-- A fold has a fixed cost, whatever its size: its waits for the drive,
+-- one for its files synced together and one for the rename of its
+-- manifest ("Haskoin.Indexer.Wallet.Store", "A fold on the drive"), and
+-- its files of ids, spenders, addresses and journal, written whole
+-- again. A first sync of Bitcoin with folds of 144 blocks makes about
+-- 6,800 folds.
 -- So while the index is far behind its node, a fold is due when the layer
 -- holds 'keep' + 'farFoldSize' blocks (100 + 432), not 'keep' +
 -- 'foldSize' (100 + 144): 3 times fewer folds. The writes of a fold, their

@@ -6936,9 +6936,11 @@ reader and has nothing for the second caller.
 The tip layer folds when it holds 244 blocks: the oldest 144 go to the
 store, and 100 stay, as in the whole index.
 
-**Larger folds far behind the node.** A fold costs about 15 syncs to the
-drive whatever its size, and a first sync of Bitcoin makes about 6,800
-folds of 144 blocks: about 100,000 syncs. So while the index is far
+**Larger folds far behind the node.** A fold has a cost that does not
+depend on its size: its files, and the waits for the drive that make them
+durable, two since a fold syncs its files together ("The fold and the
+journal"), about 15 before. A first sync of Bitcoin would make about
+6,800 folds of 144 blocks. So while the index is far
 behind its node, more than 4,032 blocks below the best block that the
 RPC names for the read, the layer folds when it holds 532 blocks, and
 432 go to the store: 3 times fewer folds, with the same writes in the
@@ -7106,6 +7108,28 @@ the fold. The files of the commit before are deleted after. The changes
 of an unknown key lose the spends of outputs that its record does not
 hold, so that the journal undoes exactly what the fold did; an unknown
 key with no record whose spends are all such outputs gets no record.
+
+**A fold on the drive.** Every file that a manifest names is whole on
+the drive before the manifest takes its name. A sync is a wait for the
+drive, and syncs that run at the same time share one wait: on the drive
+of the test machine (ext4), six files of a fold took 36.9 ms synced one
+after the other and 13.7 ms synced by six threads at once, and the sync
+of the folder after a rename 8.8 ms more for each renamed file. So a
+fold works in four stages. It writes every file with no sync: the lines
+and records appended past the counts of the manifest, the four files of
+its commit number under their last names, the runs of the seen set, then
+the new manifest under another name. It syncs all of them and the folder
+together, in threads, 16 at once at most, since a fold of very large
+blocks writes many runs and each sync holds a descriptor. It renames the
+manifest, which commits the fold, and syncs the folder. Then it deletes
+the files of the commit before. The list of the files to sync is a
+function of the manifest on the drive and the new one alone, and one
+function commits a fold, so that no file can be left out. A crash before
+the rename leaves the manifest before, and files that no manifest names,
+which a start deletes. Before, each file was synced when it was written,
+about 15 waits a fold: 81 ms a fold for the small files alone in a whole
+first sync of Bitcoin. An undo, a step of a merge and a new store write
+fewer files and keep a sync for each.
 
 The journal holds, for each folded block that may still be undone, its
 height, where `records.dat` and its table ended before its records,

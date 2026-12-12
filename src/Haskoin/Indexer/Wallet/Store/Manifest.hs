@@ -14,9 +14,12 @@
 -- the folder of a generation hold the folded blocks, and how much of
 -- each. A fold, the undo of a folded block and a step of a merge of the
 -- seen set each end with a new manifest, written whole under another
--- name and renamed ('Haskoin.Indexer.Build.Drive.writeDurably'): that
+-- name, on the drive with every file that it names, and renamed: that
 -- rename is the commit, and a start reads the store that the manifest
--- names, whatever a stop left around it.
+-- names, whatever a stop left around it. A fold syncs the manifest
+-- together with its files ("Haskoin.Indexer.Wallet.Store", "A fold on
+-- the drive"); the others write it by
+-- 'Haskoin.Indexer.Build.Drive.writeDurably'.
 --
 -- == The bytes
 --

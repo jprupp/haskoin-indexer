@@ -11,6 +11,10 @@ says why.
 - A change is three parts: `writeFold` or `writeStep` writes, the caller
   commits the state (`commitAlone` in the tests and the benchmark), then
   `applyChange` deletes. Never delete before the commit.
+- `writeFoldUnsynced` leaves the syncs of its runs to its caller: only the
+  fold of the store uses it (`Store.commitFold` syncs them with its other
+  files). `writeFold` is durable by itself, and `writeRunFile` keeps its
+  syncs for a merge step, which another thread writes: never take them out.
 - After each fold, call `writeStep` until it gives `Nothing`, or a few
   times only: a merge of several steps goes on at the next call.
 - A step written in another thread: `Store.writeSeenStep`, then

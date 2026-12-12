@@ -15,8 +15,9 @@ import Foreign.Marshal.Alloc (free)
 import Foreign.Marshal.Array (allocaArray, peekArray)
 import Foreign.Ptr (castPtr, plusPtr, ptrToWordPtr)
 import Haskoin.Indexer.Build.Drive
+import Haskoin.Indexer.OpenedFiles (filesOpenIn)
 import Haskoin.Indexer.RegtestData (withFolderOf)
-import System.Directory (doesFileExist, listDirectory)
+import System.Directory (createDirectory, doesFileExist, listDirectory)
 import System.FilePath ((</>))
 import System.IO.Error (ioeGetErrorString, ioeGetFileName, isDoesNotExistError)
 import System.Posix.IO (OpenMode (ReadOnly, WriteOnly), closeFd, defaultFileFlags, openFd)
@@ -43,6 +44,19 @@ spec = do
     it "gives what the action gives" $
       withFolderOf [] $ \out ->
         writeDurablyWith (out </> "table") (\file -> BS.hPut file "one" >> pure (3 :: Int)) `shouldReturn` 3
+
+  -- 40 files of a folder and the folder: three groups of syncs, of 16,
+  -- 16 and 9; file 35 is in the third
+  describe "syncTogether" $ do
+    it "throws the error of a file of the list that is not there" $
+      withFolderOf [] $ \out -> do
+        failed <- try (syncFilesBut 35 (out </> "store"))
+        either (\e -> (isDoesNotExistError e, ioeGetFileName e)) (const (False, Nothing)) failed
+          `shouldBe` (True, Just (out </> "store" </> "file-35"))
+    it "leaves no descriptor of the folder or of its files open when a file of the list is not there" $
+      withFolderOf [] $ \out -> do
+        _ <- try @IOError (syncFilesBut 35 (out </> "store"))
+        filesOpenIn out `shouldReturn` []
 
   describe "readDecoded" $ do
     it "gives what the decoder gives for the bytes of the file" $
@@ -194,6 +208,15 @@ spec = do
     it "has a unit of 4,096 bytes for a reader of no byte" $
       partReaderMemory 0 `shouldBe` 4096
   where
+    -- Makes a folder with files file-0 to file-39 but one, then syncs
+    -- the 40 of them together
+    syncFilesBut :: Int -> FilePath -> IO ()
+    syncFilesBut missing folder = do
+      createDirectory folder
+      let names = ["file-" <> show n | n <- [0 .. 39 :: Int]]
+      mapM_ (\name -> BS.writeFile (folder </> name) "x") (filter (/= "file-" <> show missing) names)
+      syncTogether folder names
+
     -- The count of bytes that 'readFileStart' read, and these bytes
     readStartOf :: FilePath -> Int -> IO (Int, BS.ByteString)
     readStartOf path size =
