@@ -114,7 +114,7 @@ and the node"; what the node sends in each case is in
 
 ## haskoin-store beside a regtest node
 
-- It does not see `invalidateblock` alone: mine two blocks after it, as
-  `mempool_stages` of `bench/check/store_compare.py` does.
-- It times a transaction of the mempool by its own clock, the indexer by
-  the node's: space the transactions of a comparison by seconds.
+- Store 2 did not see `invalidateblock` alone: `mempool_stages` of
+  `bench/check/store_compare.py` mines two blocks after it.
+- Store 3 gives a transaction of the mempool the node's time, as the
+  indexer does: their answers are the same bytes (`compare.md`).

@@ -2343,6 +2343,10 @@ more than 50 blocks at once. Meanwhile `hw` sees through it a payment
 that no block will hold. The indexer forgets the transaction at its
 next comparison, and agrees with the node's unspent outputs. The
 comparison with haskoin-store counts these answers apart (decision 4).
+Haskoin Store 3 reads the node's mempool again after each of its blocks,
+and keeps such a transaction until then (its `docs/mempool-mirror.md`):
+in the comparison of 2026-12-12 it still gave the evicted transaction
+90 s after the node evicted it.
 
 ### The one-minute blocks of Bitcoin Cash
 
@@ -2406,7 +2410,10 @@ branches of that chain are 2 blocks long and cannot move the switch, so
 `Wallet.Follow.FasterBlocksSpec` moves it with blocks made in the test.
 No released node makes one-minute blocks (Bitcoin Cash Node 29.2.0
 expires at the upgrade): until one does, no answer about such a block
-is compared with a node, nor with a Haskoin Store that follows one.
+is compared with a node. Haskoin Store 3 gives the same subsidy for
+every block of a regtest chain whose times cross the switch, also after
+a reorganisation that moves it (decision 4), on a Bitcoin Cash Node that
+takes such blocks with the whole subsidy.
 
 **What was rejected.**
 
@@ -5352,15 +5359,16 @@ shows that it limits the build.
   mainnet, a restart at 978,327 answered 4,295 questions as a start with
   no folder `follower` ("Measured" of "Following the chain").
 - **Answers against haskoin-store** (step 3): `bench/check/store_compare.py`
-  makes a regtest chain, serves it with a real haskoin-store and with the
-  indexer, and asks both the same requests; "Decisions for you", decision
-  4, gives the result. Both servers follow the chain while it grows, and
-  the indexer folds once. Three stages of unconfirmed transactions
-  follow, with `/health` and `POST /transactions`. With `--chain bch`,
-  the same runs on a regtest node of Bitcoin Cash Node, on the chain of
-  the test data of Bitcoin Cash, with each address in every form that
-  haskoin-store reads, and five stages that move tokens, two of which
-  end with no message of the node. `bench/check/hw_trial.py` then runs
+  makes a regtest chain, serves it with a real Haskoin Store 3 and with
+  the indexer, both following one node, and asks both the same requests;
+  "Decisions for you", decision 4, gives the result. Both servers follow
+  the chain while it grows, and the indexer folds once. Three stages of
+  unconfirmed transactions follow, with `/health` and `POST
+  /transactions`. With `--chain bch`, the same runs on a regtest node of
+  Bitcoin Cash Node, on the chain of the test data of Bitcoin Cash, with
+  each address in every form that haskoin-store reads, five stages that
+  move tokens, two of which end with no message of the node, and blocks
+  across the switch to one-minute blocks. `bench/check/hw_trial.py` then runs
   `hw` against the servers that a run kept. The test suite pins
   each route on the regtest data (`WebSpec`), and the routes and the loop
   of a follower (`Follow.LoopSpec`): a block of the tip layer, a block
@@ -9258,8 +9266,8 @@ seconds in less than two hours.
      the format before haskoin-core 4.0.0, against Haskoin Store 2. In
      the format of Haskoin Store 3, the indexer has no check of a
      database, a fleet or prices, and differs in the cases that "The
-     mempool and the node" lists under "Health"; a run against Haskoin
-     Store 3 is still to make.
+     mempool and the node" lists under "Health"; the run against Haskoin
+     Store 3 is below.
    - **A transaction that haskoin-store refuses before the node does**
      (1 answer): both answer 400, haskoin-store with the words of its own
      checks, the indexer with the node's reason, `A node refused the
@@ -9343,6 +9351,57 @@ seconds in less than two hours.
      script also checks that the indexer gives the unspent outputs and
      balances of the node's `scantxoutset` for the addresses concerned.
 
+   **Against Haskoin Store 3**, on 2026-12-12: the 3.0.0 of the regtest
+   images of haskoin-store (`ghcr.io/jprupp/haskoin-pod-btcreg` and
+   `-bchreg`, database version 31), with Valkey, followed the script's
+   node by RPC, its block files and ZeroMQ, beside the indexer at commit
+   4768e2e. The script now also asks every method of nine paths, `POST`
+   with an empty form, compression with each coding from the loopback
+   and from another address, more than 5,000 items, the Base58 form of a
+   P2SH32 address on Bitcoin Cash, and the subsidy of every block across
+   the switch to one-minute blocks; it compares `/health` check by check,
+   on the fields that both servers have.
+   - On Bitcoin, at block 287: 56,189 requests, 56,012 answers the same
+     bytes, with the same status, type and headers. The stages of the
+     mempool: 5,274 requests, 3 differences, all of `/health`.
+   - On Bitcoin Cash, at block 131 and at block 280 once folded: 58,037
+     and 58,200 requests, 1,171 differences each. The five stages: 8,274
+     requests, 446 differences. Across the switch to one-minute blocks,
+     both servers give a tenth of the subsidy from the block after the
+     switch, at block 309 and, after a reorganisation of 9 blocks that
+     moved the switch, at block 318; once the blocks of 2027 left the
+     chain, at none.
+
+   The differences of the chain, on both: 93 (Bitcoin) or 1,087 (Bitcoin
+   Cash) from blocks of other branches; 1 from a height of 2^32 (Haskoin
+   Store 3 refuses an offset of 2^32 as the indexer does); 1 from the
+   page of the reference; 6 from `/health`; and these, new with
+   Haskoin Store 3:
+   - **`OPTIONS`** (39 answers): the store answers it with 204 and the
+     headers of the pages of other sites, and names it in `Allow` and in
+     the body of a 405. The indexer serves no page of other sites.
+   - **Compression for the loopback** (20 answers): the store compresses
+     for every client, the indexer never for the loopback (above).
+   - **More than 5,000 items** (5 answers): the bound above.
+   - **zstd** (12 answers, not counted as known): the store answers zstd
+     when a client asks for it, the indexer gzip or plain. They are the
+     same bytes once decoded.
+
+   The stages of Bitcoin Cash add two causes, both of the store:
+   - **A transaction that left the node's mempool with no message** (395
+     answers, above).
+   - **A transaction that a reorganisation gave back** (44 answers):
+     Bitcoin Cash Node gives it the second of its return
+     (`getmempoolentry`), and so does the indexer; the store keeps the
+     second that it first entered, against its own rule
+     (`docs/mempool-mirror.md`, "The time of a transaction of the pool").
+
+   The causes of Haskoin Store 2 are gone: the store now gives the node's
+   second for a transaction of the mempool, keeps no deleted transaction,
+   and leaves its refusals to the node. The image has no field
+   `restoring` in its check of the mempool, which the store's master has
+   since commit 081c180d, nor the streamed answers of its database 32.
+
    `bench/check/hw_trial.py` then ran `hw` against both servers, on each
    chain. A throwaway wallet synced on the indexer alone, received a
    payment, unconfirmed then confirmed, sent one through the indexer and
@@ -9352,6 +9411,9 @@ seconds in less than two hours.
    one that holds tokens, locked it, refused to spend it, and left it out
    of a payment of all its coins. The same wallet then synced on
    haskoin-store, and gave the same balance, transactions and coins.
+   On 2026-12-12, `hw` of haskoin-wallet master (89db82f0) passed the
+   whole trial against Haskoin Store 3 and the indexer, with wallet mode
+   too: 50 checks on Bitcoin, 55 on Bitcoin Cash.
 
    What the comparison does not ask differs by design:
    - A request names at most 200,000 addresses or heights, and 5,000 ids

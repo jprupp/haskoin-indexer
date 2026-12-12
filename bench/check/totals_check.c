@@ -414,10 +414,31 @@ static const char *open_blocks_folder(void)
     return NULL;
 }
 
+/* The switch of Bitcoin Cash to one-minute blocks (CHIP-2025-03 "Faster
+ * Blocks", version 1.3.1): the activation block of a chain is its first
+ * block whose median time past is at or after FASTER_BLOCKS_TIME
+ * (2027-05-15 12:00 UTC, the time of mainnet, testnet4 and regtest in
+ * haskoin-core). The median time past of a block is the median of its
+ * time and of the times of the 10 blocks below it. The activation block
+ * is the last ten-minute block. NO_SWITCH: a chain that has not switched,
+ * and every chain of Bitcoin. */
+#define FASTER_BLOCKS_TIME 1810382400u
+#define NO_SWITCH UINT64_MAX
+static uint64_t switched = NO_SWITCH;
+
+/* The subsidy of a block (the CHIP, "Block subsidy"). Up to the
+ * activation block, by its height. Above it, a block counts 60 ticks, a
+ * ten-minute block 600: its halvings are those of the chunk of 600 ticks
+ * that its tick falls in, and it pays a tenth of the subsidy of a
+ * ten-minute block. */
 static uint64_t subsidy(uint64_t height)
 {
-    uint64_t halvings = height / halving_interval;
-    return halvings >= 64 ? 0 : 5000000000ULL >> halvings;
+    uint64_t chunk = height;
+    if (height > switched)
+        chunk = (600 * switched + 60 * (height - switched) + 599) / 600;
+    uint64_t halvings = chunk / halving_interval;
+    uint64_t full = halvings >= 64 ? 0 : 5000000000ULL >> halvings;
+    return height > switched ? full * 60 / 600 : full;
 }
 
 /* ---- the map of the chain ---- */
@@ -425,6 +446,7 @@ static uint64_t subsidy(uint64_t height)
 /* A record of a block file: the block that it holds, and where. */
 struct header {
     uint8_t hash[32], prev[32];
+    uint32_t time; /* of the header: for the switch of Bitcoin Cash */
     uint32_t file, offset, size;
     uint32_t places; /* the count of the records that hold this block */
 };
@@ -463,6 +485,7 @@ static void walk_file(int number, EVP_MD_CTX *ctx, struct header **out, size_t *
         struct header *e = &(*out)[(*count)++];
         sha256d_of(ctx, start + 8, 80, e->hash);
         memcpy(e->prev, start + 12, 32);
+        e->time = le32(start + 8 + 68);
         e->file = (uint32_t)number;
         e->offset = (uint32_t)(at + 8);
         e->size = size;
@@ -534,6 +557,36 @@ static void map_files(void)
 
 static size_t top;     /* the height of the check */
 static uint32_t *chain; /* the record of the block at each height */
+
+static int by_time(const void *a, const void *b)
+{
+    uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+    return (x > y) - (x < y);
+}
+
+/* The height of the activation block of the chain up to "top", or
+ * NO_SWITCH. The median time past never falls along a chain, as a block
+ * must be later than the median time past of its parent, so the first
+ * height that reaches the time is found by halves. */
+static uint64_t chain_switch(void)
+{
+    if (!cash)
+        return NO_SWITCH;
+    uint64_t low = 0, high = top + 1; /* the switch is in [low, high), or none when high is top + 1 */
+    while (low < high) {
+        uint64_t middle = low + (high - low) / 2, from = middle >= 10 ? middle - 10 : 0;
+        uint32_t times[11];
+        size_t n = 0;
+        for (uint64_t h = from; h <= middle; h++)
+            times[n++] = headers[chain[h]].time;
+        qsort(times, n, sizeof *times, by_time);
+        if (times[n / 2] >= FASTER_BLOCKS_TIME)
+            high = middle;
+        else
+            low = middle + 1;
+    }
+    return low <= top ? low : NO_SWITCH;
+}
 
 /* The chain that ends at the block of the manifest, from its parents. */
 static void link_chain(const uint8_t *tip, uint64_t height)
@@ -1241,6 +1294,9 @@ int main(int argc, char **argv)
     for (size_t h = 0; h <= m.height; h++)
         twice += headers[chain[h]].places > 1;
     printf("network: %s%s, a subsidy that halves every %" PRIu64 " blocks\n", network, cash ? ", Bitcoin Cash Node" : "", halving_interval);
+    switched = chain_switch();
+    if (switched != NO_SWITCH)
+        printf("one-minute blocks after the activation block %" PRIu64 ", which pays the last whole subsidy\n", switched);
     printf("map: %d block files, %zu records, the chain of the manifest has %" PRIu64
            " blocks, %" PRIu64 " of them in more than one record, in %.1f s\n",
            file_count, header_count, m.height + 1, twice, seconds() - start);

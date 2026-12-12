@@ -16,7 +16,9 @@
 # against the bytes of the spender. Then 25 addresses paid in these blocks
 # with 20 transactions at most, 15 of them with unspent outputs: their
 # balance, history and unspent outputs against their transactions. Then the
-# two coinbases of mainnet with a repeated id, and raw transactions.
+# two coinbases of mainnet with a repeated id, and raw transactions. The
+# subsidy of a block of Bitcoin Cash follows the switch to one-minute
+# blocks of May 2027, which the times of the headers say (`subsidy`).
 import hashlib, json, random, struct, subprocess, sys
 
 BENCH, BLOCKS, INDEX = sys.argv[1:4]
@@ -25,7 +27,12 @@ NETWORK = "btc"
 if REST[:1] == ["--network"]:
     NETWORK, REST = REST[1], REST[2:]
 HEIGHTS = [int(h) for h in REST]
-KEY = open(f"{BLOCKS}/xor.dat", "rb").read()
+# The key that masks the block files of Bitcoin Core; Bitcoin Cash Node has
+# none, and writes them plain
+try:
+    KEY = open(f"{BLOCKS}/xor.dat", "rb").read()
+except FileNotFoundError:
+    KEY = bytes(8)
 failures = []
 counts = {}
 
@@ -56,6 +63,57 @@ def read_block(height):
         f.seek(offset)
         masked = f.read(size)
     return bytes(b ^ KEY[(offset + i) % len(KEY)] for i, b in enumerate(masked)) if any(KEY) else masked
+
+
+def header_time(height):
+    """The time of the header of the block at a height, from its bytes."""
+    with open(f"{INDEX}/blocks.dat", "rb") as f:
+        f.seek(180 * height)
+        number, offset = struct.unpack_from("<II", f.read(180), 80)
+    with open(f"{BLOCKS}/blk{number:05d}.dat", "rb") as f:
+        f.seek(offset + 68)
+        masked = f.read(4)
+    return struct.unpack("<I", bytes(b ^ KEY[(offset + 68 + i) % len(KEY)] for i, b in enumerate(masked)) if any(KEY) else masked)[0]
+
+
+# The switch of Bitcoin Cash to one-minute blocks (CHIP-2025-03 "Faster
+# Blocks", version 1.3.1): the activation block of a chain is its first
+# block whose median time past (the median of its time and of the times of
+# the 10 blocks below it) is at or after this time, 2027-05-15 12:00 UTC on
+# every network of Bitcoin Cash that haskoin-core has. It pays the last
+# whole subsidy; each block above it a tenth, with the halvings of the
+# chunk of 600 ticks that its tick falls in, a block counting 60 ticks
+FASTER_BLOCKS_TIME = 1_810_382_400
+HALVING = 150 if NETWORK.endswith("reg") else 210_000
+
+
+def median_time_past(height):
+    times = sorted(header_time(h) for h in range(max(0, height - 10), height + 1))
+    return times[len(times) // 2]
+
+
+def chain_switch(top):
+    """The height of the activation block of the chain up to `top`, or None:
+    always on Bitcoin. The median time past never falls along a chain, so
+    the first height that reaches the time is found by halves."""
+    if not NETWORK.startswith("bch"):
+        return None
+    low, high = 0, top + 1
+    while low < high:
+        middle = (low + high) // 2
+        low, high = (low, middle) if median_time_past(middle) >= FASTER_BLOCKS_TIME else (middle + 1, high)
+    return low if low <= top else None
+
+
+def subsidy(height):
+    switched = SWITCHED
+    beyond = switched is not None and height > switched
+    chunk = (600 * switched + 60 * (height - switched) + 599) // 600 if beyond else height
+    full = 5_000_000_000 >> (chunk // HALVING) if chunk // HALVING < 64 else 0
+    return full * 60 // 600 if beyond else full
+
+
+SWITCHED = chain_switch(max(HEIGHTS)) if HEIGHTS else None
 
 
 def varint(b, at):
@@ -281,14 +339,16 @@ def check_block(height):
         fail(f"block {height}: its parent is not the block at height {height - 1}")
     # The header and the count of transactions weigh 4 a byte
     weight = 4 * (raw["size"] - sum(len(t["raw"]) for t in raw["txs"])) + sum(t["weight"] for t in raw["txs"])
+    # The block of a network with no segwit has no weight, as in haskoin-store
+    weight = None if NETWORK.startswith("bch") else weight
     if data.get("weight") != weight:
         fail(f"block {height}: weight {data.get('weight')}, the bytes say {weight}")
     if data["tx"] != [raw["txs"][0]["txid"]] or not data["mainchain"] or data["height"] != height:
         fail(f"block {height}: coinbase id, main chain or height")
     if data["outputs"] != sum(o["value"] for t in raw["txs"][1:] for o in t["outputs"]):
         fail(f"block {height}: outputs")
-    if data["subsidy"] != (5000000000 >> (height // 210000) if height // 210000 < 64 else 0):
-        fail(f"block {height}: subsidy")
+    if data["subsidy"] != subsidy(height):
+        fail(f"block {height}: subsidy {data['subsidy']}, the rule of its chain says {subsidy(height)}")
     if data["fees"] != sum(a["fee"] for a in answers):
         fail(f"block {height}: fees {data['fees']}, the sum of the fees of its transactions {sum(a['fee'] for a in answers)}")
     if sum(o["value"] for o in raw["txs"][0]["outputs"]) > data["subsidy"] + data["fees"]:

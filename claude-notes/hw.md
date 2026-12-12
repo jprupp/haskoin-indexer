@@ -20,7 +20,11 @@ apart from the user's wallet, and what it asks of a server.
   index. A trial waits for `synced` (`mempool_synced` of `hw_trial.py`).
 - `~/.local/bin/hw` of 2026-12-12 is hw master (89db82f0), which reads the
   format of Haskoin Store 3: it synced with a healthy indexer on regtest,
-  and refused one with an old block in its own words. Its setup without
+  and refused one with an old block in its own words. It passed the whole
+  `hw_trial.py` against Store 3 on both chains, in wallet mode too.
+- A node with a mocked clock that stands still looks restarted to wallet
+  mode at each look, which then misses a payment for more than the 10 s
+  that `hw send` waits: never `setmocktime` under a trial. Its setup without
   questions: the `config.toml` that `Wallet` of `hw_trial.py` writes.
 - `hw --json addresses [--change]` lists them in `groups[].addresses[]`,
   one group for each portfolio and network.

@@ -250,10 +250,8 @@ def height_of(tx):
 def wait_until_served(txid=None, state=None, ports=None):
     """Waits until each server has the node's best block, and a transaction
     in the state asked: "mempool", or the height of its block; and has its
-    mempool, which hw asks in /health before a sync. haskoin-store reads
-    the mempool of its node again when the chain moves by more than two
-    blocks at once, and waits 20 seconds for its peers to send it. Wallet
-    mode, just started, may have the node's best block before it has read
+    mempool, which hw asks in /health before a sync. Wallet mode, just
+    started, may have the node's best block before it has read
     the node's mempool, which hw refuses: its mempool is not yet synced.
     Until its first sync, or a new one, has ended, it refuses every
     question about transactions, and says so: a moment after /health
