@@ -88,4 +88,6 @@ kernel does and what it refuses.
 ## Not checked
 
 - A big-endian processor, and one that faults on an unaligned read: the C
-  reads byte by byte and through `memcpy`, and was run on x86-64 only.
+  reads byte by byte and through `memcpy`, and was run on x86-64 only. The
+  coder of the seen set at 8 bytes is in the same case: shifts of each
+  byte, no cast to a wider pointer.

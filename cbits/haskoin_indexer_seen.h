@@ -16,6 +16,22 @@
  * serves every width: at 72 bits and more, a remainder of a gap no longer
  * fits in 64 bits, and a coder of 64-bit words would be wrong there.
  *
+ * A second path at 8 bytes. At 64 bits, the default width, a fingerprint
+ * is loaded, stored and compared as one 64-bit word, and two arrays merge
+ * in a loop of their own that the compiler can make without an
+ * unpredictable branch: the loop over each byte into 128 bits and that
+ * branch made the merge 59% of a merge step of a first sync (2026-12-12).
+ * Only these three change. The range of a run, the mean gap, the
+ * parameter and the gaps of the decoder stay numbers of 128 bits, as at
+ * 64 bits they reach 2^64 and more: a run with no part, a block to refuse.
+ * The merge of 8 bytes has no start value and no end mark, which a
+ * fingerprint could equal (0 and 2^64 - 1 are fingerprints); the rest of
+ * an array after the other ended goes through the checks of the others;
+ * and it reads no byte past an array. The guards: each literal case of the
+ * specs of the loop has its like at 64 bits, with the edges of the merge,
+ * and the property of the merge and the check of the kernel run at each
+ * width against values sorted apart from this code.
+ *
  * A block, of HASKOIN_INDEXER_SEEN_BLOCK bytes:
  *
  *   byte 0 and 1   the count c of its fingerprints, most significant
@@ -56,7 +72,9 @@
  *
  * No function keeps a state of its own or does input or output: an
  * encoder is a structure of the caller. Several threads can work at once,
- * each on its own memory. Bytes are read and written one by one, so
+ * each on its own memory. Fingerprints are read and written as their
+ * bytes, one by one or, at 8 bytes, as shifts of each that the compiler
+ * makes one access, and never through a pointer to a wider type, so
  * neither the alignment of the memory nor the byte order of the processor
  * matters.
  *
@@ -181,9 +199,22 @@ int haskoin_indexer_seen_finish(struct haskoin_indexer_seen_encoder *encoder,
  * Merges two arrays of fingerprints of "width" bytes, each in order, into
  * "out", which has room for both: their fingerprints in order, each once.
  * Returns the count written, or the negative of BAD_WIDTH or NOT_SORTED.
+ * The bytes of "out" after that count are not defined: the merge may
+ * write there, inside the room. "out" overlaps neither array.
  */
 int64_t haskoin_indexer_seen_merge(unsigned width, const uint8_t *first,
                                    size_t first_count, const uint8_t *second,
                                    size_t second_count, uint8_t *out);
+
+/*
+ * Copies the fingerprints of "count" address keys of 12 bytes
+ * (HASKOIN_INDEXER_SCAN_ADDRESS_KEY), one after the other at "keys": the
+ * first "width" bytes of each, one after the other into "out", which has
+ * room for them. For a fold, which sorts them next: one call for a
+ * million keys in place of a call for each from Haskell. Returns OK, or
+ * BAD_WIDTH.
+ */
+int haskoin_indexer_seen_fingerprints(const uint8_t *keys, size_t count,
+                                      unsigned width, uint8_t *out);
 
 #endif

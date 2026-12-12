@@ -4,6 +4,7 @@
 
 #include <string.h>
 
+#include "haskoin_indexer_scan.h"
 #include "haskoin_indexer_seen.h"
 
 #ifndef __SIZEOF_INT128__
@@ -23,17 +24,51 @@ static int width_ok(unsigned width)
            width <= HASKOIN_INDEXER_SEEN_MAX_WIDTH;
 }
 
+/*
+ * A fingerprint of 8 bytes, the most significant first, and back: the
+ * second path of the header. Written as shifts of each byte with a fixed
+ * count, which GCC and Clang at -O2 can make one load or one store and a byte
+ * swap where the processor needs it: right on every byte order by its
+ * form, and with no cast of the bytes to a wider pointer, which could be
+ * unaligned.
+ */
+static inline uint64_t load8(const uint8_t *b)
+{
+    return (uint64_t)b[0] << 56 | (uint64_t)b[1] << 48 | (uint64_t)b[2] << 40 |
+           (uint64_t)b[3] << 32 | (uint64_t)b[4] << 24 | (uint64_t)b[5] << 16 |
+           (uint64_t)b[6] << 8 | b[7];
+}
+
+static inline void store8(uint8_t *b, uint64_t value)
+{
+    b[0] = (uint8_t)(value >> 56);
+    b[1] = (uint8_t)(value >> 48);
+    b[2] = (uint8_t)(value >> 40);
+    b[3] = (uint8_t)(value >> 32);
+    b[4] = (uint8_t)(value >> 24);
+    b[5] = (uint8_t)(value >> 16);
+    b[6] = (uint8_t)(value >> 8);
+    b[7] = (uint8_t)value;
+}
+
 /* A fingerprint from its bytes, the most significant first. */
 static u128 load(const uint8_t *bytes, unsigned width)
 {
+    if (width == 8)
+        return load8(bytes);
     u128 value = 0;
     for (unsigned i = 0; i < width; i++)
         value = value << 8 | bytes[i];
     return value;
 }
 
+/* The bytes of a fingerprint, which is at most the largest of the width. */
 static void store(uint8_t *bytes, unsigned width, u128 value)
 {
+    if (width == 8) {
+        store8(bytes, (uint64_t)value);
+        return;
+    }
     for (unsigned i = width; i-- > 0;) {
         bytes[i] = (uint8_t)value;
         value >>= 8;
@@ -194,7 +229,8 @@ int64_t haskoin_indexer_seen_decode(const uint8_t *block, const uint8_t *first,
         uint32_t q;
         if (!unary(codes, &at, &q) || k > PAYLOAD_BITS - at)
             return -HASKOIN_INDEXER_SEEN_PAST_END;
-        /* q < 2^15 and k < 96: no bit of the gap is lost */
+        /* q < 2^15 and k < 96: no bit of the gap is lost. At 64 bits too
+         * the gap may pass 2^64, in a block to refuse: it stays in 128 */
         u128 gap = (u128)q << k | get_wide(codes, at, k);
         at += k;
         /* value + gap + 1 <= top */
@@ -221,6 +257,7 @@ int haskoin_indexer_seen_start(struct haskoin_indexer_seen_encoder *encoder,
         return HASKOIN_INDEXER_SEEN_BAD_WIDTH;
     memset(encoder, 0, sizeof *encoder);
     encoder->width = width;
+    /* 2^64 at 64 bits with no part: the range and the mean stay in 128 */
     u128 range = (u128)1 << (8 * width - part_bits);
     split(encoder->mean, range / (count > 0 ? count : 1));
     return HASKOIN_INDEXER_SEEN_OK;
@@ -306,12 +343,73 @@ int haskoin_indexer_seen_finish(struct haskoin_indexer_seen_encoder *encoder,
     return 1;
 }
 
+/*
+ * Puts the next fingerprint of a merge of 8 bytes after the "written" ones,
+ * of which "last" is the last: once, as a repeat of the last is dropped.
+ * Returns 0 for a fingerprint below the last. It is stored before the
+ * test of a repeat, where the next one goes when it is one, so that the
+ * count grows by a sum and not by a branch: the room of both arrays holds
+ * it. The test "written > 0", and not a start value of "last", keeps a
+ * first fingerprint of 0.
+ */
+static inline int put_merged(uint8_t *out, size_t *written, uint64_t *last,
+                             uint64_t value)
+{
+    if (*written > 0 && value < *last)
+        return 0;
+    store8(out + *written * 8, value);
+    *written += (*written == 0) | (value != *last);
+    *last = value;
+    return 1;
+}
+
+/* Puts fingerprints "at" to "count" of an array of 8 bytes, the rest of a
+ * merge after the other array ended: 0 for one that goes down. */
+static inline int put_rest(const uint8_t *from, size_t at, size_t count,
+                           uint8_t *out, size_t *written, uint64_t *last)
+{
+    for (; at < count; at++)
+        if (!put_merged(out, written, last, load8(from + at * 8)))
+            return 0;
+    return 1;
+}
+
+/*
+ * The merge of two arrays of fingerprints of 8 bytes, with the results of
+ * the loop of haskoin_indexer_seen_merge. A head is loaded only while both
+ * arrays have one, never at the index of a count: an array may be a slice
+ * of a larger buffer, where no tool sees a read past it. A pointer is
+ * moved only to a fingerprint that exists, as an empty array may be a
+ * null pointer. The choice of a head is a comparison and sums, which the
+ * compiler makes without a branch.
+ */
+static int64_t merge8(const uint8_t *first, size_t first_count,
+                      const uint8_t *second, size_t second_count, uint8_t *out)
+{
+    size_t i = 0, j = 0, written = 0;
+    uint64_t last = 0;
+    while (i < first_count && j < second_count) {
+        uint64_t a = load8(first + i * 8), b = load8(second + j * 8);
+        int from_first = a <= b;
+        i += from_first;
+        j += !from_first;
+        if (!put_merged(out, &written, &last, from_first ? a : b))
+            return -HASKOIN_INDEXER_SEEN_NOT_SORTED;
+    }
+    if (!put_rest(first, i, first_count, out, &written, &last) ||
+        !put_rest(second, j, second_count, out, &written, &last))
+        return -HASKOIN_INDEXER_SEEN_NOT_SORTED;
+    return (int64_t)written;
+}
+
 int64_t haskoin_indexer_seen_merge(unsigned width, const uint8_t *first,
                                    size_t first_count, const uint8_t *second,
                                    size_t second_count, uint8_t *out)
 {
     if (!width_ok(width))
         return -HASKOIN_INDEXER_SEEN_BAD_WIDTH;
+    if (width == 8)
+        return merge8(first, first_count, second, second_count, out);
     size_t i = 0, j = 0, written = 0;
     u128 last = 0;
     while (i < first_count || j < second_count) {
@@ -331,4 +429,25 @@ int64_t haskoin_indexer_seen_merge(unsigned width, const uint8_t *first,
         last = value;
     }
     return (int64_t)written;
+}
+
+/* Copies the first "width" bytes of each of "count" address keys. */
+static void copy_fingerprints(const uint8_t *keys, size_t count, unsigned width,
+                              uint8_t *out)
+{
+    for (size_t i = 0; i < count; i++)
+        memcpy(out + i * width, keys + i * HASKOIN_INDEXER_SCAN_ADDRESS_KEY, width);
+}
+
+int haskoin_indexer_seen_fingerprints(const uint8_t *keys, size_t count,
+                                      unsigned width, uint8_t *out)
+{
+    if (!width_ok(width))
+        return HASKOIN_INDEXER_SEEN_BAD_WIDTH;
+    /* A width fixed when compiling makes each copy one move */
+    if (width == 8)
+        copy_fingerprints(keys, count, 8, out);
+    else
+        copy_fingerprints(keys, count, width, out);
+    return HASKOIN_INDEXER_SEEN_OK;
 }

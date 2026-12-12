@@ -5,10 +5,15 @@
  * to runs whose gaps need a parameter of nearly the whole width, with
  * duplicates among them, and output room of one block at a time or of
  * many; it decodes each block and compares the fingerprints with those
- * that went in, each once. It merges arrays that share fingerprints. And
- * it gives the decoder damaged blocks, each of which must be refused with
- * its status. Each array lies at the very end of its own allocation, so
- * that an access past its end is caught.
+ * that went in, each once. It merges arrays that share fingerprints, and
+ * compares the merge with their distinct values sorted here; and arrays
+ * written out by hand at the edges of a merge: a fingerprint of 0, the
+ * largest, a repeat or a descent after the other array ended, an empty
+ * array given as a null pointer. It copies the fingerprints of address
+ * keys. And it gives the decoder damaged blocks, each of which must be
+ * refused with its status. Each array lies at the very end of its own
+ * allocation, so that an access past its end is caught. Width 8 takes the
+ * second path of the coder (see its header): every check runs there too.
  *
  * Prints what failed, then the count of failures, and exits with 1 when
  * there is one.
@@ -19,6 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "haskoin_indexer_scan.h"
 #include "haskoin_indexer_seen.h"
 
 #define BLOCK HASKOIN_INDEXER_SEEN_BLOCK
@@ -234,6 +240,15 @@ static void damaged_blocks(unsigned width)
     refused("a remainder past the end", width, block, first, 2,
             HASKOIN_INDEXER_SEEN_PAST_END);
 
+    /* A gap of 2^bits after 0, which passes the largest: the code 001,
+     * then a remainder of 0 in a parameter of bits - 1 */
+    memset(block, 0, BLOCK);
+    block[1] = 2;
+    block[2] = (uint8_t)(8 * width - 1);
+    block[HEADER] = 0x20;
+    refused("a gap of 2 to the width", width, block, first, 2,
+            HASKOIN_INDEXER_SEEN_TOO_LARGE);
+
     /* The largest fingerprint first, then a gap of 0 */
     memset(block, 0, BLOCK);
     block[1] = 2;
@@ -254,37 +269,132 @@ static void damaged_blocks(unsigned width)
     free(first_memory);
 }
 
+/* The distinct fingerprints of two arrays, sorted apart from the coder:
+ * their count, written at "out". */
+static size_t sorted_union(unsigned width, const uint8_t *a, size_t a_count,
+                           const uint8_t *b, size_t b_count, uint8_t *out)
+{
+    size_t count = a_count + b_count;
+    u128 *values = malloc((count > 0 ? count : 1) * sizeof(u128));
+    for (size_t i = 0; i < count; i++)
+        values[i] = i < a_count ? load(a + i * width, width)
+                                : load(b + (i - a_count) * width, width);
+    qsort(values, count, sizeof(u128), compare_u128);
+    for (size_t i = 0; i < count; i++)
+        store(out + i * width, width, values[i]);
+    free(values);
+    return distinct(out, width, count);
+}
+
+/* A merge of random arrays gives their distinct fingerprints in order:
+ * the same count and the same bytes. */
 static void merges(unsigned width, size_t first_count, size_t second_count)
 {
     void *a_memory, *b_memory, *out_memory;
+    size_t total = first_count + second_count;
     uint8_t *a = sorted_fingerprints(width, first_count, 8 * width - 20, &a_memory);
     uint8_t *b = sorted_fingerprints(width, second_count, 8 * width - 20, &b_memory);
-    uint8_t *out = at_end((first_count + second_count) * width, &out_memory);
+    uint8_t *out = at_end(total * width, &out_memory);
+    uint8_t *want = malloc((total > 0 ? total : 1) * width);
+    size_t want_count = sorted_union(width, a, first_count, b, second_count, want);
     int64_t got = haskoin_indexer_seen_merge(width, a, first_count, b, second_count, out);
-    if (got < 0) {
-        fail("merge", width, first_count + second_count);
-        return;
-    }
-    for (int64_t i = 1; i < got; i++)
-        if (load(out + (size_t)i * width, width) <= load(out + (size_t)(i - 1) * width, width))
-            fail("a merge out of order", width, first_count + second_count);
-    /* Every fingerprint of both is in the merge */
-    size_t at = 0;
-    for (int side = 0; side < 2; side++) {
-        const uint8_t *in = side ? b : a;
-        size_t count = side ? second_count : first_count;
-        at = 0;
-        for (size_t i = 0; i < count; i++) {
-            while (at < (size_t)got && memcmp(out + at * width, in + i * width, width) < 0)
-                at++;
-            if (at == (size_t)got || memcmp(out + at * width, in + i * width, width) != 0) {
-                fail("a merge lost a fingerprint", width, first_count + second_count);
-                break;
-            }
-        }
-    }
+    if (got < 0)
+        fail("merge", width, total);
+    else if ((size_t)got != want_count)
+        fail("a merge with another count than the distinct fingerprints", width, total);
+    else if (memcmp(out, want, want_count * width) != 0)
+        fail("a merge that is not the distinct fingerprints in order", width, total);
     free(a_memory);
     free(b_memory);
+    free(out_memory);
+    free(want);
+}
+
+/* An array of fingerprints from their numbers, at the end of its own
+ * allocation; a null pointer when there is none, as Haskell gives for
+ * an empty ByteString. */
+static uint8_t *placed(unsigned width, const u128 *values, size_t count,
+                       void **allocation)
+{
+    if (count == 0) {
+        *allocation = NULL;
+        return NULL;
+    }
+    uint8_t *bytes = at_end(count * width, allocation);
+    for (size_t i = 0; i < count; i++)
+        store(bytes + i * width, width, values[i]);
+    return bytes;
+}
+
+/* A merge of two arrays given by hand: the fingerprints "want", or a
+ * refusal with NOT_SORTED when "want" is null. */
+static void merge_case(const char *what, unsigned width, const u128 *a,
+                       size_t a_count, const u128 *b, size_t b_count,
+                       const u128 *want, size_t want_count)
+{
+    void *a_memory, *b_memory, *out_memory, *want_memory;
+    uint8_t *a_bytes = placed(width, a, a_count, &a_memory);
+    uint8_t *b_bytes = placed(width, b, b_count, &b_memory);
+    uint8_t *want_bytes = placed(width, want, want_count, &want_memory);
+    uint8_t *out = at_end((a_count + b_count) * width, &out_memory);
+    int64_t got = haskoin_indexer_seen_merge(width, a_bytes, a_count, b_bytes,
+                                             b_count, out);
+    if (want == NULL ? got != -HASKOIN_INDEXER_SEEN_NOT_SORTED
+                     : got != (int64_t)want_count ||
+                           (want_count > 0 && memcmp(out, want_bytes, want_count * width) != 0))
+        fail(what, width, a_count + b_count);
+    free(a_memory);
+    free(b_memory);
+    free(want_memory);
+    free(out_memory);
+}
+
+/* The edges of a merge, at a width whose largest fingerprint is "top". */
+static void merge_edges(unsigned width)
+{
+    u128 top = ((u128)1 << (8 * width)) - 1;
+    const u128 zero[] = {0}, one[] = {1}, zero_one[] = {0, 1};
+    const u128 two[] = {2}, rising[] = {1, 2, 5}, short_rising[] = {1, 5};
+    const u128 repeat[] = {1, 5, 5}, descent[] = {1, 5, 4};
+    const u128 one_top[] = {1, top}, only_top[] = {top}, zero_top[] = {0, top};
+    const u128 early_descent[] = {1, 5, 3, 9}, eight[] = {8};
+    merge_case("no fingerprint", width, NULL, 0, NULL, 0, zero, 0);
+    merge_case("0 alone", width, zero, 1, NULL, 0, zero, 1);
+    merge_case("0 after an empty array", width, NULL, 0, zero, 1, zero, 1);
+    merge_case("0 before 1", width, zero, 1, one, 1, zero_one, 2);
+    merge_case("1 after 0", width, one, 1, zero, 1, zero_one, 2);
+    merge_case("the largest in both", width, one_top, 2, only_top, 1, one_top, 2);
+    merge_case("0 and the largest", width, zero_top, 2, only_top, 1, zero_top, 2);
+    merge_case("a repeat after the other ended", width, repeat, 3, two, 1, rising, 3);
+    merge_case("a repeat of the second after the first ended", width, two, 1, repeat, 3, rising, 3);
+    merge_case("a repeat of one array", width, repeat, 3, NULL, 0, short_rising, 2);
+    merge_case("a repeat of one second array", width, NULL, 0, repeat, 3, short_rising, 2);
+    merge_case("a descent after the other ended", width, descent, 3, two, 1, NULL, 0);
+    merge_case("a descent of the second after the first ended", width, two, 1, descent, 3, NULL, 0);
+    merge_case("a descent while the other has one left", width, early_descent, 4, eight, 1, NULL, 0);
+    merge_case("a descent of the second while the first has one left", width, eight, 1, early_descent, 4, NULL, 0);
+    merge_case("a descent of one array", width, descent, 3, NULL, 0, NULL, 0);
+    merge_case("a descent of one second array", width, NULL, 0, descent, 3, NULL, 0);
+}
+
+/* The fingerprints of address keys: the first "width" bytes of each, from
+ * keys at the end of their allocation, into room at the end of its own. */
+static void copies(unsigned width, size_t count)
+{
+    void *keys_memory = NULL, *out_memory;
+    size_t key = HASKOIN_INDEXER_SCAN_ADDRESS_KEY;
+    uint8_t *keys = count > 0 ? at_end(count * key, &keys_memory) : NULL;
+    uint8_t *out = at_end(count * width, &out_memory);
+    for (size_t i = 0; i < count * key; i++)
+        keys[i] = (uint8_t)next_random();
+    if (haskoin_indexer_seen_fingerprints(keys, count, width, out) != HASKOIN_INDEXER_SEEN_OK)
+        fail("a copy of the keys", width, count);
+    for (size_t i = 0; i < count; i++)
+        if (memcmp(out + i * width, keys + i * key, width) != 0) {
+            fail("a fingerprint that is not the start of its key", width, count);
+            break;
+        }
+    free(keys_memory);
     free(out_memory);
 }
 
@@ -310,8 +420,22 @@ int main(void)
         damaged_blocks(width);
         merges(width, 0, 0);
         merges(width, 1, 0);
+        merges(width, 0, 1);
+        merges(width, 1, 1);
         merges(width, 0, 7);
+        merges(width, 1, 5000);
+        merges(width, 5000, 1);
         merges(width, 3000, 5000);
+        merge_edges(width);
+        copies(width, 0);
+        copies(width, 1);
+        copies(width, 1000);
+    }
+    {
+        uint8_t key[HASKOIN_INDEXER_SCAN_ADDRESS_KEY] = {0}, out[16];
+        if (haskoin_indexer_seen_fingerprints(key, 1, 5, out) != HASKOIN_INDEXER_SEEN_BAD_WIDTH ||
+            haskoin_indexer_seen_fingerprints(key, 1, 13, out) != HASKOIN_INDEXER_SEEN_BAD_WIDTH)
+            fail("a copy at a width that is not 6 to 12 bytes", 0, 1);
     }
     printf("seen: widths %d to %d bytes, %d failures\n", HASKOIN_INDEXER_SEEN_MIN_WIDTH,
            HASKOIN_INDEXER_SEEN_MAX_WIDTH, failures);

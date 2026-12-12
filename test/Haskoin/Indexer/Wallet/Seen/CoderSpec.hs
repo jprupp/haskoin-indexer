@@ -3,15 +3,17 @@
 
 -- | The coder of the seen set: blocks written out by hand at each width,
 -- with the gaps, the parameter and the bits of each code in a comment;
--- the edges of a block; the blocks that are refused; and runs of random
--- fingerprints that come back whole.
+-- the edges of a block; the blocks that are refused; merges; and runs of
+-- random fingerprints that come back whole. At 64 bits the coder has a
+-- second path in C: each literal case of another width has its like at
+-- 64 bits, with the edges of a merge there.
 module Haskoin.Indexer.Wallet.Seen.CoderSpec (spec) where
 
 import Data.Bits (shiftL, shiftR)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Short (toShort)
-import Data.List (nub, sort)
+import Data.List (group, nub, sort)
 import Data.Maybe (fromJust)
 import Data.Text (Text)
 import Haskoin.Indexer.Hex (hex)
@@ -19,7 +21,7 @@ import Haskoin.Indexer.Scan.AddressKey (AddressKey (..))
 import Haskoin.Indexer.Wallet.Seen.Coder
 import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
-import Test.QuickCheck (Gen, chooseInt, chooseInteger, elements, forAll, listOf, oneof, vectorOf, (===))
+import Test.QuickCheck (Gen, chooseInt, chooseInteger, counterexample, elements, forAll, forAllBlind, listOf, oneof, vectorOf, (===))
 
 spec :: Spec
 spec = do
@@ -45,6 +47,12 @@ spec = do
     it "gives the fingerprints of keys of 12 bytes in order, with their duplicates" $
       fingerprintsOf (width 6) (hex "0900000000000000000000aa" <> hex "0100000000000000000000bb" <> hex "0900000000000000000000cc")
         `shouldBe` Right (hex "010000000000" <> hex "090000000000" <> hex "090000000000")
+    it "gives the first 8 bytes of each key at 64 bits, in order" $
+      -- The first and the third key differ from their 9th byte on only
+      fingerprintsOf (width 8) (hex "09000000000000ffeeddccaa" <> hex "0100000000000001bbbbbbbb" <> hex "09000000000000ff000000cc")
+        `shouldBe` Right (hex "0100000000000001" <> hex "09000000000000ff" <> hex "09000000000000ff")
+    it "gives no fingerprint for no key at 64 bits" $
+      fingerprintsOf (width 8) BS.empty `shouldBe` Right BS.empty
     it "refuses bytes that are not whole keys" $
       fingerprintsOf (width 6) (BS.replicate 13 0) `shouldBe` Left "the address keys of a fold are not whole keys"
 
@@ -96,6 +104,16 @@ spec = do
       -- 001). The 97 bits, in bytes: 80 00 00 00 00 08 3f ff ff ff ff fc 80.
       encodeRun (width 6) 0 (hex "000000000000" <> hex "000000000005" <> hex "ffffffffffff")
         `shouldBe` Right (Coded (block ("00032e" <> "80" <> "00000000" <> "08" <> "3f" <> "ffffffff" <> "fc" <> "80")) (hex "000000000000"))
+    it "codes three fingerprints of 64 bits, one gap of each size" $
+      -- Fingerprints 0, 5 and 2^64 - 1, count 3: m = 2^64 / 3 =
+      -- 6,148,914,691,236,517,205, 0.9624 m = 5.92e18, 2^62 = 4.61e18 <= it
+      -- < 2^63, so k = 62 = 0x3e. Gap 5 - 0 - 1 = 4: q = 0, code 1, then 62
+      -- bits of 4 (59 bits of 0, then 100). Gap 2^64 - 1 - 5 - 1 = 2^64 - 7:
+      -- q = 3, code 0001, then 62 bits of 2^62 - 7 (59 bits of 1, then
+      -- 001). The 129 bits, in bytes: 80 000000000000 08 3f ffffffffffff fc
+      -- 80.
+      encodeRun (width 8) 0 (hex "0000000000000000" <> hex "0000000000000005" <> hex "ffffffffffffffff")
+        `shouldBe` Right (Coded (block ("00033e" <> "80" <> "000000000000" <> "08" <> "3f" <> "ffffffffffff" <> "fc" <> "80")) (hex "0000000000000000"))
     it "codes a remainder whose only bit is above the 64th" $
       -- Fingerprints 0 and 2^80 + 1 of 96 bits, count 2: k = 94 = 0x5e. Gap
       -- 2^80: q = 0, code 1, then 94 bits of 2^80: 13 bits of 0, a 1, then
@@ -106,10 +124,19 @@ spec = do
       -- The count of 2 gives k = 56 - 2 = 54 = 0x36; one fingerprint
       encodeRun (width 7) 0 (hex "0a0b0c0d0e0f10" <> hex "0a0b0c0d0e0f10")
         `shouldBe` Right (Coded (block "000136") (hex "0a0b0c0d0e0f10"))
+    it "codes a fingerprint of 64 bits given twice once" $
+      -- The count of 2 gives k = 64 - 2 = 62 = 0x3e; one fingerprint
+      encodeRun (width 8) 0 (hex "0a0b0c0d0e0f1011" <> hex "0a0b0c0d0e0f1011")
+        `shouldBe` Right (Coded (block "00013e") (hex "0a0b0c0d0e0f1011"))
     it "codes no fingerprint in no block" $
       encodeRun (width 7) 0 BS.empty `shouldBe` Right (Coded BS.empty BS.empty)
+    it "codes no fingerprint of 64 bits in no block" $
+      encodeRun (width 8) 0 BS.empty `shouldBe` Right (Coded BS.empty BS.empty)
     it "refuses fingerprints that go down" $
       encodeRun (width 7) 0 (hex "0a0b0c0d0e0f10" <> hex "0a0b0c0d0e0f0f")
+        `shouldBe` Left "fingerprints of the seen set that go down"
+    it "refuses fingerprints of 64 bits that go down in their last byte" $
+      encodeRun (width 8) 0 (hex "0a0b0c0d0e0f1011" <> hex "0a0b0c0d0e0f1010")
         `shouldBe` Left "fingerprints of the seen set that go down"
 
   describe "encodeRun, a block exactly full" $ do
@@ -126,6 +153,15 @@ spec = do
       -- before, (32,745 - 0) / 32,745 = 1, so k = 0 again; count 1
       fmap (BS.drop 4096 . (.blocks)) (encodeRun (width 7) 40 (consecutive 7 0 32746 1))
         `shouldBe` Right (block "000100")
+    it "fills a block with 32,745 fingerprints of 64 bits of gap 0" $
+      -- As at 56 bits: a part of 48 bits fixed leaves a range of 2^16, so
+      -- k = 0, and the count is 32,745 = 0x7fe9
+      encodeRun (width 8) 48 (consecutive 8 0 32745 1)
+        `shouldBe` Right (Coded (hex "7fe900" <> BS.replicate 4093 0xff) (hex "0000000000000000"))
+    it "opens a second block for one fingerprint of 64 bits more" $
+      -- m = (32,745 - 0) / 32,745 = 1, so k = 0; count 1
+      fmap (BS.drop 4096 . (.blocks)) (encodeRun (width 8) 48 (consecutive 8 0 32746 1))
+        `shouldBe` Right (block "000100")
     it "fills a block with 4,094 fingerprints of codes of 8 bits" $
       -- Fingerprints 0, 100, ..., 409,300 of 96 bits, in a part of 76 bits
       -- fixed, so a range of 2^20 = 1,048,576: m = 1,048,576 / 4,094 = 256,
@@ -141,10 +177,29 @@ spec = do
       encodeRun (width 12) 76 (consecutive 12 0 4095 100)
         `shouldBe` Right (Coded (hex "0ffe07" <> BS.replicate 4093 0xe3 <> block "000106") (BS.replicate 12 0 <> hex "000000000000000000063f38"))
 
+    it "fills a block with 4,094 fingerprints of 64 bits of codes of 8 bits" $
+      -- As at 96 bits: a part of 44 bits fixed leaves a range of 2^20, so
+      -- m = 256, k = 7, and each gap of 99 is the code 0xe3
+      encodeRun (width 8) 44 (consecutive 8 0 4094 100)
+        `shouldBe` Right (Coded (hex "0ffe07" <> BS.replicate 4093 0xe3) (BS.replicate 8 0))
+    it "gives the block of 64 bits after a full one the parameter of its mean gap" $
+      -- m = 409,400 / 4,094 = 100, so k = 6; the first fingerprint of the
+      -- next block is 409,400 = 0x063f38
+      encodeRun (width 8) 44 (consecutive 8 0 4095 100)
+        `shouldBe` Right (Coded (hex "0ffe07" <> BS.replicate 4093 0xe3 <> block "000106") (BS.replicate 8 0 <> hex "0000000000063f38"))
+
   describe "decodeBlock" $ do
     it "decodes the largest fingerprint of 96 bits after the smallest" $
       decodeBlock (width 12) (BS.replicate 12 0) (block ("00025e" <> "1f" <> "ffffffffffffffffffffff" <> "80"))
         `shouldBe` Right (BS.replicate 12 0 <> BS.replicate 12 0xff)
+    it "decodes the largest fingerprint of 64 bits after the smallest" $
+      -- The block of "encodeRun, the smallest and the largest" at 64 bits
+      decodeBlock (width 8) (BS.replicate 8 0) (block ("00023e" <> "1f" <> "ffffffffffffff" <> "80"))
+        `shouldBe` Right (BS.replicate 8 0 <> BS.replicate 8 0xff)
+    it "decodes three fingerprints of 64 bits, one gap of each size" $
+      -- The block of "codes three fingerprints of 64 bits"
+      decodeBlock (width 8) (hex "0000000000000000") (block ("00033e" <> "80" <> "000000000000" <> "08" <> "3f" <> "ffffffffffff" <> "fc" <> "80"))
+        `shouldBe` Right (hex "0000000000000000" <> hex "0000000000000005" <> hex "ffffffffffffffff")
     it "refuses a block of 4,095 bytes" $
       decodeBlock (width 7) (BS.replicate 7 0) (BS.take 4095 (block "000136"))
         `shouldBe` Left "a block of the seen set has 4095 bytes"
@@ -174,6 +229,34 @@ spec = do
       decodeBlock (width 7) (BS.replicate 7 0) (BS.take 4095 (block "000136") `BS.snoc` 1)
         `shouldBe` Left "a block of the seen set has bits after its last code"
 
+  describe "decodeBlock at 64 bits" $ do
+    it "refuses a count of 0" $
+      decodeBlock (width 8) (BS.replicate 8 0) (block "00003e")
+        `shouldBe` Left "a block of the seen set with a count of 0 or above the most"
+    it "refuses a count above 32,745" $
+      decodeBlock (width 8) (BS.replicate 8 0) (block "7fea00")
+        `shouldBe` Left "a block of the seen set with a count of 0 or above the most"
+    it "refuses a parameter of 64" $
+      -- 64 = 0x40
+      decodeBlock (width 8) (BS.replicate 8 0) (block "000240")
+        `shouldBe` Left "a block of the seen set with a parameter that is not below its width"
+    it "refuses a code that does not end before the end of the block" $
+      decodeBlock (width 8) (BS.replicate 8 0) (block "000200")
+        `shouldBe` Left "a code of a block of the seen set passes the end of the block"
+    it "refuses a fingerprint above the largest after the largest" $
+      -- The first is 2^64 - 1, and a gap of 0 (k = 0, code 1) gives 2^64
+      decodeBlock (width 8) (BS.replicate 8 0xff) (block "00020080")
+        `shouldBe` Left "a fingerprint of a block of the seen set passes the largest of its width"
+    it "refuses a gap of 2^64 after the smallest" $
+      -- Count 2, k = 63 = 0x3f, the code 001 then 63 bits of 0: q = 2 and a
+      -- remainder of 0, so the gap is 2 × 2^63 = 2^64, and 0 + 2^64 + 1
+      -- passes 2^64 - 1. Its bits after the code are all 0.
+      decodeBlock (width 8) (BS.replicate 8 0) (block "00023f20")
+        `shouldBe` Left "a fingerprint of a block of the seen set passes the largest of its width"
+    it "refuses a bit of 1 after the last code" $
+      decodeBlock (width 8) (BS.replicate 8 0) (BS.take 4095 (block "00013e") `BS.snoc` 1)
+        `shouldBe` Left "a block of the seen set has bits after its last code"
+
   describe "mergeFingerprints" $ do
     it "merges sorted arrays into one, each fingerprint once" $
       mergeFingerprints (width 6) [hex "010000000000030000000000050000000000", hex "020000000000030000000000060000000000"]
@@ -184,6 +267,54 @@ spec = do
     it "refuses an array that goes down" $
       mergeFingerprints (width 6) [hex "030000000000010000000000", hex "020000000000"]
         `shouldBe` Left "fingerprints of the seen set that go down"
+    it "refuses a descent while the other array still has a fingerprint" $
+      -- 03 comes after 05, and 08 of the other array is not taken yet
+      mergeFingerprints (width 6) [hex "000000000001" <> hex "000000000005" <> hex "000000000003" <> hex "000000000009", hex "000000000008"]
+        `shouldBe` Left "fingerprints of the seen set that go down"
+
+  describe "mergeFingerprints at 64 bits" $ do
+    it "merges sorted arrays into one, each fingerprint once" $
+      -- 0300000000000002 is in both; three differ in their last byte only
+      mergeFingerprints (width 8) [hex "0100000000000000" <> hex "0300000000000000" <> hex "0300000000000002", hex "0200000000000000" <> hex "0300000000000001" <> hex "0300000000000002"]
+        `shouldBe` Right (hex "0100000000000000" <> hex "0200000000000000" <> hex "0300000000000000" <> hex "0300000000000001" <> hex "0300000000000002")
+    it "merges three arrays" $
+      mergeFingerprints (width 8) [hex "0000000000000003", hex "0000000000000001", hex "0000000000000002" <> hex "0000000000000003"]
+        `shouldBe` Right (hex "0000000000000001" <> hex "0000000000000002" <> hex "0000000000000003")
+    it "refuses an array that goes down" $
+      mergeFingerprints (width 8) [hex "0000000000000003" <> hex "0000000000000001", hex "0000000000000002"]
+        `shouldBe` Left "fingerprints of the seen set that go down"
+    it "keeps a single fingerprint of 0" $
+      mergeFingerprints (width 8) [hex "0000000000000000"] `shouldBe` Right (hex "0000000000000000")
+    it "keeps a fingerprint of 0 against an empty array" $
+      mergeFingerprints (width 8) [hex "0000000000000000", BS.empty] `shouldBe` Right (hex "0000000000000000")
+    it "keeps a fingerprint of 0 before one of the other array" $
+      mergeFingerprints (width 8) [hex "0000000000000000", hex "0000000000000001"]
+        `shouldBe` Right (hex "0000000000000000" <> hex "0000000000000001")
+    it "gives the largest fingerprint of both arrays once" $
+      mergeFingerprints (width 8) [hex "0000000000000001" <> hex "ffffffffffffffff", hex "ffffffffffffffff"]
+        `shouldBe` Right (hex "0000000000000001" <> hex "ffffffffffffffff")
+    it "gives a repeat once after the other array ended" $
+      -- 02 ends its array before the two 05 of the other
+      mergeFingerprints (width 8) [hex "0000000000000001" <> hex "0000000000000005" <> hex "0000000000000005", hex "0000000000000002"]
+        `shouldBe` Right (hex "0000000000000001" <> hex "0000000000000002" <> hex "0000000000000005")
+    it "refuses a descent after the other array ended" $
+      mergeFingerprints (width 8) [hex "0000000000000001" <> hex "0000000000000005" <> hex "0000000000000004", hex "0000000000000002"]
+        `shouldBe` Left "fingerprints of the seen set that go down"
+    it "refuses a descent while the other array still has a fingerprint" $
+      -- 03 comes after 05, and 08 of the other array is not taken yet
+      mergeFingerprints (width 8) [hex "0000000000000001" <> hex "0000000000000005" <> hex "0000000000000003" <> hex "0000000000000009", hex "0000000000000008"]
+        `shouldBe` Left "fingerprints of the seen set that go down"
+    it "gives a repeat of a single array once" $
+      mergeFingerprints (width 8) [hex "0000000000000001" <> hex "0000000000000005" <> hex "0000000000000005"]
+        `shouldBe` Right (hex "0000000000000001" <> hex "0000000000000005")
+    it "refuses a descent of a single array" $
+      mergeFingerprints (width 8) [hex "0000000000000001" <> hex "0000000000000005" <> hex "0000000000000004"]
+        `shouldBe` Left "fingerprints of the seen set that go down"
+    it "gives nothing for no array" $
+      mergeFingerprints (width 8) [] `shouldBe` Right BS.empty
+
+  describe "mergeFingerprints of random arrays" $
+    mapM_ mergesRandom widths
 
   describe "a run of random fingerprints" $
     mapM_ roundTrip widths
@@ -217,6 +348,32 @@ oneFingerprint (bits, start) =
   it ("codes it in a block of no code at " <> show bits <> " bits") $
     encodeRun (width (bits `div` 8)) 0 (BS.replicate (bits `div` 8) 0x5a)
       `shouldBe` Right (Coded (block start) (BS.replicate (bits `div` 8) 0x5a))
+
+-- | Random sorted arrays of a width merge into their distinct values in
+-- order, as "Data.List" sorts them: arrays with repeats inside and
+-- between them, empty ones, a single one or none, with the smallest and
+-- the largest fingerprint among them. A failure tells the sizes of the
+-- arrays, never their bytes.
+mergesRandom :: Width -> Spec
+mergesRandom w =
+  prop ("gives the sorted distinct values of random arrays at " <> show bits <> " bits") $
+    forAllBlind arraysOf $ \arrays ->
+      let merged = mergeFingerprints w (map (BS.concat . map (bytesOfValue bytes)) arrays)
+          expected = BS.concat (map (bytesOfValue bytes) (concatMap (take 1) (group (sort (concat arrays)))))
+       in counterexample ("the merge of arrays of " <> show (map length arrays) <> " fingerprints is not their sorted distinct values") (merged == Right expected)
+  where
+    bytes = widthBytes w
+    bits = widthBits w
+    top = 1 `shiftL` bits - 1 :: Integer
+    arraysOf :: Gen [[Integer]]
+    arraysOf = do
+      count <- chooseInt (0, 6)
+      vectorOf count (sort <$> arrayOf)
+    arrayOf = do
+      size <- oneof [pure 0, chooseInt (1, 3), chooseInt (0, 300)]
+      -- Few values near 0 and near the top give repeats in an array and
+      -- between arrays
+      vectorOf size (oneof [elements [0, 1, top - 1, top], chooseInteger (0, 9), chooseInteger (top - 9, top), chooseInteger (0, top)])
 
 -- | Fingerprints of a run, coded, then decoded, come back each once, in
 -- order: random ones, dense ones whose gaps are all small, and ones in a

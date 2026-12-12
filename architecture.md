@@ -6438,6 +6438,22 @@ and it was slower where Haskell has its easiest case: at 56 bits, a
 decoder in Haskell took 16.0 ns a fingerprint and wrote nothing, the C
 13.1 ns with each fingerprint written (2026-12-07, one core).
 
+The C has one second path all the same, at 64 bits, the default width.
+There a fingerprint is loaded, stored and compared as one word of 64
+bits, and two arrays merge in a loop of their own, which the compiler
+makes without a branch that the processor cannot predict. The loop over
+each byte into 128 bits took 59 % of a merge step of a first sync of
+wallet mode, more than the decoder and the coder together (2026-12-12).
+Only the load, the store and the comparison of a fingerprint change: the
+range of a run, the mean gap, the parameter and the gaps of the decoder
+stay numbers of 128 bits, since at 64 bits they reach 2^64 and more. The
+files are the same bytes: a seen set of the blocks 0 to 330,000, built by
+the code of before and by this one from the same keys, has equal files.
+What guards the second path: each literal case of the specs has its like
+at 64 bits, with the edges of a merge (a fingerprint of 0, the largest
+one, a repeat or a descent at each place), and the property of the merge
+and the check of the kernel run at each width.
+
 **The tree of runs.** The set is a log-structured merge tree:
 
 - Each fold writes runs of tier 0, of the fingerprints of the outputs of

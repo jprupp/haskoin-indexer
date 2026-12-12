@@ -57,11 +57,24 @@
 -- core). A first sync decodes and codes each fingerprint several times
 -- as its runs merge (@architecture.md@, "The seen set").
 --
+-- The C has one second path all the same, at 64 bits, the default: a
+-- fingerprint there is loaded, stored and compared as one word of 64
+-- bits, and two arrays merge in a loop of their own. The loop over each
+-- byte into 128 bits and a branch that the processor could not predict
+-- made the merge 59% of a merge step of a first sync (2026-12-12). The
+-- arithmetic of the parameter and of the gaps stays in 128 bits, which
+-- it needs at 64 bits too. What guards the second path: each literal
+-- case of the specs at another width has its like at 64 bits, with the
+-- edges of a merge (a fingerprint of 0, the largest, a repeat or a
+-- descent after the other array ended), and the property of
+-- 'mergeFingerprints' and the check of the kernel in C run at each width
+-- against values sorted apart from the coder. The C header says more.
+--
 -- The calls that decode one block are @unsafe@: a few microseconds. The
--- calls that code and merge are @safe@, as those of the sort kernel
--- ("Haskoin.Indexer.Kernel.Sort"), since a merge takes milliseconds; so
--- their memory is pinned: the bytes of strict 'ByteString's and memory of
--- 'mallocForeignPtrBytes'.
+-- calls that code, merge and copy the keys of a fold are @safe@, as those
+-- of the sort kernel ("Haskoin.Indexer.Kernel.Sort"), since they take a
+-- millisecond or more; so their memory is pinned: the bytes of strict
+-- 'ByteString's and memory of 'mallocForeignPtrBytes'.
 module Haskoin.Indexer.Wallet.Seen.Coder
   ( -- * Widths and fingerprints
     Width,
@@ -91,7 +104,6 @@ module Haskoin.Indexer.Wallet.Seen.Coder
   )
 where
 
-import Control.Monad (forM_)
 import Data.Bits (shiftL, (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
@@ -104,8 +116,7 @@ import Data.Word (Word64, Word8)
 import Foreign.C.Types (CInt (..), CSize (..), CUInt (..))
 import Foreign.ForeignPtr (ForeignPtr, mallocForeignPtrBytes, withForeignPtr)
 import Foreign.Marshal.Alloc (alloca)
-import Foreign.Marshal.Utils (copyBytes)
-import Foreign.Ptr (Ptr, castPtr, plusPtr)
+import Foreign.Ptr (Ptr, castPtr)
 import Foreign.Storable (peek)
 import Haskoin.Indexer.Kernel.Sort (Layout (..), sortBuffer)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), addressKeySize)
@@ -177,7 +188,9 @@ fingerprint (Width bytes) (AddressKey key) = BS.take bytes (fromShort key)
 -- | The fingerprints of address keys given one after the other, each of
 -- 'addressKeySize' bytes, sorted, with the duplicates that the keys
 -- make: what the blocks of a fold add to the seen set, ready for
--- 'encodeMore', which skips the duplicates. Sorted by the sort kernel
+-- 'encodeMore', which skips the duplicates. Copied out of the keys by
+-- one call of the C, in place of one call from Haskell for each key (a
+-- million in a fold), then sorted by the sort kernel
 -- ("Haskoin.Indexer.Kernel.Sort"). Bytes that are not whole keys are
 -- refused.
 fingerprintsOf :: Width -> ByteString -> Either String ByteString
@@ -185,13 +198,15 @@ fingerprintsOf (Width bytes) keys
   | BS.length keys `mod` addressKeySize /= 0 = Left "the address keys of a fold are not whole keys"
   | otherwise = unsafeDupablePerformIO $ do
       -- The bytes of a new ByteString belong to this call alone, and are
-      -- pinned, as the sort is a safe call
+      -- pinned, as the copy and the sort are safe calls
       sorted <- BI.mallocByteString size
-      outcome <- withForeignPtr sorted $ \out -> unsafeUseAsCString keys $ \from -> do
-        forM_ [0 .. count - 1] $ \i ->
-          copyBytes (out `plusPtr` (i * bytes)) (castPtr from `plusPtr` (i * addressKeySize) :: Ptr Word8) bytes
-        sortBuffer Layout {recordSize = bytes, keyOffset = 0, keySize = bytes} out size
-      pure (either (const (Left "the sort kernel refused the fingerprints")) (const (Right (BI.BS sorted size))) outcome)
+      withForeignPtr sorted $ \out -> unsafeUseAsCString keys $ \from -> do
+        copied <- c_fingerprints (castPtr from) (fromIntegral count) (fromIntegral bytes) out
+        if copied /= 0
+          then pure (Left (refusal (fromIntegral copied)))
+          else do
+            outcome <- sortBuffer Layout {recordSize = bytes, keyOffset = 0, keySize = bytes} out size
+            pure (either (const (Left "the sort kernel refused the fingerprints")) (const (Right (BI.BS sorted size))) outcome)
   where
     count = BS.length keys `div` addressKeySize
     size = count * bytes
@@ -362,3 +377,8 @@ foreign import ccall unsafe "haskoin_indexer_seen_finish"
 -- | @haskoin_indexer_seen_merge@.
 foreign import ccall safe "haskoin_indexer_seen_merge"
   c_merge :: CUInt -> Ptr Word8 -> CSize -> Ptr Word8 -> CSize -> Ptr Word8 -> IO Int64
+
+-- | @haskoin_indexer_seen_fingerprints@: @safe@, as a copy of a million
+-- keys takes a millisecond or two.
+foreign import ccall safe "haskoin_indexer_seen_fingerprints"
+  c_fingerprints :: Ptr Word8 -> CSize -> CUInt -> Ptr Word8 -> IO CInt

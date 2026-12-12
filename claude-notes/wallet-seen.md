@@ -58,6 +58,18 @@ says why.
   between its steps) counts on folds of 50 keys being one block at 56
   bits, and on the order of `plan`: a change to either moves its steps.
   Its comment gives the arithmetic to redo.
+- A width of 8 bytes is a second path in the C (`load8`, `store8`,
+  `merge8`): a change to the coder needs its literal case at 64 bits beside
+  the one at another width. Mutations of `merge8` that the specs catch: a
+  start value for `last`, an end mark of 2^64 - 1, the rest copied without
+  checks, a descent ignored in the common loop. Caught by
+  `cbits/check/run.sh` only: a load at index `count`, a `memcpy` from a
+  null pointer. Caught by nothing here: a pointer sum on a null pointer
+  with a count of 0 (GCC does not report it; clang would).
+- "Same bytes" after a change to the coder or the merge: `seen-set keys
+  BLOCKS INDEX --to 330000 > FILE` once (16 s, 1.7 GB), `seen-set build
+  FOLDER +RTS -N4 < FILE` with each binary (80 to 100 s), then compare the
+  checksums of the two folders.
 - The literals of `CoderSpec` are computed by hand in their comments. A
   block exactly full: 32,745 fingerprints of gap 0 (k = 0), or 4,094 of
   gap 99 (k = 7, codes of 8 bits).
