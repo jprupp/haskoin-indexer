@@ -6483,7 +6483,10 @@ another thread wrote, and that never commits (its range of blocks ends by
 a failure or a stop first), leaves a file that no state names: the
 follower deletes it once the worker has stopped, if its state does not
 name it and is past its name, and the manifest on the drive does not
-name it; else it deletes nothing and stops for good. A step that the
+name it; else, or when the delete itself fails (a manifest that cannot
+be read, an unlink that the drive refuses), it deletes nothing and stops
+for good, but for a stop of the program, which ends it as it came, and
+leaves the file to the next start. A step that the
 follower took keeps its file, whatever comes after, since its manifest
 may be on the drive. A file is never written
 twice, so a reader that holds a file open reads it whole while merges go
@@ -7781,7 +7784,13 @@ moment, with the folds since its plan. The worker forgets the file of a
 step when the thread of the steps takes its result, before the checks
 and the manifest of the commit. Once the worker has stopped, the file of
 a step whose result was never taken is deleted, under the checks of
-"The seen set"; a check that fails stops the index for good.
+"The seen set"; a check that fails, or a delete that fails, stops the
+index for good, also when a failure that may mend ended the range: the
+follower would go on beside a file that the checks kept. A halt that
+lasts that ended the range keeps its sentence, and a stop of the program
+still ends it. The delete is not a `finally`, in which a failure of the
+delete would take the place of the stop: the follower would then take
+the stop for a failure that may mend, and try the range again.
 
 Before, the rule was one change of the seen set at a time: a fold
 waited for the step in flight, 0.3 to 0.8 s on Bitcoin, 17 s of 105 s
@@ -7796,9 +7805,13 @@ manifest on the drive, a commit of its own for each plan.
 The worker is one more thread that works during a first sync, on the
 cores of `--cores`; it holds the memory of one step. A fold and the
 write of a step now overlap, so the peak of the heap can rise by the
-memory of one step, up to about 30 MB. The pile of the seen set can be
-larger during a long step, as the folds go on; the bound of the pile
-stays, and the thread of the steps waits for the step at it.
+memory of one step, up to about 30 MB, and the peak of the open file
+descriptors by the inputs of one step at most: the worker opens each
+file of an input run that meets the part of the step (a file of each
+fresh run, and one or two of the base) while a fold opens the files of
+its new generation. Not counted on a real set. The pile of the seen set
+can be larger during a long step, as the folds go on; the bound of the
+pile stays, and the thread of the steps waits for the step at it.
 
 **Stops and failures.** The signal of a stop ends the follower at once,
 wherever it is. Each write of the wallet index is one that a start

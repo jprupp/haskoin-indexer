@@ -138,8 +138,11 @@ import System.IO (IOMode (ReadMode, WriteMode), SeekMode (AbsoluteSeek), hSeek, 
 import System.Posix.Files (createLink, fileSize, getFdStatus, getFileStatus)
 import System.Posix.IO (OpenMode (ReadOnly), closeFd, defaultFileFlags, openFd)
 
--- | The seen set of a folder, as its last committed state names it, with
--- the table of first fingerprints of each of its files in memory.
+-- | The seen set of a folder, as the state of the last change that its
+-- caller committed and applied names it, with the numbers of a step
+-- planned since reserved, if any ('planStep'): a state that no manifest
+-- holds then. With the table of first fingerprints of each of its files
+-- in memory.
 data Writer = Writer
   { folder :: !FilePath,
     policy :: !Policy,
@@ -154,7 +157,8 @@ writerFolder :: Writer -> FilePath
 writerFolder writer = writer.folder
 
 -- | The state that a writer holds: the last one that its caller
--- committed and applied.
+-- committed and applied, or, for the writer that 'planStep' gives, that
+-- state with the numbers of the step reserved, which no commit wrote yet.
 writerState :: Writer -> SeenState
 writerState writer = writer.state
 
@@ -369,8 +373,9 @@ planStep writer = do
 -- writer whose state names its inputs, such as the writer of the plan:
 -- the file and its table, or 'Nothing' when its part holds no
 -- fingerprint, and then no file is left. Refused (an input does not read
--- as the state says) or thrown (a full drive, a read that fails), it
--- leaves no file. It reads only files that the state names until the
+-- as the state says), it leaves no file; thrown (a full drive, a read
+-- that fails), neither, but for a sync that fails after the write, whose
+-- file 'openWriter' deletes at the next opening. It reads only files that the state names until the
 -- step commits, and writes one file under the name that the plan
 -- reserved, which no other change takes: another thread may run it while
 -- folds commit. It tells no point: its caller does.
@@ -480,7 +485,9 @@ fingerprintsIn width table file from to = case blocksOver width table from to of
 -- in turn, of a part, of which there are about so many: the file and its
 -- table, or 'Nothing' when no fingerprint came, and then no file is
 -- left. The file, and the names of the folder, are on the drive when it
--- returns. A failure removes the file.
+-- returns. A failure of the write removes the file; a failure of the
+-- sync of the file or of the folder after it leaves the file, which no
+-- state names: the next opening of the set deletes it ('openWriter').
 writeRunFile ::
   FilePath ->
   Width ->

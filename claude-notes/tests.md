@@ -20,8 +20,9 @@ of the kernels in C, and a spec that fails on CI alone.
   --user --scope -q -p MemoryMax=12G -p MemorySwapMax=0`, its output through
   `head -c`, and the files put back by a `trap ... EXIT INT TERM`.
 - A stop of the program in a spec: `throwTo` an exception whose `toException`
-  is `asyncExceptionToException` (`GateStop`, `StopsSpec.FromAfar`). A plain
-  one thrown with `throwTo` is still synchronous to `trySync`.
+  is `asyncExceptionToException` (`GateStop`, `StopsSpec.FromAfar`, thrown by
+  a forked thread in `stopFromAfar`). A plain one is synchronous to `trySync`,
+  and `Chain.committing` takes it for a failed write.
 - `cbits/check/run.sh` runs the kernels under the address and
   undefined-behaviour sanitizers. A new kernel adds a `*_check.c` there.
 - The formats of `blk`, `rev` and `xor.dat` are checked against Bitcoin Core

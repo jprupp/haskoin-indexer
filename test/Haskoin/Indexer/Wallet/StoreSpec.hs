@@ -34,10 +34,10 @@ import Haskoin.Indexer.Wallet.MadeChain (Made (..))
 import Haskoin.Indexer.Wallet.Seen.Snapshot (seenAmong)
 import Haskoin.Indexer.Wallet.Seen.State (Run (..), RunFile (..), SeenState (..), Tier (..), wholeRange)
 import Haskoin.Indexer.Files.Manifest (fileName)
-import Haskoin.Indexer.Wallet.Store (WrittenStep, allRecords, entryAt, storeFolder, storeHeight, writeSeenStep)
+import Haskoin.Indexer.Wallet.Store (PlannedStep, WrittenStep, allRecords, discardStep, entryAt, storeFolder, storeHeight, writeSeenStep)
 import Haskoin.Indexer.Wallet.Window (WindowSettings (..))
 import Haskoin.Indexer.RegtestAddresses (NodeAddress (..), nodeAddresses, scriptAs)
-import Haskoin.Indexer.Wallet.Store.Manifest (StoreManifest (..), decodeStoreManifest, emptyManifest, encodeStoreManifest, storeManifestPath)
+import Haskoin.Indexer.Wallet.Store.Manifest (StoreManifest (..), checkedManifest, decodeStoreManifest, emptyManifest, encodeStoreManifest, manifestOfSeen, storeManifestPath)
 import Haskoin.Indexer.Wallet.Store.Small
 import Haskoin.Indexer.Wallet.WalletRun
 import Haskoin.Block.Common (headerHash)
@@ -46,6 +46,7 @@ import Haskoin.Network.Constants (btcRegTest)
 import Haskoin.Transaction.Common (TxHash, hexToTxHash)
 import Data.List (sort)
 import Data.Maybe (fromJust)
+import System.Directory (doesFileExist)
 import System.FilePath ((</>))
 import Test.Hspec
 
@@ -60,6 +61,34 @@ spec = do
     it "refuses a manifest whose field of records has two counts" $
       decodeStoreManifest (BC.unlines ["haskoin-indexer-wallet-store 1", "commit 0", "blocks 0", "records 0 0", "txids 0 0", "spenders 0 0", "addresses 0 0", "journal 0 0", "seen"])
         `shouldBe` Left "the field records of the manifest of the wallet store is not 3 counts"
+    it "to commit is refused when its seen set gives run 4 twice, as a start refuses it" $
+      checkedManifest (manifestOfSeen (seenOf [oneFileRun 4 (Fresh 1) "seen-0-4" 12, oneFileRun 4 (Fresh 0) "seen-0-6" 3]))
+        `shouldBe` Left "the wallet store would commit a seen set that a start refuses: the manifest of the seen set gives a number of a run twice, or one not below next-run"
+    it "to commit is taken with a gap in the counters of its seen set: a step that never committed took run 5 and seen-0-5" $
+      checkedManifest (manifestOfSeen (seenOf [oneFileRun 4 (Fresh 1) "seen-0-4" 12, oneFileRun 6 (Fresh 0) "seen-0-6" 3]))
+        `shouldBe` Right
+          ( BC.unlines
+              [ "haskoin-indexer-wallet-store 1",
+                "commit 0",
+                "blocks 0",
+                "records 0 0 0",
+                "txids 0 0",
+                "spenders 0 0",
+                "addresses 0 0",
+                "journal 0 0",
+                "seen",
+                "haskoin-indexer-seen 1",
+                "width 64",
+                "lineage 0",
+                "next-run 7",
+                "next-file 7",
+                "run 4 fresh 1",
+                "file seen-0-4 0 0 12 1",
+                "run 6 fresh 0",
+                "file seen-0-6 0 0 3 1",
+                "end"
+              ]
+          )
 
   describe "blocks.dat" $ aroundAll withFoldedChain $ do
     it "has the line of the whole index for each block, but the place of the block in the node's files, which is zero, and of its undo data, which is none" $ \(regtest, wallet) -> do
@@ -213,6 +242,38 @@ spec = do
       closeWallet reopened
       manifest <- decodeStoreManifest <$> BS.readFile (storeManifestPath folder)
       fmap (\m -> (m.commit, m.blocks, m.seen.nextRun, m.seen.nextFile, length m.seen.runs)) manifest `shouldBe` Right (5, 11, 4, 4, 4)
+
+  -- The step of 'withPlannedStep' never commits, and its file seen-0-4
+  -- is deleted only when no manifest can name it
+  describe "the delete of the file of a step that never commits" $ do
+    it "deletes the file beside the store of the plan, before any commit" $ withPlannedStep $ \plan -> do
+      deleted <- discardStep (walletStore plan.reserved) plan.planned
+      there <- doesFileExist (stepFile plan)
+      closeWallet plan.reserved
+      (deleted, there) `shouldBe` (Right (), False)
+    it "keeps the file beside a store whose state names it: the store of the commit of the step" $ withPlannedStep $ \plan -> do
+      committed <- commitWrittenStep quietHooks plan.reserved plan.written
+      kept <- discardStep (walletStore committed) plan.planned
+      there <- doesFileExist (stepFile plan)
+      closeWallet committed
+      (kept, there) `shouldBe` (Left "seen-0-4 may still be named by the seen set", True)
+    it "keeps the file beside a store whose next file is not past it: the store of before the plan" $ withPlannedStep $ \plan -> do
+      kept <- discardStep (walletStore plan.beforePlan) plan.planned
+      there <- doesFileExist (stepFile plan)
+      closeWallet plan.beforePlan
+      (kept, there) `shouldBe` (Left "seen-0-4 may still be named by the seen set", True)
+    it "keeps the file that the manifest on the drive names, beside the store of the plan, whose commit of the step began and did not end" $ withPlannedStep $ \plan -> do
+      committed <- commitWrittenStep quietHooks plan.reserved plan.written
+      kept <- discardStep (walletStore plan.reserved) plan.planned
+      there <- doesFileExist (stepFile plan)
+      closeWallet committed
+      (kept, there) `shouldBe` (Left "seen-0-4 may be named by the manifest on the drive", True)
+    it "keeps the file beside a store of another folder" $ withPlannedStep $ \plan -> withPlannedStep $ \other -> do
+      kept <- discardStep (walletStore other.reserved) plan.planned
+      there <- doesFileExist (stepFile plan)
+      closeWallet other.reserved
+      closeWallet plan.reserved
+      (kept, there) `shouldBe` (Left ("the step was planned in " <> plan.folder <> ", and the store is in " <> other.folder), True)
   where
     kinds = addressKinds btcRegTest
 
@@ -224,20 +285,52 @@ madeBlocks = chainPaying ["x" <> show h | h <- [0 .. 17 :: Int]]
 noSource :: BlockSource
 noSource _ = pure (Left "no read again")
 
+-- | A step of a merge of the seen set planned and written apart
+-- ('withPlannedStep').
+data Plan = Plan
+  { folder :: FilePath,
+    -- | the wallet before the plan, at commit 4: its next file is 4
+    beforePlan :: Wallet,
+    planned :: PlannedStep,
+    -- | the wallet of the plan, which holds the names of the step: its
+    -- next file is 5
+    reserved :: Wallet,
+    written :: WrittenStep
+  }
+
 -- | A wallet of the small settings in a new folder that read blocks 0 to
 -- 14 with no merge: folds at blocks 5, 8, 11 and 14, commits 1 to 4, made
 -- four runs of tier 0 of the seen set, whose merge of one step the
 -- default policy makes due. Then that step planned, which takes run 4
--- and the file seen-0-4, and written apart, not committed; the action
--- gets the wallet of the plan, which holds those names.
-withWrittenStep :: (FilePath -> Wallet -> WrittenStep -> IO ()) -> IO ()
-withWrittenStep action = withFolderOf [] $ \folder -> do
+-- and the file seen-0-4, and written apart, not committed. The wallets
+-- share one store: close one of them, once.
+withPlannedStep :: (Plan -> IO ()) -> IO ()
+withPlannedStep action = withFolderOf [] $ \folder -> do
   let kinds = addressKinds btcRegTest
   opened <- openedWallet (smallSettings kinds) folder [namedChain kinds "w"] quietHooks
-  wallet <- foldM (stepUnmerged quietHooks noSource) opened (map (.checked) (take 15 madeBlocks))
-  (planned, reserved) <- maybe (fail "no step of a merge is due after four folds") pure (planMergeStep wallet)
+  beforePlan <- foldM (stepUnmerged quietHooks noSource) opened (map (.checked) (take 15 madeBlocks))
+  (planned, reserved) <- maybe (fail "no step of a merge is due after four folds") pure (planMergeStep beforePlan)
   written <- writeSeenStep planned >>= orFail
-  action folder reserved written
+  action Plan {folder, beforePlan, planned, reserved, written}
+
+-- | 'withPlannedStep', whose action gets the folder, the wallet of the
+-- plan and the written step.
+withWrittenStep :: (FilePath -> Wallet -> WrittenStep -> IO ()) -> IO ()
+withWrittenStep action = withPlannedStep (\plan -> action plan.folder plan.reserved plan.written)
+
+-- | The file of the step of 'withPlannedStep' in its folder.
+stepFile :: Plan -> FilePath
+stepFile plan = plan.folder </> "seen-0-4"
+
+-- | A seen set of 64 bits, of lineage 0, at run 7 and file 7, with these
+-- runs.
+seenOf :: [Run] -> SeenState
+seenOf runs = SeenState {width = defaultWidth, lineage = 0, nextRun = 7, nextFile = 7, runs, merging = Nothing}
+
+-- | A run of one file of the whole range, of one block, given its
+-- number, its tier, the name of its file and its count of fingerprints.
+oneFileRun :: Int -> Tier -> String -> Int -> Run
+oneFileRun number tier name count = Run {number, tier, files = [RunFile {name = fromJust (fileName name), part = wholeRange, count, blocks = 1}]}
 
 -- | Two ids of transactions: the coinbase of block 0 of Bitcoin, and of
 -- block 1.

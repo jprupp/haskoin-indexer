@@ -88,7 +88,9 @@
 -- step lasts ('committing'), in the worker too: after a commit, it says
 -- that the files do not read back, and no wallet in memory matches them;
 -- before, a write to the drive failed. The next start opens what was
--- committed.
+-- committed. So does the file of a step that never committed, when the
+-- worker could not delete it safely ('keptFileLasts'), but never in the
+-- place of a stop of the program.
 module Haskoin.Indexer.Wallet.Follow.Chain
   ( -- * The chain of the node
     Env (..),
@@ -105,6 +107,7 @@ module Haskoin.Indexer.Wallet.Follow.Chain
 
     -- * Failures
     committing,
+    keptFileLasts,
     guarded,
   )
 where
@@ -636,10 +639,23 @@ committing step =
     Left why -> lastingWrite why
 
 -- | The read of a range with its worker, whose file of a step that never
--- commits could not be deleted safely: a halt that lasts, as a write
--- that failed ('committing').
+-- commits was kept, as it could not be deleted safely: a halt that
+-- lasts, with the sentence of the kept file; or the halt that lasts that
+-- ended the range before, whose sentence says the first cause. A failure
+-- that may mend does not stay one: the follower would go on beside a
+-- file that the checks kept.
 keptFileLasts :: IO a -> IO a
-keptFileLasts action = action `catch` \(StepFileKept why) -> lastingWrite why
+keptFileLasts action =
+  action `catch` \(StepFileKept why ended) -> case ended >>= fromException of
+    Just halt@(Lasting _) -> throwIO halt
+    _ -> throwIO (Lasting (keptFileLine why))
+
+-- | The sentence of a halt that lasts for the file of a step of a merge
+-- of the seen set that was kept, given why: a check of
+-- 'Haskoin.Indexer.Wallet.Store.discardStep', or the failure of the
+-- delete, as the system says it. A proposal.
+keptFileLine :: String -> String
+keptFileLine why = "The wallet index kept the file of a step of a merge of the seen set that never committed, since it could not delete it safely: " <> why <> ". The index stops; its next start deletes the file if the manifest does not name it."
 
 -- | A halt that lasts, for a write of the wallet index that failed: why.
 -- A proposal: the sentence.

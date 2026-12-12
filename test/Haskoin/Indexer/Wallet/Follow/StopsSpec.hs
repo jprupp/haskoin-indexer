@@ -24,9 +24,9 @@
 -- that comes from another thread, as a stop of the program does.
 module Haskoin.Indexer.Wallet.Follow.StopsSpec (spec) where
 
-import Control.Concurrent (myThreadId, throwTo)
+import Control.Concurrent (forkIO, myThreadId, threadDelay, throwTo)
 import Control.Exception (Exception (..), SomeException, asyncExceptionFromException, asyncExceptionToException, throwIO, try)
-import Control.Monad (forM, forM_, unless, when)
+import Control.Monad (forM, forM_, forever, unless, when)
 import Data.ByteString (ByteString)
 import Data.IORef (IORef, atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Map.Strict qualified as Map
@@ -174,6 +174,16 @@ instance Exception FromAfar where
   toException = asyncExceptionToException
   fromException = asyncExceptionFromException
 
+-- | A stop from afar, at a point of a write: another thread throws it to
+-- the thread of the steps, which runs the point and waits there for it.
+-- It falls at the point, never between two: a stop at a moment of its
+-- own would fall at another place in each run.
+stopFromAfar :: IO ()
+stopFromAfar = do
+  steps <- myThreadId
+  _ <- forkIO (throwTo steps FromAfar)
+  within "the stop from another thread" (forever (threadDelay 1000000))
+
 -- | Whether an exception is a stop of the follower, of either kind.
 isStop :: SomeException -> Bool
 isStop e = case (fromException e, fromException e) of
@@ -242,9 +252,7 @@ stoppedAt scenario start moment lag = withFolderOf [] $ \folder -> do
   let point _ = do
         readIORef current >>= mapM_ (\played -> watch played.run shown)
         n <- atomicModifyIORef' count (\c -> (c + 1, c + 1))
-        -- A stop from afar comes to the thread of the steps, which runs
-        -- the point
-        when (AtWrite n == moment) (if scenario.fromAfar then myThreadId >>= (`throwTo` FromAfar) else throwIO Stop)
+        when (AtWrite n == moment) (if scenario.fromAfar then stopFromAfar else throwIO Stop)
   played <- playedIn scenario folder point
   writeIORef current (Just played)
   done <- newIORef (0 :: Int)

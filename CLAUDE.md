@@ -147,6 +147,8 @@ Read a file before any work on what its line names.
   all on a black hole when one is pre-empted: `readIORef` an evaluated value.
 - A `try` of `SomeException` takes a stop (Ctrl-C, SIGTERM), which comes
   from another thread, for a failure: `trySync` of `Haskoin.Indexer.Exceptions`.
+  A `finally` whose cleanup throws turns a stop into its failure: see
+  `SeenMerges.withWorker`, or `finallyEach`.
 - `crypton` 1.1.5, which haskoin-core hashes with, has no code for the SHA
   instructions of the processor (none in its library): hence our SHA-256 in C.
 - A timing or a measure of speed: `claude-notes/measuring.md`. A spec, its

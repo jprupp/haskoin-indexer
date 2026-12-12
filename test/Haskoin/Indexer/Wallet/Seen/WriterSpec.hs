@@ -24,13 +24,13 @@ import Data.List.NonEmpty qualified as NE
 import Data.Maybe (fromJust, isJust)
 import Data.Set qualified as Set
 import Haskoin.Indexer.CountedFile (countedReads)
-import Haskoin.Indexer.Files.Manifest (fileNameText)
+import Haskoin.Indexer.Files.Manifest (fileName, fileNameText)
 import Haskoin.Indexer.Hex (hex)
 import Haskoin.Indexer.RegtestData (withFolderOf)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..))
 import Haskoin.Indexer.Wallet.Seen.Coder (Width, defaultWidth, widthBits, widthOfBits, widths)
 import Haskoin.Indexer.Wallet.Seen.Snapshot
-import Haskoin.Indexer.Wallet.Seen.State (Merging (..), Policy (..), Run (..), RunFile (..), SeenState (..), Tier (..), stateNames)
+import Haskoin.Indexer.Wallet.Seen.State (Merging (..), Policy (..), Run (..), RunFile (..), SeenState (..), Tier (..), stateNames, wholeRange)
 import Haskoin.Indexer.Wallet.Seen.Writer
 import System.Directory (listDirectory, removeFile)
 import System.FilePath ((</>))
@@ -146,19 +146,20 @@ spec = do
       seenAll finished (concatMap (concatMap keysOf) (early <> beside)) `shouldReturn` True
 
   describe "a step written before a fold and committed after it" $
-    it "leaves the state of the step committed before the fold, with the same names, and every key seen" $ withFolderOf [] $ \first -> withFolderOf [] $ \second -> do
-      -- A fold of 300 keys writes two runs of tier 0, whose merge of one
-      -- step the policy makes due at once
+    it "puts the run of the step before the runs of the fold, which took the names after the step's, and every key is seen" $ withFolderOf [] $ \folder -> do
+      -- A fold of 300 keys writes runs 0 and 1 of 256 and 44 keys, at
+      -- most 256 a run, whose merge of one step the policy makes due at
+      -- once: run 2 of 300 keys in seen-0-2, which the plan takes. The
+      -- second fold writes runs 3 and 4 in seen-0-3 and seen-0-4. Each
+      -- file holds one block: 300 fingerprints of 56 bits fit one
       let (one, two) = (fixedFolds 1 300, drop 1 (fixedFolds 2 300))
-      inLine <- openNew width56 first >>= \w -> foldAllWith 0 w one ignore (const (pure ())) (const (pure ()))
-      merged <- writeStep inLine (\_ -> pure ()) >>= either fail pure >>= maybe (fail "no step is due") pure
-      afterInLine <- commitChange inLine merged >>= \w -> foldAllWith 0 w two ignore (const (pure ())) (const (pure ()))
-      planned <- openNew width56 second >>= \w -> foldAllWith 0 w one ignore (const (pure ())) (const (pure ()))
+          run number tier name count = Run {number, tier, files = [RunFile {name = fromJust (fileName name), part = wholeRange, count, blocks = 1}]}
+      planned <- openNew width56 folder >>= \w -> foldAllWith 0 w one ignore (const (pure ())) (const (pure ()))
       (step, reserved) <- maybe (fail "no step is due") pure (planStep planned)
       written <- writePlanned planned step >>= either fail pure
       folded <- foldAllWith 0 reserved two ignore (const (pure ())) (const (pure ()))
       afterBeside <- either fail pure (settleChange folded step written) >>= commitChange folded
-      (writerState afterBeside).runs `shouldBe` (writerState afterInLine).runs
+      (writerState afterBeside).runs `shouldBe` [run 2 (Fresh 1) "seen-0-2" 300, run 3 (Fresh 0) "seen-0-3" 256, run 4 (Fresh 0) "seen-0-4" 44]
       seenAll afterBeside (concatMap (concatMap keysOf) (one <> two)) `shouldReturn` True
 
   describe "a snapshot" $

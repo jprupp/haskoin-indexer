@@ -120,14 +120,24 @@
 -- takes the result that the worker put, before the checks and the
 -- manifest of the commit: a step that was taken keeps its file, whatever
 -- comes after, since its manifest may be on the drive. A write that is
--- refused or throws has deleted its own file already. A step whose result
+-- refused has deleted its own file already. One that throws has too,
+-- unless the sync of the file or of the folder failed after the write:
+-- the follower then stops for good, and the next start deletes the file,
+-- which no state names. A step whose result
 -- was never put or never taken (a worker that ended, or a range that ends
 -- by a failure or a stop while the step is in flight) never commits: once
 -- the worker has been joined, 'withWorker' deletes its
 -- file, if the state of the follower does not name it and is past its
 -- name, and the manifest on the drive does not name it
--- ('Haskoin.Indexer.Wallet.Store.discardStep'). Else it deletes nothing
--- and throws t'StepFileKept', which the follower makes a halt that lasts.
+-- ('Haskoin.Indexer.Wallet.Store.discardStep'). Else, or when the delete
+-- itself fails (a manifest that cannot be read, an unlink that the drive
+-- refuses), it deletes nothing and throws t'StepFileKept', which the
+-- follower makes a halt that lasts, also after a failure that may mend:
+-- a retry would go on beside a file that the checks kept. A stop of the
+-- program wins over it, and goes out as it came: the program must end.
+-- The failure that ended the range, if any, goes with t'StepFileKept',
+-- so that a halt that lasts keeps its own sentence, the first cause
+-- (@keptFileLasts@ of "Haskoin.Indexer.Wallet.Follow.Chain").
 -- A crash leaves the file to the next start, which deletes the files
 -- that no state names. The names of a step that never commits stay
 -- unused in the run of the program: the next plan takes later ones.
@@ -152,7 +162,7 @@ where
 
 import Control.Concurrent.Async (Async, pollSTM, waitCatchSTM, withAsync)
 import Control.Concurrent.STM (TMVar, atomically, isEmptyTMVar, newEmptyTMVarIO, orElse, putTMVar, readTMVar, takeTMVar)
-import Control.Exception (Exception, SomeException, displayException, finally, throwIO)
+import Control.Exception (Exception (..), SomeAsyncException, SomeException, mask, throwIO, try)
 import Control.Monad (forever, void, when)
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.Maybe (isJust)
@@ -233,9 +243,12 @@ data Worker = Worker
   }
 
 -- | The file of a step whose result was never taken, which 'withWorker'
--- could not delete safely: why. A defect, which the follower makes a
--- halt that lasts; the next start deletes the file if no state names it.
-newtype StepFileKept = StepFileKept String
+-- could not delete safely: why, and the failure that ended the read of
+-- the range before, if one did, for the caller to tell the first cause
+-- of a halt that lasts. A defect, or a drive that fails, which the
+-- follower makes a halt that lasts; the next start deletes the file if
+-- no state names it.
+data StepFileKept = StepFileKept !String !(Maybe SomeException)
   deriving (Show)
 
 instance Exception StepFileKept
@@ -243,25 +256,48 @@ instance Exception StepFileKept
 -- | Runs an action, the read of a range, with a worker that writes the
 -- steps given to it, one at a time; the worker is cancelled and joined
 -- when the action ends, whatever ends it. Then the file of a step whose
--- result was never taken, if any, is deleted when that is safe; else it
--- throws t'StepFileKept' (see the failures in the head of the module).
+-- result was never taken, if any, is deleted when that is safe, and the
+-- range ends as the failures in the head of the module say.
+--
+-- Not a @finally@, whose second exception replaces the first: a delete
+-- that throws would turn a stop of the program into a failure that the
+-- follower tries again. The delete runs masked, so that the exception
+-- that ended the action is thrown again after it. A second stop comes in
+-- only where the delete may block, at the open of the manifest; it then
+-- ends the delete before its unlink, the only change that it makes, and
+-- goes out as the stop: the file stays to the next start.
 withWorker :: Context -> (Worker -> IO a) -> IO a
 withWorker context action = do
   requests <- newEmptyTMVarIO
   results <- newEmptyTMVarIO
   untaken <- newIORef Nothing
-  withAsync (work context requests results) (\thread -> action Worker {requests, results, untaken, thread})
-    `finally` discardUntaken context untaken
+  mask $ \restore -> do
+    ended <- try (restore (withAsync (work context requests results) (\thread -> action Worker {requests, results, untaken, thread})))
+    kept <- discardUntaken context untaken
+    either throwIO pure (rangeEnd ended kept)
+
+-- | How the read of a range ends, given how its action ended and why the
+-- file of its untaken step was kept, if it was: a stop of the program
+-- (an asynchronous exception) wins; else a kept file, with the failure
+-- of the action, if any; else what the action gave.
+rangeEnd :: Either SomeException a -> Maybe String -> Either SomeException a
+rangeEnd ended kept = case (ended, kept) of
+  (Left stop, _) | Just (_ :: SomeAsyncException) <- fromException stop -> Left stop
+  (_, Just why) -> Left (toException (StepFileKept why (either Just (const Nothing) ended)))
+  _ -> ended
 
 -- | Deletes the file of the step whose result was never taken, if any,
 -- by the checks of 'Haskoin.Indexer.Wallet.Store.discardStep' against the
--- state of the follower. Runs once the worker has been joined: nothing
--- writes the file any more.
-discardUntaken :: Context -> IORef (Maybe PlannedStep) -> IO ()
+-- state of the follower: why the file was kept, if it was. A delete that
+-- fails keeps the file too, with the failure as its reason. Runs once the
+-- worker has been joined: nothing writes the file any more.
+discardUntaken :: Context -> IORef (Maybe PlannedStep) -> IO (Maybe String)
 discardUntaken context untaken =
-  readIORef untaken >>= mapM_ (\planned -> do
-    follower <- currentState context
-    discardStep (walletStore follower.wallet) planned >>= either (throwIO . StepFileKept) pure)
+  readIORef untaken >>= \case
+    Nothing -> pure Nothing
+    Just planned -> do
+      follower <- currentState context
+      either (Just . displayException) (either Just (const Nothing)) <$> trySync (discardStep (walletStore follower.wallet) planned)
 
 -- | The loop of the worker: the file of each step given written, between
 -- the gates of the context.

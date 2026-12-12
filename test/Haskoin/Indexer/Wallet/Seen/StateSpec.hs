@@ -184,6 +184,18 @@ spec = do
                        },
                      []
                    )
+    it "commits the last part of a flush after a fold beside it: drops every input file, ends the merge, and keeps the fold's run after the flush's" $
+      -- The plan takes seen-0-20, and run 5 stays the next run, as the
+      -- step starts no run; the fold takes run 5 and seen-0-21
+      settle lastStep (Just (file "seen-0-20" (Part 4 15) 500 5)) (afterFold [file "seen-0-21" wholeRange 10 1] (atPart 15) {nextFile = 21})
+        `shouldBe` ( (atPart 15)
+                       { nextRun = 6,
+                         nextFile = 22,
+                         runs = [baseRun 4 (written 15 <> [file "seen-0-20" (Part 4 15) 500 5]), freshRun 5 [file "seen-0-21" wholeRange 10 1]],
+                         merging = Nothing
+                       },
+                     map named ["seen-0-1", "seen-0-2", "seen-0-3", "seen-0-4"]
+                   )
     -- Each of these names the first step where it fails, in a few words
     it "gives the state of the step committed first, then the folds, at every step of 100 trajectories" $
       firstFailure commutes `shouldBe` Nothing
@@ -214,6 +226,19 @@ spec = do
       onlyFoldsSince reservedFlush reservedFlush {merging = Just Merging {output = 4, bits = 4, next = 2, inputs = [0, 1, 2, 3]}} `shouldBe` False
     it "refuses a run of tier 0 in a file of the step's name" $
       onlyFoldsSince reservedFour reservedFour {nextRun = 6, nextFile = 6, runs = reservedFour.runs <> [freshRun 5 [file "seen-0-4" wholeRange 10 1]]} `shouldBe` False
+    it "refuses a state whose next run is below the plan's" $
+      -- The plan is at run 5: the step took run 4
+      onlyFoldsSince reservedFour reservedFour {nextRun = 4} `shouldBe` False
+    it "refuses a state whose next file is below the plan's" $
+      -- The plan is at file 5: the step took seen-0-4
+      onlyFoldsSince reservedFour reservedFour {nextFile = 4} `shouldBe` False
+    it "refuses a run of tier 0 under the number of the step's run" $
+      -- A fold in a new file, seen-0-5, but in run 4, which the step took
+      onlyFoldsSince reservedFour reservedFour {nextRun = 6, nextFile = 6, runs = reservedFour.runs <> [freshRun 4 [file "seen-0-5" wholeRange 10 1]]} `shouldBe` False
+    it "accepts a fold on a state linked from another folder, in a file of the new lineage" $
+      -- The runs keep the names of lineage 0; the step took seen-1-4, and
+      -- the fold takes seen-1-5
+      onlyFoldsSince linkedFour (afterFold [file "seen-1-5" wholeRange 10 1] linkedFour) `shouldBe` True
 
   describe "outOfReach" $ do
     it "holds for the file of a step that a state past its name does not name" $
@@ -370,6 +395,11 @@ atPart next =
 flushStep :: Integer -> Bool -> Step
 flushStep index ends = Step {output = 4, tier = Base, name = named "seen-0-12", inputs = take 4 flushDue.runs, part = Part 4 index, starts = False, ends}
 
+-- | The last step of the flush, planned on 'atPart' 15: it writes part
+-- 15 in seen-0-20, from the inputs that the plan found there.
+lastStep :: Step
+lastStep = Step {output = 4, tier = Base, name = named "seen-0-20", inputs = take 4 (atPart 15).runs, part = Part 4 15, starts = False, ends = True}
+
 -- | A state of runs 0 to 4 and files 0 to 5, with four runs of tier 0
 -- more from four folds: runs 5 to 8, of one block each, in files 6 to 9.
 foldedBeside :: SeenState -> SeenState
@@ -413,6 +443,11 @@ replaced old new = map (\line -> if line == old then new else line)
 -- file seen-0-4 taken.
 reservedFour :: SeenState
 reservedFour = fourFresh {nextRun = 5, nextFile = 5}
+
+-- | 'fourFresh' linked into a folder of lineage 1, with the merge of its
+-- four runs planned: run 4 and the file seen-1-4 taken.
+linkedFour :: SeenState
+linkedFour = (linkedState fourFresh) {nextRun = 5, nextFile = 5}
 
 -- | The merge of the four runs of 'fourFresh'.
 fourStep :: Step

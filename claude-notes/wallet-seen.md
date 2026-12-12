@@ -14,9 +14,9 @@ says why.
 - After each fold, call `writeStep` until it gives `Nothing`, or a few
   times only: a merge of several steps goes on at the next call.
 - A step written in another thread: `Store.writeSeenStep`, then
-  `commitSeenStep` on the current store, which refuses a step planned at
-  another commit (`StoreSpec.withWrittenStep`). The worker of the follower
-  does so (`Follow.SeenMerges`); a fold between takes the step's file name.
+  `commitSeenStep` on the current store, or `discardStep` of a step that never
+  commits. Their specs: `StoreSpec.withPlannedStep` gives the wallets before
+  and after the plan, the planned and the written step (file `seen-0-4`).
 - A snapshot shares the tables of its writer and holds its files open:
   close it, or its deleted files stay on the drive.
 - The record update of a field that `Step`, `RunFile` and `Merging` share
@@ -41,6 +41,9 @@ says why.
   drop rule of `afterStep` (`partLow < end`), its keep of `state.merging`
   after a merge of one step, the block of `placeOf` (`below - 2`), a
   deletion of the dropped files inside `writeStep`.
+- Mutations of a step beside the folds that the specs catch: each comparison
+  of `onlyFoldsSince` (only a linked lineage reads `planned.lineage`), each
+  check of `discardStep`, `checkState` in `Store.Manifest.checkedManifest`.
 - A fixture that reaches merges of every kind, and the counts of
   `SeenMergesSpec`: model `plan`, `reserve`, the folds, `decide` and the
   schedules in a script, and search policies and ranges (fanIn 3, part 3

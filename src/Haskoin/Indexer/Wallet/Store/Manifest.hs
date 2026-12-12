@@ -50,6 +50,7 @@ module Haskoin.Indexer.Wallet.Store.Manifest
   ( StoreManifest (..),
     emptyManifest,
     manifestOfSeen,
+    checkedManifest,
     encodeStoreManifest,
     decodeStoreManifest,
     storeManifestPath,
@@ -60,7 +61,7 @@ where
 import Data.ByteString (ByteString)
 import Data.ByteString.Char8 qualified as BC
 import Haskoin.Indexer.Wallet.Seen.Coder (Width)
-import Haskoin.Indexer.Wallet.Seen.State (SeenState, decodeState, emptyState, encodeState)
+import Haskoin.Indexer.Wallet.Seen.State (SeenState, checkState, decodeState, emptyState, encodeState)
 import System.FilePath ((</>))
 import Text.Read (readMaybe)
 
@@ -122,6 +123,16 @@ numberedName kind number = kind <> "-" <> show number <> ".dat"
 -- | The first line.
 firstLine :: ByteString
 firstLine = "haskoin-indexer-wallet-store 1"
+
+-- | The bytes of a manifest to commit, once its seen set passes the
+-- checks of a start ('Haskoin.Indexer.Wallet.Seen.State.checkState'); else
+-- why not, a defect of the caller. The only way of the store to the bytes
+-- that it commits: a manifest that a start refuses is never written, and
+-- the check cannot be left out alone.
+checkedManifest :: StoreManifest -> Either String ByteString
+checkedManifest m = case checkState m.seen of
+  Left why -> Left ("the wallet store would commit a seen set that a start refuses: " <> why)
+  Right () -> Right (encodeStoreManifest m)
 
 -- | The bytes of a manifest.
 encodeStoreManifest :: StoreManifest -> ByteString

@@ -10,15 +10,12 @@ follower of wallet mode".
 
 ## The specs
 
-- Drive a follower with `test/Haskoin/Indexer/Wallet/Follow/FollowerRun.hs`
-  (`followerIn`, `follows`, `undoes`, `madeSource`; a node's outputs and
-  mempool entries: `coinsOf`, `entriesOf`): made blocks, with no process.
-  Its state is `Steps.currentState`, the last state given to the readers.
-- What a reader sees: `answered` in `Follow/StopsSpec.hs` (the
-  addresses' transactions from `Wallet.View`, the mempool's from
-  `Layers.Mempool.addressPool`). Check a rule of the answers there, not
-  on the recent ids: a check that took a recent id as known passed with
-  `noteExits` doing nothing.
+- Drive a follower with `Follow/FollowerRun.hs` (`followerIn`, `follows`,
+  `undoes`, `madeSource`; a node's outputs and mempool: `coinsOf`, `entriesOf`):
+  made blocks, no process. Its state: `Steps.currentState`, as last given.
+- What a reader sees: `answered` in `Follow/StopsSpec.hs` (`Wallet.View`, and
+  `Layers.Mempool.addressPool`). Check a rule of the answers there, not on the
+  recent ids: one that took a recent id as known passed with `noteExits` idle.
 - `Wallet.MadeChain` exports a `Coin` that clashes with the one of
   `Layers.Mempool`: import `MadeChain hiding (Coin)`.
 - `withReader` works inside a `Point` hook: the hook runs between the
@@ -31,6 +28,10 @@ follower of wallet mode".
   steps to the worker in a fixed order (`scheduled`: `Held` keeps a whole file
   untaken, `Beside` lets one fold commit beside each step). Only
   `mergingSettings` reaches merges of several steps (`mergingChain`, `besideChain`).
+- A delete of the file of a step that fails: a directory in the place of the
+  manifest (`SeenMergesSpec.unreadableManifest`; bytes that do not decode are
+  a refusal, not a throw), given back before an open of the store, which takes
+  it for no manifest. "No retry": the read inside `Chain.guarded`.
 - A step refused: empty the files that the seen set names at `BeforeWrite`,
   or, in line, at the `Committed` before it, and give their bytes back
   after (`refusedRun`, `MergeSpec`). `pileBound = 0` still gives steps to
@@ -104,8 +105,6 @@ follower of wallet mode".
   `Chain.committing` retries it; its exception ends the follower. A
   refused step of a merge is no halt (`SeenMerges.refuse`). Commit a step
   on `currentState`, never on the wallet it was written from.
-- A stop that a spec throws from the worker must be asynchronous
-  (`GateStop`): `committing` takes a synchronous one for a failed write.
 - A check of the node at a start goes in `Follow.checkNode`, which also
   runs after a restart of the node (`Chain.Restarted`, `checkedAgain`)
   in place: leaving `withNodeTiming` for it left `/health` with 0 peers.

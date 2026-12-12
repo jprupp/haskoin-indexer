@@ -226,7 +226,7 @@ import Haskoin.Indexer.Wallet.Record (Record (..), RecordKind (..), numberBytes)
 import Haskoin.Indexer.Wallet.Record qualified as Record
 import Haskoin.Indexer.Wallet.Seen.Coder (Width)
 import Haskoin.Indexer.Wallet.Seen.Snapshot (Snapshot, closeSnapshot, openSnapshot)
-import Haskoin.Indexer.Wallet.Seen.State (Policy, RunFile (..), SeenState (..), Step (..), checkState, fileBytes, outOfReach, pileOf, stateNames)
+import Haskoin.Indexer.Wallet.Seen.State (Policy, RunFile (..), SeenState (..), Step (..), fileBytes, outOfReach, pileOf, stateNames)
 import Haskoin.Indexer.Wallet.Seen.Writer (Change (..), Planned (..), SeenPoint (..), Writer, applyChange, openWriter, piecesOf, planStep, settleChange, stepDue, writeFold, writePlanned, writerState)
 import Haskoin.Indexer.Wallet.Store.Manifest
 import Haskoin.Indexer.Wallet.Tip (Funding (..), Spending (..))
@@ -361,7 +361,7 @@ createStore :: FilePath -> SeenState -> IO StoreManifest
 createStore folder seen = do
   let empty = manifestOfSeen seen
   forM_ (drop 1 (storeFiles empty)) (\name -> BS.writeFile (folder </> name) BS.empty >> syncFile (folder </> name))
-  writeDurably (storeManifestPath folder) (encodeStoreManifest empty)
+  writeManifest folder empty
   pure empty
 
 -- | The file of the frozen lines of a store: see the head of the module.
@@ -918,14 +918,13 @@ commitManifest store m' hook = do
     removeIfThere (store.folder </> name) >> hook (Dropped name)
 
 -- | Writes the manifest of a generation by one rename, the commit of a
--- fold, an undo or a step of a merge, once its seen set passes the
--- checks of a start ('Haskoin.Indexer.Wallet.Seen.State.checkState'): a
--- manifest that a start refuses is never written. Throws when the state
--- does not pass, which is a defect, before anything is written.
+-- fold, an undo, a step of a merge or a new store, once its seen set
+-- passes the checks of a start
+-- ('Haskoin.Indexer.Wallet.Store.Manifest.checkedManifest'): a manifest
+-- that a start refuses is never written. Throws when the state does not
+-- pass, which is a defect, before the manifest is written.
 writeManifest :: FilePath -> StoreManifest -> IO ()
-writeManifest folder m = do
-  either (\why -> ioError (userError ("the wallet store would commit a seen set that a start refuses: " <> why))) pure (checkState m.seen)
-  writeDurably (storeManifestPath folder) (encodeStoreManifest m)
+writeManifest folder m = either (ioError . userError) (writeDurably (storeManifestPath folder)) (checkedManifest m)
 
 -- | The store after a commit, with the first numbers of its blocks, its
 -- last line and the count of its undos: the new sorted files opened, a
@@ -1063,8 +1062,10 @@ planSeenStep store = do
   pure (PlannedStep {folder = store.folder, writer = store.seen, planned}, store {manifest = store.manifest, seen = reserved})
 
 -- | Writes the file of a planned step, and does not commit it. Refused
--- (its inputs do not read as the state says) or thrown (a full drive, a
--- read that fails), it leaves no file. Safe in any thread while folds
+-- (its inputs do not read as the state says), it leaves no file; thrown
+-- (a full drive, a read that fails), neither, but for a sync that fails
+-- after the write, which leaves the file to the next start: no state
+-- names it. Safe in any thread while folds
 -- commit: it reads only files that the state of the plan names, which
 -- stay until the step commits, and writes one file under the name that
 -- the plan reserved. So it tells no point: the commit tells the point of
@@ -1127,7 +1128,9 @@ stepRefusal store written
 -- next name is past it ('Haskoin.Indexer.Wallet.Seen.State.outOfReach'),
 -- and the manifest on the drive does not name it. Refused when a check
 -- fails: the file is kept, since it may hold the keys of a committed
--- run, and the next start deletes it if no state names it.
+-- run, and the next start deletes it if no state names it. A manifest on
+-- the drive that does not decode is a refusal; one that cannot be read,
+-- or an unlink that fails, throws.
 discardStep :: Store -> PlannedStep -> IO (Either String ())
 discardStep store step
   | step.folder /= store.folder = pure (Left ("the step was planned in " <> step.folder <> ", and the store is in " <> store.folder))

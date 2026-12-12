@@ -14,7 +14,7 @@ module Haskoin.Indexer.Wallet.Follow.SeenMergesSpec (spec) where
 
 import Control.Concurrent (ThreadId, myThreadId, threadDelay, throwTo)
 import Control.Exception (Exception (..), IOException, asyncExceptionFromException, asyncExceptionToException, throwIO, try)
-import Control.Monad (forM_, forever, unless, when)
+import Control.Monad (forM_, forever, join, unless, when)
 import Data.ByteString qualified as BS
 import Data.IORef (IORef, atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
 import Data.List (isPrefixOf, isSuffixOf)
@@ -24,12 +24,13 @@ import Haskoin.Indexer.Files.Manifest (fileNameText)
 import Haskoin.Indexer.Kernel.ScanRecords (addressKinds)
 import Haskoin.Indexer.RegtestData (withFolderOf)
 import Haskoin.Indexer.Wallet.Follow (closeFollower)
-import Haskoin.Indexer.Wallet.Follow.Chain (Halt (..), committing)
+import Haskoin.Indexer.Wallet.Follow.Chain (Halt (..), committing, guarded, keptFileLasts)
 import Haskoin.Indexer.Wallet.Follow.FollowerRun
-import Haskoin.Indexer.Wallet.Follow.SeenMerges (Action (..), Facts (..), Moment (..), decide)
+import Haskoin.Indexer.Wallet.Follow.SeenMerges (Action (..), Facts (..), Moment (..), StepFileKept (..), decide)
 import Haskoin.Indexer.Wallet.Follow.Steps (Context (..), Follower (..), Gate (..), currentState)
 import Haskoin.Indexer.Wallet.Index
 import Haskoin.Indexer.Wallet.MadeChain (Made (..), addressOfName, keyOfName)
+import Haskoin.Indexer.Wallet.Rest.Block (CheckedBlock)
 import Haskoin.Indexer.Wallet.Seen.Snapshot (seenAmong)
 import Haskoin.Indexer.Wallet.Seen.State (Merging (..), Run (..), SeenState (..), Tier (..), emptyState, isFileName, stateNames)
 import Haskoin.Indexer.Wallet.Seen.Writer (writerState)
@@ -38,7 +39,7 @@ import Haskoin.Indexer.Wallet.Store.Manifest (StoreManifest (..), decodeStoreMan
 import Haskoin.Indexer.Wallet.View (addressTxRefs)
 import Haskoin.Network.Constants (btcRegTest)
 import Haskoin.Store.Data (BlockRef (..), TxRef (..))
-import System.Directory (listDirectory, removeFile)
+import System.Directory (createDirectory, listDirectory, removeDirectory, removeFile)
 import System.FilePath ((</>))
 import Test.Hspec
 
@@ -135,15 +136,41 @@ spec = do
           run.end `shouldBe` fixtureEnd
 
 
+  -- The delete of the file of the step reads the manifest on the drive
+  -- first, which a directory in its place makes fail
+  describe "a read of a range that fails while a step is in flight, with a manifest on the drive that cannot be read" $
+    beforeAll (withFolderOf [] keptInFailure) $ do
+      it "stops the index with a halt that lasts, which says that the file of the step was kept, and why" $ \run ->
+        run.halt
+          `shouldBe` Left
+            ( Lasting
+                ( "The wallet index kept the file of a step of a merge of the seen set that never committed, since it could not delete it safely: "
+                    <> (run.folder </> "manifest")
+                    <> ": withBinaryFile: inappropriate type (is a directory). The index stops; its next start deletes the file if the manifest does not name it."
+                )
+            )
+      it "keeps the file of the step, seen-0-4" $ \run ->
+        run.kept `shouldBe` ["seen-0-4"]
+
+  describe "a file of a step kept after a halt that lasts ended the read of the range" $
+    it "stops the index with that halt, whose sentence says the first cause" $
+      try @Halt (keptFileLasts (throwIO (StepFileKept "seen-0-4 may be named by the manifest on the drive" (Just (toException firstHalt)))) :: IO ())
+        `shouldReturn` Left firstHalt
+
   describe "a follower stopped while the worker writes a step, then started again" $
-    forM_ [Early, Late] $ \schedule -> forM_ stopsOfWorker $ \(words', at, holds, atStop) ->
-      beforeAll (withFolderOf [] (stoppedWorker schedule at)) $ describe (scheduleWords schedule <> ", stopped " <> words') $ do
-        it "stops, through the cancel of the worker" $ \run ->
+    forM_ [(Early, Readable), (Late, Readable), (Early, Unreadable)] $ \(schedule, manifest) -> forM_ stopsOfWorker $ \(words', at, holds, atStop) ->
+      beforeAll (withFolderOf [] (stoppedWorker schedule manifest at)) $ describe (scheduleWords schedule <> ", stopped " <> words' <> manifestWords manifest) $ do
+        it "stops, through the cancel of the worker, and does not take the stop for a failure to try again" $ \run ->
           run.stopped `shouldBe` True
         it holds $ \run ->
           run.atStop `shouldBe` atStop
-        it "leaves no file of the seen set that its state does not name: the file of a step never taken is deleted" $ \run ->
-          run.left `shouldBe` []
+        case manifest of
+          Readable ->
+            it "leaves no file of the seen set that its state does not name: the file of a step never taken is deleted" $ \run ->
+              run.left `shouldBe` []
+          Unreadable ->
+            it "keeps the files of the seen set that no state names at the stop: the delete could not read the manifest" $ \run ->
+              run.left `shouldBe` atStop
         it "finds no such file once started again" $ \run ->
           run.leftAtStart `shouldBe` []
         it "ends, once it read the rest of the blocks, as a follower that never stopped" $ \run ->
@@ -430,7 +457,7 @@ failedRange schedule folder = do
         _ -> pure ()
   writeIORef gateOf (\at -> noted at >> gate at)
   writeIORef failing True
-  failure <- try @IOException (readsTo followed 10 [one.checked | one <- take 3 (drop 6 mergingChain) <> take 1 (drop 10 mergingChain)])
+  failure <- try @IOException (readsTo followed 10 failingBlocks)
   writeIORef failing False
   leftAtFailure <- unnamedFiles folder
   mapM_ (readsUpTo followed mergingChain) [10, 26]
@@ -439,6 +466,60 @@ failedRange schedule folder = do
   done <- drop readBefore <$> notedCommits notes
   writtenInFailure <- readIORef written
   pure FailedRange {failed = either (const True) (const False) failure, leftAtFailure, writtenInFailure, after = [(one.step, one.added) | one <- done], end}
+
+-- | Blocks 6 to 8, then block 10 in the place of block 9, which does not
+-- connect: a range that fails once the fold at block 8 gave a step to
+-- the worker.
+failingBlocks :: [CheckedBlock]
+failingBlocks = [one.checked | one <- take 3 (drop 6 mergingChain) <> take 1 (drop 10 mergingChain)]
+
+-- | What a range that fails with a step in flight shows, when the
+-- follower cannot read the manifest on the drive to delete the file of
+-- the step.
+data KeptRun = KeptRun
+  { folder :: FilePath,
+    -- | how the read of the range ends, as the follower of the program
+    -- reads it ('keptFileLasts')
+    halt :: Either Halt (),
+    -- | the files of the seen set that the manifest on the drive does not
+    -- name, after the read, once the manifest can be read again
+    kept :: [String]
+  }
+
+-- | The fixture read under the held schedule up to block 5; then the
+-- blocks of 'failingBlocks', the manifest made unreadable once the worker
+-- wrote the file of the step, before the read fails.
+keptInFailure :: FilePath -> IO KeptRun
+keptInFailure folder = do
+  gate <- scheduled Held
+  gateOf <- newIORef gate
+  followed <- mergingFollower folder (\at -> readIORef gateOf >>= \now -> now at) (\_ -> pure ()) (\_ _ -> pure ())
+  readsUpTo followed mergingChain 5
+  giveBack <- newIORef (pure ())
+  writeIORef gateOf $ \case
+    AfterWrite -> unreadableManifest folder >>= writeIORef giveBack >> gate AfterWrite
+    other -> gate other
+  halt <- try (keptFileLasts (readsTo followed 10 failingBlocks))
+  join (readIORef giveBack)
+  kept <- unnamedFiles folder
+  closeFollower followed.readers
+  pure KeptRun {folder, halt, kept}
+
+-- | Puts a directory in the place of the manifest of the store of a
+-- folder, which a read then refuses, whoever runs the spec; gives the
+-- action that puts the manifest back.
+unreadableManifest :: FilePath -> IO (IO ())
+unreadableManifest folder = do
+  let path = storeManifestPath folder
+  bytes <- BS.readFile path
+  removeFile path
+  createDirectory path
+  pure (removeDirectory path >> BS.writeFile path bytes)
+
+-- | A halt that lasts which ended the read of a range: the failure of a
+-- write.
+firstHalt :: Halt
+firstHalt = Lasting "A write of the wallet index failed: the drive is full. The index stops; its next start goes on from its files."
 
 -- * A stop of the worker
 
@@ -482,21 +563,39 @@ data StoppedWorker = StoppedWorker
     end :: End
   }
 
+-- | Whether the follower can read the manifest on the drive when it
+-- deletes the file of a step whose result it never took.
+data Manifest = Readable | Unreadable
+
+-- | The words of a manifest in the name of a case.
+manifestWords :: Manifest -> String
+manifestWords = \case
+  Readable -> ""
+  Unreadable -> ", with a manifest on the drive that cannot be read then"
+
 -- | The fixture read under a schedule, stopped once at a gate of the
--- worker; then a start in the folder, which reads the rest of the
--- blocks in one range.
-stoppedWorker :: Schedule -> (Gate -> Bool) -> FilePath -> IO StoppedWorker
-stoppedWorker schedule at folder = do
+-- worker, with the manifest unreadable from the stop to the end of the
+-- read, or not; then a start in the folder, which reads the rest of the
+-- blocks in one range. The stop is taken as the follower of the program
+-- takes the end of a read ('guarded'): only a stop goes out of it.
+stoppedWorker :: Schedule -> Manifest -> (Gate -> Bool) -> FilePath -> IO StoppedWorker
+stoppedWorker schedule manifest at folder = do
   steps <- myThreadId
   holds <- scheduled schedule
   stops <- newIORef False
   atStop <- newIORef []
+  giveBack <- newIORef (pure ())
   let stop = do
         already <- readIORef stops
-        unless already (unnamedFiles folder >>= writeIORef atStop)
+        unless already $ do
+          unnamedFiles folder >>= writeIORef atStop
+          case manifest of
+            Readable -> pure ()
+            Unreadable -> unreadableManifest folder >>= writeIORef giveBack
         stopOnce stops steps
   followed <- mergingFollower folder (\gate -> holds gate >> when (at gate) stop) (\_ -> pure ()) (\_ _ -> pure ())
-  result <- try (readsFixture followed)
+  result <- try (guarded (readsFixture followed))
+  join (readIORef giveBack)
   closeFollower followed.readers
   left <- unnamedFiles folder
   again <- mergingFollower folder (\_ -> pure ()) (\_ -> pure ()) (\_ _ -> pure ())
