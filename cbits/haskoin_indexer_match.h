@@ -116,9 +116,9 @@ struct haskoin_indexer_match_table {
 };
 
 /*
- * Writes into "filter", of "words" words (at least one), the filter of
- * the "count" keys at "keys", three words each (see the head of the
- * file).
+ * Writes into "filter", of "words" words, the filter of the "count" keys
+ * at "keys", three words each (see the head of the file). Writes nothing
+ * when "words" is 0.
  */
 void haskoin_indexer_match_filter(const uint32_t *keys, size_t count,
                                   uint64_t *filter, size_t words);

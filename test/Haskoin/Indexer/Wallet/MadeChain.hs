@@ -33,6 +33,7 @@ module Haskoin.Indexer.Wallet.MadeChain
     -- * Blocks of the cases worked by hand
     firstCoinbase,
     secondBlock,
+    secondBlockOf,
     paysW0Twice,
     paysNoAddress,
   )
@@ -207,7 +208,12 @@ firstCoinbase = coinbaseOf 0 0 "x0" 5000000000
 -- | Block 1 of a chain of Bitcoin's regtest whose block 0 has only
 -- 'firstCoinbase': its coinbase pays w0, then transactions.
 secondBlock :: [Tx] -> CheckedBlock
-secondBlock txs = (madeChain (addressKinds btcRegTest) Map.empty genesisPrev 0 0 [[firstCoinbase], coinbaseOf 1 0 "w0" 5000000000 : txs] !! 1).checked
+secondBlock = secondBlockOf (addressKinds btcRegTest)
+
+-- | 'secondBlock', checked with the kinds of address of a network: those
+-- of Bitcoin Cash for an output with tokens.
+secondBlockOf :: AddressKinds -> [Tx] -> CheckedBlock
+secondBlockOf kinds txs = (madeChain kinds Map.empty genesisPrev 0 0 [[firstCoinbase], coinbaseOf 1 0 "w0" 5000000000 : txs] !! 1).checked
 
 -- | Block 1 of a chain: its coinbase pays w0, and a transaction spends the
 -- coinbase of block 0, which paid x0, and pays w0 and w1.

@@ -147,7 +147,8 @@ tableSize = 48
 
 -- | Tables one after the other as the C header gives them, for the time
 -- of an action: the pointers of their arrays, then the count of the
--- slots, of the keys and of the words of the filter.
+-- slots, of the keys and of the words of the filter, at bytes 0 to 40,
+-- the places that @haskoin_indexer_match.c@ asserts.
 withTables :: [KeyTable] -> (Ptr Word8 -> IO a) -> IO a
 withTables tables action = allocaBytes (tableSize * length tables) $ \structs -> go structs (zip [0 ..] tables)
   where

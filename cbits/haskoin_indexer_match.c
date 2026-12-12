@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "haskoin_indexer_match.h"
+#include "haskoin_indexer_walk.h"
 
 #ifndef __SIZEOF_INT128__
 #error "the match kernel needs unsigned __int128 (GCC or Clang on a 64-bit processor)"
@@ -13,8 +14,31 @@
 
 __extension__ typedef unsigned __int128 u128;
 
-_Static_assert(sizeof(struct haskoin_indexer_match_table) == 48,
-               "a table is six words of 64 bits, as the binding writes it");
+_Static_assert(sizeof(struct haskoin_indexer_match_table) == 48 &&
+                   offsetof(struct haskoin_indexer_match_table, slots) == 0 &&
+                   offsetof(struct haskoin_indexer_match_table, keys) == 8 &&
+                   offsetof(struct haskoin_indexer_match_table, filter) == 16 &&
+                   offsetof(struct haskoin_indexer_match_table, slot_count) == 24 &&
+                   offsetof(struct haskoin_indexer_match_table, key_count) == 32 &&
+                   offsetof(struct haskoin_indexer_match_table, filter_words) == 40,
+               "a table is six words of 64 bits, at the places where "
+               "Haskoin.Indexer.Wallet.Tip.Match writes them");
+
+/* The records are those that the walk of a block writes
+ * (haskoin_indexer_walk.h), which the Storable instances of
+ * Haskoin.Indexer.Wallet.Rest.Block read: the places that this kernel
+ * reads must be the places of their fields. */
+_Static_assert(HASKOIN_INDEXER_MATCH_KEY == HASKOIN_INDEXER_SCAN_ADDRESS_KEY &&
+                   HASKOIN_INDEXER_MATCH_OUTPUT == sizeof(struct haskoin_indexer_walk_output) &&
+                   HASKOIN_INDEXER_MATCH_KEY_AT == offsetof(struct haskoin_indexer_walk_output, key) &&
+                   HASKOIN_INDEXER_MATCH_KIND_AT == offsetof(struct haskoin_indexer_walk_output, found) &&
+                   HASKOIN_INDEXER_MATCH_INPUT == sizeof(struct haskoin_indexer_walk_input) &&
+                   offsetof(struct haskoin_indexer_walk_input, spent) == 0 &&
+                   HASKOIN_INDEXER_MATCH_OUTPOINT_AT == offsetof(struct haskoin_indexer_walk_input, outpoint_at),
+               "the records of the walk of a block");
+_Static_assert(HASKOIN_INDEXER_SCAN_NO_ADDRESS == 0,
+               "a record with no key has the kind byte 0, and every other "
+               "kind (an address, an address after a token prefix) has a key");
 
 #define KEY HASKOIN_INDEXER_MATCH_KEY
 #define NONE HASKOIN_INDEXER_MATCH_NONE
@@ -63,6 +87,10 @@ static inline uint64_t passes(const struct haskoin_indexer_match_table *t,
 void haskoin_indexer_match_filter(const uint32_t *keys, size_t count,
                                   uint64_t *filter, size_t words)
 {
+    /* A filter of no word has no place for a key, and the reader answers
+     * UNSURE for such a table */
+    if (words == 0)
+        return;
     memset(filter, 0, words * sizeof *filter);
     for (size_t rank = 0; rank < count; rank++) {
         const uint32_t *key = keys + 3 * rank;

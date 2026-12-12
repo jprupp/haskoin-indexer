@@ -31,7 +31,8 @@ index".
 - haskoin-core 3.0.0's `buildMerkleRoot` gives an `Either`.
 - A window of given keys and scripts, with no wallet: `watching`
   (`WalletRun`). Block 1 of the cases worked by hand, on `firstCoinbase`:
-  `secondBlock`, `paysW0Twice`, `paysNoAddress` (`MadeChain`).
+  `secondBlock` (`secondBlockOf` the kinds of Bitcoin Cash, for tokens),
+  `paysW0Twice`, `paysNoAddress` (`MadeChain`).
 - The node's history with its connected branches: `historyOf` in
   `Wallet/Followed.hs`. Watching every paid address of Bitcoin Core's
   fixture leaves no spender record: the spec deals a third to no chain.
@@ -84,8 +85,9 @@ index".
   `stack` in a release tree.
 - The match kernel (`cbits/haskoin_indexer_match.c`, `Tip.Match`) reads
   the arrays of `KeyTable` and the records of `Rest.Block` as they lie in
-  memory: a change of either layout changes the kernel and its check
-  `cbits/check/match_check.c`. `TipSpec` compares it with `exactPass`.
+  memory: its `_Static_assert` lines tie the records to the structs of
+  `haskoin_indexer_walk.h` and a table to the bytes that `Tip.Match`
+  writes. `TipSpec` compares it with `exactPass`; `match_check.c` too.
 - An array kept for long and built by `old VS.++ VS.fromList xs` keeps
   up to as much again of spare room: vector fuses it into one array
   grown by doubling. Build it at its size (`appendWords` in `KeyTable`).

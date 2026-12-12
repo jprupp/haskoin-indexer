@@ -6,10 +6,12 @@
  * each answer with a search of every key of every table. It checks that a
  * record with no key, and a key that only shares its filter bits with a
  * key of a table, are no match; that a key of a table is found as an
- * output, a spent output and an outpoint, for tables of 0 to 50,000 keys;
- * and that a table that is not well formed and an outpoint past the end
- * of the block give UNSURE. Each array lies at the very end of its own
- * allocation, so that a read past its end is caught.
+ * output, a spent output and an outpoint, for tables of 0 to 50,000 keys,
+ * also behind a key of the same second word and past the last slot; that
+ * a table that is not well formed and an outpoint past the end of the
+ * block give UNSURE; and that a filter of no word is not written. Each
+ * array lies at the very end of its own allocation, so that a read or a
+ * write past its end is caught.
  *
  * Prints what failed, then the count of failures, and exits with 1 when
  * there is one.
@@ -53,16 +55,18 @@ static uint64_t next_random(void)
     return z ^ (z >> 31);
 }
 
-/* "size" bytes at the end of an allocation of exactly that many. */
+/* "size" bytes at the end of an allocation of exactly that many, or of 16
+ * for no byte. */
 static void *at_end(size_t size, void **allocation)
 {
-    uint8_t *memory = malloc(size > 0 ? size : 1);
+    /* No bytes: the end of an allocation of 16, aligned for any word */
+    uint8_t *memory = malloc(size > 0 ? size : 16);
     if (!memory) {
         printf("no memory\n");
         exit(2);
     }
     *allocation = memory;
-    return memory + (size > 0 ? 0 : 1);
+    return memory + (size > 0 ? 0 : 16);
 }
 
 static uint32_t word_at(const uint8_t *bytes)
@@ -157,9 +161,16 @@ static uint32_t place_of(const uint8_t *input)
     return place;
 }
 
-/* A block of random records: outputs and inputs with random keys, a kind
- * byte of 0 for one record in 8, and outpoints at random places of the
- * block. */
+/* A kind byte: 0 (no key) for one record in 8, else 1 (an address) or 2
+ * (an address after a token prefix of Bitcoin Cash), as the walk of a
+ * block writes them. */
+static uint8_t random_kind(void)
+{
+    return next_random() % 8 == 0 ? 0 : (uint8_t)(1 + next_random() % 2);
+}
+
+/* A block of random records: outputs and inputs with random keys and
+ * kinds, and outpoints at random places of the block. */
 struct block {
     uint8_t *outputs, *inputs, *bytes;
     size_t output_count, input_count, size;
@@ -179,10 +190,10 @@ static struct block random_block(size_t outputs, size_t inputs, size_t size)
     random_bytes(k.inputs, inputs * INPUT);
     random_bytes(k.bytes, size);
     for (size_t o = 0; o < outputs; o++)
-        k.outputs[o * OUTPUT + KIND_AT] = next_random() % 8 == 0 ? 0 : 1;
+        k.outputs[o * OUTPUT + KIND_AT] = random_kind();
     for (size_t p = 0; p < inputs; p++) {
         uint8_t *input = k.inputs + p * INPUT;
-        input[KIND_AT] = next_random() % 8 == 0 ? 0 : 1;
+        input[KIND_AT] = random_kind();
         set_place(input, (uint32_t)(next_random() % (size - KEY + 1)));
     }
     return k;
@@ -277,7 +288,8 @@ static void check_against_search(void)
 }
 
 /* Every key of tables of many sizes, as an output, a spent output and an
- * outpoint, is found. */
+ * outpoint, is found; as a record of an address, then of an address with
+ * tokens, in turn. */
 static void check_every_key_found(void)
 {
     size_t sizes[] = {1, 3, 4, 8, 1000, 50000};
@@ -290,14 +302,15 @@ static void check_every_key_found(void)
         struct block k = random_block(1, 1, 64);
         for (size_t i = 0; i < count; i++) {
             const uint8_t *key = keys + i * KEY;
+            uint8_t kind = (uint8_t)(1 + i % 2);
             memcpy(k.outputs + KEY_AT, key, KEY);
-            k.outputs[KIND_AT] = 1;
+            k.outputs[KIND_AT] = kind;
             k.inputs[KIND_AT] = 0;
             if (ask(&table, NULL, 0, &k) != FOUND)
                 fail("a key of the table as an output (keys, rank)", count, i);
             k.outputs[KIND_AT] = 0;
             memcpy(k.inputs + KEY_AT, key, KEY);
-            k.inputs[KIND_AT] = 1;
+            k.inputs[KIND_AT] = kind;
             if (ask(&table, NULL, 0, &k) != FOUND)
                 fail("a key of the table as a spent output (keys, rank)", count, i);
             k.inputs[KIND_AT] = 0;
@@ -353,6 +366,91 @@ static void check_no_match(void)
     }
     free_block(&k);
     release(&table);
+}
+
+/* A key behind a slot that holds its second word but another key is
+ * found: tables whose keys come in pairs that differ in byte 3 alone, so
+ * that both keys of a pair have the same second word and start their path
+ * at the same slot, and the second lies behind the first. */
+static void check_shared_second_word(void)
+{
+    size_t counts[] = {2, 1000};
+    for (size_t c = 0; c < sizeof counts / sizeof *counts; c++) {
+        size_t count = counts[c];
+        uint8_t *keys = malloc(count * KEY);
+        for (size_t i = 0; i < count; i += 2) {
+            random_bytes(keys + i * KEY, KEY);
+            memcpy(keys + (i + 1) * KEY, keys + i * KEY, KEY);
+            keys[(i + 1) * KEY + 3] ^= 0x80;
+        }
+        struct built table = build(keys, count);
+        struct built empty = build(NULL, 0);
+        struct block k = random_block(1, 1, 64);
+        for (size_t i = 1; i < count; i += 2) {
+            const uint8_t *key = keys + i * KEY;
+            memcpy(k.outputs + KEY_AT, key, KEY);
+            k.outputs[KIND_AT] = 1;
+            k.inputs[KIND_AT] = 0;
+            if (ask(&table, NULL, 0, &k) != FOUND)
+                fail("the second key of a pair as an output (keys, rank)", count, i);
+            k.outputs[KIND_AT] = 0;
+            memcpy(k.inputs + KEY_AT, key, KEY);
+            k.inputs[KIND_AT] = 1;
+            if (ask(&table, NULL, 0, &k) != FOUND)
+                fail("the second key of a pair as a spent output (keys, rank)", count, i);
+            k.inputs[KIND_AT] = 0;
+            memcpy(k.bytes + 10, key, KEY);
+            set_place(k.inputs, 10);
+            if (ask(&empty, &table.table, 1, &k) != FOUND)
+                fail("the second key of a pair as an outpoint (keys, rank)", count, i);
+        }
+        free_block(&k);
+        release(&empty);
+        release(&table);
+        free(keys);
+    }
+}
+
+/* The keys of KeyTableSpec whose path passes the last slot: 4 keys take 8
+ * slots, and a third word whose high byte is 0xff starts each path at
+ * slot 7, so the keys take slots 7, 0, 1 and 2. Each is found as an
+ * output; a fifth key, not in the table, ends at the empty slot 3. */
+static void check_last_slot(void)
+{
+    uint8_t keys[5 * KEY];
+    memset(keys, 0, sizeof keys);
+    for (int n = 1; n <= 5; n++) {
+        keys[(n - 1) * KEY] = (uint8_t)n;
+        keys[(n - 1) * KEY + 4] = (uint8_t)n;
+        keys[(n - 1) * KEY + 11] = 0xff;
+    }
+    struct built table = build(keys, 4);
+    /* The premise: ranks 0 to 3, plus one, in slots 7, 0, 1 and 2 */
+    const uint64_t *slot = table.table.slots;
+    if (table.table.slot_count != 8 || (slot[7] & 0xffffffffu) != 1 ||
+        (slot[0] & 0xffffffffu) != 2 || (slot[1] & 0xffffffffu) != 3 ||
+        (slot[2] & 0xffffffffu) != 4)
+        fail("the keys take slots 7, 0, 1 and 2 (slots, rank in slot 0)",
+             (size_t)table.table.slot_count, (size_t)(slot[0] & 0xffffffffu));
+    struct block k = random_block(1, 0, 16);
+    k.outputs[KIND_AT] = 1;
+    for (int n = 1; n <= 5; n++) {
+        memcpy(k.outputs + KEY_AT, keys + (n - 1) * KEY, KEY);
+        if (ask(&table, NULL, 0, &k) != (n <= 4 ? FOUND : NONE))
+            fail("a key whose path passes the last slot (n, expected)", (size_t)n, n <= 4 ? FOUND : NONE);
+    }
+    free_block(&k);
+    release(&table);
+}
+
+/* A filter of no word: nothing is written, not even a first word. */
+static void check_no_word(void)
+{
+    uint32_t keys[3 * 3] = {1, 2, 3, 4, 5, 6, 7, 8, 9};
+    void *allocation;
+    uint64_t *filter = at_end(0, &allocation);
+    haskoin_indexer_match_filter(keys, 3, filter, 0);
+    free(allocation);
 }
 
 /* What the kernel cannot tell. */
@@ -423,6 +521,9 @@ int main(void)
     check_every_key_found();
     check_against_search();
     check_no_match();
+    check_shared_second_word();
+    check_last_slot();
+    check_no_word();
     check_unsure();
     printf("match: %d failures\n", failures);
     return failures > 0;
