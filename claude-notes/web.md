@@ -18,14 +18,13 @@ comparison of `store_compare.py`: `compare.md`.
   made by `wireTest` of its `IntegrationSpec`. `test/data/store-wire/` keeps
   the lines of the served routes; to refresh, filter the store's files by
   path again and keep the header (`Web.StoreWireSpec` says what `*` is).
-- haskoin-store cannot be built here without the network: the cache of
-  Stack lacks several of its packages. A built haskoin-store 2.0.0 and
-  Valkey are in the podman image `localhost/hw-regtest-services`. Run it
-  with `--network=host` and `--entrypoint`; it ignores SIGTERM: `podman kill`.
-- Its defaults, from `haskoin-store --help` in the image: 200,000 items,
-  5,000 full items, an offset of 50,000, 100 items without a limit, a
-  cache of 1 GB of RocksDB blocks; its runtime `-N -T -A64m` (`+RTS
-  --info`). It gzips every answer when asked, at level 1, and `hw` asks.
+- Compression: the header of `Warpy.Compression` (warpy-server) has the
+  rules, its `CompressionSpec.hs` and the store's `askEncoded` the cases.
+  The store's `autohead` runs outside it: a HEAD gets the headers of a GET.
+- A built haskoin-store 2.0.0 and Valkey are in the podman image
+  `localhost/hw-regtest-services` (`--network=host`, `--entrypoint`; it
+  ignores SIGTERM: `podman kill`). Its defaults (`--help`): 200,000 items,
+  5,000 full items, an offset of 50,000, 100 items without a limit.
 
 ## Measures
 
@@ -70,8 +69,9 @@ comparison of `store_compare.py`: `compare.md`.
   a run: `--max-other 100 --max-load 1000` let the quick trial run.
 - Series before 2026-12-05 repeat one order a pass: their peaks of the p99
   every N / R s (pool of N, R a second) are the load's, not the server's.
-- The indexer gzips nothing for a loopback client: measure its gzip from
+- The indexer compresses nothing for a loopback client: measure it from
   another address of this machine to 127.0.0.1 (`store_load.py --source`).
+  `store_load.c` asks gzip alone: for zstd, change its header in a copy.
 - A knee past as many clients as cores, even on `/health`: time-manager
   0.3 in the binary (`strings` shows it), or a `registerDelay` a request.
 - haskoin-store answers 429 in 0.1 ms past about 112 long requests at

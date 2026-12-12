@@ -235,15 +235,17 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   clients get 18,261 such answers a second instead of 16,544. On
   mainnet, the JSON of the 200,000 unspent outputs of an address in
   Base58 takes 23 ms instead of 72.
-- The answers of 1 KiB or more go compressed with gzip to a client of
-  another machine that asks for it, as haskoin-wallet does: the answers
-  of the sync of a wallet are 2.8 times smaller, and arrive 2.3 to 2.6
-  times sooner through a link of 10 to 100 Mbit/s. A client on the
-  loopback of the machine gets them plain, as before: there compression
-  would only cost the server time, 23 % more an answer of the sync, and
-  19 to 21 % fewer such answers a second (haskoin-store loses 24 %).
-  Every answer to a client of another machine says `Vary:
-  Accept-Encoding`.
+- The answers go compressed to a client of another machine that asks for
+  it, as Haskoin Store 3 compresses them, with its own middleware: zstd
+  for a client that reads it, else gzip, as haskoin-wallet asks, for
+  every answer of 860 bytes or more, with the same bytes as the store.
+  With gzip, the answers of the sync of a wallet are 2.8 times smaller,
+  and arrive 2.3 to 2.6 times sooner through a link of 10 to 100 Mbit/s;
+  zstd makes a page of 200,000 transactions 3.3 times smaller in a
+  quarter of the processor time of gzip. A client on the loopback of the
+  machine gets them plain, as before: there compression would only cost
+  the server time. Every answer to a client of another machine says
+  `Vary: Accept-Encoding`.
 - A question reads the bytes that are in memory in its own thread, and
   starts threads only for the reads that wait for the drive: each read
   asks the page cache first (`preadv2` with `RWF_NOWAIT`), and a part of

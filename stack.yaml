@@ -31,6 +31,13 @@ extra-deps:
   # The indexer imports nothing of it.
   - git: https://github.com/jprupp/warpy.git
     commit: a48276c34a756c407033685fddf6e9e5395f4b8f
+  # warpy-server 0.1.0, whose middleware Warpy.Compression compresses the
+  # answers with zstd or gzip by the rules of Haskoin Store, is not on
+  # Hackage yet: this commit, the one that haskoin-store pins, stands in for
+  # it. Its Hackage release (warpy-server-0.1.0) must replace it before this
+  # package is released.
+  - git: https://github.com/jprupp/warpy-server.git
+    commit: b8ecab1ccf80ff9f6f09134130bd103f9ac6928a
   # Warp keeps the timeout of each connection in time-manager. In 0.3.2, the
   # version of the snapshot, every pause, resume and tickle edits GHC's one
   # timer queue, four times a request: past as many clients as cores, the

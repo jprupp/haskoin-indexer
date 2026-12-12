@@ -81,7 +81,7 @@ Read a file before any work on what its line names.
 - `claude-notes/answers.md`: the answers, `Settled`, benchmark `answers`.
 - `claude-notes/tip.md`: the tip layer, folds, base and recent joined, `Layers`, `Follow`, benchmark `follow`.
 - `claude-notes/faster-blocks.md`: the one-minute blocks of Bitcoin Cash, the subsidy of a block, `FasterBlocks`, `switched`.
-- `claude-notes/web.md`: routes, `Web`, the gate, `app/`, timing and load against haskoin-store.
+- `claude-notes/web.md`: routes, `Web`, the gate, compression, `app/`, timing and load against haskoin-store.
 - `claude-notes/compare.md`: `store_compare.py`, `hw_trial.py` and their runs.
 - `claude-notes/hw.md`: a trial of `hw` against the indexer.
 - `claude-notes/managed.md`: the node the indexer runs, `Managed`, node downloads, a start with no `--node`, a spec that runs the program.

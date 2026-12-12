@@ -118,6 +118,9 @@ dependencies:
   # and the server that runs it
   - wai ^>= 3.2.5
   - warp ^>= 3.4.17
+  # The compression of the answers with zstd or gzip, by the rules of
+  # Haskoin Store, which uses the same middleware (Warpy.Compression)
+  - warpy-server ^>= 0.1.0
   # Not imported: a bound on the time-manager that Warp uses. Before 0.4,
   # each request edits GHC's one timer queue four times, and past as many
   # clients as cores the edits of the cores wait for each other
@@ -286,3 +289,5 @@ tests:
       - text ^>= 2.1.4
       # The names of the headers of a reply of the routes
       - case-insensitive ^>= 1.2.1.0
+      # The decoder of an answer in zstd, as a client reads it
+      - zstd ^>= 0.1.4.0

@@ -4102,8 +4102,8 @@ have not looked for why.
 
 `hw` asks for gzip, as http-client does by default, and haskoin-store
 then compresses its answers; the indexer did not then (since 2026-12-05,
-it does for a client of another machine: "Compression with gzip, since
-2026-12-05" below). With gzip, the answers of haskoin-store were 2.5 to
+it does for a client of another machine: "Compression as Haskoin Store 3,
+since 2026-12-12" below). With gzip, the answers of haskoin-store were 2.5 to
 10 times smaller, in the same time for small answers and 90 to 110 ms
 more for the pages of 200,000 transactions. The table is without gzip.
 
@@ -4798,11 +4798,84 @@ transaction): the region would hold the maps, not the network. Neither
 is done: the pause of the mempool that mainnet holds is a few
 milliseconds.
 
-**Compression with gzip, since 2026-12-05.** `hw` asks every question
-with `Accept-Encoding: gzip`. The indexer now compresses an answer of
+**Compression as Haskoin Store 3, since 2026-12-12.** Haskoin Store 3
+compresses with the middleware `Warpy.Compression` of the package
+warpy-server: zstd for a client whose `Accept-Encoding` weighs zstd as
+much as gzip or more, else gzip, each at level 1, for every answer of
+JSON of 860 bytes or more, as a stream, and `Vary: Accept-Encoding` on
+every answer of JSON. The indexer runs the same middleware, at the commit
+that the store pins (`Haskoin.Indexer.Web.Compress`): the rules and the
+bytes are the store's by construction, with no copy of them to keep in
+step. What stays the indexer's own:
+
+- A client on the loopback gets every answer plain, headers and all,
+  and never reaches the middleware: its path is the one of before.
+- A request without `Accept-Encoding` gets the answer plain with `Vary`,
+  without the middleware: what the middleware gives every answer of the
+  routes. Through the middleware, such a client got 2 % fewer answers of
+  `/health` a second, for 420 more bytes allocated an answer.
+- A `HEAD` is shown to the middleware as a `GET`, so that it gets the
+  headers of the `GET`, its coding included, as from the store, whose
+  `autohead` of wai-extra runs outside its middleware. The middleware
+  alone leaves a `HEAD` as it is.
+
+The store's rules replaced three rules of the indexer's gzip: answers are
+compressed from 860 bytes, where they were from 1 KiB; `Vary` goes on
+the answers of JSON, which all the answers of the routes are; and zstd
+is chosen when the client reads it. haskoin-wallet asks for gzip alone
+and gets gzip, of the same bytes as before. The package brought
+warpy-server, zstd (which compiles its own copy of the C library),
+websockets, wai-websockets and wai-app-static to the build; Warp and
+time-manager stay 3.4.17 and 0.4.2.
+
+The processor time of the middleware for one answer, measured on
+2026-12-12 with a release build, on the testnet4 index at block 165,880:
+a throwaway program ran it on one core over the bytes of each answer,
+and took the pieces as Warp sends them, in a process of its own for each
+case, A B B A, the median of 5,001 answers (21 for the page). Other
+builds ran on the machine.
+
+| Answer | Plain | gzip before | gzip now | zstd |
+|---|---|---|---|---|
+| `/block/best?notx=true` | 507 B | plain, 0.29 µs | plain, 0.45 µs | plain, 0.56 µs |
+| `/health` | 1,194 B | 549 B, 35 µs | 549 B, 7.6 µs | 576 B, 5.2 µs |
+| 100 transactions of an address | 11,616 B | 4,631 B, 60 µs | 4,631 B, 32 µs | 3,673 B, 14 µs |
+| 200,000 transactions of an address | 23,230,586 B | 8,982,889 B, 114 to 116 ms | 8,982,889 B, 114 ms | 7,104,339 B, 28 ms |
+
+gzip has the bytes of before, zlib's level 1, and costs the same on the
+page; on the smaller answers it costs a quarter to a half of before: the
+middleware feeds zlib through streaming-commons, where the indexer
+compressed with the lazy functions of the package zlib. An answer under
+860 bytes to a client that asks for a coding costs 0.16 to 0.26 µs more:
+the middleware reads every entry of `Accept-Encoding` with its weight,
+and runs the answer into a buffer of 860 bytes to measure it. A client
+on the loopback, and one of another machine that asks no coding, cost 0.08 to
+0.14 µs on both sides.
+
+Through HTTP, the same program served the routes of the index under
+Warp on 4 cores, and the load tool asked from the address of another
+interface of this machine (A B B A, 10 s a point; the first pass of the
+new build was disturbed by other work and is left out):
+
+| Workload | Plain | gzip before | gzip now | zstd |
+|---|---|---|---|---|
+| `/health`, 4 clients | 113,000 to 116,000 a second | 49,900 to 53,800 | 60,100 | 75,800 |
+| 100 transactions of an address, 4 clients | 55,300 to 56,500 a second | 21,400 to 24,500 | 33,100 | 42,700 |
+| 200,000 transactions of an address, 1 client | 47 to 48 ms | 159 to 160 ms | 159 ms | 72 ms |
+
+A client on the loopback got 113,500 to 117,600 answers of `/health` a
+second on both sides, and a client of another machine that asks no
+coding 106,700 to 116,600 on both sides. The page of 200,000
+transactions went through the middleware to a client that took each
+piece at once, with a major collection every 8 pieces: the largest live
+data stood 22.2 MiB above the idle program, the plain answer alone, in
+gzip and in zstd as plain. The plain answer is in memory once.
+
+**Compression with gzip, from 2026-12-05 to 2026-12-12.** `hw` asks every question
+with `Accept-Encoding: gzip`. The indexer then compressed an answer of
 1 KiB or more for a client of another machine that asks for it, at level
-1 of zlib, and gives a client on the loopback every answer plain
-(`Haskoin.Indexer.Web.Compress`). haskoin-store compresses every answer,
+1 of zlib, and gave a client on the loopback every answer plain
+(`Haskoin.Indexer.Web.Compress`). haskoin-store 2 compressed every answer,
 83 bytes included, for every client that asks, at level 1 too: its
 answers in gzip have the bytes of zlib's level 1 (the page of 200,000
 transactions of the busiest address: 8,982,889 bytes on both).
@@ -5040,6 +5113,7 @@ src/Haskoin/Indexer/
     AddressText  pure: the text of an address in Base58 or Bech32, without haskoin-core's slow path
     Gate         input/output: the questions admitted and the turns of those that run, in order of arrival
     Application  the application of WAI: turns, bodies, encoding, failures to the log
+    Compress     the compression of haskoin-store, for a client of another machine
   Wallet/      wallet mode
     Mode/
       File       pure: the mode file, its fields, its frame and its refusals
@@ -9299,11 +9373,11 @@ seconds in less than two hours.
    - Haskoin Store 3 admits a request (429 when it is full) before it
      parses the parameters; the indexer refuses a wrong request with 400
      before it takes a turn, so that it does not wait for one.
-   - No headers for the pages of other sites. Compression with gzip
-     only for a client of another machine that asks for it, and only of
-     the answers of 1 KiB or more; a client on the loopback gets every
-     answer plain. haskoin-store compresses every answer for every
-     client that asks ("Compression with gzip, since 2026-12-05").
+   - No headers for the pages of other sites. Compression only for a
+     client of another machine, with the rules and the bytes of
+     haskoin-store; a client on the loopback gets every answer plain.
+     haskoin-store compresses for every client that asks ("Compression
+     as Haskoin Store 3, since 2026-12-12").
 5. **A reorganisation deeper than 100 blocks rebuilds the index.** The
    alternative is code that takes blocks out of the settled files. I would
    not write it for a case that costs 30 minutes and has never happened on

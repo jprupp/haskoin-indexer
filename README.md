@@ -1963,16 +1963,23 @@ methods that it answers, and an `OPTIONS` request gets that 405, or 404
 on another path.
 
 A client of another machine, which reaches the server when it listens with
-`--host`, gets every answer of 1 KiB or more compressed with gzip when it
-asks for gzip (`Accept-Encoding: gzip`), as haskoin-wallet does: the
-answers of the sync of a wallet are 2.8 times smaller on average, and
-arrive 2.3 to 2.6 times sooner through a link of 10 to 100 Mbit/s. A client
-on this machine, through `127.0.0.1` or `::1`, gets every answer plain,
-even when it asks for gzip: there the bytes cost nothing to send, and
-compression would cost the server a fifth of the answers of the sync that
-it gives a second. A proxy on this machine in front of the indexer, or a
-tunnel to it, gets them plain too, and can compress them itself.
-haskoin-store compresses every answer for every client that asks.
+`--host`, gets the answers compressed as Haskoin Store 3 compresses them,
+with the same rules and the same bytes, when it asks for it in
+`Accept-Encoding`: with zstd when it weighs zstd as much as gzip or more,
+with gzip when it asks for gzip alone (`Accept-Encoding: gzip`), as
+haskoin-wallet does. An answer under 860 bytes stays plain, and every
+answer says `Vary: Accept-Encoding`. With gzip, the answers of the sync of
+a wallet are 2.8 times smaller on average, and arrive 2.3 to 2.6 times
+sooner through a link of 10 to 100 Mbit/s. zstd makes them smaller still,
+for less processor time: the page of the 200,000 transactions of an
+address, 23.2 MB of JSON, is 9.0 MB in gzip after 0.11 s of the server,
+and 7.1 MB in zstd after 0.03 s. A client on this machine, through
+`127.0.0.1` or `::1`, gets every answer plain, even when it asks for a
+coding: there the bytes cost nothing to send, and compression would only
+cost the server processor time, which it takes from the other answers. A
+proxy on this machine in front of the indexer, or a tunnel to it, gets
+them plain too, and can compress them itself. haskoin-store compresses
+for every client that asks, on its own machine too.
 
 ### The report of `/health`
 

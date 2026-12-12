@@ -32,3 +32,15 @@ release build is the one to time (`## Build and test` of `CLAUDE.md`).
   moved from 852 to 950 MB between two runs of the same code, and to 976 MB
   inside 4 processors (2026-12-12). One run cannot show a change of memory
   under 100 MB: run each build twice, or compare the samples of the run.
+- An index of testnet4 to time answers: one of an older format does not
+  open ("wrong line spenders"). Build one in a folder of the task with the
+  release program, `--net btctest4 --node ~/.bitcoin --dir DIR` (11 s,
+  node stopped), and stop it once it says "Serving".
+- The cost of a middleware alone: run it in a throwaway over the bytes of
+  an answer and drain its stream, one case a process. The old gzip of
+  zlib took 35 to 40 µs an answer of 1 KiB in a process of its own (as in
+  the server), 8 µs after another compressor ran in the same process.
+- Light answers a second on 4 cores follow the bytes allocated an answer:
+  420 bytes more (of a middleware) took 2 % of `/health`. A middleware
+  written with two arguments, returning a function, allocated 280 bytes
+  more than with three (`Web.Compress.compressed`).

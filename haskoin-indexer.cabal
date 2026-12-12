@@ -320,6 +320,7 @@ library
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
     , warp >=3.4.17 && <3.5
+    , warpy-server >=0.1.0 && <0.2
     , zlib >=0.7.1.1 && <0.8
   default-language: GHC2024
 
@@ -364,6 +365,7 @@ executable haskoin-indexer
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
     , warp >=3.4.17 && <3.5
+    , warpy-server >=0.1.0 && <0.2
     , zlib >=0.7.1.1 && <0.8
   default-language: GHC2024
 
@@ -599,7 +601,9 @@ test-suite spec
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
     , warp >=3.4.17 && <3.5
+    , warpy-server >=0.1.0 && <0.2
     , zlib >=0.7.1.1 && <0.8
+    , zstd >=0.1.4.0 && <0.2
   default-language: GHC2024
   build-tool-depends: hspec-discover:hspec-discover
 
@@ -639,6 +643,7 @@ benchmark answers
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
     , warp >=3.4.17 && <3.5
+    , warpy-server >=0.1.0 && <0.2
     , zlib >=0.7.1.1 && <0.8
   default-language: GHC2024
 
@@ -678,6 +683,7 @@ benchmark first-build
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
     , warp >=3.4.17 && <3.5
+    , warpy-server >=0.1.0 && <0.2
     , zlib >=0.7.1.1 && <0.8
   default-language: GHC2024
 
@@ -717,6 +723,7 @@ benchmark follow
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
     , warp >=3.4.17 && <3.5
+    , warpy-server >=0.1.0 && <0.2
     , zlib >=0.7.1.1 && <0.8
   default-language: GHC2024
 
@@ -756,6 +763,7 @@ benchmark scan-chain
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
     , warp >=3.4.17 && <3.5
+    , warpy-server >=0.1.0 && <0.2
     , zlib >=0.7.1.1 && <0.8
   default-language: GHC2024
 
@@ -795,6 +803,7 @@ benchmark seen-set
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
     , warp >=3.4.17 && <3.5
+    , warpy-server >=0.1.0 && <0.2
     , zlib >=0.7.1.1 && <0.8
   default-language: GHC2024
 
@@ -837,5 +846,6 @@ benchmark wallet-index
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
     , warp >=3.4.17 && <3.5
+    , warpy-server >=0.1.0 && <0.2
     , zlib >=0.7.1.1 && <0.8
   default-language: GHC2024

@@ -2,57 +2,125 @@
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 
--- | The compression of the answers: which requests ask for gzip, which
--- clients are on this machine, and what the routes of the regtest index
--- answer through the middleware to a client of another machine and to
--- one on the loopback, with gzip asked and not, for an answer large
--- enough and one too small.
+-- | The compression of the answers, against the rules of haskoin-store:
+-- which coding a client gets for its @Accept-Encoding@ (the cases of the
+-- tests of haskoin-store and of warpy-server), which answers are
+-- compressed, their headers and bytes, and the rule of the indexer alone,
+-- which clients are on this machine; then what the routes of the regtest
+-- index answer through the middleware to a client of another machine
+-- and to one on the loopback.
 module Haskoin.Indexer.Web.CompressSpec (spec) where
 
 import Codec.Compression.GZip qualified as GZip
+import Codec.Compression.Zstd.Lazy qualified as Zstd
+import Control.Monad (forM_)
+import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as L
+import Haskoin.Indexer.Hex (hex)
 import Haskoin.Indexer.RegtestIndex
-import Haskoin.Indexer.Web.Compress (asksGzip, compressed, onThisMachine)
+import Haskoin.Indexer.Web.Compress (compressed, onThisMachine)
 import Haskoin.Indexer.Web.Limits (defaultLimits)
 import Haskoin.Indexer.WebCalls
-import Network.HTTP.Types (status200)
+import Network.HTTP.Types (ResponseHeaders, status200)
 import Network.Socket (SockAddr (..), tupleToHostAddress, tupleToHostAddress6)
-import Network.Wai (responseLBS)
+import Network.Wai (Application, requestMethod, responseLBS)
 import Test.Hspec
 
 spec :: Spec
 spec = do
-  askSpec
+  codingSpec
+  answerSpec
+  headerSpec
   machineSpec
-  sizeSpec
   aroundAll withRegtestIndex routeSpec
 
-askSpec :: Spec
-askSpec = describe "a request that asks for gzip" $ do
-  it "asks for gzip with Accept-Encoding: gzip, as haskoin-wallet sends it" $
-    asksGzip [("Accept-Encoding", "gzip")] `shouldBe` True
-  it "asks for gzip among other codings, with weights and spaces" $
-    asksGzip [("Accept-Encoding", "deflate, gzip;q=0.5, br")] `shouldBe` True
-  it "asks for gzip by its old name x-gzip" $
-    asksGzip [("Accept-Encoding", "x-gzip")] `shouldBe` True
-  it "asks for gzip whatever the case of its letters" $
-    asksGzip [("Accept-Encoding", "GZip")] `shouldBe` True
-  it "asks for gzip with * when it does not name gzip" $
-    asksGzip [("Accept-Encoding", "*")] `shouldBe` True
-  it "asks for gzip in a second Accept-Encoding header" $
-    asksGzip [("Accept-Encoding", "br"), ("Accept-Encoding", "gzip")] `shouldBe` True
-  it "does not ask for gzip without Accept-Encoding" $
-    asksGzip [] `shouldBe` False
-  it "does not ask for gzip with other codings only" $
-    asksGzip [("Accept-Encoding", "deflate, br, zstd")] `shouldBe` False
-  it "refuses gzip with a weight of 0" $
-    asksGzip [("Accept-Encoding", "gzip;q=0")] `shouldBe` False
-  it "refuses gzip with a weight of 0.000 and spaces" $
-    asksGzip [("Accept-Encoding", "br, gzip ; q=0.000")] `shouldBe` False
-  it "refuses gzip named with a weight of 0, even with *" $
-    asksGzip [("Accept-Encoding", "*, gzip;q=0")] `shouldBe` False
-  it "does not take gzip from the name of another coding that holds it" $
-    asksGzip [("Accept-Encoding", "gzipped")] `shouldBe` False
+codingSpec :: Spec
+codingSpec = describe "the coding of an answer of 2,000 bytes of JSON for each Accept-Encoding" $
+  forM_ codings $ \(said, offered, coding) ->
+    it (said <> ": " <> show offered <> " gives " <> maybe "the answer as it is" show coding) $ do
+      reply <- callFrom aClient (compressed (json 2000)) "GET" "/" [("Accept-Encoding", value) | value <- offered] ""
+      header "Content-Encoding" reply `shouldBe` coding
+  where
+    codings :: [(String, [ByteString], Maybe ByteString)]
+    codings =
+      [ ("haskoin-wallet, which asks as http-client does", ["gzip"], Just "gzip"),
+        ("no Accept-Encoding", [], Nothing),
+        ("an empty Accept-Encoding", [""], Nothing),
+        ("zstd alone", ["zstd"], Just "zstd"),
+        ("both: zstd, whatever the order", ["gzip, zstd"], Just "zstd"),
+        ("both, the other order", ["zstd, gzip"], Just "zstd"),
+        ("Chrome", ["gzip, deflate, br, zstd"], Just "zstd"),
+        ("curl --compressed without zstd", ["deflate, gzip"], Just "gzip"),
+        ("two headers", ["gzip", "zstd"], Just "zstd"),
+        ("a higher weight for gzip", ["zstd;q=0.5, gzip;q=0.8"], Just "gzip"),
+        ("equal weights: zstd", ["zstd;q=0.8, gzip;q=0.8"], Just "zstd"),
+        ("the lowest weight that is not 0", ["zstd;q=0.001"], Just "zstd"),
+        ("zstd refused", ["zstd;q=0, gzip"], Just "gzip"),
+        ("gzip refused", ["gzip;q=0"], Nothing),
+        ("q=0.000 refuses", ["gzip;q=0.000"], Nothing),
+        ("q=1.000 is 1", ["gzip;q=1.000"], Just "gzip"),
+        ("a star", ["*"], Just "zstd"),
+        ("a star refused", ["*;q=0"], Nothing),
+        ("a star but zstd", ["*, zstd;q=0"], Just "gzip"),
+        ("a star weighs less than gzip", ["deflate, gzip;q=1.0, *;q=0.5"], Just "gzip"),
+        ("the example of RFC 9110", ["gzip;q=1.0, identity; q=0.5, *;q=0"], Just "gzip"),
+        ("identity preferred", ["gzip;q=0.5, identity"], Nothing),
+        ("identity less preferred", ["gzip, identity;q=0.5"], Just "gzip"),
+        ("identity alone", ["identity"], Nothing),
+        ("unknown codings", ["br, deflate, compress"], Nothing),
+        ("x-gzip is gzip", ["x-gzip"], Just "gzip"),
+        ("names in capitals", ["GZIP"], Just "gzip"),
+        ("Q in capitals", ["Zstd;Q=0"], Nothing),
+        ("a weight above 1 is ignored", ["gzip;q=2"], Nothing),
+        ("four decimals are ignored", ["gzip;q=0.0001"], Nothing),
+        ("1.001 is ignored", ["gzip;q=1.001"], Nothing),
+        ("a weight that is no number is ignored", ["gzip;q=abc, zstd;q=0.1"], Just "zstd"),
+        ("empty entries", [" , gzip ,, "], Just "gzip"),
+        ("a refusal is never overruled", ["zstd, zstd;q=0"], Nothing),
+        ("spaces and tabs", ["zstd ;\tq=0.2 ,gzip; q=0.1"], Just "zstd"),
+        ("a name that holds gzip is not gzip", ["gzipped"], Nothing)
+      ]
+
+answerSpec :: Spec
+answerSpec = describe "which answers are compressed" $ do
+  it "leaves an answer of 859 bytes plain" $ do
+    reply <- askZstd (json 859)
+    (header "Content-Encoding" reply, L.length reply.body) `shouldBe` (Nothing, 859)
+  it "compresses an answer of 860 bytes" $ do
+    reply <- askZstd (json 860)
+    (header "Content-Encoding" reply, L.length (Zstd.decompress reply.body)) `shouldBe` (Just "zstd", 860)
+  it "leaves plain an answer whose type is not text, such as application/octet-stream" $ do
+    reply <- askZstd (answering [("Content-Type", "application/octet-stream")] 2000)
+    header "Content-Encoding" reply `shouldBe` Nothing
+  it "compresses 1,000 bytes of the letter a with zstd at level 1 into the bytes of zstd -1 --no-check" $ do
+    reply <- askZstd (json 1000)
+    reply.body `shouldBe` L.fromStrict (hex "28b52ffd00484d00001061610100e32b8005")
+  it "compresses 1,000 bytes of the letter a with gzip at level 1 into the bytes of zlib's level 1" $ do
+    reply <- callFrom aClient (compressed (json 1000)) "GET" "/" [("Accept-Encoding", "gzip")] ""
+    reply.body `shouldBe` L.fromStrict (hex "1f8b08000000000004034b4c1c05a321301a02c33d040003da389ae8030000")
+
+headerSpec :: Spec
+headerSpec = describe "the headers of an answer to a client of another machine" $ do
+  it "says the coding of a compressed answer and that it depends on Accept-Encoding, and drops its length" $ do
+    reply <- askZstd (answering [("Content-Type", "application/json"), ("Content-Length", "2000")] 2000)
+    reply.headers `shouldBe` [("Content-Encoding", "zstd"), ("Content-Type", "application/json"), ("Vary", "Accept-Encoding")]
+  it "says that a plain answer of JSON depends on Accept-Encoding, for a client that asks no coding" $ do
+    reply <- callFrom aClient (compressed (json 2000)) "GET" "/" [] ""
+    reply.headers `shouldBe` [("Content-Type", "application/json"), ("Vary", "Accept-Encoding")]
+  it "says that a plain answer of JSON depends on Accept-Encoding, for a client that names only codings that the server does not send" $ do
+    reply <- callFrom aClient (compressed (json 2000)) "GET" "/" [("Accept-Encoding", "br, deflate")] ""
+    reply.headers `shouldBe` [("Content-Type", "application/json"), ("Vary", "Accept-Encoding")]
+  it "says that a plain answer too small to compress depends on Accept-Encoding" $ do
+    reply <- askZstd (json 100)
+    reply.headers `shouldBe` [("Content-Type", "application/json"), ("Vary", "Accept-Encoding")]
+
+  it "gives a HEAD the headers of the answer to a GET, its coding included, as haskoin-store does" $ do
+    reply <- callFrom aClient (compressed (json 2000)) "HEAD" "/" [("Accept-Encoding", "zstd")] ""
+    reply.headers `shouldBe` [("Content-Encoding", "zstd"), ("Content-Type", "application/json"), ("Vary", "Accept-Encoding")]
+  it "hands a HEAD to the routes as a HEAD" $ do
+    let methodOf request respond = respond (responseLBS status200 [("Content-Type", "text/plain")] (L.fromStrict (requestMethod request)))
+    reply <- callFrom aClient (compressed methodOf) "HEAD" "/" [("Accept-Encoding", "zstd")] ""
+    reply.body `shouldBe` "HEAD"
 
 machineSpec :: Spec
 machineSpec = describe "a client on this machine" $ do
@@ -75,31 +143,19 @@ machineSpec = describe "a client on this machine" $ do
   it "is not on this machine at a public IPv6 address" $
     onThisMachine (SockAddrInet6 40000 0 (tupleToHostAddress6 (0x2a02, 0x1210, 0, 0, 0, 0, 0, 1)) 0) `shouldBe` False
 
-sizeSpec :: Spec
-sizeSpec = describe "the size of an answer" $ do
-  it "leaves an answer of 1,023 bytes plain" $ do
-    reply <- askGzip (answering 1023)
-    (header "Content-Encoding" reply, L.length reply.body) `shouldBe` (Nothing, 1023)
-  it "compresses an answer of 1,024 bytes" $ do
-    reply <- askGzip (answering 1024)
-    (header "Content-Encoding" reply, L.length (GZip.decompress reply.body)) `shouldBe` (Just "gzip", 1024)
-  it "leaves alone an answer that has a length already, whatever its size" $ do
-    let app _ respond = respond (responseLBS status200 [("Content-Length", "2000")] (L.replicate 2000 97))
-    reply <- askGzip app
-    (header "Content-Encoding" reply, header "Content-Length" reply) `shouldBe` (Nothing, Just "2000")
-  where
-    askGzip app = callFrom aClient (compressed app) "GET" "/" [("Accept-Encoding", "gzip")] ""
-    -- An answer of so many bytes of the letter a
-    answering n _ respond = respond (responseLBS status200 [("Content-Type", "application/json")] (L.replicate n 97))
-
 routeSpec :: SpecWith Regtest
 routeSpec = describe "the answers of the routes" $ do
-  it "gives a client of another machine that asks for gzip the answer compressed, which opens to the bytes of the routes" $ \regtest -> do
+  it "gives a client of another machine that asks for zstd the answer in zstd, which opens to the bytes of the routes" $ \regtest -> do
+    app <- serveLayers defaultLimits regtest.layers
+    plain <- callFrom aClient app "GET" history [] ""
+    packed <- callFrom aClient (compressed app) "GET" history [("Accept-Encoding", "zstd")] ""
+    (header "Content-Encoding" packed, header "Vary" packed, Zstd.decompress packed.body) `shouldBe` (Just "zstd", Just "Accept-Encoding", plain.body)
+  it "gives haskoin-wallet, which asks for gzip, the answer in gzip, which opens to the bytes of the routes" $ \regtest -> do
     app <- serveLayers defaultLimits regtest.layers
     plain <- callFrom aClient app "GET" history [] ""
     packed <- callFrom aClient (compressed app) "GET" history [("Accept-Encoding", "gzip")] ""
     (header "Content-Encoding" packed, header "Vary" packed, GZip.decompress packed.body) `shouldBe` (Just "gzip", Just "Accept-Encoding", plain.body)
-  it "gives a client of another machine that does not ask for gzip the plain answer, and says that it depends on Accept-Encoding" $ \regtest -> do
+  it "gives a client of another machine that asks no coding the plain answer, and says that it depends on Accept-Encoding" $ \regtest -> do
     app <- serveLayers defaultLimits regtest.layers
     plain <- callFrom aClient app "GET" history [] ""
     reply <- callFrom aClient (compressed app) "GET" history [] ""
@@ -107,17 +163,31 @@ routeSpec = describe "the answers of the routes" $ do
   it "gives a client of another machine the plain answer of /block/best, too small to compress" $ \regtest -> do
     app <- serveLayers defaultLimits regtest.layers
     plain <- callFrom aClient app "GET" "/block/best?notx=true" [] ""
-    reply <- callFrom aClient (compressed app) "GET" "/block/best?notx=true" [("Accept-Encoding", "gzip")] ""
+    reply <- callFrom aClient (compressed app) "GET" "/block/best?notx=true" [("Accept-Encoding", "zstd")] ""
     reply `shouldBe` varied plain
-  it "gives a client on the loopback that asks for gzip the answer of the routes unchanged, headers and all" $ \regtest -> do
+  it "gives a client on the loopback that asks for zstd the answer of the routes unchanged, headers and all" $ \regtest -> do
     app <- serveLayers defaultLimits regtest.layers
     plain <- callFrom loopback app "GET" history [] ""
-    callFrom loopback (compressed app) "GET" history [("Accept-Encoding", "gzip")] "" `shouldReturn` plain
+    callFrom loopback (compressed app) "GET" history [("Accept-Encoding", "zstd, gzip")] "" `shouldReturn` plain
   where
     -- The 260 transactions of the address of most transactions of the
     -- regtest chain, each as its id, height and position in chain.json:
-    -- 29,523 bytes of JSON, well above the 1,024 that are compressed
+    -- 29,523 bytes of JSON, well above the 860 that are compressed
     history = "/address/mqxifWtrBAqDkQv2eh1jaPCKcqnLapRtGx/transactions?limit=0"
+
+-- | The reply of the middleware to a client of another machine that
+-- reads zstd.
+askZstd :: Application -> IO Reply
+askZstd app = callFrom aClient (compressed app) "GET" "/" [("Accept-Encoding", "zstd")] ""
+
+-- | An application that answers so many bytes of the letter a as JSON.
+json :: Int -> Application
+json = answering [("Content-Type", "application/json")]
+
+-- | An application that answers so many bytes of the letter a, with
+-- headers.
+answering :: ResponseHeaders -> Int -> Application
+answering headers n _ respond = respond (responseLBS status200 headers (L.replicate (fromIntegral n) 97))
 
 -- | A reply with the header that says that it depends on Accept-Encoding.
 varied :: Reply -> Reply
