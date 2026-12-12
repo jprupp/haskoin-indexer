@@ -21,3 +21,11 @@ release build is the one to time (`## Build and test` of `CLAUDE.md`).
   A running program's tick: `it_interval` of its timerfd, `/proc/PID/fdinfo`.
 - What code allocates: `GHC.Conc.getAllocationCounter` of the thread, exact
   (`getRTSStats` counts at collections only); the heap by type: `+RTS -hT`.
+- Wallet mode, first sync: a stretch of late blocks (857,000 to 899,000)
+  says less than it seems. It holds no flush of the base of the seen set
+  (10 to 85 s each in the thread of the steps, 13 % of a whole sync), and
+  the node serves its blocks partly from the cache of the system (0.75 ms
+  a block against 3.2 ms from the drive). 8 connections gained 9 % there
+  and 1 % on a whole sync. Judge a change of the readers or of the window
+  on a whole sync with the timers, by region of the chain.
+
