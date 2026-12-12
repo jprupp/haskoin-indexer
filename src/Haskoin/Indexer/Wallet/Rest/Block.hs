@@ -111,6 +111,7 @@ module Haskoin.Indexer.Wallet.Rest.Block
     ScannedBlock (..),
     checkBytes,
     largestSpent,
+    largestPlaced,
     checkSpent,
 
     -- * Its transactions
@@ -332,15 +333,23 @@ checkBytes hash bytes = do
 -- Cash of 32 MB can have about 780,000 inputs of 41 bytes, which can spend
 -- outputs of 10,011 bytes each, 7.8 GB. With a bound for each block,
 -- wallet mode asks for the spent outputs of any block, and refuses before
--- it reads them more bytes than its inputs can spend. 'checkSpent' then
--- refuses 4 GiB or more, as a place in a record has 4 bytes: the inputs
--- of a block of 32 MB reach that only if they spend 5,500 bytes each on
+-- it reads them more bytes than its inputs can spend.
+--
+-- The bound never passes 'largestPlaced': 'checkSpent' refuses 4 GiB or
+-- more, as a place in a record has 4 bytes, so an answer of that size is
+-- refused before it is read into memory, not after. The inputs of a
+-- block of 32 MB reach that only if they spend 5,500 bytes each on
 -- average, where the spent outputs of both chains are a sixth of the
 -- bytes of their blocks (@architecture.md@, \"Reading through REST\").
 largestSpent :: ScannedBlock -> Int
-largestSpent scanned = 5 * (VS.length txs + 1) + 10300 * VU.sum (VU.drop 1 (fst (txCounts txs)))
+largestSpent scanned = min largestPlaced (5 * (VS.length txs + 1) + 10300 * VU.sum (VU.drop 1 (fst (txCounts txs))))
   where
     txs = scanned.scan.txs
+
+-- | The most bytes of spent outputs that 'checkSpent' takes: one less
+-- than 4 GiB, the last place that the 4 bytes of a record can name.
+largestPlaced :: Int
+largestPlaced = 4294967295
 
 -- | A block whose bytes passed 'checkBytes', with its spent outputs,
 -- checked: as many transactions as the block has, as many outputs for each

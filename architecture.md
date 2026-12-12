@@ -6137,7 +6137,9 @@ records, or the same refusal with the same words. Records closer than an
 output are refused before any write: a defect of the caller, which the
 binding raises as an error, since no answer of the node causes it. A record keeps a
 place in 32 bits, so spent outputs of 4 GiB or more are refused: wallet
-mode would stop at such a block, not keep a wrong place. The 780,000
+mode would stop at such a block, not keep a wrong place. It refuses them
+before it reads them: the bound of the answer, which follows from the
+inputs of the block, never passes 4 GiB less one byte. The 780,000
 inputs of a block of 32 MB reach that only if they spend 5,500 bytes
 each on average; the spent outputs of both chains are a sixth of the
 bytes of their blocks (below).

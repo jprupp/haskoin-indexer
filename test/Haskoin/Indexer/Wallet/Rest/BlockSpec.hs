@@ -34,7 +34,7 @@ import Haskoin.Indexer.RestNode (RestChain (..), hashOfHeight, loadRestChain)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey)
 import Haskoin.Indexer.Scan.ScriptFields (anyField, changed)
 import Haskoin.Indexer.Scan.ScriptFields qualified as ScriptFields
-import Haskoin.Indexer.Wallet.MadeChain (madeAnswers)
+import Haskoin.Indexer.Wallet.MadeChain (firstCoinbase, genesisPrev, madeAnswers, spending)
 import Haskoin.Indexer.Wallet.Rest.Block
 import Haskoin.Indexer.Wallet.Rest.Reference qualified as Reference
 import Haskoin.Network.Constants qualified as Constants
@@ -140,12 +140,19 @@ spec = do
       rest <- loadRestChain bitcoinRegtest
       fmap (VU.toList . fst) (spentOutputs (addressKinds bitcoinRegtest.network) (rest.spent Map.! hashOfHeight rest 125)) `shouldBe` Right [0, 1, 1, 4]
 
-  describe "largestSpent" $
+  describe "largestSpent" $ do
     it "allows 5 bytes for each count of the spent outputs and 10,300 for each input after the coinbase" $ do
       -- Block 125: 4 transactions; 1 + 1 + 4 = 6 inputs after the
       -- coinbase. 5 × (4 + 1) + 10,300 × 6 = 25 + 61,800 = 61,825
       rest <- loadRestChain bitcoinRegtest
       fmap largestSpent (checkBytes (hashOfHeight rest 125) (blockOf rest 125)) `shouldBe` Right 61825
+    it "never allows more than the 4,294,967,295 bytes that the check of the spent outputs takes" $ do
+      -- A block of the coinbase and one transaction of 417,000 inputs:
+      -- 5 × (2 + 1) + 10,300 × 417,000 = 4,295,100,015 bytes could be
+      -- spent, more than 2^32 - 1 = 4,294,967,295
+      let spends = [OutPoint (txHash "1111111111111111111111111111111111111111111111111111111111111111") n | n <- [0 .. 416999]]
+          (hash, bytes, _) = madeAnswers Map.empty genesisPrev 1 [firstCoinbase, spending spends [("w0", 1)]]
+      fmap largestSpent (checkBytes hash bytes) `shouldBe` Right 4294967295
 
   describe "checkBlock" $ do
     it "gives the ids of the transactions of the block, in its order" $ do
