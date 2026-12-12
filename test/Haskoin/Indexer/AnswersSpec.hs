@@ -27,7 +27,7 @@ import Haskoin.Block.Common (BlockHeight, headerHash)
 import Haskoin.Crypto.Hash (doubleSHA256)
 import Haskoin.Indexer.Answers
 import Haskoin.Indexer.Build.Runs (overwriteAt)
-import Haskoin.Indexer.Layers (Layers (..), coinsOf, settledLayers)
+import Haskoin.Indexer.Layers (Layers (..), coinsOf, settledLayers, setMempool)
 import Haskoin.Indexer.Layers.Mempool (Coin (..), emptyMempool)
 import Haskoin.Indexer.MempoolTxs (Pooled (..), child, fan, fanA, fanC, mempoolOf, mh5c, mh5cScript, mqxiScript, outputsAmong, spend)
 import Haskoin.Indexer.Settled.Index (runLookup)
@@ -265,7 +265,7 @@ mempoolSpec = describe "the mempool laid over the chain" $ do
     rawTransactions (withPool regtest [child]) [txHash "8447fcdbf07a7727cbaf63d239dee490ec6c77ee6b749726390b1989a9d506e3"]
       `shouldReturn` Right [hex "02000000019b4f0f81228079d8611b16a2ae3d752dc592c33d6ea5dd9f6941dbb9b9e828be0000000000fdffffff01f0a29a3b000000001976a914111111111111111111111111111111111111111188ac00000000"]
   where
-    withPool regtest pool = Layers {settled = regtest.layers.settled, tip = regtest.layers.tip, mempool = mempoolOf pool}
+    withPool regtest pool = setMempool (mempoolOf pool) regtest.layers
 
 coinsSpec :: SpecWith Regtest
 coinsSpec = describe "the outputs that new transactions spend" $ do

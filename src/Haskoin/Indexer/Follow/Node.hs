@@ -281,7 +281,7 @@ import Haskoin.Block.Common (BlockHash)
 import Haskoin.Indexer.Exceptions (trySync)
 import Haskoin.Indexer.Follow (Follower, changeMempool, readLayers, withLayers)
 import Haskoin.Indexer.Follow.Loop (Timing (..), followSeconds, retrySeconds)
-import Haskoin.Indexer.Layers (Layers (..), coinsOf, confirmed, tipHoldsTx)
+import Haskoin.Indexer.Layers (Layers (..), coinsOf, confirmed, setMempool, tipHoldsTx)
 import Haskoin.Indexer.Layers.Mempool (Coin, Member (..), Mempool, addTx, descendants, emptyMempool, hasTx, memberIds, mempoolSize, removeTx)
 import Haskoin.Indexer.Layers.Outputs (OutputStarts, outputIn, outputStarts)
 import Haskoin.Indexer.Layers.Tip (tipHash)
@@ -926,7 +926,7 @@ loadMempool logLine network layers = loadInto logLine layers (emptyMempool netwo
 loadInto :: (String -> IO ()) -> Layers -> Mempool -> Map TxHash (ByteString, Word64) -> IO (Mempool, Int)
 loadInto logLine layers start entries = go start 0 (chunksOf loadSize (Map.toList entries))
   where
-    chain = Layers {settled = layers.settled, tip = layers.tip, mempool = start}
+    chain = setMempool start layers
     came = cameOf entries
     go mempool held [] = pure (mempool, held)
     go mempool held (part : rest) =

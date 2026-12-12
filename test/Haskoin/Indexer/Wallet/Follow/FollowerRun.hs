@@ -17,6 +17,7 @@
 module Haskoin.Indexer.Wallet.Follow.FollowerRun
   ( followerIn,
     followerWith,
+    followerOn,
     noLookups,
     coinsOf,
     entriesOf,
@@ -61,6 +62,7 @@ import Haskoin.Indexer.Wallet.Seen.State (Policy (..))
 import Haskoin.Indexer.Wallet.Rest.Block (CheckedBlock)
 import Haskoin.Indexer.Wallet.WalletRun
 import Haskoin.Network.Constants (btcRegTest)
+import Haskoin.Network.Data (Network)
 import Haskoin.Transaction.Common (OutPoint, Tx, TxHash, TxOut (..), txHash)
 import System.Timeout (timeout)
 
@@ -75,9 +77,14 @@ followerIn = followerWith (smallSettings (addressKinds btcRegTest)) (\_ -> pure 
 -- the seen set beside the steps ('scheduled'), and the action that logs
 -- a line.
 followerWith :: WalletSettings -> (Gate -> IO ()) -> (String -> IO ()) -> FilePath -> Lookups -> (Point -> IO ()) -> BlockSource -> IO Context
-followerWith settings gate logLine folder lookups point source = do
+followerWith = followerOn btcRegTest
+
+-- | 'followerWith' on a network: the one whose rules the follower reads
+-- the chain of its blocks with.
+followerOn :: Network -> WalletSettings -> (Gate -> IO ()) -> (String -> IO ()) -> FilePath -> Lookups -> (Point -> IO ()) -> BlockSource -> IO Context
+followerOn network settings gate logLine folder lookups point source = do
   wallet <- openedWallet settings folder [namedChain settings.kinds "w"] quietHooks
-  readers <- shareWallet btcRegTest wallet
+  readers <- shareWallet network wallet >>= orFail
   mergeRefused <- newIORef False
   pure Context {readers, point, source, lookups, logLine, gate, mergeRefused}
 

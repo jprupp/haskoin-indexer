@@ -354,7 +354,7 @@ servedDuringSync made = servedSyncing made 20 onCourse {reading = Just (14, 20)}
 servedSyncing :: Small -> BlockHeight -> Course -> Maybe SyncRun -> IO Application
 servedSyncing made headers course syncing = do
   let serving = (servingOf (following btcRegTest 1700014600 headers) made.blocks) {nodeFacts = pure (Just NodeFacts {connections = 8, headers, initial = False})}
-  fst <$> (serveSource defaultLimits =<< fixedWalletSource serving Published {wallet = made.wallet, mempool = emptyMempool btcRegTest, heldBack = const False, course, syncing, warnings = []})
+  fst <$> (serveSource defaultLimits =<< fixedWalletSource serving Published {wallet = made.wallet, mempool = emptyMempool btcRegTest, heldBack = const False, course, syncing, warnings = [], switched = Nothing})
 
 -- | The routes of a case during a sync that has not ended, beside a node
 -- that the indexer does not follow yet and that said something of itself,
@@ -362,7 +362,7 @@ servedSyncing made headers course syncing = do
 servedFirstSync :: Small -> Maybe NodeFacts -> Maybe SyncRun -> IO Application
 servedFirstSync made facts syncing = do
   let node = NodeAnswers {moment = pure (momentOf btcRegTest 1700014600 NodeState {stage = Starting, facts, held = 0, primed = False}), send = \_ -> pure (NoNode "the test has no node")}
-  fst <$> (serveSource defaultLimits =<< fixedWalletSource (servingOf node made.blocks) {nodeFacts = pure facts} Published {wallet = made.wallet, mempool = emptyMempool btcRegTest, heldBack = const False, course = onCourse, syncing, warnings = []})
+  fst <$> (serveSource defaultLimits =<< fixedWalletSource (servingOf node made.blocks) {nodeFacts = pure facts} Published {wallet = made.wallet, mempool = emptyMempool btcRegTest, heldBack = const False, course = onCourse, syncing, warnings = [], switched = Nothing})
 
 -- | The checks of a type of a report of @/health@: one, or none.
 checkOf :: Text -> L.ByteString -> Maybe Value
@@ -396,7 +396,7 @@ questionSpec =
       -- Blocks 15 to 17 pay w0 50 coins each; the tip layer then holds 12
       -- to 17, and 12 to 14 fold: the store commits new files
       let paying = madeChain (addressKinds btcRegTest) Map.empty (fromMaybe genesisPrev (newestHash made.wallet)) 15 0 [[coinbase h "w0"] | h <- [15 .. 17]]
-          moment wallet = Published {wallet, mempool = emptyMempool btcRegTest, heldBack = const False, course = onCourse, syncing = Nothing, warnings = []}
+          moment wallet = Published {wallet, mempool = emptyMempool btcRegTest, heldBack = const False, course = onCourse, syncing = Nothing, warnings = [], switched = Nothing}
           confirmedOf answers = fmap (map (\balance -> balance.confirmed)) <$> answers.balances [addressOfName btcRegTest "w0"]
       readers <- newReaders (\published -> published.wallet) (moment made.wallet)
       newer <- stepsOf quietHooks (sourceOf made.blocks) made.wallet [Connect one.checked | one <- paying]
@@ -482,7 +482,7 @@ coinbase height name = coinbaseOf height 0 name 5000000000
 -- their log.
 servedLogged :: NodeAnswers -> Map.Map BlockHash CheckedBlock -> Small -> Mempool -> Course -> [Text] -> IO (Application, IO [String])
 servedLogged node blocks made mempool course warnings =
-  serveSource defaultLimits =<< fixedWalletSource (servingOf node blocks) Published {wallet = made.wallet, mempool, heldBack = const False, course, syncing = Nothing, warnings}
+  serveSource defaultLimits =<< fixedWalletSource (servingOf node blocks) Published {wallet = made.wallet, mempool, heldBack = const False, course, syncing = Nothing, warnings, switched = Nothing}
 
 -- | What the program gives the answers of a case: a node, and the blocks
 -- that it holds.
@@ -555,7 +555,7 @@ withRegtest action = withRegtestIndex $ \regtest -> withFolderOf [] $ \folder ->
               readBlock = \hash -> pure (Right (checkedOf rest hash)),
               nodeFacts = pure Nothing
             }
-    (app, _) <- serveSource defaultLimits =<< fixedWalletSource serving Published {wallet, mempool = emptyMempool bitcoinRegtest.network, heldBack = const False, course = onCourse, syncing = Nothing, warnings = []}
+    (app, _) <- serveSource defaultLimits =<< fixedWalletSource serving Published {wallet, mempool = emptyMempool bitcoinRegtest.network, heldBack = const False, course = onCourse, syncing = Nothing, warnings = [], switched = Nothing}
     action (regtest, app)
 
 -- | An answer of 200 in JSON.

@@ -114,7 +114,8 @@ webPublishedOf follower =
       heldBack,
       course = courseOf follower,
       syncing = (\kind -> SyncRun {kind, stage = follower.stage}) <$> walletSync follower.wallet,
-      warnings = warningsOf follower.stage
+      warnings = warningsOf follower.stage,
+      switched = follower.switched
     }
   where
     (answered, heldBack) = mempoolsOf follower

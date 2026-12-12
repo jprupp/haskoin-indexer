@@ -40,7 +40,9 @@
 --   coinbase, so a block lists no transaction (@tx@ is empty) and the sum
 --   of its outputs but the coinbase's (@outputs@) is 0; haskoin-wallet
 --   reads neither. A question for the ids of all the transactions
---   (without @notx@) is refused.
+--   (without @notx@) is refused. The subsidy is the one of the whole
+--   index, from where the follower found that the wallet's chain
+--   switched to one-minute blocks ("Haskoin.Indexer.FasterBlocks").
 -- * __The transactions of a block__: a block of the tip layer only, read
 --   again through the node's REST interface; each transaction whole, with
 --   the spenders of the outputs of the wallet transactions, from the
@@ -225,7 +227,7 @@ bestOf network published list = do
 blocksAt :: Network -> Published -> TxList -> [BlockHeight] -> Lookup [BlockData]
 blocksAt network published list heights = do
   when (list == EveryTx) (refuse refusedBlockIds)
-  catMaybes <$> forM (nubOrd heights) (\height -> fmap (\entry -> blockDataOf network height entry [] 0) <$> fromStore (blockLine published.wallet (fromIntegral height)))
+  catMaybes <$> forM (nubOrd heights) (\height -> fmap (\entry -> blockDataOf network published.switched height entry [] 0) <$> fromStore (blockLine published.wallet (fromIntegral height)))
 
 -- | The transactions of a block of the tip layer: see the head of the
 -- module.

@@ -545,7 +545,7 @@ follow options logs index writer accounts linking onSignal = do
   setNumCapabilities cores
   say ("Opening the wallet index of " <> show (length accounts) <> (if length accounts == 1 then " account" else " accounts") <> " in " <> index <> ".")
   wallet <- openWallet (walletSettings kinds) (seenWidth mode.width) generation (chainSettings network accounts) quietHooks >>= either (\why -> failWith ("Cannot open the wallet index in " <> generation <> ": " <> why <> ".")) pure
-  readers <- shareWallet network wallet
+  readers <- shareWallet network wallet >>= either (\why -> failWith ("Cannot read the wallet index in " <> generation <> ": " <> why <> ".")) pure
   node <- newNode network linking.rpc linking.version linking.runBy FromRest
   gate <- newGate (turnsOn cores)
   stop <- newTVarIO False

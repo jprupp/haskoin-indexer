@@ -120,6 +120,7 @@ library
       Haskoin.Indexer.Build.UnspentMark
       Haskoin.Indexer.CacheFirst
       Haskoin.Indexer.Exceptions
+      Haskoin.Indexer.FasterBlocks
       Haskoin.Indexer.Files.Address.Build
       Haskoin.Indexer.Files.Address.Fold
       Haskoin.Indexer.Files.Address.Join
@@ -403,6 +404,7 @@ test-suite spec
       Haskoin.Indexer.CommandLine
       Haskoin.Indexer.CountedFile
       Haskoin.Indexer.ExceptionsSpec
+      Haskoin.Indexer.FasterBlocksSpec
       Haskoin.Indexer.Files.Address.BuildSpec
       Haskoin.Indexer.Files.Address.Cases
       Haskoin.Indexer.Files.Address.FoldSpec
@@ -511,6 +513,7 @@ test-suite spec
       Haskoin.Indexer.Wallet.DescriptorSpec
       Haskoin.Indexer.Wallet.ExportSpec
       Haskoin.Indexer.Wallet.Follow.CourseSpec
+      Haskoin.Indexer.Wallet.Follow.FasterBlocksSpec
       Haskoin.Indexer.Wallet.Follow.FollowerRun
       Haskoin.Indexer.Wallet.Follow.MergeSpec
       Haskoin.Indexer.Wallet.Follow.PoolSpec

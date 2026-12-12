@@ -47,15 +47,19 @@
 module Haskoin.Indexer.Settled.Confirmed
   ( Confirmed (..),
     settledOnly,
+    switchOfBlocks,
     settledIds,
     settledTxids,
     settledTxidsAt,
   )
 where
 
+import Control.Monad (join)
 import Control.Monad.Trans.Class (lift)
+import Data.Maybe (fromMaybe)
 import Data.Word (Word32, Word64)
-import Haskoin.Block.Common (BlockHash, BlockHeight)
+import Haskoin.Block.Common (BlockHash, BlockHeader (..), BlockHeight)
+import Haskoin.Indexer.FasterBlocks (switchAfter)
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..), blockAt, heightOfHash, heightOfTx, holdsTx)
 import Haskoin.Indexer.Files.IdTable (readIds)
 import Haskoin.Indexer.Files.Manifest (Manifest (..), SortedFile (..), SortedFiles (..))
@@ -64,6 +68,7 @@ import Haskoin.Indexer.Files.Txids (candidates, txidSize)
 import Haskoin.Indexer.Files.Txs (readTxPlaces)
 import Haskoin.Indexer.Scan.BuildRecord (IdPrefix, TxPlace)
 import Haskoin.Indexer.Settled.Index
+import Haskoin.Network.Data (Network)
 import Haskoin.Transaction.Common (TxHash)
 
 -- | The facts of the confirmed chain that a reader asks: see the head of
@@ -78,6 +83,12 @@ data Confirmed = Confirmed
     best :: !BlockHeight,
     -- | the count of transactions of the chain
     txCount :: !Word32,
+    -- | The height of the block that switched the chain to one-minute
+    -- blocks, if it has, on Bitcoin Cash from May 2027: what the subsidy
+    -- of each of its blocks follows from
+    -- ("Haskoin.Indexer.FasterBlocks"). Whoever makes the value searches
+    -- it; no reader does.
+    switched :: Maybe BlockHeight,
     -- | the entry of the block at a height of the chain
     entryAt :: BlockHeight -> Maybe BlockEntry,
     -- | the height of a block of the chain
@@ -112,6 +123,7 @@ settledOnly index =
     { index,
       best = index.manifest.height,
       txCount = index.manifest.txCount,
+      switched = switchOfBlocks index.network (blockAt index.blocks) Nothing index.manifest.height,
       entryAt = blockAt index.blocks,
       heightOfHash = heightOfHash index.blocks,
       heightOfTx = heightOfTx index.blocks,
@@ -121,6 +133,19 @@ settledOnly index =
       txids = settledTxids index,
       txidsAt = settledTxidsAt index
     }
+
+-- | Where a chain whose blocks are in memory switched to one-minute
+-- blocks ('switchAfter'), given the network, the entry of its block at
+-- each height, what the chain before it gave with the height of the
+-- highest block that both hold, if there was one, and the height of its
+-- best block. A chain that lacks a block below its best one has no times
+-- to search, and is said not to have switched: no chain of the index
+-- does, and a question about that block fails by itself.
+switchOfBlocks :: Network -> (BlockHeight -> Maybe BlockEntry) -> Maybe (Maybe BlockHeight, BlockHeight) -> BlockHeight -> Maybe BlockHeight
+switchOfBlocks network entryAt before best = join (switchAfter network timeAt known kept best)
+  where
+    timeAt height = (\entry -> entry.header.timestamp) <$> entryAt height
+    (known, kept) = fromMaybe (Nothing, 0) before
 
 -- | The ids of settled transactions whose numbers lie near each other,
 -- in the order of the numbers, with one read of the table of ids.

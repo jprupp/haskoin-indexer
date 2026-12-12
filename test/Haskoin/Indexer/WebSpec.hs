@@ -23,9 +23,7 @@ module Haskoin.Indexer.WebSpec (spec) where
 import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar)
 import Control.Monad (void)
 import Data.Aeson (Value (..), decode, eitherDecode, encode)
-import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Lazy qualified as L
-import Data.Foldable (toList)
 import Data.Text qualified as T
 import Haskoin.Indexer.RegtestIndex
 import Haskoin.Indexer.Layers (confirmed)
@@ -33,10 +31,10 @@ import Haskoin.Indexer.Settled.Index (Failure (..), IndexFile (..))
 import Haskoin.Indexer.Follow.Node (BlocksFrom (..), NodeState (..), NodeWay (..), RunBy (..), Stage (..))
 import Haskoin.Indexer.Node.Rpc (NodeFacts (..))
 import Haskoin.Indexer.Web.Answers (Answers (..), NodeAnswers (..), Publication (..), lastBlockAtOrBefore, layerAnswers)
-import Haskoin.Indexer.Web.Health (Course (..), HealthLimits (..), Moment (..), Tips (..), blockTimeoutOf, defaultHealthLimits, fasterBlocks, followChecks, healthOf, onCourse)
+import Haskoin.Indexer.Web.Health (Course (..), HealthLimits (..), Moment (..), Tips (..), blockTimeoutOf, defaultHealthLimits, followChecks, healthOf, onCourse)
 import Haskoin.Indexer.Web.Limits (WebLimits (..), defaultLimits)
 import Haskoin.Indexer.WebCalls
-import Haskoin.Network.Constants (bch, bchRegTest, btc, btcRegTest)
+import Haskoin.Network.Constants (bch, bchRegTest, btcRegTest)
 import Haskoin.Store.Data (Check (..), Health (..))
 import Network.Wai (Application)
 import Test.Hspec
@@ -409,16 +407,6 @@ healthSpec = describe "health" $ do
         `shouldBe` "{\"type\":\"blocks\",\"ok\":true,\"degraded\":false,\"text\":\"The index has every block up to the best header of the node, at height 240. Its best block is 600 seconds old, and may be 5400 seconds old.\",\"data\":{\"headers\":240,\"blocks\":240,\"lag\":0,\"max-lag\":3,\"age\":600,\"max-age\":5400}}"
     it "keeps the limit of the option on Bitcoin Cash, before and after its blocks are one minute apart" $ \_ ->
       map (blockTimeoutOf defaultHealthLimits {blockTimeout = Just 7200} bch) [False, True] `shouldBe` [7200, 7200]
-  describe "the switch of Bitcoin Cash to blocks one minute apart" $ do
-    -- The switch is at the median time 1,810,382,400: 15 May 2027, 12:00 UTC
-    it "has happened once 6 of the last 11 blocks are dated at or after the switch" $ \_ ->
-      fasterBlocks bch [1810382405, 1810382404, 1810382403, 1810382402, 1810382401, 1810382400, 1810382399, 1810382398, 1810382397, 1810382396, 1810382395] `shouldBe` True
-    it "has not happened while only 5 of the last 11 blocks are dated at or after the switch" $ \_ ->
-      fasterBlocks bch [1810382404, 1810382403, 1810382402, 1810382401, 1810382400, 1810382399, 1810382398, 1810382397, 1810382396, 1810382395, 1810382394] `shouldBe` False
-    it "looks at the last 11 blocks only: an older block dated after the switch does not count" $ \_ ->
-      fasterBlocks bch ([1810382404, 1810382403, 1810382402, 1810382401, 1810382400, 1810382399, 1810382398, 1810382397, 1810382396, 1810382395, 1810382394] <> [1810389999]) `shouldBe` False
-    it "never happens on Bitcoin" $ \_ ->
-      fasterBlocks btc [1810382405, 1810382404, 1810382403, 1810382402, 1810382401, 1810382400, 1810382399, 1810382398, 1810382397, 1810382396, 1810382395] `shouldBe` False
   describe "the check of the mempool" $ do
     it "counts its age from its newest transaction, 100 seconds ago, when that is newer than the best block" $ \_ ->
       -- 1,750,150,000 - 1,750,149,900 = 100
@@ -653,9 +641,7 @@ heldTurn regtest = do
 
 -- | The heights of the blocks of a JSON list.
 heights :: L.ByteString -> Maybe [Value]
-heights body = decode body >>= \case
-  Array blocks -> traverse (\case Object block -> KeyMap.lookup "height" block; _ -> Nothing) (toList blocks)
-  _ -> Nothing
+heights = fieldOf "height"
 
 -- | The count of the items of a JSON list.
 items :: L.ByteString -> Maybe Int

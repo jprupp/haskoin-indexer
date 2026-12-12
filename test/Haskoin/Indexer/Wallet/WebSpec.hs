@@ -15,6 +15,7 @@ module Haskoin.Indexer.Wallet.WebSpec (spec) where
 
 import Control.Exception (bracket)
 import Control.Monad (forM, forM_)
+import Data.Aeson (Value (..))
 import Data.ByteString (ByteString)
 import Data.ByteString.Builder (Builder, toLazyByteString)
 import Data.ByteString.Char8 qualified as BC
@@ -28,24 +29,26 @@ import Haskoin.Address (Address, addrToText)
 import Haskoin.Block.Common (blockHashToHex)
 import Haskoin.Indexer.Answers (TxList (..))
 import Haskoin.Indexer.Answers qualified as Whole
-import Haskoin.Indexer.Layers (Layers (..))
+import Haskoin.Indexer.Layers (Layers (..), setMempool)
 import Haskoin.Indexer.MempoolTxs (Pooled (..), child, fromChainOf, mempoolOn, spend)
 import Haskoin.Indexer.Node.Rest.Client qualified as Rest
-import Haskoin.Indexer.RegtestData (Fixture (..), NodeBlock (..), bitcoinRegtest, cashRegtest, withFolderOf)
+import Haskoin.Indexer.RegtestData (Fixture (..), NodeBlock (..), bitcoinRegtest, cashRegtest, cashRegtestFasterAt, withFolderOf)
 import Haskoin.Indexer.RegtestIndex (Regtest (..), withIndexAt)
 import Haskoin.Indexer.RestNode (RestChain (..), loadRestChain)
 import Haskoin.Indexer.Wallet.Followed
-import Haskoin.Indexer.Wallet.Index (Wallet, closeWallet, walletTip)
+import Haskoin.Indexer.Wallet.Index (Wallet, closeWallet, newestHeight, walletStore, walletTip)
 import Haskoin.Indexer.Wallet.Record (Record (..), RecordKind (..))
 import Haskoin.Indexer.Wallet.Rest.Range (ReadFailure (..))
+import Haskoin.Indexer.Wallet.Store (storeHeight)
 import Haskoin.Indexer.Wallet.Tip (TipBlock (..))
+import Haskoin.Indexer.Wallet.View (walletSwitch)
 import Haskoin.Indexer.Wallet.Web.Answers (fixedWalletSource)
 import Haskoin.Indexer.Wallet.Web.Published (Published (..), Serving (..))
 import Haskoin.Indexer.Web.Answers (noNode)
 import Haskoin.Indexer.Web.Health (defaultHealthLimits, onCourse)
 import Haskoin.Indexer.Web.Json (blockJson, blocksJson, transactionsJson)
 import Haskoin.Indexer.Web.Limits (defaultLimits)
-import Haskoin.Indexer.WebCalls (Reply (..), get, post, serveLayersOn, serveSource)
+import Haskoin.Indexer.WebCalls (Reply (..), fieldOf, get, post, serveLayersOn, serveSource)
 import Haskoin.Store.Data (BlockData (..), Transaction (txid), TxRef (txid))
 import Haskoin.Transaction.Common (TxHash, txHashToHex)
 import Network.Wai (Application)
@@ -62,6 +65,25 @@ spec = do
     sameAnswers "at the last block" (withState cashRegtest atLastBlock noMempool)
     sameAnswers "at a block before a fold" (withState cashRegtest (beforeFold 60) noMempool)
     sameAnswers "at a block before a fold, with the 8 next transactions in the mempool" (withState cashRegtest (beforeFold 60) nextTxs)
+  -- The chain of Bitcoin Cash Node on a network that switches it to
+  -- one-minute blocks ('cashRegtestFasterAt'): the block that switches is
+  -- still a ten-minute block, and each block above it pays a tenth,
+  -- 5,000,000,000 × 60 / 600 = 500,000,000
+  describe "on the regtest chain of Bitcoin Cash Node, switched to one-minute blocks at block 25, which the folds wrote to the store" $
+    aroundAll (withState (cashRegtestFasterAt 1750012000) atLastBlock noMempool) $ do
+      it "pays block 25 50 coins and block 26 5 coins in /block/heights" $ \state ->
+        (,) (storeHeight (walletStore state.wallet) >= 26) . fieldOf "subsidy" <$> bodyOf state.mine "/block/heights?heights=25,26&notx=true"
+          `shouldReturn` (True, Just [Number 5000000000, Number 500000000])
+      it "pays the best block, block 130, 5 coins in /block/best" $ \state ->
+        fieldOf "subsidy" <$> bodyOf state.mine "/block/best?notx=true" `shouldReturn` Just [Number 500000000]
+  describe "on the regtest chain of Bitcoin Cash Node, switched to one-minute blocks at block 125, in the tip layer" $
+    aroundAll (withState (cashRegtestFasterAt 1750075000) atLastBlock noMempool) $ do
+      it "pays block 125 50 coins and block 126 5 coins in /block/heights" $ \state ->
+        (,) (storeHeight (walletStore state.wallet) < 125) . fieldOf "subsidy" <$> bodyOf state.mine "/block/heights?heights=125,126&notx=true"
+          `shouldReturn` (True, Just [Number 5000000000, Number 500000000])
+      it "pays blocks 130 to 126 5 coins, and the 95 blocks from 125 down to 31 50 coins, in /block/latest" $ \state ->
+        fieldOf "subsidy" <$> bodyOf state.mine "/block/latest?notx=true"
+          `shouldReturn` Just (replicate 5 (Number 500000000) <> replicate 95 (Number 5000000000))
 
 -- | A wallet index and the whole index at the same block, with the same
 -- mempool, each served by the routes.
@@ -96,7 +118,7 @@ withState fixture wanted pooledAt action = do
       pooled <- pooledAt fixture height
       withIndexAt fixture height $ \regtest -> do
         let mempool = mempoolOn fixture.network pooled
-            layers = Layers {settled = regtest.layers.settled, tip = regtest.layers.tip, mempool}
+            layers = setMempool mempool regtest.layers
         whole <- serveLayersOn fixture.network defaultLimits layers
         let serving =
               Serving
@@ -105,7 +127,10 @@ withState fixture wanted pooledAt action = do
                   readBlock = \hash -> pure (if Map.member hash rest.spent then Right (checkedOf rest hash) else Left (Failed (Rest.NotFound "not available (pruned data)"))),
                   nodeFacts = pure Nothing
                 }
-        (mine, _) <- serveSource defaultLimits =<< fixedWalletSource serving Published {wallet, mempool, heldBack = const False, course = onCourse, syncing = Nothing, warnings = []}
+        -- Where the wallet's chain switched to one-minute blocks, as the
+        -- follower searches it for a wallet just opened
+        switched <- walletSwitch fixture.network wallet Nothing (newestHeight wallet) Nothing >>= either fail pure
+        (mine, _) <- serveSource defaultLimits =<< fixedWalletSource serving Published {wallet, mempool, heldBack = const False, course = onCourse, syncing = Nothing, warnings = [], switched}
         walletTxs <- recordsOfKind WalletTx wallet
         spenders <- recordsOfKind SpenderRecord wallet
         action

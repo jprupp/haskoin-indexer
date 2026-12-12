@@ -1037,6 +1037,40 @@ date of expiry, and the indexer cannot build its index without it. …`.
 The indexer is checked against Bitcoin Cash Node 29.2, and warns of any
 other release, as with Bitcoin Core ("The version").
 
+### One-minute blocks, from May 2027
+
+The upgrade of May 2027 makes the blocks of Bitcoin Cash one minute
+apart (CHIP-2025-03 "Faster Blocks"), on its mainnet, testnet4 and
+regtest. A chain switches at its first block whose median time is at or
+after 2027-05-15 at 12:00 UTC: the median of the times of that block and
+of the 10 blocks below it. That block is the last ten-minute block. Each
+block above it is a one-minute block, with a tenth of the subsidy, and
+the subsidy halves after 2,100,000 one-minute blocks, which take the
+time of 210,000 ten-minute blocks.
+
+The indexer answers the `subsidy` of a block by these rules, in
+`/block/best`, `/block/heights` and `/block/latest`, in both modes, with
+the code that Haskoin Store 3 answers it with. On mainnet, the block
+that switches the chain pays 312,500,000 satoshis, and the block above
+it 31,250,000. The block that switches the chain is the one of the
+chain that the node follows: after a reorganisation that replaces it,
+the indexer answers each block with the subsidy of the new chain. The
+blocks before the switch, and every block of Bitcoin, are answered as
+before.
+
+`/health` then lets the best block be 90 minutes old, not 8 hours
+(`--block-timeout`, "Options").
+
+The whole index keeps the same count of blocks in memory as before,
+100, which a chain of one-minute blocks makes in about 100 minutes, not
+in 17 hours. A reorganisation deeper than these blocks still needs a new
+build ("Messages").
+
+No release of Bitcoin Cash Node makes these blocks yet: 29.2.0 expires
+at the upgrade ("The date of expiry of Bitcoin Cash Node"). The
+indexer's rules are checked against the test vectors of the
+specification, not yet against a node.
+
 ### A first start on Bitcoin Cash
 
 A first start on the regtest node above, whose best block is 102, with

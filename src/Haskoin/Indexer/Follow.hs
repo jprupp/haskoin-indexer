@@ -138,7 +138,7 @@ import Haskoin.Indexer.Follow.Remembered (readRemembered, trustWindow, writeReme
 import Haskoin.Indexer.Follow.Summaries (SummaryKey (..), keepSummaries, readSummary, removeSummaries, summaryPath, writeSummary)
 import Haskoin.Indexer.Follow.Watch (FirstWalk (..), Seen (..), Watch, WatchFailure (..), describeWatchFailure, settleWatch, startWatch, updateWatch)
 import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds, addressKinds)
-import Haskoin.Indexer.Layers (Layers (..), NewBlock (..), blockTxsOf, indexBelow, settledLayers, summarise)
+import Haskoin.Indexer.Layers (Layers (..), NewBlock (..), blockTxsOf, chainLayers, indexBelow, setMempool, setTip, settledLayers, summarise)
 import Haskoin.Indexer.Layers.Mempool (Mempool, afterBlock, mempoolSize)
 import Haskoin.Indexer.Layers.Tip (Below (..), Taken (..), Tip, TipBlock (..), addSummaries, dropAbove, takeOldest, tipBelow, tipBlocks, tipOutputCount, tipTxCount)
 import Haskoin.Indexer.Node.BlocksFolder (BlocksFolder (..), pooled, readBlock, readUndo, walksAtOnce)
@@ -382,7 +382,7 @@ changeMempool :: Follower -> (Mempool -> Mempool) -> IO ()
 changeMempool follower change = withMVar follower.lock $ \_ -> do
   now <- readLayers follower
   mempool <- evaluate (change now.mempool)
-  publish follower Layers {settled = now.settled, tip = now.tip, mempool}
+  publish follower (setMempool mempool now)
 
 -- | Runs a question on one value of the layers: see the head of the
 -- module.
@@ -442,7 +442,7 @@ followCounted follower folds named = runExceptT $ do
   let held = [block.hash | block <- tipBlocks layers.tip]
       common = length (takeWhile id (zipWith (==) held [link.block.hash | link <- links]))
       below = tipBelow layers.tip
-      kept = Layers {settled = layers.settled, tip = dropAbove (below.height + fromIntegral common) layers.tip, mempool = layers.mempool}
+      kept = setTip (dropAbove (below.height + fromIntegral common) layers.tip) layers
       added = drop common links
   writing <- lift (readTVarIO follower.folding)
   when (common < writing) $
@@ -472,7 +472,7 @@ followCounted follower folds named = runExceptT $ do
     -- so many of them read from their file, and the folds that fall due
     grow now mempool added fromFiles = do
       let tip = addSummaries [(link.block.hash, summary) | (link, summary) <- added] now.layers.tip
-          grown = Progress {layers = Layers {settled = now.layers.settled, tip, mempool}, folded = now.folded, fromFiles = now.fromFiles + fromFiles}
+          grown = Progress {layers = setMempool mempool (setTip tip now.layers), folded = now.folded, fromFiles = now.fromFiles + fromFiles}
       case folds of
         FoldInCall -> foldDue follower grown
         FoldBeside -> pure grown
@@ -679,7 +679,7 @@ switchIndex follower before manifest left mempool = mask_ . runExceptT $ do
     lift close
     throwE (FoldRefused "the settled files after the fold do not end at the block below the tip layer")
   generation <- lift (newGeneration close)
-  let folded = Layers {settled = index, tip = left, mempool}
+  let folded = chainLayers index left mempool
   lift $ do
     old <- readTVarIO follower.current
     atomically (writeTVar follower.current Current {layers = folded, generation})

@@ -71,6 +71,7 @@ where
 
 import Data.ByteString (ByteString)
 import Data.Functor.Identity (Identity (..))
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word32, Word64)
@@ -82,12 +83,12 @@ import Haskoin.Indexer.Files.Blocks (BlockEntry (..))
 import Haskoin.Indexer.Follow (Follower, readLayers, withLayers)
 import Haskoin.Indexer.Follow.Node (BlocksFrom (..), Node, NodeState (..), Stage (..), nodeBlocksFrom, nodeNetwork, nodeRpc, readNodeState)
 import Haskoin.Indexer.Layers (Layers (..), confirmed)
-import Haskoin.Indexer.Layers.Mempool (hasTx, mempoolNetwork, newestTime)
+import Haskoin.Indexer.Layers.Mempool (hasTx, newestTime)
 import Haskoin.Indexer.Node.Rpc (Sent (..), describeRpcFailure, rpcAddress, sendTransaction)
 import Haskoin.Indexer.Settled.Confirmed (Confirmed (..))
 import Haskoin.Indexer.Settled.Index (Failure, runLookup)
 import Haskoin.Indexer.Settled.Txs (findTx)
-import Haskoin.Indexer.Web.Health (HealthLimits, Moment (..), Tips (..), fasterBlocks, healthOf)
+import Haskoin.Indexer.Web.Health (HealthLimits, Moment (..), Tips (..), healthOf)
 import Haskoin.Network.Data (Network)
 import Haskoin.Store.Data (Balance, BlockData, Health, Transaction, TxRef, Unspent)
 import Haskoin.Store.WebCommon (StartParam (..))
@@ -217,15 +218,10 @@ layerAnswers node layers =
     }
   where
     chain = confirmed layers
-    tips = Tips {height = chain.best, blockTime = timestamp, faster = fasterBlocks (mempoolNetwork layers.mempool) times, txTime = newestTime layers.mempool}
-    timestamp = case times of
-      newest : _ -> newest
-      [] -> 0
-    -- The times of the best block and of the 10 below it, the newest
-    -- first: a lazy list, read past its first time only on Bitcoin Cash
-    -- once its blocks are dated after its switch to one-minute blocks
-    -- ('fasterBlocks')
-    times = [entry.header.timestamp | below <- [0 .. min chain.best 10], Just entry <- [chain.entryAt (chain.best - below)]]
+    -- The next block is a one-minute block once the chain has switched,
+    -- which the layers know: the report reads no block but the best one
+    tips = Tips {height = chain.best, blockTime = timestamp, faster = isJust layers.switched, txTime = newestTime layers.mempool}
+    timestamp = maybe 0 (\entry -> entry.header.timestamp) (chain.entryAt chain.best)
 
 -- | Where a list starts, as haskoin-store reads the parameter @height@
 -- (@parseStart@ of @Haskoin.Store.Web@), on the layers:

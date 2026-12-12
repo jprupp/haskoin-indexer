@@ -25,6 +25,7 @@ module Haskoin.Indexer.RegtestData
     Fixture (..),
     bitcoinRegtest,
     cashRegtest,
+    cashRegtestFasterAt,
 
     -- * The files of the node
     blocksFolder,
@@ -101,10 +102,10 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Word (Word64)
+import Data.Word (Word32, Word64)
 import GHC.Generics (Generic)
 import Haskoin.Network.Constants (bchRegTest, btcRegTest)
-import Haskoin.Network.Data (Network)
+import Haskoin.Network.Data (Network (..))
 import System.Directory (copyFile, doesFileExist, getTemporaryDirectory, removeDirectoryRecursive, removePathForcibly, renameFile)
 import System.FilePath ((</>))
 import System.Posix.Temp (mkdtemp)
@@ -127,6 +128,26 @@ bitcoinRegtest = Fixture {folder = "test/data/regtest/", network = btcRegTest}
 -- @xor.dat@.
 cashRegtest :: Fixture
 cashRegtest = Fixture {folder = "test/data/bch-regtest/", network = bchRegTest}
+
+-- | The data of Bitcoin Cash Node read on a network that switches to
+-- one-minute blocks at a median time: the data hold no such switch, since
+-- no released node makes one, so the specs set the time inside the times
+-- of the chain. Block h of the main chain has the time 1,750,000,000 +
+-- 600 h up to block 40, and each later block a later time; the median
+-- time of block h, the sixth of the times of the 11 blocks that end with
+-- it, is the time of block h - 5.
+--
+-- * 1,750,012,000, the time of block 20: the chain switches at block 25.
+--   The median time of block 24 is the time of block 19, 1,750,011,400.
+-- * 1,750,075,000, the time of block 120: the chain switches at block
+--   125. The median time of block 124 is the time of block 119,
+--   1,750,073,800.
+--
+-- A stale branch of the data is 2 blocks long: its blocks have the median
+-- times of the blocks that they rival, so no reorganisation of the data
+-- moves the switch.
+cashRegtestFasterAt :: Word32 -> Fixture
+cashRegtestFasterAt time = Fixture {folder = cashRegtest.folder, network = bchRegTest {fasterBlocksTime = Just time}}
 
 -- | The @blocks@ folder of the regtest node: @xor.dat@, 5 block files and
 -- 5 undo files. The last undo file is cut: see the README.

@@ -110,13 +110,13 @@ where
 
 import Data.Aeson (Value, object, (.=))
 import Data.Map.Strict qualified as Map
-import Data.Maybe (mapMaybe)
+import Data.Maybe (isJust, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Haskoin.Address (addrToText, scriptToAddressBS)
-import Haskoin.Block.Common (BlockHash, BlockHeader (..))
+import Haskoin.Block.Common (BlockHash, BlockHeader (..), BlockHeight)
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..))
 import Haskoin.Indexer.Follow.Node (NodeState (..), inFirstDownload)
 import Haskoin.Indexer.Follow.Node qualified as Node (describeStage)
@@ -133,7 +133,7 @@ import Haskoin.Indexer.Wallet.Store.Small (Unknown (..))
 import Haskoin.Indexer.Wallet.Tip (TipBlock (..))
 import Haskoin.Indexer.Wallet.Window (ownersOf, scriptOfOwner)
 import Haskoin.Indexer.Web.Answers (NodeAnswers (..))
-import Haskoin.Indexer.Web.Health (Course (..), Moment (..), Tips (..), answers, fasterBlocks, followChecks, reportOf, serviceCheckOf)
+import Haskoin.Indexer.Web.Health (Course (..), Moment (..), Tips (..), answers, followChecks, reportOf, serviceCheckOf)
 import Haskoin.Network.Data (Network (..))
 import Haskoin.Store.Data (Check (..), CheckStatus (..), Detail (..), Health, PreparationHealth (..), PreparePhase (..))
 import Haskoin.Transaction.Common (TxHash)
@@ -162,7 +162,14 @@ data Published = Published
     syncing :: !(Maybe SyncRun),
     -- | the warnings of the follower, a sentence each: they degrade the
     -- check @wallet@ of @\/health@
-    warnings :: ![Text]
+    warnings :: ![Text],
+    -- | The height of the block that switched the chain of the wallet to
+    -- one-minute blocks, if it has, on Bitcoin Cash from May 2027, as
+    -- the follower found it for this wallet
+    -- ('Haskoin.Indexer.Wallet.View.walletSwitch'): the subsidy of a block
+    -- answer and the age limit of @\/health@ follow from it, and no
+    -- question searches it.
+    switched :: !(Maybe BlockHeight)
   }
 
 -- | A sync of the index that has not ended, at one moment: which one
@@ -300,18 +307,16 @@ tipsOf published =
       blockTime = case times of
         newest : _ -> newest
         [] -> network.genesisHeader.timestamp,
-      faster = fasterBlocks network times,
+      faster = isJust published.switched,
       txTime = newestTime published.mempool
     }
   where
     network = mempoolNetwork published.mempool
-    -- The times of the blocks of the tip layer, the newest first, or of
-    -- the last block of the store when the layer has none. The layer
-    -- keeps 100 blocks or the whole chain, so it has the 11 that say
-    -- whether the blocks of Bitcoin Cash are one minute apart.
+    -- The time of the newest block: of the tip layer, or of the last
+    -- block of the store when the layer has none
     times = case reverse (walletTip published.wallet) of
       [] -> [entry.header.timestamp | Just entry <- [storeLastEntry (walletStore published.wallet)]]
-      blocks -> [block.entry.header.timestamp | block <- blocks]
+      newest : _ -> [newest.entry.header.timestamp]
 
 -- | The warnings of wallet mode for the addresses that it refuses, by
 -- their reason, a sentence each.

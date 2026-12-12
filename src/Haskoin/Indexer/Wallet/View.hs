@@ -53,6 +53,7 @@ module Haskoin.Indexer.Wallet.View
 
     -- * Blocks
     blockLine,
+    walletSwitch,
     tipBlockOf,
     blockTxData,
   )
@@ -69,6 +70,7 @@ import Data.Vector.Unboxed qualified as VU
 import Data.Word (Word32)
 import Haskoin.Address (Address, scriptToAddressBS)
 import Haskoin.Indexer.Answers (keyOf, unspentOrder)
+import Haskoin.Indexer.FasterBlocks (switchAfter)
 import Haskoin.Indexer.Files.Address.Fold (Changes (..), changedData)
 import Haskoin.Indexer.Files.Address.Record (AddressData (..), Output (..))
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..))
@@ -82,7 +84,7 @@ import Haskoin.Indexer.Wallet.Rest.Block (CheckedBlock (..), txCount)
 import Haskoin.Indexer.Wallet.Tip (Effects (..), Funding (..), Spending (..), TipBlock (..), recordsOf)
 import Haskoin.Network.Data (Network)
 import Haskoin.Script.CashToken (splitTokenData)
-import Haskoin.Block.Common (BlockHash)
+import Haskoin.Block.Common (BlockHash, BlockHeader (..), BlockHeight)
 import Haskoin.Store.Data (Balance (..), BlockRef (..), Spender (..), Transaction, TxData, TxRef (..), Unspent (..), toTransactionWithId)
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash, TxOut (..))
 
@@ -249,9 +251,9 @@ spendersOf wallet number = do
 
 -- | The line of @blocks.dat@ of a height of the wallet.
 lineOf :: Wallet -> Int -> ExceptT String IO BlockEntry
-lineOf wallet height = case [block.entry | block <- walletTip wallet, block.height == height] of
-  line : _ -> pure line
-  [] -> ExceptT (entryAt (walletStore wallet) height)
+lineOf wallet height = case walletTipAt wallet height of
+  Just block -> pure block.entry
+  Nothing -> ExceptT (entryAt (walletStore wallet) height)
 
 -- | The line of @blocks.dat@ of a height of the wallet's chain, from the
 -- tip layer or from the store: 'Nothing' above its newest block and
@@ -266,3 +268,27 @@ tipBlockOf :: Wallet -> BlockHash -> Maybe TipBlock
 tipBlockOf wallet hash = case [block | block <- walletTip wallet, block.hash == hash] of
   block : _ -> Just block
   [] -> Nothing
+
+-- | Where a chain switched to the one-minute blocks of Bitcoin Cash, if
+-- it has ("Haskoin.Indexer.FasterBlocks"), for the chain of the lines of
+-- a wallet up to a height, and of a block that follows them, when its
+-- time is given: the chain of the wallet itself, the one after its
+-- newest block leaves, or the one after a block joins. Given also the
+-- switch of the wallet's own chain, which stays while that chain holds
+-- its block ('switchAfter'); 'Nothing' for a wallet just opened, which
+-- is searched. No read on Bitcoin, nor for a chain with no block.
+--
+-- The follower asks before it changes the wallet, on the wallet that the
+-- readers hold: a line that does not read then fails the step before
+-- anything is written.
+walletSwitch :: Network -> Wallet -> Maybe BlockHeight -> Int -> Maybe Word32 -> IO (Either String (Maybe BlockHeight))
+walletSwitch network wallet before kept next
+  | best < 0 = pure (Right Nothing)
+  | otherwise = runExceptT (switchAfter network timeAt known (fromIntegral (max 0 kept)) (fromIntegral best))
+  where
+    best = kept + length next
+    -- A chain that keeps no line of the wallet keeps no switch
+    known = if kept < 0 then Nothing else before
+    timeAt height = case next of
+      Just time | fromIntegral height > kept -> pure time
+      _ -> (\line -> line.header.timestamp) <$> lineOf wallet (fromIntegral height)

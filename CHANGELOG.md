@@ -405,3 +405,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   exceeded: 200001 > 200000`), with the indexer's bounds; and every
   parameter is parsed before the bounds are checked. A test asks the
   indexer the store's own record of its refusals.
+- Bitcoin Cash: the subsidy of a block after the switch to one-minute
+  blocks of May 2027 (CHIP-2025-03 "Faster Blocks"), in `/block/best`,
+  `/block/heights` and `/block/latest`, in both modes, as Haskoin Store 3
+  answers it: a tenth of the subsidy for a one-minute block, and halvings
+  that follow the time of the chain. The indexer finds the block that
+  switches from the times of the chain that it follows, also after a
+  reorganisation around it. Every block before the switch, and every
+  block of Bitcoin, is answered as before.

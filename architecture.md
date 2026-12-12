@@ -2061,10 +2061,9 @@ What the indexer does not copy from Haskoin Store 3, and why:
 The limit of the age of the best block follows the network, with the
 figures of Haskoin Store, unless `--block-timeout` gives one: 4 hours
 on Bitcoin, 8 hours on Bitcoin Cash, and 90 minutes on Bitcoin Cash
-once its blocks are one minute apart, in May 2027. The indexer tells
-that switch from the times of its last 11 blocks at each report
-(`Web.Health.fasterBlocks`): on Bitcoin it reads none, and on Bitcoin
-Cash one, until a best block is dated after the switch.
+once its blocks are one minute apart, in May 2027. The report takes
+that switch from the layers, which hold it for the subsidy of a block
+too ("The one-minute blocks of Bitcoin Cash"): it reads no block.
 
 **Without the channel.** A node that publishes no `sequence` channel, or
 whose RPC does not answer, is followed through its files every 5 seconds,
@@ -2344,6 +2343,84 @@ more than 50 blocks at once. Meanwhile `hw` sees through it a payment
 that no block will hold. The indexer forgets the transaction at its
 next comparison, and agrees with the node's unspent outputs. The
 comparison with haskoin-store counts these answers apart (decision 4).
+
+### The one-minute blocks of Bitcoin Cash
+
+**The problem.** The upgrade of May 2027 makes the blocks of Bitcoin
+Cash one minute apart (CHIP-2025-03 "Faster Blocks" 1.3.1). A chain
+switches at its first block whose median time, of that block and of the
+10 below it, is at or after 1,810,382,400 (2027-05-15 at 12:00 UTC):
+the activation block. That block is still a ten-minute block, and each
+block above it a one-minute block. The subsidy no longer follows the
+height alone. A ten-minute block adds 600 ticks to its chain and a
+one-minute block 60; the chunk of a block is (ticks + 599) / 600; its
+halvings are chunk / 210,000 (150 on regtest); its subsidy is 50 coins
+halved so many times, then a tenth for a one-minute block. So the
+subsidy of a block above the switch needs the height of the switch,
+which is a fact of the chain, not of the network: a reorganisation can
+move it, or take it away, until the activation block is final.
+
+**The design.** `Network.Ticks` of haskoin-core has the arithmetic
+(`blockSubsidy`) and the search of the height of the switch from the
+times of a chain (`fasterBlocksHeight`), which Haskoin Store uses too:
+the indexer rewrites neither. `FasterBlocks` keeps the height from one
+chain to the next (`switchAfter`): the chain after a change has the
+switch of the chain before it when it still holds the activation
+block, since the median time of a block depends on that block and the
+10 below it only; otherwise the height is searched again. The layers
+hold the height (`Layers`), found by the thread that changes the chain
+and published with it, so a question reads it and searches nothing:
+the subsidy of `/block/best`, `/block/heights` and `/block/latest`
+(`Settled.Blocks`), and the limit of the age of the best block of
+`/health`. The table of blocks holds no subsidy, in the settled files
+or in the tip layer: the format of the files does not change.
+
+Wallet mode does the same in the value of its follower
+(`Wallet.Follow.Steps`): each step that adds or removes a block finds
+the switch of the chain after it, before it changes the files of the
+wallet, and gives it to the readers with the wallet
+(`Wallet.View.walletSwitch`).
+
+**The cost.** On Bitcoin, nothing: the network has no time of a switch,
+and no time is read. On Bitcoin Cash before the switch, each change of
+the chain reads the times of its 11 newest blocks, in memory. After the
+switch, a new block reads nothing; the search, a bisection of 11 times
+at each of about 20 heights on mainnet, all in memory in the whole
+index, runs at a start, after a fold or a join, which open another
+index, and after a reorganisation that takes the activation block out.
+In wallet mode the search reads the lines of `blocks.dat` of the folded
+blocks, at a start only, or after such a reorganisation.
+
+**Checked against the specification.** The test vectors of the CHIP
+(`tests/subsidy`, `tests/ticks`) are the bytes of the files of
+haskoin-core. Its spot checks, worked again by hand, are the literals
+of `Settled.BlocksSpec`: on a mainnet chain that switched at block
+1,000,000, block 1,000,000 pays 312,500,000 satoshis, block 1,000,001
+31,250,000, and the next halving comes at block 1,499,991, not at
+1,050,000. `FasterBlocksSpec` has the chains of times of the tests of
+Haskoin Store, with the heights that they expect, and the routes on the
+regtest chain of Bitcoin Cash Node, read on a network that switches it
+inside its times: a switch in the settled files, in the tip layer,
+taken out by a reorganisation, and settled by a fold. The stale
+branches of that chain are 2 blocks long and cannot move the switch, so
+`Wallet.Follow.FasterBlocksSpec` moves it with blocks made in the test.
+No released node makes one-minute blocks (Bitcoin Cash Node 29.2.0
+expires at the upgrade): until one does, no answer about such a block
+is compared with a node, nor with a Haskoin Store that follows one.
+
+**What was rejected.**
+
+- **The subsidy in the table of blocks**, written when a block joins
+  the chain, as Haskoin Store keeps it. It would be right, since the
+  subsidy of a block follows from the blocks below it alone. But it
+  adds a field to the files, and a search of the switch to the first
+  build, for a number that the height of the block and the height of
+  the switch give; and `/health` needs the switch all the same.
+- **A search at each question**, or at each report of `/health`: about
+  230 reads of a time for an answer that reads one line of a table.
+- **The height of the switch as a constant, once the upgrade is
+  final**: it would need a release of the indexer after the upgrade,
+  and would be wrong on testnet4 and regtest.
 
 ## One indexer on a folder
 
@@ -4939,6 +5016,7 @@ src/Haskoin/Indexer/
     Node         input/output: the start, the watch and the stop of the node
     Sync         input/output: the wait for the RPC of the node and for its first download
   Layers       the layers of an answer joined, and the summaries of new blocks
+  FasterBlocks pure: where a chain of Bitcoin Cash switched to one-minute blocks, kept from one chain to the next
   Layers/      pure: the tip layer, the mempool layer, and the sorted records they keep
     Tip          the summaries of the blocks above the last settled block
     Mempool      the unconfirmed transactions, by id, spent output and address
@@ -9231,7 +9309,12 @@ seconds in less than two hours.
    not write it for a case that costs 30 minutes and has never happened on
    mainnet. The follower refuses such a chain with `DeepReorganisation`.
    The program then stops with a message that says to build the index
-   again, and does not delete the index by itself.
+   again, and does not delete the index by itself. On Bitcoin Cash, from
+   the switch to one-minute blocks of May 2027, 100 blocks are 100
+   minutes of work, not 17 hours, and the upgrade makes a block final
+   at 100 blocks and 120 minutes of age (CHIP-2025-03, "Block
+   Finalization"). **Decided on 2026-12-12: the depth stays 100
+   blocks.**
 6. **The command and its options. Made on 2026-11-30: a few conventional
    ones, which can change later.** One program, `haskoin-indexer`, with
    `--net`, `--node`, `--dir`, `--temp`, `--host`, `--port`,

@@ -114,7 +114,7 @@ import Data.Serialize (decode, encode)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Word (Word64)
-import Haskoin.Block.Common (BlockHash, headerHash)
+import Haskoin.Block.Common (BlockHash, BlockHeader (..), BlockHeight, headerHash)
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..))
 import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds)
 import Haskoin.Indexer.Layers.Mempool (Coin, Mempool, hasTx, memberIds, mempoolNetwork, mempoolSize)
@@ -131,6 +131,7 @@ import Haskoin.Indexer.Wallet.Rest.Block (CheckedBlock (..), txBytes, txIds)
 import Haskoin.Indexer.Wallet.Store (PlannedStep, WrittenStep, entryAt, lookupFundings, storeHeight, storeLastEntry, storeWalletIds)
 import Haskoin.Indexer.Wallet.Tip (TipBlock (..))
 import Haskoin.Indexer.Wallet.Tip.KeySets (KeySets, sortedKeySets)
+import Haskoin.Indexer.Wallet.View (walletSwitch)
 import Haskoin.Network.Data (Network)
 import Haskoin.Transaction.Common (OutPoint, Tx, TxHash, decodeTx)
 
@@ -149,12 +150,27 @@ data Follower = Follower
     -- out, never refuse them, as the ids of the layer then
     -- ("Haskoin.Indexer.Wallet.Follow.Web"): a transaction that comes
     -- while the node is behind may never reach the layer.
-    heldIds :: !(Set TxHash)
+    heldIds :: !(Set TxHash),
+    -- | The height of the block that switched the chain of the wallet to
+    -- one-minute blocks, if it has, on Bitcoin Cash from May 2027: what
+    -- the subsidy of a block answer and the age limit of @\/health@
+    -- follow from ("Haskoin.Indexer.FasterBlocks"). The steps that change
+    -- the chain find it ('connectStepWith', 'disconnectStep'), so that no
+    -- question searches it; every other step keeps it.
+    switched :: !(Maybe BlockHeight)
   }
 
--- | The follower of a wallet just opened, with an empty mempool.
-newFollower :: Network -> Wallet -> Follower
-newFollower network wallet = Follower {wallet, pool = emptyPool network, tipTxids = emptyTipTxids, nodeHeight = Nothing, stage = Syncing, heldIds = Set.empty}
+-- | The follower of a wallet just opened, with an empty mempool, and
+-- where the chain of its store switched to one-minute blocks, searched
+-- once ('walletSwitch'); or why a line of its blocks does not read.
+newFollower :: Network -> Wallet -> IO (Either String Follower)
+newFollower network wallet = fmap follower <$> walletSwitch network wallet Nothing (newestHeight wallet) Nothing
+  where
+    follower switched = Follower {wallet, pool = emptyPool network, tipTxids = emptyTipTxids, nodeHeight = Nothing, stage = Syncing, heldIds = Set.empty, switched}
+
+-- | The network of a follower: the one of its mempool layer.
+networkOf :: Follower -> Network
+networkOf follower = mempoolNetwork follower.pool.layer
 
 -- | Whether the chain of a follower holds the block of a hash, as far as
 -- it knows without a read: a block of the tip layer, or the last folded
@@ -342,8 +358,10 @@ connectStepWith context follower block sorts = runExceptT $ do
   let (pool, exits)
         | mempoolSize follower.pool.layer == 0 && Map.null follower.pool.pending = (follower.pool, [])
         | otherwise = afterConfirm (blockTxs block) follower.pool
+  -- Before the block joins: a read that fails then changes nothing
+  switched <- ExceptT (walletSwitch (networkOf follower) follower.wallet follower.switched (newestHeight follower.wallet) (Just block.header.timestamp))
   (wallet, entered) <- ExceptT (withEntered context follower.wallet pool.layer (\hooks -> connectBlockWith hooks context.source follower.wallet block sorts.keySets))
-  let moved = follower {wallet, pool, tipTxids = withBlockTxids block.hash sorts.txids follower.tipTxids, nodeHeight = max (Just (newestHeight wallet)) follower.nodeHeight}
+  let moved = follower {wallet, pool, tipTxids = withBlockTxids block.hash sorts.txids follower.tipTxids, nodeHeight = max (Just (newestHeight wallet)) follower.nodeHeight, switched}
   noted <- lift (noteRecords context entered (tipWalletIds follower.wallet) [] moved >>= noteExits context exits)
   lift (give context noted)
   pure noted
@@ -409,8 +427,10 @@ tipHashes wallet = Set.fromList [block.hash | block <- walletTip wallet]
 -- journal, and the state is given, before any other undo or fold.
 disconnectStep :: Context -> Follower -> IO (Either String Follower)
 disconnectStep context follower = runExceptT $ do
+  -- Before the block leaves, as in 'connectStepWith'
+  switched <- ExceptT (walletSwitch (networkOf follower) follower.wallet follower.switched (newestHeight follower.wallet - 1) Nothing)
   wallet <- ExceptT (disconnectBlock (quiet context) follower.wallet)
-  let after = follower {wallet, tipTxids = keepBlocks (tipHashes wallet) follower.tipTxids}
+  let after = follower {wallet, tipTxids = keepBlocks (tipHashes wallet) follower.tipTxids, switched}
   lift (give context after)
   pure after
 

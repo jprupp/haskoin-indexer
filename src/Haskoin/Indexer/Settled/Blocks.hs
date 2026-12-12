@@ -24,6 +24,14 @@
 -- outputs leaves out the outputs of the coinbase, which the table counts.
 -- Both are in the coinbase, which is in the block file of the node.
 --
+-- The subsidy is not in the table either. It follows from the height of
+-- the block, and, on Bitcoin Cash from May 2027, from the height at which
+-- its chain switched to one-minute blocks
+-- ("Haskoin.Indexer.FasterBlocks"). The answer computes it, with the
+-- function of haskoin-core that Haskoin Store uses, from the switch that
+-- the t'Confirmed' holds: no block is read for it, and the table needs
+-- no field for a number that two heights give.
+--
 -- == The design
 --
 -- A block without its transactions ('CoinbaseOnly') costs two reads: the
@@ -78,7 +86,8 @@ import Haskoin.Indexer.Scan.Record (BlockScan (..), TxRecord (..))
 import Haskoin.Indexer.Settled.Confirmed (Confirmed (..))
 import Haskoin.Indexer.Settled.Index
 import Haskoin.Indexer.Settled.Txs
-import Haskoin.Network.Data (Network (..), computeSubsidy)
+import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Ticks (blockSubsidy)
 import Haskoin.Store.Data (BlockData (..), TxData)
 import Haskoin.Transaction.Common (Tx (..), TxHash, TxOut (..))
 import Text.Printf (printf)
@@ -109,29 +118,35 @@ blockData confirmed list height = case confirmed.entryAt height of
         unless (take 1 ids == [found.txid]) $
           defect TableOfIds (printf "it gives the coinbase of the block at height %d another id than the hash of its bytes" height)
         pure (found.tx, ids)
-    Just <$> orDefect TableOfBlocks (settledBlockData confirmed.index.network height entry coinbase ids)
+    Just <$> orDefect TableOfBlocks (settledBlockData confirmed.index.network confirmed.switched height entry coinbase ids)
 
--- | A block as haskoin-store describes it, from its entry of the table
+-- | A block as haskoin-store describes it, from the height at which its
+-- chain switched to one-minute blocks, if it has
+-- ("Haskoin.Indexer.FasterBlocks"), its height, its entry of the table
 -- of blocks, its coinbase and the ids that it lists. Refused: a coinbase
 -- whose outputs are more than all the outputs of the block.
 --
 -- As in haskoin-store: the block is in the main chain, its weight is 0
--- on a network without SegWit, and the sum of its outputs leaves out
--- those of the coinbase.
-settledBlockData :: Network -> BlockHeight -> BlockEntry -> Tx -> [TxHash] -> Either String BlockData
-settledBlockData network height entry coinbase txs = do
+-- on a network without SegWit, the sum of its outputs leaves out those
+-- of the coinbase, and its subsidy is the one of its ticks
+-- ('blockSubsidy'): a one-minute block of Bitcoin Cash pays a tenth of a
+-- ten-minute block, and a block of a chain that has not switched, or of
+-- Bitcoin, what its height alone gives.
+settledBlockData :: Network -> Maybe BlockHeight -> BlockHeight -> BlockEntry -> Tx -> [TxHash] -> Either String BlockData
+settledBlockData network switched height entry coinbase txs = do
   let minted = sum [output.value | output <- coinbase.outputs]
   when (minted > entry.outputValue) $
     Left (printf "the outputs of the block at height %d sum to %d, less than the %d of its coinbase" height entry.outputValue minted)
-  pure (blockDataOf network height entry txs (entry.outputValue - minted))
+  pure (blockDataOf network switched height entry txs (entry.outputValue - minted))
 
--- | A block as haskoin-store describes it, from its entry of the table of
--- blocks, the ids that it lists and the sum of its outputs but those of
+-- | A block as haskoin-store describes it, from the height at which its
+-- chain switched to one-minute blocks, its height, its entry of the table
+-- of blocks, the ids that it lists and the sum of its outputs but those of
 -- the coinbase: see 'settledBlockData', which reads the last two from the
 -- coinbase. Wallet mode, which keeps no coinbase, gives the rest of a
 -- block from its entry alone.
-blockDataOf :: Network -> BlockHeight -> BlockEntry -> [TxHash] -> Word64 -> BlockData
-blockDataOf network height entry txs outputs =
+blockDataOf :: Network -> Maybe BlockHeight -> BlockHeight -> BlockEntry -> [TxHash] -> Word64 -> BlockData
+blockDataOf network switched height entry txs outputs =
   BlockData
     { height,
       main = True,
@@ -142,7 +157,7 @@ blockDataOf network height entry txs outputs =
       txs,
       outputs,
       fee = entry.fees,
-      subsidy = computeSubsidy network height
+      subsidy = blockSubsidy network switched height
     }
 
 -- | The coinbase of a block, with the header of the block checked: the

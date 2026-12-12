@@ -23,6 +23,15 @@
 -- answers from it alone, so its answer never mixes two states of the
 -- chain, nor a block with a mempool that still has its transactions.
 --
+-- The value also holds where its chain switched to the one-minute blocks
+-- of Bitcoin Cash, which the subsidy of a block and the report of
+-- @\/health@ follow from ("Haskoin.Indexer.FasterBlocks"). It is a fact
+-- of the chain, so the functions that make a value with another chain
+-- find it ('chainLayers', 'setTip'), and a question reads it. The
+-- constructor is not exported, so that no value is made without the
+-- switch of its chain. A record update of the tip layer would still keep
+-- the switch of the chain before: 'setTip' is the way to change it.
+--
 -- 'confirmed' gives the readers of "Haskoin.Indexer.Settled.Confirmed"
 -- the facts of both layers: the facts of a settled block come from the
 -- settled files, those of a block of the tip layer from memory, and the
@@ -44,8 +53,11 @@
 -- other, in the mempool layer, or in the confirmed chain, each
 -- transaction of which is read once, several at once.
 module Haskoin.Indexer.Layers
-  ( Layers (..),
+  ( Layers (settled, tip, mempool, switched),
     settledLayers,
+    chainLayers,
+    setTip,
+    setMempool,
     indexBelow,
     confirmed,
     NewBlock (..),
@@ -89,7 +101,7 @@ import Haskoin.Indexer.Node.BlocksFolder (pooled)
 import Haskoin.Indexer.Node.BlockFiles (Place)
 import Haskoin.Indexer.Scan.BuildRecord (BlockRecords (..), BlockResult (..), IdPrefix (..), SpendRecord (..), TxPlace (..), WholeId (..))
 import Haskoin.Indexer.Scan.Summary
-import Haskoin.Indexer.Settled.Confirmed (Confirmed (..), settledIds, settledTxids, settledTxidsAt)
+import Haskoin.Indexer.Settled.Confirmed (Confirmed (..), settledIds, settledTxids, settledTxidsAt, switchOfBlocks)
 import Haskoin.Indexer.Settled.Index
 import Haskoin.Indexer.Settled.Txs (Located (..), SettledTx (..), decodeSettledTx, findTx, idsOf, locateTx, txidOf)
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash, TxIn (..), TxOut (..), decodeTx)
@@ -103,13 +115,51 @@ data Layers = Layers
     tip :: !Tip,
     -- | the unconfirmed transactions, which spend outputs of the chain of
     -- the two other layers or of each other
-    mempool :: !Mempool
+    mempool :: !Mempool,
+    -- | The height of the block that switched the chain of the first two
+    -- layers to one-minute blocks, if it has, on Bitcoin Cash from May
+    -- 2027: found when the chain changes, in the thread that changes it,
+    -- so that no question searches it (the head of the module).
+    switched :: !(Maybe BlockHeight)
   }
 
 -- | The layers of an index with no block above its last settled block,
 -- and no mempool.
 settledLayers :: Index -> Layers
-settledLayers index = Layers {settled = index, tip = emptyTip (indexBelow index), mempool = emptyMempool index.network}
+settledLayers index = chainLayers index (emptyTip (indexBelow index)) (emptyMempool index.network)
+
+-- | The layers of an index, of a tip layer that extends its last settled
+-- block and of a mempool, with the switch of their chain searched from
+-- the times of its blocks ('Haskoin.Indexer.FasterBlocks.chainSwitch'):
+-- at a start, and after a fold or a join, which open another index.
+chainLayers :: Index -> Tip -> Mempool -> Layers
+chainLayers settled tip mempool = Layers {settled, tip, mempool, switched = switchOfBlocks settled.network (entryOf settled tip) Nothing (tipHeight tip)}
+
+-- | The layers with another tip layer above the same settled block:
+-- blocks left the chain, or joined it. The switch of the chain is kept
+-- while the new chain holds the block that made it, and searched again
+-- otherwise ('Haskoin.Indexer.FasterBlocks.switchAfter'): the highest
+-- block that both chains hold is found here, from the hashes of the two
+-- tip layers, so that no caller can name a wrong one.
+setTip :: Tip -> Layers -> Layers
+setTip tip layers = Layers {settled = layers.settled, tip, mempool = layers.mempool, switched}
+  where
+    switched = switchOfBlocks layers.settled.network (entryOf layers.settled tip) (Just (layers.switched, kept)) (tipHeight tip)
+    kept = (tipBelow tip).height + fromIntegral (length (takeWhile id (zipWith (==) (hashes layers.tip) (hashes tip))))
+    hashes = map (\block -> block.hash) . tipBlocks
+
+-- | The layers with another mempool, over the same chain: nothing of the
+-- chain is read.
+setMempool :: Mempool -> Layers -> Layers
+setMempool mempool layers = Layers {settled = layers.settled, tip = layers.tip, mempool, switched = layers.switched}
+
+-- | The entry of the block at a height of the chain of an index and of
+-- the tip layer above it: from the table of blocks for a settled block,
+-- from memory for a block of the tip layer.
+entryOf :: Index -> Tip -> BlockHeight -> Maybe BlockEntry
+entryOf index tip height
+  | height <= (tipBelow tip).height = blockAt index.blocks height
+  | otherwise = tipEntry tip height
 
 -- | The last settled block of an index, as the block below a tip layer.
 indexBelow :: Index -> Below
@@ -128,7 +178,8 @@ confirmed layers =
     { index,
       best = tipHeight tip,
       txCount = tipTxCount tip,
-      entryAt = \height -> if height <= below.height then blockAt index.blocks height else tipEntry tip height,
+      switched = layers.switched,
+      entryAt = entryOf index tip,
       heightOfHash = \hash -> tipHeightOfHash tip hash <|> heightOfHash index.blocks hash,
       heightOfTx = \number -> if number < below.txCount then heightOfTx index.blocks number else tipHeightOfTx tip number,
       txPlaces = \number count ->

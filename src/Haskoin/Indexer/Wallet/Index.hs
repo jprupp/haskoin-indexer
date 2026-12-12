@@ -243,6 +243,7 @@ module Haskoin.Indexer.Wallet.Index
     walletStore,
     walletWindow,
     walletTip,
+    walletTipAt,
     walletUnknown,
     walletRecent,
     walletLeft,
@@ -417,6 +418,16 @@ walletWindow wallet = wallet.watched
 -- | The tip layer of a wallet, oldest block first.
 walletTip :: Wallet -> [TipBlock]
 walletTip wallet = toList wallet.tip
+
+-- | The block of the tip layer of a wallet at a height, if the layer
+-- holds it. The blocks of the layer follow the last folded block one by
+-- one, so the block is found by its rank, with no walk of the layer:
+-- the search of the switch to one-minute blocks reads the times of 11
+-- blocks for each block of a first sync of Bitcoin Cash
+-- ('Haskoin.Indexer.Wallet.View.walletSwitch'), and the layer then holds
+-- up to 531.
+walletTipAt :: Wallet -> Int -> Maybe TipBlock
+walletTipAt wallet height = Seq.lookup (height - storeHeight wallet.store - 1) wallet.tip
 
 -- | The unknown addresses of a wallet.
 walletUnknown :: Wallet -> Map AddressKey Unknown

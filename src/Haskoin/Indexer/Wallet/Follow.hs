@@ -237,9 +237,10 @@ describeEnded = \case
   EndedFor why -> describeStage (Ended why)
 
 -- | The readers of a wallet just opened, with an empty mempool: the
--- answers read their value, and 'followWallet' gives it.
-shareWallet :: Network -> Wallet -> IO (Readers Follower)
-shareWallet network wallet = newReaders (\follower -> follower.wallet) (newFollower network wallet)
+-- answers read their value, and 'followWallet' gives it. Or why a line
+-- of the wallet's blocks does not read ('newFollower').
+shareWallet :: Network -> Wallet -> IO (Either String (Readers Follower))
+shareWallet network wallet = newFollower network wallet >>= traverse (newReaders (\follower -> follower.wallet))
 
 -- | Drives the wallet index of the readers' value from its node, giving
 -- each state to the readers, until the signal of a stop, or a failure

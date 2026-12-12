@@ -78,8 +78,9 @@
 -- and else follows the network, with the figures of Haskoin Store
 -- ('blockTimeoutOf'): 4 hours on Bitcoin, 8 hours on Bitcoin Cash, whose
 -- difficulty rule lets miners leave for hours, and 90 minutes on Bitcoin
--- Cash once its blocks are one minute apart, from May 2027
--- ('fasterBlocks').
+-- Cash once its blocks are one minute apart, from May 2027: the
+-- follower of each mode knows whether its chain has switched
+-- ("Haskoin.Indexer.FasterBlocks"), and says so in the t'Tips'.
 --
 -- The age is never negative: a block dated ahead of the clock is new.
 -- Haskoin Store also counts the age of such a block from when it first
@@ -102,7 +103,6 @@ module Haskoin.Indexer.Web.Health
     defaultHealthLimits,
     blockTimeoutOf,
     Tips (..),
-    fasterBlocks,
     Moment (..),
     Course (..),
     onCourse,
@@ -115,7 +115,6 @@ module Haskoin.Indexer.Web.Health
 where
 
 import Data.Int (Int64)
-import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -124,7 +123,6 @@ import Haskoin.Block.Common (BlockHeight)
 import Haskoin.Indexer.Follow.Node (BlocksFrom (..), NodeState (..), Stage (..), describeStage, inFirstDownload, pendingTxs)
 import Haskoin.Indexer.Node.Rpc (NodeFacts (..))
 import Haskoin.Network.Data (ChainFamily (..), Network (..))
-import Haskoin.Network.Ticks (medianTimePast)
 import Haskoin.Store.Data (BlocksHealth (..), Check (..), CheckStatus (..), Detail (..), Health (..), MempoolHealth (..), NodeHealth (..), ServiceHealth (..), blocksCheck, blocksLag, healthText, mempoolCheck, nodeCheck)
 
 -- | The bounds of the checks that the options of the program set.
@@ -145,7 +143,7 @@ defaultHealthLimits = HealthLimits {blockTimeout = Nothing, txTimeout = 30 * 60}
 
 -- | The seconds that the best block may be old before the check of the
 -- blocks fails, given whether the next block of the chain is a one-minute
--- block ('fasterBlocks'): the user's limit when there is one, else the
+-- block (@faster@ of t'Tips'): the user's limit when there is one, else the
 -- one of the network, with the figures of Haskoin Store
 -- (@blockTimeoutBy@ of its @Web.State@, which says where they come from).
 -- The age of the best block grows until the next one is found, so the
@@ -166,32 +164,15 @@ data Tips = Tips
     height :: !BlockHeight,
     -- | its time, in seconds since 1970
     blockTime :: !Word32,
-    -- | whether the block after the best one is a one-minute block of
-    -- Bitcoin Cash ('fasterBlocks')
+    -- | Whether the block after the best one is a one-minute block of
+    -- Bitcoin Cash: the chain has switched at or below its best block
+    -- ("Haskoin.Indexer.FasterBlocks").
     faster :: !Bool,
     -- | the second that the newest transaction of the mempool came, if
     -- the mempool has one
     txTime :: !(Maybe Word64)
   }
   deriving (Eq, Show)
-
--- | Whether the block after the best block of a chain is a one-minute
--- block, given the times of the best block and of the blocks before it,
--- the newest first: the median of the times of the best block and of the
--- 10 before it is at or after the time at which the network switches
--- (@fasterBlocksTime@, 15 May 2027 on Bitcoin Cash, never on Bitcoin). It
--- is the rule of 'Haskoin.Network.Ticks.fasterBlocksHeight' for a chain
--- that has switched at or below its best block.
---
--- The list is read past its first time only when that time is at or
--- after the switch. A best block dated before the switch cannot have such
--- a median: its time is above the median of the 11 blocks before it, so
--- fewer than 6 of the 10 before it are dated at or after the switch. The
--- cost on a request is then one comparison, and nothing on Bitcoin.
-fasterBlocks :: Network -> [Word32] -> Bool
-fasterBlocks network times = case (network.fasterBlocksTime, times) of
-  (Just switch, newest : older) | newest >= switch -> medianTimePast (newest :| take 10 older) >= switch
-  _ -> False
 
 -- | What a report is made from, beside the layers: what the program sets
 -- once, and what the indexer knows of its node at one moment.

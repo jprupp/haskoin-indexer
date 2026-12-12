@@ -147,7 +147,7 @@ steppedAnswers folder = do
   differences <- newIORef []
   let ask step = do
         state <- currentState run
-        (fixed, _) <- serveSource defaultLimits =<< fixedWalletSource serving Published {wallet = state.wallet, mempool = state.pool.layer, heldBack = const False, course = onCourse, syncing = Nothing, warnings = []}
+        (fixed, _) <- serveSource defaultLimits =<< fixedWalletSource serving Published {wallet = state.wallet, mempool = state.pool.layer, heldBack = const False, course = onCourse, syncing = Nothing, warnings = [], switched = Nothing}
         found <- forM questions $ \question -> do
           (mine, theirs) <- (,) <$> get joined question <*> get fixed question
           pure [(step, question) | mine /= theirs || mine.status /= 200]
