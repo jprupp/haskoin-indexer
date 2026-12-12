@@ -24,44 +24,53 @@
 --
 -- == How haskoin-store reads a request
 --
--- This module follows @Haskoin.Store.Web.Router@ and the parsing of
--- @Haskoin.Store.Web@, step for step:
+-- This module follows the server of Haskoin Store 3 (@warpy-server@, with
+-- the settings of @Haskoin.Store.Web@) and the checks of its handlers
+-- (@Haskoin.Store.Web.State@), step for step:
 --
 -- * The parameters are those of the query, then those of a form in the
 --   body, when the request says that its body is one
---   (@application\/x-www-form-urlencoded@). The first of a name counts.
--- * The routes are tried in their order. A route takes a request of its
---   method whose path matches its own, empty segments left out. A route
---   that takes none of a parameter of the request is passed over; when
---   no route takes the request, the parameters of the first route passed
---   over are named in the error. A segment of the path that does not
---   parse passes to the next route, and a request that no route takes is
---   not found.
--- * A value of a parameter is cut at its commas and parsed by the
---   instance of @Param@ of haskoin-core. Each parameter is parsed in
---   the order of the route, and the first one that is wrong is named in
---   the error.
--- * A limit of 0 is the most items that a list may have, and no limit is
---   100; an offset above the most is refused.
+--   (@application\/x-www-form-urlencoded@, in any method). The first of a
+--   name counts.
+-- * A request goes to the route of its path, empty segments left out,
+--   and of its method; @HEAD@ is answered as @GET@, and a route that takes
+--   a list also under @POST@. No two routes here have paths that one
+--   request can match, so the order of the routes decides nothing but the
+--   order of the methods that a 405 lists.
+-- * That route refuses each parameter that it does not take, and names
+--   them all: @Unknown parameter: foo, bar@. A part of its path that does
+--   not parse, such as an address, is answered 404 after that.
+-- * A path that has routes of other methods only is answered 405, with
+--   the methods of the path in @Allow@ and in the body; another path is
+--   not found (404). A path whose part does not parse has no route, so
+--   another method there is 404 too.
+-- * Each parameter is parsed in the order of the route, as the instance
+--   of @Param@ of haskoin-core reads it, each value cut at its commas, and
+--   the first one that is wrong is named. Only then are the bounds
+--   checked: first the items that a request names
+--   (@addresses exceeded: 200001 > 200000@), then the offset
+--   (@offset exceeded: 50001 > 50000@).
+-- * A limit of 0, or above the most, is the most that a list may have, and
+--   no limit is 100.
 --
 -- The routes are those of the table "What the wallet asks" of
--- @architecture.md@, which haskoin-wallet asks: the others are not
--- found. One more, @\/block\/HASH@, answers nothing but is passed over
--- as in haskoin-store, for the error of an unknown parameter. Each also exists under @HEAD@, as in haskoin-store, and the
--- routes that take a list exist under @POST@, with the list in a form.
+-- @architecture.md@, which haskoin-wallet asks: the paths of the others
+-- are not found, whatever their method.
 --
--- == Where the indexer reads more strictly
+-- == Where the indexer differs on purpose
 --
--- * A request names at most as many items as its answer may hold: 5,000
---   ids of transactions, which the answer holds whole, and 200,000
---   addresses or heights, or 5,000 heights with the ids of the
---   transactions of each block. haskoin-store has no such bound: a form of a million
---   addresses is read whole.
--- * A number of a parameter is compared with its bound before it is cut
---   to 32 bits. haskoin-store cuts it first, so that a limit of 2^32 is
---   no limit and an offset of 2^32 is no offset, and a height of 2^32 is
---   the height 0. Here the first is the most, the second is refused, and
---   the third has no block.
+-- * @Allow@ names only the methods that the indexer answers on the path.
+--   Haskoin Store adds @OPTIONS@, which it answers for the pages of other
+--   web sites with 204 on any path; the indexer answers no page of another
+--   site (see "Haskoin.Indexer.Web.Application"), so an @OPTIONS@ request
+--   gets the 405 of any method that the path does not have, or 404.
+-- * The bounds of the items that a request names are those of the
+--   answers: 200,000 addresses, or heights without the ids of the
+--   transactions of each block, and 5,000 ids of transactions, or heights
+--   with those ids. Haskoin Store refuses more than 5,000 of any, its own
+--   bound; the messages are the same, with the bound of each.
+-- * A height of 2^32 or more has no block. Haskoin Store cuts a height to
+--   32 bits, so that 2^32 is block 0.
 module Haskoin.Indexer.Web.Routes
   ( -- * Questions
     Question (..),
@@ -72,6 +81,7 @@ module Haskoin.Indexer.Web.Routes
     askedOf,
     question,
     isPublish,
+    isForm,
 
     -- * Parts
     decodeTxBody,
@@ -79,11 +89,12 @@ module Haskoin.Indexer.Web.Routes
 where
 
 import Control.Monad (when)
+import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString.Char8 qualified as C
 import Data.Char (isSpace)
 import Data.List (nub)
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Proxy (Proxy (..))
 import Data.Serialize.Get (isEmpty, runGet)
 import Data.Text (Text)
@@ -95,8 +106,9 @@ import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Indexer.Answers (TxList (..))
 import Haskoin.Indexer.Web.Limits (WebLimits (..))
 import Haskoin.Network.Data (Network, getNetworkTx)
+import Haskoin.Store.Api.Errors (ApiError (..))
 import Haskoin.Store.Data (Except (..))
-import Haskoin.Store.WebCommon (HeightsParam (..), LimitParam (..), NoTx (..), OffsetParam (..), Param (..), StartParam)
+import Haskoin.Store.WebCommon (HeightsParam (..), LimitParam (..), LimitsParam (..), NoTx (..), OffsetParam (..), Param (..), StartParam)
 import Haskoin.Transaction.Common (Tx, TxHash)
 import Haskoin.Util (decodeHex)
 import Network.HTTP.Types (Method, methodGet, methodHead, methodPost, parseQueryText, queryToQueryText)
@@ -164,33 +176,47 @@ askedOf request body =
       body
     }
   where
-    form
-      | lookup "Content-Type" (Wai.requestHeaders request) == Just "application/x-www-form-urlencoded" = parseQueryText body
-      | otherwise = []
+    form = if isForm request then parseQueryText body else []
+
+-- | Whether the body of a request is a form of parameters: when its type
+-- says so, in any method. The type is compared whole, as Haskoin Store
+-- compares it: with a character set, it is no form.
+isForm :: Wai.Request -> Bool
+isForm request = lookup "Content-Type" (Wai.requestHeaders request) == Just "application/x-www-form-urlencoded"
 
 -- | Whether a request publishes a transaction, whose body may be longer
 -- than a form ("Haskoin.Indexer.Web.Application").
 isPublish :: Wai.Request -> Bool
 isPublish request = Wai.requestMethod request == methodPost && filter (not . T.null) (Wai.pathInfo request) == ["transactions"]
 
--- | The question of a request, or the error that haskoin-store answers
+-- | The question of a request, or the error that Haskoin Store answers
 -- it with: see the head of the module.
-question :: Network -> WebLimits -> Asked -> Either Except Question
-question network limits asked = go Nothing routes
+question :: Network -> WebLimits -> Asked -> Either ApiError Question
+question network limits asked =
+  case [(r, captures) | r <- routes, r.method == method, Just captures <- [match r.pattern asked.path]] of
+    (r, captures) : _ -> first ApiExcept (ask r (parsing captures))
+    [] -> Left (wrongMethod [r | r <- routes, Just captures <- [match r.pattern asked.path], isJust (r.parse (parsing captures))])
   where
     method = if asked.method == methodHead then methodGet else asked.method
-    go unknown [] = Left (maybe ThingNotFound unknownError unknown)
-    go unknown (r : rest)
-      | r.method == method,
-        Just captures <- match r.pattern asked.path =
-          case nub [name | (name, _) <- asked.params, name `notElem` r.accepts] of
-            [] -> fromMaybe (go unknown rest) (r.parse (Parsing network limits captures asked.params asked.body))
-            names -> go (Just (fromMaybe names unknown)) rest
-      | otherwise = go unknown rest
-    unknownError names = UserError ("Unknown parameter: " <> T.unpack (T.intercalate ", " names))
+    parsing captures = Parsing network limits captures asked.params asked.body
+    ask r p = case nub [name | (name, _) <- asked.params, name `notElem` r.accepts] of
+      [] -> fromMaybe (Left ThingNotFound) (r.parse p)
+      names -> Left (UserError ("Unknown parameter: " <> T.unpack (T.intercalate ", " names)))
+
+-- | The error of a request that no route of its method takes, given the
+-- routes of its path whose parts parse: 405 with their methods, or not
+-- found when there are none.
+wrongMethod :: [Route] -> ApiError
+wrongMethod [] = ApiExcept ThingNotFound
+wrongMethod onPath = MethodNotAllowed (nub (concatMap methodsOf onPath))
+  where
+    methodsOf r
+      | r.method == methodGet = ["GET", "HEAD"]
+      | otherwise = [decodeUtf8Lenient r.method]
 
 -- | A route: its method, its path, the parameters that it takes, and how
--- it reads them. 'Nothing' passes the request to the next route.
+-- it reads them. 'Nothing' when a part of the path does not parse: no
+-- route of the path takes the request then, whatever its method.
 data Route = Route
   { method :: !Method,
     pattern :: ![Segment],
@@ -211,25 +237,23 @@ data Parsing = Parsing
     body :: !ByteString
   }
 
--- | The routes. Those that take a list also exist under @POST@.
+-- | The routes. Those that take a list also exist under @POST@. The
+-- publication comes before the list of @\/transactions@, so that a 405
+-- names their methods in the order of Haskoin Store.
 routes :: [Route]
 routes =
   concat
     [ get "/block/best" ["notx"] (\p -> Just (BestBlock <$> txList p)),
-      -- @\/block\/HASH@, which the wallet does not ask, answers nothing. It
-      -- stays for its parameters: it comes before @\/block\/heights@ in
-      -- haskoin-store, so an unknown parameter there names @heights@ too.
-      get "/block/:block" ["notx"] (const Nothing),
       get "/block/latest" ["notx"] (\p -> Just (LatestBlocks <$> txList p)),
       withPost (get "/block/heights" ["heights", "notx"] (Just . blockHeights)),
       get "/transactions/block/:block" [] (\p -> Right . BlockTransactions <$> capture p "block"),
+      [route methodPost "/transactions" [] (Just . publish)],
       get "/transactions" ["txids"] (\p -> Just (Transactions <$> boundedList p (.maxFullItems))),
       withPost (get "/transactions/raw" ["txids"] (\p -> Just (RawTransactions <$> boundedList p (.maxFullItems)))),
       withPost (get "/address/balances" ["addresses"] (\p -> Just (Balances <$> boundedList p (.maxItems)))),
-      get "/address/:address/transactions" paging (\p -> (\address -> AddressTxs address <$> pagingOf p) <$> capture p "address"),
-      withPost (get "/address/unspent" ("addresses" : paging) (\p -> Just (Unspents <$> boundedList p (.maxItems) <*> pagingOf p))),
-      get "/health" [] (const (Just (Right Health))),
-      [route methodPost "/transactions" [] (Just . publish)]
+      get "/address/:address/transactions" paging (\p -> (\address -> AddressTxs address <$> (pagingOf p =<< pageOf p)) <$> capture p "address"),
+      withPost (get "/address/unspent" ("addresses" : paging) (Just . unspents)),
+      get "/health" [] (const (Just (Right Health)))
     ]
   where
     paging = ["limit", "offset", "height"]
@@ -251,13 +275,24 @@ txList p = maybe EveryTx (\(NoTx noTx) -> if noTx then CoinbaseOnly else EveryTx
 
 -- | The blocks at heights. A height of more than 32 bits has no block.
 -- The heights are bounded as short items without the ids of the
--- transactions, and as full items with them.
+-- transactions, and as full items with them, once both parameters
+-- parsed.
 blockHeights :: Parsing -> Either Except Question
 blockHeights p = do
   HeightsParam heights <- required p
   list <- txList p
   bounded "heights" (if list == CoinbaseOnly then p.limits.maxItems else p.limits.maxFullItems) heights
   pure (BlocksAtHeights list [fromIntegral h | h <- heights, h <= fromIntegral (maxBound :: BlockHeight)])
+
+-- | The unspent outputs of addresses: every parameter parsed, then the
+-- count of the addresses bounded, then the offset, as Haskoin Store
+-- checks them.
+unspents :: Parsing -> Either Except Question
+unspents p = do
+  addresses <- required p
+  page <- pageOf p
+  bounded "addresses" p.limits.maxItems addresses
+  Unspents addresses <$> pagingOf p page
 
 -- | A list that a request must give, bounded by a bound of the limits.
 boundedList :: forall a. (Param [a]) => Parsing -> (WebLimits -> Word32) -> Either Except [a]
@@ -297,26 +332,30 @@ invalid :: Text -> Text -> Except
 invalid name value = UserError (T.unpack ("Invalid value for parameter " <> name <> ": " <> value))
 
 -- | Refuses a list of a parameter that has more items than a bound,
--- which 0 lifts. haskoin-store has no such bound: a form of a million
--- addresses is read whole, and a million reads follow.
+-- which 0 lifts, in the words of Haskoin Store (@checkNamed@), which
+-- writes its own bound of 5,000 there: @addresses exceeded: 200001 >
+-- 200000@. The items are counted as named, repeats included.
 bounded :: Text -> Word32 -> [a] -> Either Except ()
 bounded name bound items =
   when (bound > 0 && count > fromIntegral bound) $
-    Left (UserError (T.unpack ("Too many values for parameter " <> name <> ": ") <> show count <> " > " <> show bound))
+    Left (UserError (T.unpack name <> " exceeded: " <> show count <> " > " <> show bound))
   where
     count = length items
 
--- | The limit, the offset and the start of a list, as @parseLimits@ and
--- @validateLimit@ of haskoin-store read them: no limit is the default
--- limit, a limit of 0 or above the most is the most, and an offset above
--- the most is refused.
-pagingOf :: Parsing -> Either Except Paging
-pagingOf p = do
-  limit <- optional p
-  OffsetParam offset <- fromMaybe (OffsetParam 0) <$> optional p
+-- | The parameters of a page, parsed in the order of Haskoin Store:
+-- @limit@, @offset@, @height@. No offset is the offset 0.
+pageOf :: Parsing -> Either Except LimitsParam
+pageOf p = LimitsParam <$> optional p <*> (fromMaybe (OffsetParam 0) <$> optional p) <*> optional p
+
+-- | The page of a request, as @paramToLimits@ of Haskoin Store reads it
+-- once every parameter parsed: no limit is the default limit, a limit of
+-- 0 or above the most is the most, and an offset above the most is
+-- refused. A number is compared with its bound before it is made a
+-- number of 32 bits, so that 2^32 does not wrap to 0.
+pagingOf :: Parsing -> LimitsParam -> Either Except Paging
+pagingOf p (LimitsParam limit (OffsetParam offset) start) = do
   when (limits.maxOffset > 0 && offset > fromIntegral limits.maxOffset) $
     Left (UserError ("offset exceeded: " <> show offset <> " > " <> show limits.maxOffset))
-  start <- optional p
   pure Paging {limit = limitOf limit, offset = fromIntegral offset, start}
   where
     limits = p.limits

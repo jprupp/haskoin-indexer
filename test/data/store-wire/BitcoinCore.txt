@@ -1,0 +1,440 @@
+# The refusals of Haskoin Store 3 on the routes that the indexer serves.
+#
+# Copied from test/data/wire/BitcoinCore.txt of haskoin-store, commit
+# a79e734397a5f3d82f5ecd6e613a7a988c78340d: its lines whose path, empty
+# segments left out, is one of a route of the indexer, in their order and
+# unchanged. Each record is a request, then, indented by two spaces, the
+# status, the headers Content-Type, Allow and Retry-After, and the body.
+# The store writes "*" in place of each run of more than 20 letters,
+# digits and colons (a hash, an address, a number of 23 digits), and of a
+# number of 9 to 13 digits in a request, and adds "with a body" to a
+# request that had one, without the body. Its test
+# Haskoin.Store.IntegrationSpec ("wireTest") made them, from the requests
+# of test/Haskoin/Store/Wire.hs. Haskoin.Indexer.Web.StoreWireSpec asks
+# the indexer each request and compares the answers.
+DELETE /address/*/transactions?limit=2&offset=1
+  405 Allow: GET, HEAD, OPTIONS Content-Type: application/json {"error":"method-not-allowed","message":"Method not allowed: the path has GET, HEAD, OPTIONS","allow":["GET","HEAD","OPTIONS"]}
+DELETE /address/balances?addresses=*%*
+  405 Allow: GET, HEAD, POST, OPTIONS Content-Type: application/json {"error":"method-not-allowed","message":"Method not allowed: the path has GET, HEAD, POST, OPTIONS","allow":["GET","HEAD","POST","OPTIONS"]}
+DELETE /address/unspent?addresses=*%*&limit=2&offset=1
+  405 Allow: GET, HEAD, POST, OPTIONS Content-Type: application/json {"error":"method-not-allowed","message":"Method not allowed: the path has GET, HEAD, POST, OPTIONS","allow":["GET","HEAD","POST","OPTIONS"]}
+DELETE /block/best
+  405 Allow: GET, HEAD, OPTIONS Content-Type: application/json {"error":"method-not-allowed","message":"Method not allowed: the path has GET, HEAD, OPTIONS","allow":["GET","HEAD","OPTIONS"]}
+DELETE /block/heights?heights=1%2C100%2C1100
+  405 Allow: GET, HEAD, POST, OPTIONS Content-Type: application/json {"error":"method-not-allowed","message":"Method not allowed: the path has GET, HEAD, POST, OPTIONS","allow":["GET","HEAD","POST","OPTIONS"]}
+DELETE /block/latest
+  405 Allow: GET, HEAD, OPTIONS Content-Type: application/json {"error":"method-not-allowed","message":"Method not allowed: the path has GET, HEAD, OPTIONS","allow":["GET","HEAD","OPTIONS"]}
+DELETE /health
+  405 Allow: GET, HEAD, OPTIONS Content-Type: application/json {"error":"method-not-allowed","message":"Method not allowed: the path has GET, HEAD, OPTIONS","allow":["GET","HEAD","OPTIONS"]}
+DELETE /transactions with a body
+  405 Allow: POST, GET, HEAD, OPTIONS Content-Type: application/json {"error":"method-not-allowed","message":"Method not allowed: the path has POST, GET, HEAD, OPTIONS","allow":["POST","GET","HEAD","OPTIONS"]}
+DELETE /transactions/block/*
+  405 Allow: GET, HEAD, OPTIONS Content-Type: application/json {"error":"method-not-allowed","message":"Method not allowed: the path has GET, HEAD, OPTIONS","allow":["GET","HEAD","OPTIONS"]}
+DELETE /transactions/raw?txids=*%*%*
+  405 Allow: GET, HEAD, POST, OPTIONS Content-Type: application/json {"error":"method-not-allowed","message":"Method not allowed: the path has GET, HEAD, POST, OPTIONS","allow":["GET","HEAD","POST","OPTIONS"]}
+DELETE /transactions?txids=*%*%*
+  405 Allow: POST, GET, HEAD, OPTIONS Content-Type: application/json {"error":"method-not-allowed","message":"Method not allowed: the path has POST, GET, HEAD, OPTIONS","allow":["POST","GET","HEAD","OPTIONS"]}
+GET /address/*/transactions?limit=%201&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter limit:  1"}
+GET /address/*/transactions?limit=%25&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter limit: %"}
+GET /address/*/transactions?limit=-1&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter limit: -1"}
+GET /address/*/transactions?limit=0x10&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter limit: 0x10"}
+GET /address/*/transactions?limit=1%2C2&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter limit: 1,2"}
+GET /address/*/transactions?limit=1.5&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter limit: 1.5"}
+GET /address/*/transactions?limit=2&offset=%201
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter offset:  1"}
+GET /address/*/transactions?limit=2&offset=%25
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter offset: %"}
+GET /address/*/transactions?limit=2&offset=*
+  400 Content-Type: application/json {"error":"user-error","message":"offset exceeded: * > 50000"}
+GET /address/*/transactions?limit=2&offset=-1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter offset: -1"}
+GET /address/*/transactions?limit=2&offset=0x10
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter offset: 0x10"}
+GET /address/*/transactions?limit=2&offset=1%2C2
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter offset: 1,2"}
+GET /address/*/transactions?limit=2&offset=1&foo=&bar=2
+  400 Content-Type: application/json {"error":"user-error","message":"Unknown parameter: foo, bar"}
+GET /address/*/transactions?limit=2&offset=1&foo=1
+  400 Content-Type: application/json {"error":"user-error","message":"Unknown parameter: foo"}
+GET /address/*/transactions?limit=2&offset=1&height=
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter height: "}
+GET /address/*/transactions?limit=2&offset=1&height=%201
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter height:  1"}
+GET /address/*/transactions?limit=2&offset=1&height=%25
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter height: %"}
+GET /address/*/transactions?limit=2&offset=1&height=*
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter height: *"}
+GET /address/*/transactions?limit=2&offset=1&height=-1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter height: -1"}
+GET /address/*/transactions?limit=2&offset=1&height=0x10
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter height: 0x10"}
+GET /address/*/transactions?limit=2&offset=1&height=1%2C2
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter height: 1,2"}
+GET /address/*/transactions?limit=2&offset=1&height=1.5
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter height: 1.5"}
+GET /address/*/transactions?limit=2&offset=1&height=18446744073709551616
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter height: 18446744073709551616"}
+GET /address/*/transactions?limit=2&offset=1&height=true
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter height: true"}
+GET /address/*/transactions?limit=2&offset=1&height=zz
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter height: zz"}
+GET /address/*/transactions?limit=2&offset=1.5
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter offset: 1.5"}
+GET /address/*/transactions?limit=2&offset=18446744073709551616
+  400 Content-Type: application/json {"error":"user-error","message":"offset exceeded: 18446744073709551616 > 50000"}
+GET /address/*/transactions?limit=2&offset=true
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter offset: true"}
+GET /address/*/transactions?limit=2&offset=zz
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter offset: zz"}
+GET /address/*/transactions?limit=true&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter limit: true"}
+GET /address/*/transactions?limit=zz&limit=2&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter limit: zz"}
+GET /address/*/transactions?limit=zz&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter limit: zz"}
+GET /address/*/transactions?offset=zz&limit=2&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter offset: zz"}
+GET /address/-1/transactions?limit=2&offset=1
+  404 Content-Type: application/json {"error":"not-found-or-invalid-arg","message":"Item not found or argument invalid"}
+GET /address//unspent?limit=2&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Missing parameter addresses"}
+GET /address/0/transactions?limit=2&offset=1
+  404 Content-Type: application/json {"error":"not-found-or-invalid-arg","message":"Item not found or argument invalid"}
+GET /address/balances
+  400 Content-Type: application/json {"error":"user-error","message":"Missing parameter addresses"}
+GET /address/balances?addresses=%201
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter addresses:  1"}
+GET /address/balances?addresses=%25
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter addresses: %"}
+GET /address/balances?addresses=*
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter addresses: *"}
+GET /address/balances?addresses=*%*&foo=&bar=2
+  400 Content-Type: application/json {"error":"user-error","message":"Unknown parameter: foo, bar"}
+GET /address/balances?addresses=*%*&foo=1
+  400 Content-Type: application/json {"error":"user-error","message":"Unknown parameter: foo"}
+GET /address/balances?addresses=-1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter addresses: -1"}
+GET /address/balances?addresses=0x10
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter addresses: 0x10"}
+GET /address/balances?addresses=1%2C2
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter addresses: 1,2"}
+GET /address/balances?addresses=1.5
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter addresses: 1.5"}
+GET /address/balances?addresses=18446744073709551616
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter addresses: 18446744073709551616"}
+GET /address/balances?addresses=true
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter addresses: true"}
+GET /address/balances?addresses=zz
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter addresses: zz"}
+GET /address/balances?addresses=zz&addresses=*%*
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter addresses: zz"}
+GET /address/unspent?addresses=%201&limit=2&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter addresses:  1"}
+GET /address/unspent?addresses=%25&limit=2&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter addresses: %"}
+GET /address/unspent?addresses=*%*&limit=%201&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter limit:  1"}
+GET /address/unspent?addresses=*%*&limit=%25&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter limit: %"}
+GET /address/unspent?addresses=*%*&limit=-1&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter limit: -1"}
+GET /address/unspent?addresses=*%*&limit=0x10&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter limit: 0x10"}
+GET /address/unspent?addresses=*%*&limit=1%2C2&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter limit: 1,2"}
+GET /address/unspent?addresses=*%*&limit=1.5&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter limit: 1.5"}
+GET /address/unspent?addresses=*%*&limit=2&offset=%201
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter offset:  1"}
+GET /address/unspent?addresses=*%*&limit=2&offset=%25
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter offset: %"}
+GET /address/unspent?addresses=*%*&limit=2&offset=*
+  400 Content-Type: application/json {"error":"user-error","message":"offset exceeded: * > 50000"}
+GET /address/unspent?addresses=*%*&limit=2&offset=-1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter offset: -1"}
+GET /address/unspent?addresses=*%*&limit=2&offset=0x10
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter offset: 0x10"}
+GET /address/unspent?addresses=*%*&limit=2&offset=1%2C2
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter offset: 1,2"}
+GET /address/unspent?addresses=*%*&limit=2&offset=1&foo=&bar=2
+  400 Content-Type: application/json {"error":"user-error","message":"Unknown parameter: foo, bar"}
+GET /address/unspent?addresses=*%*&limit=2&offset=1&foo=1
+  400 Content-Type: application/json {"error":"user-error","message":"Unknown parameter: foo"}
+GET /address/unspent?addresses=*%*&limit=2&offset=1&height=
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter height: "}
+GET /address/unspent?addresses=*%*&limit=2&offset=1&height=%201
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter height:  1"}
+GET /address/unspent?addresses=*%*&limit=2&offset=1&height=%25
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter height: %"}
+GET /address/unspent?addresses=*%*&limit=2&offset=1&height=*
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter height: *"}
+GET /address/unspent?addresses=*%*&limit=2&offset=1&height=-1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter height: -1"}
+GET /address/unspent?addresses=*%*&limit=2&offset=1&height=0x10
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter height: 0x10"}
+GET /address/unspent?addresses=*%*&limit=2&offset=1&height=1%2C2
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter height: 1,2"}
+GET /address/unspent?addresses=*%*&limit=2&offset=1&height=1.5
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter height: 1.5"}
+GET /address/unspent?addresses=*%*&limit=2&offset=1&height=18446744073709551616
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter height: 18446744073709551616"}
+GET /address/unspent?addresses=*%*&limit=2&offset=1&height=true
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter height: true"}
+GET /address/unspent?addresses=*%*&limit=2&offset=1&height=zz
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter height: zz"}
+GET /address/unspent?addresses=*%*&limit=2&offset=1.5
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter offset: 1.5"}
+GET /address/unspent?addresses=*%*&limit=2&offset=18446744073709551616
+  400 Content-Type: application/json {"error":"user-error","message":"offset exceeded: 18446744073709551616 > 50000"}
+GET /address/unspent?addresses=*%*&limit=2&offset=true
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter offset: true"}
+GET /address/unspent?addresses=*%*&limit=2&offset=zz
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter offset: zz"}
+GET /address/unspent?addresses=*%*&limit=true&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter limit: true"}
+GET /address/unspent?addresses=*%*&limit=zz&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter limit: zz"}
+GET /address/unspent?addresses=*&limit=2&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter addresses: *"}
+GET /address/unspent?addresses=-1&limit=2&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter addresses: -1"}
+GET /address/unspent?addresses=0x10&limit=2&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter addresses: 0x10"}
+GET /address/unspent?addresses=1%2C2&limit=2&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter addresses: 1,2"}
+GET /address/unspent?addresses=1.5&limit=2&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter addresses: 1.5"}
+GET /address/unspent?addresses=18446744073709551616&limit=2&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter addresses: 18446744073709551616"}
+GET /address/unspent?addresses=true&limit=2&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter addresses: true"}
+GET /address/unspent?addresses=zz&addresses=*%*&limit=2&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter addresses: zz"}
+GET /address/unspent?addresses=zz&limit=2&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter addresses: zz"}
+GET /address/unspent?limit=2&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Missing parameter addresses"}
+GET /address/unspent?limit=zz&addresses=*%*&limit=2&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter limit: zz"}
+GET /address/unspent?offset=zz&addresses=*%*&limit=2&offset=1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter offset: zz"}
+GET /address/zz/transactions?limit=2&offset=1
+  404 Content-Type: application/json {"error":"not-found-or-invalid-arg","message":"Item not found or argument invalid"}
+GET /block/best?foo=&bar=2
+  400 Content-Type: application/json {"error":"user-error","message":"Unknown parameter: foo, bar"}
+GET /block/best?foo=1
+  400 Content-Type: application/json {"error":"user-error","message":"Unknown parameter: foo"}
+GET /block/best?notx=
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx: "}
+GET /block/best?notx=%201
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx:  1"}
+GET /block/best?notx=%25
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx: %"}
+GET /block/best?notx=*
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx: *"}
+GET /block/best?notx=-1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx: -1"}
+GET /block/best?notx=0x10
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx: 0x10"}
+GET /block/best?notx=1%2C2
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx: 1,2"}
+GET /block/best?notx=1.5
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx: 1.5"}
+GET /block/best?notx=18446744073709551616
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx: 18446744073709551616"}
+GET /block/best?notx=zz
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx: zz"}
+GET /block/heights
+  400 Content-Type: application/json {"error":"user-error","message":"Missing parameter heights"}
+GET /block/heights?heights=%201
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter heights:  1"}
+GET /block/heights?heights=%25
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter heights: %"}
+GET /block/heights?heights=-1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter heights: -1"}
+GET /block/heights?heights=0x10
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter heights: 0x10"}
+GET /block/heights?heights=1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1%2C1
+  400 Content-Type: application/json {"error":"user-error","message":"heights exceeded: 5001 > 5000"}
+GET /block/heights?heights=1%2C100%2C1100&foo=&bar=2
+  400 Content-Type: application/json {"error":"user-error","message":"Unknown parameter: foo, bar"}
+GET /block/heights?heights=1%2C100%2C1100&foo=1
+  400 Content-Type: application/json {"error":"user-error","message":"Unknown parameter: foo"}
+GET /block/heights?heights=1%2C100%2C1100&notx=
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx: "}
+GET /block/heights?heights=1%2C100%2C1100&notx=%201
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx:  1"}
+GET /block/heights?heights=1%2C100%2C1100&notx=%25
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx: %"}
+GET /block/heights?heights=1%2C100%2C1100&notx=*
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx: *"}
+GET /block/heights?heights=1%2C100%2C1100&notx=-1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx: -1"}
+GET /block/heights?heights=1%2C100%2C1100&notx=0x10
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx: 0x10"}
+GET /block/heights?heights=1%2C100%2C1100&notx=1%2C2
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx: 1,2"}
+GET /block/heights?heights=1%2C100%2C1100&notx=1.5
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx: 1.5"}
+GET /block/heights?heights=1%2C100%2C1100&notx=18446744073709551616
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx: 18446744073709551616"}
+GET /block/heights?heights=1%2C100%2C1100&notx=zz
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx: zz"}
+GET /block/heights?heights=1.5
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter heights: 1.5"}
+GET /block/heights?heights=true
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter heights: true"}
+GET /block/heights?heights=zz
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter heights: zz"}
+GET /block/heights?heights=zz&heights=1%2C100%2C1100
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter heights: zz"}
+GET /block/latest?foo=&bar=2
+  400 Content-Type: application/json {"error":"user-error","message":"Unknown parameter: foo, bar"}
+GET /block/latest?foo=1
+  400 Content-Type: application/json {"error":"user-error","message":"Unknown parameter: foo"}
+GET /block/latest?notx=
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx: "}
+GET /block/latest?notx=%201
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx:  1"}
+GET /block/latest?notx=%25
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx: %"}
+GET /block/latest?notx=*
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx: *"}
+GET /block/latest?notx=-1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx: -1"}
+GET /block/latest?notx=0x10
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx: 0x10"}
+GET /block/latest?notx=1%2C2
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx: 1,2"}
+GET /block/latest?notx=1.5
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx: 1.5"}
+GET /block/latest?notx=18446744073709551616
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx: 18446744073709551616"}
+GET /block/latest?notx=zz
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter notx: zz"}
+GET /health?foo=&bar=2
+  400 Content-Type: application/json {"error":"user-error","message":"Unknown parameter: foo, bar"}
+GET /health?foo=1
+  400 Content-Type: application/json {"error":"user-error","message":"Unknown parameter: foo"}
+GET /transactions
+  400 Content-Type: application/json {"error":"user-error","message":"Missing parameter txids"}
+GET /transactions with a body
+  400 Content-Type: application/json {"error":"user-error","message":"Missing parameter txids"}
+GET /transactions/block/*
+  404 Content-Type: application/json {"error":"not-found-or-invalid-arg","message":"Item not found or argument invalid"}
+GET /transactions/block/*?foo=&bar=2
+  400 Content-Type: application/json {"error":"user-error","message":"Unknown parameter: foo, bar"}
+GET /transactions/block/*?foo=1
+  400 Content-Type: application/json {"error":"user-error","message":"Unknown parameter: foo"}
+GET /transactions/block/-1
+  404 Content-Type: application/json {"error":"not-found-or-invalid-arg","message":"Item not found or argument invalid"}
+GET /transactions/block//raw
+  404 Content-Type: application/json {"error":"not-found-or-invalid-arg","message":"Item not found or argument invalid"}
+GET /transactions/block/0
+  404 Content-Type: application/json {"error":"not-found-or-invalid-arg","message":"Item not found or argument invalid"}
+GET /transactions/block/zz
+  404 Content-Type: application/json {"error":"not-found-or-invalid-arg","message":"Item not found or argument invalid"}
+GET /transactions/raw
+  400 Content-Type: application/json {"error":"user-error","message":"Missing parameter txids"}
+GET /transactions/raw?txids=%201
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter txids:  1"}
+GET /transactions/raw?txids=%25
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter txids: %"}
+GET /transactions/raw?txids=*
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter txids: *"}
+GET /transactions/raw?txids=*%*%*&foo=&bar=2
+  400 Content-Type: application/json {"error":"user-error","message":"Unknown parameter: foo, bar"}
+GET /transactions/raw?txids=*%*%*&foo=1
+  400 Content-Type: application/json {"error":"user-error","message":"Unknown parameter: foo"}
+GET /transactions/raw?txids=-1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter txids: -1"}
+GET /transactions/raw?txids=0x10
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter txids: 0x10"}
+GET /transactions/raw?txids=1%2C2
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter txids: 1,2"}
+GET /transactions/raw?txids=1.5
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter txids: 1.5"}
+GET /transactions/raw?txids=18446744073709551616
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter txids: 18446744073709551616"}
+GET /transactions/raw?txids=true
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter txids: true"}
+GET /transactions/raw?txids=zz
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter txids: zz"}
+GET /transactions/raw?txids=zz&txids=*%*%*
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter txids: zz"}
+GET /transactions?txids=%201
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter txids:  1"}
+GET /transactions?txids=%25
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter txids: %"}
+GET /transactions?txids=*
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter txids: *"}
+GET /transactions?txids=*%*%*&foo=&bar=2
+  400 Content-Type: application/json {"error":"user-error","message":"Unknown parameter: foo, bar"}
+GET /transactions?txids=*%*%*&foo=1
+  400 Content-Type: application/json {"error":"user-error","message":"Unknown parameter: foo"}
+GET /transactions?txids=-1
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter txids: -1"}
+GET /transactions?txids=0x10
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter txids: 0x10"}
+GET /transactions?txids=1%2C2
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter txids: 1,2"}
+GET /transactions?txids=1.5
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter txids: 1.5"}
+GET /transactions?txids=18446744073709551616
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter txids: 18446744073709551616"}
+GET /transactions?txids=true
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter txids: true"}
+GET /transactions?txids=zz
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter txids: zz"}
+GET /transactions?txids=zz&txids=*%*%*
+  400 Content-Type: application/json {"error":"user-error","message":"Invalid value for parameter txids: zz"}
+HEAD /transactions with a body
+  400 Content-Type: application/json 
+POST /address/*/transactions?limit=2&offset=1
+  405 Allow: GET, HEAD, OPTIONS Content-Type: application/json {"error":"method-not-allowed","message":"Method not allowed: the path has GET, HEAD, OPTIONS","allow":["GET","HEAD","OPTIONS"]}
+POST /block/best
+  405 Allow: GET, HEAD, OPTIONS Content-Type: application/json {"error":"method-not-allowed","message":"Method not allowed: the path has GET, HEAD, OPTIONS","allow":["GET","HEAD","OPTIONS"]}
+POST /block/latest
+  405 Allow: GET, HEAD, OPTIONS Content-Type: application/json {"error":"method-not-allowed","message":"Method not allowed: the path has GET, HEAD, OPTIONS","allow":["GET","HEAD","OPTIONS"]}
+POST /health
+  405 Allow: GET, HEAD, OPTIONS Content-Type: application/json {"error":"method-not-allowed","message":"Method not allowed: the path has GET, HEAD, OPTIONS","allow":["GET","HEAD","OPTIONS"]}
+POST /transactions
+  400 Content-Type: application/json {"error":"user-error","message":"Failed to parse request body"}
+POST /transactions with a body
+  400 Content-Type: application/json {"error":"user-error","message":"Failed to parse request body"}
+POST /transactions/block/*
+  405 Allow: GET, HEAD, OPTIONS Content-Type: application/json {"error":"method-not-allowed","message":"Method not allowed: the path has GET, HEAD, OPTIONS","allow":["GET","HEAD","OPTIONS"]}
+POST /transactions?foo=&bar=2 with a body
+  400 Content-Type: application/json {"error":"user-error","message":"Unknown parameter: foo, bar"}
+POST /transactions?foo=1 with a body
+  400 Content-Type: application/json {"error":"user-error","message":"Unknown parameter: foo"}
+POST /transactions?txids=*%*%*
+  400 Content-Type: application/json {"error":"user-error","message":"Unknown parameter: txids"}
+PUT /address/*/transactions?limit=2&offset=1
+  405 Allow: GET, HEAD, OPTIONS Content-Type: application/json {"error":"method-not-allowed","message":"Method not allowed: the path has GET, HEAD, OPTIONS","allow":["GET","HEAD","OPTIONS"]}
+PUT /address/balances?addresses=*%*
+  405 Allow: GET, HEAD, POST, OPTIONS Content-Type: application/json {"error":"method-not-allowed","message":"Method not allowed: the path has GET, HEAD, POST, OPTIONS","allow":["GET","HEAD","POST","OPTIONS"]}
+PUT /address/unspent?addresses=*%*&limit=2&offset=1
+  405 Allow: GET, HEAD, POST, OPTIONS Content-Type: application/json {"error":"method-not-allowed","message":"Method not allowed: the path has GET, HEAD, POST, OPTIONS","allow":["GET","HEAD","POST","OPTIONS"]}
+PUT /block/best
+  405 Allow: GET, HEAD, OPTIONS Content-Type: application/json {"error":"method-not-allowed","message":"Method not allowed: the path has GET, HEAD, OPTIONS","allow":["GET","HEAD","OPTIONS"]}
+PUT /block/heights?heights=1%2C100%2C1100
+  405 Allow: GET, HEAD, POST, OPTIONS Content-Type: application/json {"error":"method-not-allowed","message":"Method not allowed: the path has GET, HEAD, POST, OPTIONS","allow":["GET","HEAD","POST","OPTIONS"]}
+PUT /block/latest
+  405 Allow: GET, HEAD, OPTIONS Content-Type: application/json {"error":"method-not-allowed","message":"Method not allowed: the path has GET, HEAD, OPTIONS","allow":["GET","HEAD","OPTIONS"]}
+PUT /health
+  405 Allow: GET, HEAD, OPTIONS Content-Type: application/json {"error":"method-not-allowed","message":"Method not allowed: the path has GET, HEAD, OPTIONS","allow":["GET","HEAD","OPTIONS"]}
+PUT /transactions with a body
+  405 Allow: POST, GET, HEAD, OPTIONS Content-Type: application/json {"error":"method-not-allowed","message":"Method not allowed: the path has POST, GET, HEAD, OPTIONS","allow":["POST","GET","HEAD","OPTIONS"]}
+PUT /transactions/block/*
+  405 Allow: GET, HEAD, OPTIONS Content-Type: application/json {"error":"method-not-allowed","message":"Method not allowed: the path has GET, HEAD, OPTIONS","allow":["GET","HEAD","OPTIONS"]}
+PUT /transactions/raw?txids=*%*%*
+  405 Allow: GET, HEAD, POST, OPTIONS Content-Type: application/json {"error":"method-not-allowed","message":"Method not allowed: the path has GET, HEAD, POST, OPTIONS","allow":["GET","HEAD","POST","OPTIONS"]}
+PUT /transactions?txids=*%*%*
+  405 Allow: POST, GET, HEAD, OPTIONS Content-Type: application/json {"error":"method-not-allowed","message":"Method not allowed: the path has POST, GET, HEAD, OPTIONS","allow":["POST","GET","HEAD","OPTIONS"]}

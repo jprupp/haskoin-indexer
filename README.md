@@ -1909,6 +1909,25 @@ The other routes of haskoin-store answer 404. The answers differ from those
 of haskoin-store in a few cases, which `architecture.md` lists under
 "Decisions for you", decision 4.
 
+A request that is wrong gets the error of Haskoin Store 3, with the same
+status and JSON, so that haskoin-wallet reads both servers alike: 400
+with `Unknown parameter: foo` for a parameter that the route does not
+take, `Invalid value for parameter limit: zz` for a value that does not
+parse, `Missing parameter addresses`, or one of the bounds of "Limits";
+404 for an address or a hash of the path that does not parse. A method
+that a path does not have gets 405, with the methods of the path in the
+header `Allow` and in the body:
+
+```json
+{"error":"method-not-allowed","message":"Method not allowed: the path has GET, HEAD, POST","allow":["GET","HEAD","POST"]}
+```
+
+Haskoin Store lists `OPTIONS` there too, since it answers the request
+that a browser sends before a page of another site asks it something.
+The indexer answers no page of another site, so it names only the
+methods that it answers, and an `OPTIONS` request gets that 405, or 404
+on another path.
+
 A client of another machine, which reaches the server when it listens with
 `--host`, gets every answer of 1 KiB or more compressed with gzip when it
 asks for gzip (`Accept-Encoding: gzip`), as haskoin-wallet does: the
@@ -2002,14 +2021,16 @@ A report with several checks that fail gets each reason, joined with
 | Items of a list when no `limit` is given | 100 | |
 | Items of a list, also for `limit=0` | 200,000 | |
 | `offset` | 50,000 at most | 400, `offset exceeded: 50001 > 50000` |
-| Addresses of a request, and heights of `/block/heights?notx=true` | 200,000 | 400, `Too many values for parameter addresses: 200001 > 200000` |
-| Ids of `/transactions` and of `/transactions/raw`, and heights of `/block/heights` with the ids of the transactions | 5,000 | 400, as above |
+| Addresses of a request, and heights of `/block/heights?notx=true` | 200,000 | 400, `addresses exceeded: 200001 > 200000` |
+| Ids of `/transactions` and of `/transactions/raw`, and heights of `/block/heights` with the ids of the transactions | 5,000 | 400, `txids exceeded: 5001 > 5000`, or `heights exceeded` |
 | Bytes of a form | 16 MB: 80 for each of 200,000 items | 413, `request-too-large` |
 | Bytes of a transaction to publish | 8,004,096: twice the longest transaction in hex, and 4,096 | 413 |
 | Requests answered at once | 100 | A request that waits more than a second for its turn: 429, `{"error":"server-busy"}`, `Retry-After: 1` |
 
-The first four are the defaults of haskoin-store. haskoin-store does not
-bound the items that a request names.
+The first four are the defaults of haskoin-store. Haskoin Store 3 refuses
+more than 5,000 items named in one request, with the same words; the
+indexer keeps the bounds of its answers, since a wallet of many
+addresses asks them all at once.
 
 Of the 100 requests answered at once, a request about one item (one
 transaction, one address, a page of at most 100 items) runs as soon as

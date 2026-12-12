@@ -396,3 +396,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - On Bitcoin Cash, an address may be asked in the legacy Base58 form of a
   script hash of 32 bytes (P2SH32), which Bitcoin Cash Node reads and
   writes; the answer names it in CashAddr, as Haskoin Store 3 does.
+- The errors of Haskoin Store 3, so that haskoin-wallet reads both
+  servers alike: a method that a path does not have gets 405 with the
+  methods of the path in `Allow` (without the `OPTIONS` of the store,
+  since the indexer answers no page of another site); an unknown
+  parameter names only the parameters that the route does not take; too
+  many items named are refused in the store's words (`addresses
+  exceeded: 200001 > 200000`), with the indexer's bounds; and every
+  parameter is parsed before the bounds are checked. A test asks the
+  indexer the store's own record of its refusals.

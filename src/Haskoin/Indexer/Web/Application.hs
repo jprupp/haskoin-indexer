@@ -43,11 +43,19 @@
 --   outside them. A huge question runs in its turn on a thread of its
 --   own, so that the light questions of the core of its connection do
 --   not wait behind it. A health check takes no turn: it
---   reads nothing.
+--   reads nothing. A request that is wrong is refused before it asks for
+--   a turn, where Haskoin Store 3 admits it first: under load, the store
+--   may answer it 429 and the indexer 400.
 -- * __A bound on each body.__ A form is read up to the bytes that its
 --   items may take ('formBytes'), and a transaction to publish up to
 --   twice the longest transaction in hex, as in haskoin-store. More is
---   refused with 413.
+--   refused with 413. Another body is not read, as in Haskoin Store: no
+--   route reads it.
+-- * __The errors of Haskoin Store 3.__ A refusal is the 'ApiError' of
+--   haskoin-core, written by its encoder ('encodeError'), so that its
+--   status and body are those of the store by construction; the headers
+--   that the server of the store adds, @Allow@ and @Retry-After@, are
+--   added here ('errorResponse').
 -- * __Failures stay in the log.__ An answer that ends with a
 --   'Failure', or with any other error, is a server error for the
 --   client, which says nothing of the files of the machine; the log
@@ -61,9 +69,10 @@
 -- The program compresses the answers around this application, for a
 -- client of another machine that asks for gzip
 -- ("Haskoin.Indexer.Web.Compress"). The headers of haskoin-store that
--- open the answers to the pages of any web site are left out: the server
--- listens to this machine by default, and a page in a browser has no
--- business reading what a wallet asks.
+-- open the answers to the pages of any web site are left out, and so is
+-- its answer to the question that a browser asks before such a page sends
+-- a request (@OPTIONS@): the server listens to this machine by default,
+-- and a page in a browser has no business reading what a wallet asks.
 module Haskoin.Indexer.Web.Application
   ( -- * The application
     application,
@@ -76,7 +85,7 @@ where
 
 import Control.Exception (SomeAsyncException, SomeException, catch, evaluate, fromException, throwIO)
 import Control.Monad ((<=<))
-import Data.Aeson (ToJSON (..), encode)
+import Data.Aeson (ToJSON (..))
 import Data.Aeson qualified as A
 import Data.Aeson.Encoding (encodingToLazyByteString, fromEncoding)
 import Data.ByteString.Builder (toLazyByteString)
@@ -90,34 +99,40 @@ import Haskoin.Indexer.Web.Answers (Answers (..), Publication (..), Source (..),
 import Haskoin.Indexer.Web.Gate (Gate, inTurn, weightOf)
 import Haskoin.Indexer.Web.Json (balancesJson, blockJson, blocksJson, rawTxsJson, transactionsJson, txRefsJson, unspentsJson)
 import Haskoin.Indexer.Web.Limits (WebLimits (..), formBytes)
-import Haskoin.Indexer.Web.Routes (Paging (..), Question (..), askedOf, isPublish, question)
+import Haskoin.Indexer.Web.Routes (Paging (..), Question (..), askedOf, isForm, isPublish, question)
 import Haskoin.Network.Data (Network)
+import Haskoin.Store.Api.Errors (ApiError (..), encodeError)
 import Haskoin.Store.Data (Except (..), TxId (..))
 import Haskoin.Store.Data qualified as Store (Health)
 import Haskoin.Transaction.Common (txHash, txHashToHex)
 import Haskoin.Transaction.Judge (maxTxSize)
-import Network.HTTP.Types (ResponseHeaders, Status, hContentType, status200, status202, status413, status429, status500, status503)
-import Network.HTTP.Types qualified as Http
+import Network.HTTP.Types (ResponseHeaders, Status, hContentType, status200, status202, status503)
 import Network.Wai (Application, RequestBodyLength (..), Response, getRequestBodyChunk, rawPathInfo, rawQueryString, requestBodyLength, requestMethod, responseLBS)
 import Network.Wai qualified as Wai
 import Data.Text qualified as T
+import Data.Text.Encoding (encodeUtf8)
 
 -- | The routes, given a log, the bounds and where the answers come from:
 -- see the head of the module. The log takes one line for each request
 -- that went wrong on the side of the server.
 application :: (String -> IO ()) -> WebLimits -> Gate -> Source -> Application
 application logLine limits gate source request respond =
-  readBody (if isPublish request then publishBytes source.network else formBytes limits) request >>= \case
-    Nothing -> respond (errorResponse RequestTooLarge)
+  received >>= \case
+    Nothing -> respond (refusal RequestTooLarge)
     Just body -> case question source.network limits (askedOf request body) of
-      Left refusal -> respond (errorResponse refusal)
+      Left wrong -> respond (errorResponse wrong)
       Right Health -> sourceHealth source >>= respond . healthResponse
       Right asked ->
         inTurn limits gate (weightOf asked) (safely (either failureResponse Right <$> withAnswers source (\answers -> reply source.network answers asked))) >>= \case
           Nothing -> respond busyResponse
           Just (Right (response, note)) -> mapM_ (logLine . ((described <> ": ") <>)) note >> respond response
-          Just (Left why) -> logLine (described <> ": " <> why) >> respond (errorResponse ServerError)
+          Just (Left why) -> logLine (described <> ": " <> why) >> respond (refusal ServerError)
   where
+    -- the body that a route reads, and no other, as Haskoin Store
+    received
+      | isPublish request = readBody (publishBytes source.network) request
+      | isForm request = readBody (formBytes limits) request
+      | otherwise = pure (Just B.empty)
     described = C.unpack (requestMethod request <> " " <> rawPathInfo request <> rawQueryString request)
     safely action =
       action `catch` \(e :: SomeException) -> case fromException e of
@@ -128,7 +143,7 @@ application logLine limits gate source request respond =
 -- gives one, or what goes wrong for the log: see the head of the module.
 failureResponse :: Failure -> Either String (Response, Maybe String)
 failureResponse = \case
-  Refusal why -> Right (errorResponse (UserError why), Nothing)
+  Refusal why -> Right (refusal (UserError why), Nothing)
   failure -> Left (describeFailure failure)
 
 -- | The most bytes of the body of a transaction to publish: twice the
@@ -160,7 +175,7 @@ reply network answers = \case
   BestBlock txs -> traverse (ok . blockJson network) =<< answers.bestBlock txs
   BlocksAtHeights txs heights -> traverse (ok . blocksJson network) =<< answers.blocksAtHeights txs heights
   LatestBlocks txs -> traverse (ok . blocksJson network) =<< answers.latestBlocks txs
-  BlockTransactions hash -> traverse (maybe (pure (errorResponse ThingNotFound, Nothing)) (ok . transactionsJson network)) =<< answers.blockTransactions hash
+  BlockTransactions hash -> traverse (maybe (pure (refusal ThingNotFound, Nothing)) (ok . transactionsJson network)) =<< answers.blockTransactions hash
   Transactions txids -> traverse (ok . transactionsJson network) =<< answers.transactions txids
   RawTransactions txids -> traverse (ok . rawTxsJson) =<< answers.rawTransactions txids
   Balances addresses -> traverse (ok . balancesJson network) =<< answers.balances addresses
@@ -173,8 +188,8 @@ reply network answers = \case
     published tx = \case
       InBlock -> ok (fromEncoding (toEncoding (TxId (txHash tx))))
       Published -> pure (jsonResponse status202 [] (encodingToLazyByteString (A.pairs ("txid" A..= txHash tx <> "message" A..= ("A full node took the transaction." :: T.Text)))), Nothing)
-      Refused why -> pure (errorResponse (UserError ("A node refused the transaction: " <> T.unpack why)), Nothing)
-      NoNode why -> pure (errorResponse ServerError, Just ("cannot publish transaction " <> T.unpack (txHashToHex (txHash tx)) <> ": " <> why))
+      Refused why -> pure (refusal (UserError ("A node refused the transaction: " <> T.unpack why)), Nothing)
+      NoNode why -> pure (refusal ServerError, Just ("cannot publish transaction " <> T.unpack (txHashToHex (txHash tx)) <> ": " <> why))
     -- The answer is encoded whole here, in the turn of its question and
     -- on its state of the chain: the encoding costs as much as the reads,
     -- and an error in it is a failure of the question. Encoded later, as
@@ -190,24 +205,28 @@ reply network answers = \case
         Left failure -> pure (Left failure)
         Right start -> answer Limits {limit = paging.limit, offset = paging.offset, start}
 
--- | The error of haskoin-store, in its JSON and with its status.
-errorResponse :: Except -> Response
-errorResponse refusal = jsonResponse (statusOf refusal) [] (encode refusal)
+-- | An error of the API of Haskoin Store 3: the status and the body of
+-- its encoder in haskoin-core, and the headers that the server of the
+-- store adds. @Allow@ comes first, as the store sends it; @Retry-After@
+-- comes with a full server (429).
+errorResponse :: ApiError -> Response
+errorResponse e = responseLBS status (allow <> ((hContentType, "application/json") : headers) <> retry) (encodingToLazyByteString body)
   where
-    statusOf = \case
-      ThingNotFound -> Http.status404
-      BadRequest -> Http.status400
-      UserError _ -> Http.status400
-      StringError _ -> Http.status400
-      ServerError -> status500
-      TxIndexConflict _ -> Http.status409
-      ServerTimeout -> status500
-      RequestTooLarge -> status413
-      BehindFleet -> status503
+    (status, headers, body) = encodeError e
+    allow = case e of
+      MethodNotAllowed methods -> [("Allow", encodeUtf8 (T.intercalate ", " methods))]
+      _ -> []
+    retry = case e of
+      ServerBusy (Just seconds) -> [("Retry-After", C.pack (show seconds))]
+      _ -> []
+
+-- | An error of haskoin-store, with the status that it decides.
+refusal :: Except -> Response
+refusal = errorResponse . ApiExcept
 
 -- | What a full server answers, as haskoin-store: come back in a second.
 busyResponse :: Response
-busyResponse = jsonResponse status429 [("Retry-After", "1")] "{\"error\":\"server-busy\"}"
+busyResponse = errorResponse (ServerBusy (Just 1))
 
 -- | The answer of @\/health@, as Haskoin Store 3 (@getHealth@ of
 -- @Haskoin.Store.Api.Health@): the report in the JSON of haskoin-core,

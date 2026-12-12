@@ -9068,14 +9068,18 @@ seconds in less than two hours.
      `offset` and `heights` to 32 bits before it checks them: an offset
      of 2^32 is 0, and a height of 2^32 is block 0. The indexer refuses
      that offset as above 50,000, and has no block at that height. A
-     limit of 2^32 gives the most items in both.
+     limit of 2^32 gives the most items in both. Haskoin Store 3 refuses
+     that offset too, and still takes a height of 2^32 for block 0: a
+     defect of the store, which the indexer does not copy.
    - **The page of the reference of the API**, `GET /` (1 answer). The
      indexer serves only the routes that `hw` asks: the other routes of
      haskoin-store are 404.
 
    Two defects that the comparison found are fixed: `POST /transactions`
    was read as a list of ids, and an unknown parameter of `/block/heights`
-   did not name `heights` as haskoin-store does.
+   did not name `heights` as haskoin-store does. Haskoin Store 3 names
+   only the parameters that the route does not take, and the indexer too
+   since 2026-12-12.
 
    The comparison then makes unconfirmed transactions in three stages,
    with the node's ZeroMQ channel and RPC given to both servers: a chain
@@ -9200,9 +9204,23 @@ seconds in less than two hours.
    What the comparison does not ask differs by design:
    - A request names at most 200,000 addresses or heights, and 5,000 ids
      of transactions or heights of full blocks; more is refused with 400.
-     A form is read up to 80 bytes for each item that it may name, 16 MB;
-     more is refused with 413. haskoin-store bounds neither, and reads a
-     form of a million addresses whole.
+     Haskoin Store 3 refuses more than 5,000 of any, in the same words
+     (`addresses exceeded: 5001 > 5000`, the indexer with its own
+     bound). A form is read up to 80 bytes for each item that it may
+     name, 16 MB; more is refused with 413. Haskoin Store reads a form of
+     a million addresses whole.
+   - The errors of Haskoin Store 3, its bytes, since 2026-12-12: the
+     store's own record of its refusals, on the routes that the indexer
+     serves, is asked of the indexer by `Haskoin.Indexer.Web.StoreWireSpec`
+     (426 requests, of Bitcoin Core and of Bitcoin Cash Node). They differ
+     in one way: a method that a path does not have gets 405 with the
+     methods of the path in `Allow`, and the store names `OPTIONS` among
+     them, which it answers on any path with 204 for the pages of other
+     sites. The indexer names only the methods that it answers, and
+     answers `OPTIONS` as any other method that a path does not have.
+   - Haskoin Store 3 admits a request (429 when it is full) before it
+     parses the parameters; the indexer refuses a wrong request with 400
+     before it takes a turn, so that it does not wait for one.
    - No headers for the pages of other sites. Compression with gzip
      only for a client of another machine that asks for it, and only of
      the answers of 1 KiB or more; a client on the loopback gets every

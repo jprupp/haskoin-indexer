@@ -12,7 +12,10 @@
 --
 -- The expected answers come from the node's description of the chain
 -- (@chain.json@) and from its block files, and the errors from the
--- messages of haskoin-store (@Haskoin.Store.Web@).
+-- messages of Haskoin Store 3 (@Haskoin.Store.Api.Errors@ of haskoin-core,
+-- @Haskoin.Store.Web.State@ of the store), which
+-- "Haskoin.Indexer.Web.StoreWireSpec" also compares with the store's own
+-- record of its refusals.
 -- @bench\/check\/store_compare.py@ compares every route with a real
 -- haskoin-store.
 module Haskoin.Indexer.WebSpec (spec) where
@@ -44,6 +47,7 @@ spec = do
     answerSpec
     listSpec
     errorSpec
+    methodSpec
     boundSpec
     formSpec
     publishSpec
@@ -118,7 +122,7 @@ listSpec = describe "lists" $ do
   it "gives the most items of the bounds for a limit above them" $ \regtest -> do
     app <- serveLayers defaultLimits {maxItems = 3} regtest.layers
     items . (.body) <$> get app "/address/unspent?addresses=mqxifWtrBAqDkQv2eh1jaPCKcqnLapRtGx&limit=4" `shouldReturn` Just 3
-  it "gives the most items of the bounds for a limit of 2^32, which haskoin-store cuts to 0 and takes for no limit" $ \regtest -> do
+  it "gives the most items of the bounds for a limit of 2^32, which 32 bits do not hold" $ \regtest -> do
     app <- serveLayers defaultLimits {maxItems = 3} regtest.layers
     items . (.body) <$> get app "/address/mqxifWtrBAqDkQv2eh1jaPCKcqnLapRtGx/transactions?limit=4294967296" `shouldReturn` Just 3
 
@@ -136,9 +140,12 @@ errorSpec = describe "errors" $ do
   it "refuses a parameter that the route does not take, and names it" $ \regtest -> do
     app <- serveLayers defaultLimits regtest.layers
     get app "/block/best?foo=1" `shouldReturn` refused "Unknown parameter: foo"
-  it "names the parameters of the first route passed over, so that /block/heights names heights too, as haskoin-store does" $ \regtest -> do
+  it "names only the parameters that the route does not take, as Haskoin Store 3 does" $ \regtest -> do
     app <- serveLayers defaultLimits regtest.layers
-    get app "/block/heights?heights=1&foo=2" `shouldReturn` refused "Unknown parameter: heights, foo"
+    get app "/block/heights?heights=1&foo=2" `shouldReturn` refused "Unknown parameter: foo"
+  it "refuses a parameter that the route does not take before an address of the path that does not parse" $ \regtest -> do
+    app <- serveLayers defaultLimits regtest.layers
+    get app "/address/zz/transactions?foo=1" `shouldReturn` refused "Unknown parameter: foo"
   it "refuses a request without a parameter that its route needs" $ \regtest -> do
     app <- serveLayers defaultLimits regtest.layers
     get app "/address/balances" `shouldReturn` refused "Missing parameter addresses"
@@ -151,29 +158,70 @@ errorSpec = describe "errors" $ do
   it "refuses an offset above 50,000" $ \regtest -> do
     app <- serveLayers defaultLimits regtest.layers
     get app "/address/mqxifWtrBAqDkQv2eh1jaPCKcqnLapRtGx/transactions?offset=50001" `shouldReturn` refused "offset exceeded: 50001 > 50000"
-  it "refuses an offset of 2^32, which haskoin-store cuts to 0" $ \regtest -> do
+  it "refuses an offset of 2^32, which 32 bits do not hold, as above 50,000" $ \regtest -> do
     app <- serveLayers defaultLimits regtest.layers
     get app "/address/unspent?addresses=mqxifWtrBAqDkQv2eh1jaPCKcqnLapRtGx&offset=4294967296" `shouldReturn` refused "offset exceeded: 4294967296 > 50000"
   it "gives no block for a height of 2^32, which haskoin-store cuts to 0" $ \regtest -> do
     app <- serveLayers defaultLimits regtest.layers
     (.body) <$> get app "/block/heights?heights=4294967296&notx=true" `shouldReturn` "[]"
+  it "names a value that does not parse before it counts the addresses" $ \regtest -> do
+    app <- serveLayers defaultLimits {maxItems = 2} regtest.layers
+    get app "/address/unspent?addresses=mqxifWtrBAqDkQv2eh1jaPCKcqnLapRtGx,mnG2dfiJg7X23GFk2fLuwY6DN9wpijnB3X,mqxifWtrBAqDkQv2eh1jaPCKcqnLapRtGx&offset=zz" `shouldReturn` refused "Invalid value for parameter offset: zz"
+  it "counts the addresses before it checks the offset" $ \regtest -> do
+    app <- serveLayers defaultLimits {maxItems = 2} regtest.layers
+    get app "/address/unspent?addresses=mqxifWtrBAqDkQv2eh1jaPCKcqnLapRtGx,mnG2dfiJg7X23GFk2fLuwY6DN9wpijnB3X,mqxifWtrBAqDkQv2eh1jaPCKcqnLapRtGx&offset=50001" `shouldReturn` refused "addresses exceeded: 3 > 2"
+  it "names a start that does not parse before it checks the offset" $ \regtest -> do
+    app <- serveLayers defaultLimits regtest.layers
+    get app "/address/mqxifWtrBAqDkQv2eh1jaPCKcqnLapRtGx/transactions?offset=50001&height=zz" `shouldReturn` refused "Invalid value for parameter height: zz"
+
+methodSpec :: SpecWith Regtest
+methodSpec = describe "methods" $ do
+  it "answers a method that the path does not have with 405, and names the methods of the path in Allow and in the body" $ \regtest -> do
+    app <- serveLayers defaultLimits regtest.layers
+    call app "DELETE" "/block/best" [] "" `shouldReturn` notAllowed "GET, HEAD" "[\"GET\",\"HEAD\"]"
+  it "names POST among the methods of a path whose route takes a list" $ \regtest -> do
+    app <- serveLayers defaultLimits regtest.layers
+    call app "PUT" "/address/balances" [] "" `shouldReturn` notAllowed "GET, HEAD, POST" "[\"GET\",\"HEAD\",\"POST\"]"
+  it "names the methods of /transactions in the order of Haskoin Store, the publication first" $ \regtest -> do
+    app <- serveLayers defaultLimits regtest.layers
+    call app "DELETE" "/transactions" [] "" `shouldReturn` notAllowed "POST, GET, HEAD" "[\"POST\",\"GET\",\"HEAD\"]"
+  it "answers OPTIONS on a path that it serves with 405 and names no OPTIONS: it answers no page of another site" $ \regtest -> do
+    app <- serveLayers defaultLimits regtest.layers
+    call app "OPTIONS" "/health" [] "" `shouldReturn` notAllowed "GET, HEAD" "[\"GET\",\"HEAD\"]"
+  it "answers OPTIONS on a path that no route has with 404" $ \regtest -> do
+    app <- serveLayers defaultLimits regtest.layers
+    call app "OPTIONS" "/nowhere" [] "" `shouldReturn` notFound
+  it "answers another method on a path whose address does not parse with 404, as Haskoin Store does" $ \regtest -> do
+    app <- serveLayers defaultLimits regtest.layers
+    call app "DELETE" "/address/zz/transactions" [] "" `shouldReturn` notFound
+  where
+    notAllowed methods list =
+      Reply 405 [("Allow", methods), ("Content-Type", "application/json")] ("{\"error\":\"method-not-allowed\",\"message\":\"Method not allowed: the path has " <> L.fromStrict methods <> "\",\"allow\":" <> list <> "}")
 
 boundSpec :: SpecWith Regtest
 boundSpec = describe "bounds" $ do
   it "refuses more addresses than the bound of items" $ \regtest -> do
     app <- serveLayers defaultLimits {maxItems = 2} regtest.layers
     get app "/address/balances?addresses=mqxifWtrBAqDkQv2eh1jaPCKcqnLapRtGx,mnG2dfiJg7X23GFk2fLuwY6DN9wpijnB3X,mqxifWtrBAqDkQv2eh1jaPCKcqnLapRtGx"
-      `shouldReturn` refused "Too many values for parameter addresses: 3 > 2"
+      `shouldReturn` refused "addresses exceeded: 3 > 2"
   it "refuses more ids of transactions than the bound of full items" $ \regtest -> do
     app <- serveLayers defaultLimits {maxFullItems = 1} regtest.layers
     get app "/transactions/raw?txids=61cbe72c4f3cc9e66fd6ae6c00ca0d646050409588381f4ee595cc697f1d43c0,61cbe72c4f3cc9e66fd6ae6c00ca0d646050409588381f4ee595cc697f1d43c0"
-      `shouldReturn` refused "Too many values for parameter txids: 2 > 1"
+      `shouldReturn` refused "txids exceeded: 2 > 1"
   it "bounds the heights of blocks with the ids of their transactions as full items" $ \regtest -> do
     app <- serveLayers defaultLimits {maxFullItems = 1} regtest.layers
-    get app "/block/heights?heights=1,2" `shouldReturn` refused "Too many values for parameter heights: 2 > 1"
+    get app "/block/heights?heights=1,2" `shouldReturn` refused "heights exceeded: 2 > 1"
   it "bounds the heights of blocks without the ids of their transactions as items" $ \regtest -> do
     app <- serveLayers defaultLimits {maxFullItems = 1} regtest.layers
     heights . (.body) <$> get app "/block/heights?heights=1,2&notx=true" `shouldReturn` Just [Number 1, Number 2]
+  it "refuses 200,001 addresses, in the words of Haskoin Store and with the bound of the indexer" $ \regtest -> do
+    app <- serveLayers defaultLimits regtest.layers
+    post app "/address/balances" "application/x-www-form-urlencoded" ("addresses=" <> L.intercalate "," (replicate 200001 "mqxifWtrBAqDkQv2eh1jaPCKcqnLapRtGx"))
+      `shouldReturn` refused "addresses exceeded: 200001 > 200000"
+  it "answers 5,001 addresses, which Haskoin Store refuses with its own bound of 5,000" $ \regtest -> do
+    app <- serveLayers defaultLimits regtest.layers
+    (.status) <$> post app "/address/balances" "application/x-www-form-urlencoded" ("addresses=" <> L.intercalate "," (replicate 5001 "mqxifWtrBAqDkQv2eh1jaPCKcqnLapRtGx"))
+      `shouldReturn` 200
   it "refuses with 413 a form longer than 80 bytes for each item that a request may name" $ \regtest -> do
     app <- serveLayers defaultLimits {maxItems = 2} regtest.layers
     -- 80 bytes × 2 items = 160 bytes at most; this form has 10 + 151 = 161
@@ -190,6 +238,11 @@ formSpec = describe "forms and methods" $ do
     app <- serveLayers defaultLimits regtest.layers
     post app "/address/balances" "application/x-www-form-urlencoded; charset=utf-8" "addresses=mqxifWtrBAqDkQv2eh1jaPCKcqnLapRtGx"
       `shouldReturn` refused "Missing parameter addresses"
+  it "does not read a body that is neither a form nor a transaction to publish, as Haskoin Store" $ \regtest -> do
+    app <- serveLayers defaultLimits {maxItems = 2} regtest.layers
+    -- 161 bytes, more than the 160 of a form of 2 items, which is refused
+    -- with 413
+    (.status) <$> call app "GET" "/block/best" [("Content-Type", "text/plain")] (L.replicate 161 0x61) `shouldReturn` 200
   it "answers HEAD as GET" $ \regtest -> do
     app <- serveLayers defaultLimits regtest.layers
     (.status) <$> call app "HEAD" "/block/best" [] "" `shouldReturn` 200

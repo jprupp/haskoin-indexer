@@ -28,10 +28,12 @@
 -- The four bounds of the lists are the defaults of @WebLimits@ in
 -- haskoin-store (@Haskoin.Store.Web@), so that a client sees the same
 -- pages: 200,000 items, 5,000 full transactions, an offset of 50,000 and
--- 100 items when a request gives no limit. haskoin-store bounds the
--- answers and not the requests; the indexer bounds the items that a
--- request names too, with the bound of the items of its answer, since
--- each item named costs reads.
+-- 100 items when a request gives no limit. The indexer bounds the items
+-- that a request names with the bound of the items of its answer, since
+-- each item named costs reads. Haskoin Store 3 bounds them at 5,000,
+-- whatever the answer: the indexer keeps 200,000 addresses, which a wallet
+-- of many addresses asks at once, and says it in the words of the store
+-- ("Haskoin.Indexer.Web.Routes").
 --
 -- The count of requests at once, 100, and the wait for a turn, one
 -- second, are decision 8 of @architecture.md@. The wait is the one of
@@ -50,13 +52,12 @@ import Data.Word (Word32)
 -- as in haskoin-store.
 data WebLimits = WebLimits
   { -- | The most items of a list: transactions of an address, unspent
-    -- outputs. Also the most items that a request names: addresses,
-    -- heights of blocks without their transactions, ids of raw
-    -- transactions.
+    -- outputs. Also the most items that a request names: addresses, and
+    -- heights of blocks without their transactions.
     maxItems :: !Word32,
     -- | The most full items: the ids of @\/transactions@, whose answer
-    -- holds each transaction whole, and the heights of blocks with every
-    -- id of their transactions.
+    -- holds each transaction whole, and of @\/transactions\/raw@, and the
+    -- heights of blocks with every id of their transactions.
     maxFullItems :: !Word32,
     -- | the largest offset in a list
     maxOffset :: !Word32,

@@ -10,10 +10,14 @@ comparison of `store_compare.py`: `compare.md`.
 
 ## haskoin-store as the reference
 
-- The router to copy is `Haskoin.Store.Web.Router` and `handlePaths` of
-  `../haskoin-store/src/Haskoin/Store/Web.hs`; the paths are the
-  `resourcePath` of `Haskoin/Store/WebCommon.hs`. An unknown parameter
-  names those of the first route passed over, in the order of `handlePaths`.
+- The router of Haskoin Store 3 is `application` of warpy-server
+  (`src/Warpy/Server.hs`, commit pinned by the store), with the settings
+  of `warpyApp` in `Haskoin/Store/Web.hs`; its errors are `ApiError` and
+  `encodeError` of haskoin-core (`Haskoin/Store/Api/Errors.hs`).
+- The store's record of its refusals: `test/data/wire/*.txt` of the store,
+  made by `wireTest` of its `IntegrationSpec`. `test/data/store-wire/` keeps
+  the lines of the served routes; to refresh, filter the store's files by
+  path again and keep the header (`Web.StoreWireSpec` says what `*` is).
 - haskoin-store cannot be built here without the network: the cache of
   Stack lacks several of its packages. A built haskoin-store 2.0.0 and
   Valkey are in the podman image `localhost/hw-regtest-services`. Run it
