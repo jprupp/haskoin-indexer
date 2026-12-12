@@ -9,7 +9,6 @@
 module Haskoin.Indexer.Kernel.ScanSpec (spec) where
 
 import Control.Monad (forM_)
-import Data.Bits (xor)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.Either (isLeft)
@@ -31,6 +30,7 @@ import Haskoin.Indexer.Scan.ByHand
 import Haskoin.Indexer.Scan.NodeCases
 import Haskoin.Indexer.Scan.Record
 import Haskoin.Indexer.Scan.Reference qualified as Reference
+import Haskoin.Indexer.Scan.ScriptFields (changed)
 import Haskoin.Network.Common (VarInt (..))
 import Haskoin.Network.Constants (btc)
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxIn (..), TxOut (..), txHashToHex)
@@ -272,11 +272,6 @@ isCut txCount size (Left refusal)
   | size < 60 * txCount = refusal == ScanError WrongTxCount 0
   | otherwise = refusal.refusal == Truncated && refusal.offset <= size
 isCut _ _ _ = False
-
--- | The bytes with the byte at this place combined by exclusive or with a
--- change.
-changed :: Int -> Word8 -> ByteString -> ByteString
-changed at change bytes = BS.take at bytes <> BS.singleton (BS.index bytes at `xor` change) <> BS.drop (at + 1) bytes
 
 -- | A regtest block file, unmasked, the place of each of its blocks with
 -- the count of transactions that the node gives, and the scan of each

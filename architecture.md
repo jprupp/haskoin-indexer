@@ -6062,8 +6062,9 @@ blocks: one way to build a wallet index, whatever the node. It reads no
 file of the node, whose formats are not public and which a pruned node
 deletes. The whole index keeps reading the files ("The first build").
 Once the bytes are in memory, both modes read them with the same code:
-the scanner of the first build gives the ids and the places, and
-`outputKey` of `Kernel.ScanRecords` gives the address key of each script.
+the scanner of the first build gives the ids and the places, and its
+address key function in C (`outputKey` of `Kernel.ScanRecords` binds it)
+gives the address key of each script.
 
 The code is in four modules, which the follower of wallet mode and its
 routes call: `Node.Rest.Client` (HTTP), `Node.Rest` (the calls and the
@@ -6111,6 +6112,25 @@ wrong answers forever, so `checkBlock` refuses, each with its own failure:
 `readRange` checks that each block names the block before it. The spent
 outputs are trusted as the whole index trusts the undo files: no hash
 covers them, but the counts refuse a list that is shifted or cut.
+
+**The walk.** Once the scanner has the places of the transactions,
+`checkSpent` walks the block and its spent outputs: the place, the amount
+and the address key of each output, and the place of the outpoint of each
+input with the output that it spends. The walk is in C
+(`cbits/haskoin_indexer_walk.c`), three calls a block: the form of the
+spent outputs, which gives their counts; the block, into arrays of the
+size that the scan and those counts give; the spent outputs, into the
+same array of inputs. It allocates nothing for each output, and tests each
+bound before it reads, also on bytes that do not match their scan. The
+walk in Haskell that it replaced, `Wallet.Rest.Reference`, stays as its
+definition: the specs compare both, byte for byte, on the blocks of both
+fixtures, on blocks made at random, and on both damaged at each byte; the
+same records, or the same refusal with the same words. A record keeps a
+place in 32 bits, so spent outputs of 4 GiB or more are refused: wallet
+mode would stop at such a block, not keep a wrong place. The 780,000
+inputs of a block of 32 MB reach that only if they spend 5,500 bytes
+each on average; the spent outputs of both chains are a sixth of the
+bytes of their blocks (below).
 
 **The client.** HTTP/1.1 GET on a connection that stays open from one
 request to the next: three requests a block, a million blocks, would
@@ -6214,7 +6234,15 @@ inputs that the whole index has for them.
 The processor time of the reader follows the outputs and the inputs
 more than the bytes: about 350 ns for each output or input (the address
 keys, the arrays), 0.56 ns for each byte (the scanner and its SHA-256),
-and 80 µs for each block. The node takes 30 to 70 % of that. With one
+and 80 µs for each block. That was the walk in Haskell. The walk in C,
+measured on 2026-12-12 alone on one core of the development machine with
+the release options, on 16 blocks of Bitcoin mainnet from heights
+478,000 to 895,003: 0.65 ms a block and 48 ns for each output or input,
+where the walk in Haskell took 1.47 ms and 108 ns, with 9 to 17 MB
+allocated for each block against 0.4 to 0.8 MB, the arrays of the
+answer. The address keys take 36 ns of the 48: one SHA-256 of each
+script, so a faster walk needs a faster hash. The reader as a whole
+was not measured again. The node takes 30 to 70 % of that. With one
 connection, large blocks keep the reader's thread busy all the time,
 and small ones leave it waiting for the node: 730 µs a block on the
 testnet4 of Bitcoin Cash Node, for three requests and 200 µs of

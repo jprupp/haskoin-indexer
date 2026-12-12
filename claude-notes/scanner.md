@@ -61,7 +61,8 @@ kernel does and what it refuses.
 - Token prefix of Bitcoin Cash: `token_prefix_size` in the C, only under
   the kind `HASKOIN_INDEXER_SCAN_TOKENS`. Check a change against
   haskoin-core: `KeyCases.tokenExamples` (literals), the `anyField`
-  properties of `ScanRecordsSpec`, `RecordCases.tokensAgainstTheNode`.
+  properties of `ScanRecordsSpec` (`anyField` is in `Scan.ScriptFields`),
+  `RecordCases.tokensAgainstTheNode`.
 - A name of the C header is a macro or an enum: `HASKOIN_INDEXER_SCAN_KEY`
   is the size of a key, so a new enum name must not reuse it.
 

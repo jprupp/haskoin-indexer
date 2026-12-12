@@ -50,17 +50,46 @@
 --
 -- Once the bytes are in memory, both modes read them with the same code:
 -- the scanner gives the ids, the places and the counts, and the address
--- key of every script is 'Haskoin.Indexer.Kernel.ScanRecords.outputKey',
--- which takes the token prefix of Bitcoin Cash off. Only the outputs and
--- the outpoints are read here, at the places that the scan gives, which
--- the scanner has already checked: the scan of the whole index does not
--- give the scripts. The spent outputs have a format of their own, which
--- this module reads: for each transaction, its count of spent outputs,
--- then each as an amount of 8 bytes and a script with its length, as in a
+-- key of every script is the one of the scan of the whole index
+-- (@haskoin_indexer_scan_address_key@ of the scanner kernel), which takes
+-- the token prefix of Bitcoin Cash off. Only the outputs and the
+-- outpoints are read here, at the places that the scan gives, which the
+-- scanner has already checked: the scan of the whole index does not give
+-- the scripts. The spent outputs have a format of their own, which this
+-- module reads: for each transaction, its count of spent outputs, then
+-- each as an amount of 8 bytes and a script with its length, as in a
 -- transaction (Bitcoin Cash Node writes the token prefix inside the
 -- script). The undo format that the whole index scans does not fit: it
 -- is compressed, and a spent output there carries the height of its
 -- block, which REST does not give.
+--
+-- == The walk in C
+--
+-- The outputs, the outpoints and the spent outputs are read by a walk in
+-- C (@cbits\/haskoin_indexer_walk.h@), which writes their records
+-- straight into the arrays of the block and calls the key function of the
+-- scanner for each script: three calls for a block, and nothing allocated
+-- for an output or an input. The walk in Haskell that it replaced, which
+-- called the kernel once for each script, took 108 ns and allocated about
+-- 1 kB for each output or input. The walk in C takes 48 ns for each, of
+-- which the SHA-256 of the key takes 36: 0.4 to 0.8 ms for a block of
+-- Bitcoin of 2017 to 2025, measured alone (@architecture.md@, \"Reading
+-- through REST\"). That walk in Haskell is now
+-- "Haskoin.Indexer.Wallet.Rest.Reference", the definition that the tests
+-- hold the walk in C to: the same records, and the same refusals with
+-- the same words.
+--
+-- Nothing has checked the spent outputs when the walk reads them, and
+-- the walk of the block trusts the counts of the scan only as far as it
+-- checks them: the C tests every bound before it reads, as the walk in
+-- Haskell does.
+--
+-- The calls are @safe@, as those of the scanner
+-- ("Haskoin.Indexer.Kernel.Scan"): the walk of a block takes up to a
+-- millisecond, and an @unsafe@ call would keep every other thread from a
+-- collection all that time. So every pointer that they get is to pinned
+-- memory: the bytes of a strict 'ByteString', the arrays of
+-- 'Data.Vector.Storable.Mutable.unsafeNew', and 'alloca'.
 --
 -- == Memory
 --
@@ -96,34 +125,39 @@ module Haskoin.Indexer.Wallet.Rest.Block
 
     -- * The spent outputs alone
     spentOutputs,
+
+    -- * For the reference
+    compactAt,
+    littleEndian,
   )
 where
 
 import Control.Monad (forM_, unless, when)
-import Control.Monad.ST (runST)
 import Data.Bifunctor (first)
 import Data.Bits (shiftL, (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Short qualified as SBS
-import Data.ByteString.Unsafe qualified as BS (unsafeDrop, unsafeIndex, unsafeTake)
+import Data.ByteString.Unsafe (unsafeIndex, unsafeUseAsCStringLen)
 import Data.Serialize (decode, encode)
 import Data.Text qualified as T
 import Data.Vector.Storable qualified as VS
 import Data.Vector.Storable.Mutable qualified as VSM
 import Data.Vector.Unboxed qualified as VU
-import Data.Vector.Unboxed.Mutable qualified as VUM
 import Data.Word (Word32, Word64, Word8)
+import Foreign.C.Types (CSize (..))
+import Foreign.Marshal.Alloc (alloca)
 import Foreign.Marshal.Utils (copyBytes, fillBytes)
-import Foreign.Ptr (castPtr, plusPtr)
+import Foreign.Ptr (Ptr, castPtr, plusPtr)
 import Foreign.Storable (Storable (..))
 import Haskoin.Block.Common (BlockHash, BlockHeader (..), blockHashToHex)
 import Haskoin.Indexer.Kernel.Scan (ScanError (..), scanBlock)
-import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds, outputKey)
+import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds (..))
 import Haskoin.Indexer.Kernel.Sha256 (doubleSha256)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), addressKeySize)
 import Haskoin.Indexer.Scan.Record (BlockScan (..), TxRecord (..))
 import Haskoin.Transaction.Common (OutPoint, TxHash)
+import System.IO.Unsafe (unsafePerformIO)
 import Text.Printf (printf)
 
 -- | A block whose bytes and spent outputs passed the checks of
@@ -297,27 +331,37 @@ checkBytes hash bytes = do
 -- One bound for all blocks would be too low for some: a block of Bitcoin
 -- Cash of 32 MB can have about 780,000 inputs of 41 bytes, which can spend
 -- outputs of 10,011 bytes each, 7.8 GB. With a bound for each block,
--- wallet mode takes the spent outputs of any block, and refuses before it
--- reads them more bytes than its inputs can spend.
+-- wallet mode asks for the spent outputs of any block, and refuses before
+-- it reads them more bytes than its inputs can spend. 'checkSpent' then
+-- refuses 4 GiB or more, as a place in a record has 4 bytes: the inputs
+-- of a block of 32 MB reach that only if they spend 5,500 bytes each on
+-- average, where the spent outputs of both chains are a sixth of the
+-- bytes of their blocks (@architecture.md@, \"Reading through REST\").
 largestSpent :: ScannedBlock -> Int
-largestSpent scanned = 5 * (VS.length txs + 1) + 10300 * VS.sum (VS.map (.inputCount) (VS.drop 1 txs))
+largestSpent scanned = 5 * (VS.length txs + 1) + 10300 * VU.sum (VU.drop 1 (fst (txCounts txs)))
   where
     txs = scanned.scan.txs
 
 -- | A block whose bytes passed 'checkBytes', with its spent outputs,
 -- checked: as many transactions as the block has, as many outputs for each
 -- as it has inputs (none for the coinbase), and no byte after them.
+--
+-- Three calls of the walk in C, each only when the one before passed: the
+-- form of the spent outputs, with their counts and no key, whose counts
+-- are then compared with the scan's; the outputs and the outpoints of the
+-- block; the spent outputs, with their keys, into the inputs.
 checkSpent :: AddressKinds -> ScannedBlock -> ByteString -> Either BlockFailure CheckedBlock
 checkSpent kinds ScannedBlock {hash, header, bytes, scan} spentBytes = do
-  let txs = scan.txs
-      outputStarts = VU.scanl' (+) 0 (VU.generate (VS.length txs) (\at -> (txs VS.! at).outputCount))
+  let (allInputCounts, outputCounts) = txCounts scan.txs
+      blockTxs = VS.length scan.txs
+      outputStarts = VU.scanl' (+) 0 outputCounts
       -- The coinbase spends no output
-      inputCounts = VU.generate (VS.length txs) (\at -> if at == 0 then 0 else (txs VS.! at).inputCount)
-  (counts, spent) <- first SpentUnreadable (spentOutputs kinds spentBytes)
-  unless (VU.length counts == VS.length txs) $ Left (SpentTxCount (VU.length counts) (VS.length txs))
-  forM_ (VU.findIndex id (VU.zipWith (/=) counts inputCounts)) $ \at ->
-    Left (SpentInputCount at (counts VU.! at) (inputCounts VU.! at))
-  (outputs, outpoints) <- walkBlock kinds bytes txs (VU.last outputStarts) (VS.length spent)
+      inputCounts = VU.imap (\at count -> if at == 0 then 0 else count) allInputCounts
+  form <- first SpentUnreadable (spentForm spentBytes blockTxs)
+  unless (form.txCount == blockTxs) $ Left (SpentTxCount form.txCount blockTxs)
+  forM_ (VU.findIndex id (VU.zipWith (/=) form.counts inputCounts)) $ \at ->
+    Left (SpentInputCount at (form.counts VU.! at) (inputCounts VU.! at))
+  (outputs, inputs) <- walkBlock kinds bytes spentBytes scan.txs (VU.last outputStarts) form.outputCount
   pure
     CheckedBlock
       { hash,
@@ -326,111 +370,136 @@ checkSpent kinds ScannedBlock {hash, header, bytes, scan} spentBytes = do
         spentBytes,
         scan,
         outputs,
-        inputs = VS.generate (VS.length spent) (\at -> BlockInput (outpoints VU.! at) (spent VS.! at)),
+        inputs,
         outputStarts,
         inputStarts = VU.scanl' (+) 0 inputCounts
       }
 
--- | The outputs of every transaction of a block, and the places of the
--- outpoints of its inputs but the one of the coinbase, in the order of the
--- block, written straight into arrays of so many outputs and inputs. A
--- block of Bitcoin has thousands of each: a parser of @cereal@ with lists
--- took more than half of the processor time of a reading of testnet4,
--- this walk none of it. The scanner checked these bytes already, so the walk steps
--- over the fields that it counted; a field that ends past its transaction,
--- or another count than the scan's, is still refused.
-walkBlock :: AddressKinds -> ByteString -> VS.Vector TxRecord -> Int -> Int -> Either BlockFailure (VS.Vector BlockOutput, VU.Vector Int)
-walkBlock kinds bytes txs outputCount inputCount = runST $ do
+-- | The count of inputs and the count of outputs of each transaction of a
+-- scan. They are read where the scanner wrote them, as numbers of 4
+-- bytes, and no t'TxRecord' is built: reading a record copies its id,
+-- which for the thousands of transactions of a block takes longer than
+-- the walk in C of all their outputs. The places are those of the
+-- 'Storable' instance of t'TxRecord': 13 numbers of 4 bytes for each
+-- record, the count of inputs at byte 44 and the count of outputs at byte
+-- 48.
+txCounts :: VS.Vector TxRecord -> (VU.Vector Int, VU.Vector Int)
+txCounts txs = (countAt 11, countAt 12)
+  where
+    numbers = VS.unsafeCast txs :: VS.Vector Word32
+    countAt word = VU.generate (VS.length txs) (\at -> fromIntegral (numbers VS.! (13 * at + word)))
+
+-- | What the walk of the form of the spent outputs gives.
+data SpentForm = SpentForm
+  { -- | the count of the transactions that the spent outputs are those of
+    txCount :: !Int,
+    -- | the count of the spent outputs of each transaction, for as many
+    -- transactions as the room asked
+    counts :: !(VU.Vector Int),
+    -- | the count of all the spent outputs
+    outputCount :: !Int
+  }
+
+-- | The form of an answer of @\/rest\/spenttxouts@, checked by the walk in
+-- C with no key (@haskoin_indexer_walk_spent_form@), with the counts of
+-- that many transactions at most: the room. Or the words of its refusal.
+spentForm :: ByteString -> Int -> Either String SpentForm
+spentForm bytes room = unsafePerformIO $ do
+  counts <- VSM.unsafeNew room
+  unsafeUseAsCStringLen bytes $ \(start, size) ->
+    VSM.unsafeWith counts $ \countsAt ->
+      alloca $ \txCountAt ->
+        alloca $ \outputCountAt -> do
+          refusal <- c_spentForm (castPtr start) (fromIntegral size) countsAt (fromIntegral room) txCountAt outputCountAt
+          given <- fromIntegral <$> peek txCountAt
+          outputCount <- fromIntegral <$> peek outputCountAt
+          written <- VS.unsafeFreeze counts
+          pure $
+            if refusal /= ok
+              then Left (refusalWords refusal)
+              else Right SpentForm {txCount = given, counts = VU.generate (min room given) (fromIntegral . (written VS.!)), outputCount}
+
+-- | The outputs of every transaction of a block, and the inputs of its
+-- transactions but the coinbase, in the order of the block, written
+-- straight into arrays of so many outputs and inputs: the outputs and the
+-- places of the outpoints by the walk of the block in C
+-- (@haskoin_indexer_walk_block@), then the outputs that the inputs spend
+-- by the walk of the spent outputs ('fillSpent'), whose form passed. The
+-- scanner checked the bytes of the block, so the walk steps over the
+-- fields that it counted; a field that ends past its transaction, or
+-- another count than the scan's, is still refused.
+walkBlock :: AddressKinds -> ByteString -> ByteString -> VS.Vector TxRecord -> Int -> Int -> Either BlockFailure (VS.Vector BlockOutput, VS.Vector BlockInput)
+walkBlock kinds bytes spentBytes txs outputCount inputCount = unsafePerformIO $ do
   outputs <- VSM.unsafeNew outputCount
-  outpoints <- VUM.unsafeNew inputCount
-  let eachTx at output input
-        | at == VS.length txs = Right <$> ((,) <$> VS.unsafeFreeze outputs <*> VU.unsafeFreeze outpoints)
-        | otherwise = case compactAt bytes end afterVersion of
-            Just (ins, place)
-              | ins /= tx.inputCount -> refused "another count of inputs than the scan's"
-              | at > 0 && input + ins > inputCount -> refused "more inputs than spent outputs"
-              | otherwise -> eachInput ins place input
-            Nothing -> refused "its count of inputs ends past it"
-        where
-          tx = txs VS.! at
-          end = tx.offset + tx.size
-          -- The marker and the flag of a transaction with witnesses (BIP
-          -- 144), which its size without witnesses leaves out
-          afterVersion = tx.offset + 4 + (if tx.size /= tx.baseSize then 2 else 0)
-          refused = pure . Left . TxUnreadable at
-          -- An input: the outpoint, 36 bytes, the script and the sequence
-          eachInput 0 place input' = case compactAt bytes end place of
-            Just (outs, next) | outs == tx.outputCount -> eachOutput 0 next input'
-            _ -> refused "another count of outputs than the scan's"
-          eachInput left place input' = case compactAt bytes end (place + 36) of
-            Just (size, script)
-              | script + size + 4 <= end -> do
-                  -- The coinbase spends no outpoint
-                  when (at > 0) (VUM.unsafeWrite outpoints input' place)
-                  eachInput (left - 1) (script + size + 4) (if at > 0 then input' + 1 else input')
-            _ -> refused "an input ends past it"
-          eachOutput done place input'
-            | done == tx.outputCount = eachTx (at + 1) (output + done) input'
-            | otherwise = case outputAt kinds bytes end place of
-                Just (paid, next) -> VSM.unsafeWrite outputs (output + done) paid >> eachOutput (done + 1) next input'
-                Nothing -> refused "an output ends past it"
-  eachTx 0 0 0
+  inputs <- VSM.unsafeNew inputCount
+  (refusal, refusedTx) <-
+    unsafeUseAsCStringLen bytes $ \(start, size) ->
+      VS.unsafeWith txs $ \records ->
+        VSM.unsafeWith outputs $ \outputsAt ->
+          VSM.unsafeWith inputs $ \inputsAt ->
+            alloca $ \refusedAt -> do
+              refusal <- c_walkBlock (castPtr start) (fromIntegral size) records (fromIntegral (VS.length txs)) (kindBits kinds) outputsAt (fromIntegral outputCount) inputsAt (fromIntegral inputCount) refusedAt
+              (refusal,) . fromIntegral <$> peek refusedAt
+  if refusal /= ok
+    then pure (Left (TxUnreadable refusedTx (refusalWords refusal)))
+    else do
+      spent <- VSM.unsafeWith inputs $ \inputsAt -> fillSpent kinds spentBytes inputsAt inputCount
+      -- Never a refusal: the form of these bytes passed
+      if spent /= ok
+        then pure (Left (SpentUnreadable (refusalWords spent)))
+        else Right <$> ((,) <$> VS.unsafeFreeze outputs <*> VS.unsafeFreeze inputs)
+
+-- | Writes the record of each output of an answer of
+-- @\/rest\/spenttxouts@, with its key, to records that start with it, as
+-- t'BlockOutput' and t'BlockInput' do, so many at most:
+-- @haskoin_indexer_walk_spent_outputs@. Gives its refusal, or 'ok'.
+fillSpent :: forall record. (Storable record) => AddressKinds -> ByteString -> Ptr record -> Int -> IO Word32
+fillSpent kinds bytes records room =
+  unsafeUseAsCStringLen bytes $ \(start, size) ->
+    c_spentOutputs (castPtr start) (fromIntegral size) (kindBits kinds) (castPtr records) (fromIntegral (sizeOf (undefined :: record))) (fromIntegral room)
 
 -- | The outputs that each transaction of a block spends, from the answer of
 -- @\/rest\/spenttxouts@: the count of the spent outputs of each
 -- transaction, in the order of the block, and all of them in that order.
 -- Each script is placed in these bytes.
 --
--- A first walk checks the form and counts the outputs; a second one
--- writes them into an array of that size.
+-- A first walk of the form, with no room, gives the count of the
+-- transactions; a second one their counts; a third one writes the
+-- outputs into an array of their count.
 spentOutputs :: AddressKinds -> ByteString -> Either String (VU.Vector Int, VS.Vector BlockOutput)
 spentOutputs kinds bytes = do
-  (count, start) <- maybe (Left "the bytes end inside the count of transactions") Right (compactAt bytes size 0)
-  when (count > size) (Left "more transactions than bytes")
-  counts <- runST $ do
-    counts <- VUM.unsafeNew count
-    let eachTx at place
-          | at == count = if place == size then Right <$> VU.unsafeFreeze counts else pure (Left "bytes follow the last transaction")
-          | otherwise = case compactAt bytes size place of
-              Just (outs, next) -> VUM.unsafeWrite counts at outs >> maybe (pure (Left "the bytes end inside an output")) (eachTx (at + 1)) (stepOver outs next)
-              Nothing -> pure (Left "the bytes end inside a count of outputs")
-    eachTx 0 start
-  pure (counts, fill counts start)
-  where
-    size = BS.length bytes
-    -- The place after so many outputs
-    stepOver :: Int -> Int -> Maybe Int
-    stepOver 0 place = Just place
-    stepOver left place = do
-      (scriptSize, script) <- compactAt bytes size (place + 8)
-      if script + scriptSize <= size then stepOver (left - 1) (script + scriptSize) else Nothing
-    -- The first walk took every field: these reads cannot fail
-    fill counts start = runST $ do
-      outputs <- VSM.unsafeNew (VU.sum counts)
-      let eachTx at place written
-            | at == VU.length counts = VS.unsafeFreeze outputs
-            | otherwise = case compactAt bytes size place of
-                Just (outs, next) -> eachOutput outs next written >>= \(place', written') -> eachTx (at + 1) place' written'
-                Nothing -> error "spentOutputs: a count that the first walk read"
-          eachOutput 0 place written = pure (place, written)
-          eachOutput left place written = case outputAt kinds bytes size place of
-            Just (paid, next) -> VSM.unsafeWrite outputs written paid >> eachOutput (left - 1 :: Int) next (written + 1)
-            Nothing -> error "spentOutputs: an output that the first walk read"
-      eachTx (0 :: Int) start (0 :: Int)
+  counted <- spentForm bytes 0
+  form <- spentForm bytes counted.txCount
+  outputs <- unsafePerformIO $ do
+    records <- VSM.unsafeNew form.outputCount
+    refusal <- VSM.unsafeWith records $ \at -> fillSpent kinds bytes at form.outputCount
+    if refusal /= ok then pure (Left (refusalWords refusal)) else Right <$> VS.unsafeFreeze records
+  pure (form.counts, outputs)
 
--- | The output at a place of the bytes, as a transaction and the spent
--- outputs have it: its amount in 8 bytes, least significant first, then
--- its script field with its length; and the place after it. 'Nothing' when
--- it ends past the end given.
-outputAt :: AddressKinds -> ByteString -> Int -> Int -> Maybe (BlockOutput, Int)
-outputAt kinds bytes end place = do
-  (size, script) <- compactAt bytes end (place + 8)
-  if script + size > end
-    then Nothing
-    else
-      -- A slice of the bytes, not a copy
-      let (key, tokens) = maybe (Nothing, False) (first Just) (outputKey kinds (BS.unsafeTake size (BS.unsafeDrop script bytes)))
-       in Just (BlockOutput {value = word64At bytes place, key, tokens, scriptAt = script, scriptSize = size}, script + size)
+-- | The walk in C went to the end: @HASKOIN_INDEXER_WALK_OK@.
+ok :: Word32
+ok = 0
+
+-- | The words of a refusal of the walk in C, a number of @enum
+-- haskoin_indexer_walk_refusal@: the words of the walk in Haskell
+-- ("Haskoin.Indexer.Wallet.Rest.Reference"), which the specs hold both
+-- to.
+refusalWords :: Word32 -> String
+refusalWords = \case
+  1 -> "the bytes end inside the count of transactions"
+  2 -> "more transactions than bytes"
+  3 -> "the bytes end inside a count of outputs"
+  4 -> "the bytes end inside an output"
+  5 -> "bytes follow the last transaction"
+  6 -> "its count of inputs ends past it"
+  7 -> "another count of inputs than the scan's"
+  8 -> "more inputs than spent outputs"
+  9 -> "an input ends past it"
+  10 -> "another count of outputs than the scan's"
+  11 -> "an output ends past it"
+  12 -> "more outputs than the array holds"
+  13 -> "the bytes are 4 GiB or more"
+  other -> "the walk gave refusal " <> show other
 
 -- | A compact size of Bitcoin at a place of the bytes, and the place after
 -- it, if it ends before the end given. As
@@ -440,7 +509,7 @@ outputAt kinds bytes end place = do
 compactAt :: ByteString -> Int -> Int -> Maybe (Int, Int)
 compactAt bytes end place
   | place >= end = Nothing
-  | otherwise = case BS.unsafeIndex bytes place of
+  | otherwise = case unsafeIndex bytes place of
       0xfd -> long 2 0xfd
       0xfe -> long 4 0x10000
       0xff -> long 8 0x100000000
@@ -453,17 +522,13 @@ compactAt bytes end place
       where
         count = littleEndian bytes (place + 1) width
 
--- | The 8 bytes at a place, least significant first.
-word64At :: ByteString -> Int -> Word64
-word64At bytes place = littleEndian bytes place 8
-
 -- | So many bytes at a place, least significant first.
 littleEndian :: ByteString -> Int -> Int -> Word64
 littleEndian bytes place width = go (width - 1) 0
   where
     go at acc
       | at < 0 = acc
-      | otherwise = go (at - 1) (acc `shiftL` 8 .|. fromIntegral (BS.unsafeIndex bytes (place + at)))
+      | otherwise = go (at - 1) (acc `shiftL` 8 .|. fromIntegral (unsafeIndex bytes (place + at)))
 
 -- | The count of transactions of the block.
 txCount :: CheckedBlock -> Int
@@ -504,3 +569,22 @@ outputScript block output = BS.take output.scriptSize (BS.drop output.scriptAt b
 -- token prefix included.
 spentScript :: CheckedBlock -> BlockInput -> ByteString
 spentScript block input = BS.take input.spent.scriptSize (BS.drop input.spent.scriptAt block.spentBytes)
+
+-- | The bits of the kinds of address, as the C takes them.
+kindBits :: AddressKinds -> Word32
+kindBits (AddressKinds bits) = bits
+
+-- | @haskoin_indexer_walk_spent_form@: checks the form of the spent
+-- outputs, and gives their counts.
+foreign import ccall safe "haskoin_indexer_walk_spent_form"
+  c_spentForm :: Ptr Word8 -> CSize -> Ptr Word32 -> CSize -> Ptr CSize -> Ptr CSize -> IO Word32
+
+-- | @haskoin_indexer_walk_spent_outputs@: writes the records of the spent
+-- outputs, a stride apart.
+foreign import ccall safe "haskoin_indexer_walk_spent_outputs"
+  c_spentOutputs :: Ptr Word8 -> CSize -> Word32 -> Ptr Word8 -> CSize -> CSize -> IO Word32
+
+-- | @haskoin_indexer_walk_block@: writes the records of the outputs of a
+-- block and the places of the outpoints of its inputs.
+foreign import ccall safe "haskoin_indexer_walk_block"
+  c_walkBlock :: Ptr Word8 -> CSize -> Ptr TxRecord -> CSize -> Word32 -> Ptr BlockOutput -> CSize -> Ptr BlockInput -> CSize -> Ptr CSize -> IO Word32

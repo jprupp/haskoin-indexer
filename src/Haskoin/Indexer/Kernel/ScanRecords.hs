@@ -69,7 +69,7 @@
 -- than a microsecond, and no collection can run during an @unsafe@ call.
 module Haskoin.Indexer.Kernel.ScanRecords
   ( -- * Which scripts have an address
-    AddressKinds,
+    AddressKinds (..),
     addressKinds,
     addressKey,
     outputKey,
@@ -120,7 +120,10 @@ import System.IO.Unsafe (unsafePerformIO)
 
 -- | The kinds of script that have an address on a network, besides a key
 -- hash and a script hash, which every network has: @enum
--- haskoin_indexer_scan_address_kinds@ of the C header.
+-- haskoin_indexer_scan_address_kinds@ of the C header. The bits are for
+-- a binding that gives them to C code, such as the walk of a block of
+-- wallet mode ("Haskoin.Indexer.Wallet.Rest.Block"); 'addressKinds'
+-- makes the kinds of a network.
 newtype AddressKinds = AddressKinds Word32
   deriving (Eq, Show)
 

@@ -55,10 +55,15 @@ through REST"; the answers and the words of the nodes are in
   checks inside `atomically`). The caller's function of `readRange` is
   `force`d in the reader the same way: its `NFData` must reach every byte
   (`Steps.BlockSorts`: `rwhnf` on strict fields of strict bytes).
-- The work for each output and input (`walkBlock`, `spentOutputs`) must
-  not allocate: with cereal and lists, testnet4 with 4 connections took
-  66 s and 117 s of processor (46 s in the collector); loops into arrays,
-  41 s and 53 s. `+RTS -s` on the measure shows it.
+- The work for each output and input must not allocate: with cereal and
+  lists, testnet4 with 4 connections took 66 s and 117 s of processor (46 s
+  in the collector); loops into arrays, 41 s and 53 s. Since then it is the
+  walk in C, `cbits/haskoin_indexer_walk.c`, and `+RTS -s` shows the rest.
+- The walk in C and `Wallet.Rest.Reference` (Haskell) must give the same
+  records and refusals: `BlockSpec`'s `bothWalks` compares them, also on
+  damaged bytes; a new refusal goes to both, the C enum and `refusalWords`.
+- A `peek` of a `TxRecord` decodes its whole id (12 to 82 µs a block for
+  the counts): read its words with `VS.unsafeCast` (`txCounts`).
 
 ## The measure
 
@@ -69,3 +74,7 @@ through REST"; the answers and the words of the nodes are in
   and to check the counts that a reading gives.
 - On testnet4 most blocks are small: the large ones are near height
   100,000 (about 0.5 MB each).
+- The walk alone, no node: 16 mainnet blocks with their spent outputs in
+  `~/.cache/haskoin-indexer-dev/wallet-mode/sample-blocks/` (`hashes.txt`),
+  `checkBytes` then `checkSpent` in a loop; the address keys (one SHA-256
+  of each script) take 36 of its 48 ns for each output or input.

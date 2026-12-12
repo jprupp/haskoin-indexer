@@ -9,7 +9,8 @@ of the kernels in C, and a spec that fails on CI alone.
   depends on what others left fails on CI only. Check: `spec +RTS -N4 -H3g`.
 - Before a helper is written in a spec, look in `test/Haskoin/Indexer`:
   `RegtestData` loads the regtest data (`…From cashRegtest`: of Bitcoin Cash
-  Node), `RegtestReads` gives it through the readers, `Hex` decodes hex.
+  Node), `RegtestReads` gives it through the readers, `Hex` decodes hex,
+  `Scan.ScriptFields` makes script fields of every kind and changes a byte.
 - Python that imports `generate.py` leaves a `__pycache__`: run it with `-B`.
 - `cbits/check/run.sh` runs the kernels under the address and
   undefined-behaviour sanitizers. A new kernel adds a `*_check.c` there.

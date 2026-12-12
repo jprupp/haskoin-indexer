@@ -10,7 +10,7 @@
 module Haskoin.Indexer.Kernel.ScanRecordsSpec (spec) where
 
 import Control.Monad (forM, forM_)
-import Data.Bits (shiftR, xor, (.&.), (.|.))
+import Data.Bits (shiftR, (.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.Either (isLeft, isRight)
@@ -19,7 +19,7 @@ import Data.Serialize (encode)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Vector.Storable qualified as VS
-import Data.Word (Word64, Word8)
+import Data.Word (Word64)
 import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Block.Merkle (buildMerkleRoot)
 import Haskoin.Indexer.Hex (blockHash, hex)
@@ -36,6 +36,7 @@ import Haskoin.Indexer.Scan.ByHand (block, plainTx, txWith)
 import Haskoin.Indexer.Scan.KeyCases
 import Haskoin.Indexer.Scan.Plan (FileBlocks (..), fileJobs, firstTxNumbers)
 import Haskoin.Indexer.Scan.RecordCases
+import Haskoin.Indexer.Scan.ScriptFields (anyField, anyScript, bytes, changed)
 import Haskoin.Network.Common (VarInt (..))
 import Haskoin.Network.Constants (bch, bchRegTest, btc, btcRegTest)
 import Haskoin.Transaction.Common (Tx (..), TxOut (..), txHash)
@@ -45,7 +46,7 @@ import Haskoin.Util.Arbitrary.Block (arbitraryBlockHash)
 import Haskoin.Util.Arbitrary.Transaction (arbitraryTx)
 import Test.Hspec
 import Test.Hspec.QuickCheck (modifyMaxSuccess, prop)
-import Test.QuickCheck (Gen, arbitrary, choose, chooseInt, counterexample, discard, elements, forAll, frequency, oneof, property, vectorOf, (.&&.), (===))
+import Test.QuickCheck (Gen, arbitrary, choose, counterexample, discard, elements, forAll, frequency, oneof, property, vectorOf, (.&&.), (===))
 
 spec :: Spec
 spec = do
@@ -558,11 +559,6 @@ refusesTheUndo = \case
   Left refused -> refused.refusal `elem` [UndoTruncated, UndoTxCount, UndoInputCount, UndoBadNumber]
   Right _ -> False
 
--- | Bytes with the byte at this place combined by exclusive or with a
--- change.
-changed :: Int -> Word8 -> ByteString -> ByteString
-changed at change whole = BS.take at whole <> BS.singleton (BS.index whole at `xor` change) <> BS.drop (at + 1) whole
-
 -- | A generated block with its undo record: what a scan is asked, and the
 -- outputs that the undo data was written from.
 data Made = Made
@@ -636,10 +632,6 @@ storedOutput whole fair height = do
       ]
   pure StoredOutput {height = made, coinbase, amount, script}
 
--- | This count of random bytes.
-bytes :: Int -> Gen ByteString
-bytes count = BS.pack <$> vectorOf count arbitrary
-
 -- | Undo data as Bitcoin Core writes it, from the outputs that each
 -- transaction but the first spends: the count of entries, then for each
 -- entry the count of its outputs and the outputs.
@@ -684,97 +676,6 @@ compressAmount amount
     strip left count
       | left `mod` 10 == 0 && count < 9 = strip (left `div` 10) (count + 1)
       | otherwise = (left, count)
-
--- | A script of any kind: one that has an address on some network, one
--- that is one step away from such a script, a script of an output of the
--- generators of haskoin-core, or random bytes.
-anyScript :: Gen ByteString
-anyScript =
-  frequency
-    [ (3, withAddress),
-      (6, withAddress >>= nearly),
-      (1, (.script) <$> (arbitraryTx btc >>= elements . (.outputs))),
-      (1, chooseInt (0, 50) >>= bytes),
-      -- A first byte that starts a kind of script, then random bytes
-      (1, BS.cons <$> elements [0x00, 0x51, 0x60, 0x76, 0xa9, 0xaa, 0xef] <*> (elements [1, 3, 21, 22, 24, 33, 34] >>= bytes))
-    ]
-
--- | A script field of Bitcoin Cash: a script of 'anyScript', or a token
--- prefix of any kind before a script, as it is, one step away, or cut at
--- any byte.
-anyField :: Gen ByteString
-anyField =
-  frequency
-    [ (1, anyScript),
-      (2, withTokens),
-      (2, withTokens >>= nearly),
-      (1, withTokens >>= \field -> (`BS.take` field) <$> chooseInt (0, BS.length field))
-    ]
-  where
-    withTokens = (<>) <$> tokenPrefix <*> frequency [(4, withAddress), (1, anyScript)]
-
--- | A valid token prefix of Bitcoin Cash: the byte ef, a category, the
--- flags, a commitment of 1 to 40 bytes or of 253 to 300 bytes when it has
--- one, and an amount of each size of compact size up to 2^63 - 1 when it
--- has one. The prefix has an NFT, an amount or both.
-tokenPrefix :: Gen ByteString
-tokenPrefix = do
-  category <- bytes 32
-  nft <- arbitrary
-  capability <- if nft then choose (0, 2) else pure 0
-  commitment <- if nft then oneof [pure BS.empty, chooseInt (1, 40) >>= bytes, chooseInt (253, 300) >>= bytes] else pure BS.empty
-  amount <- oneof ([pure 0 | nft] <> [choose (1, 252), choose (253, 0xffff), choose (0x10000, 0xffffffff), choose (0x100000000, 0x7fffffffffffffff)])
-  let flags = (if BS.null commitment then 0 else 0x40) .|. (if nft then 0x20 else 0) .|. (if amount > 0 then 0x10 else 0) .|. capability :: Word8
-      compact = encode . VarInt
-  pure $
-    BS.singleton 0xef
-      <> category
-      <> BS.singleton flags
-      <> (if BS.null commitment then BS.empty else compact (fromIntegral (BS.length commitment)) <> commitment)
-      <> (if amount > 0 then compact amount else BS.empty)
-
--- | A script that has an address on Bitcoin or on Bitcoin Cash: a key
--- hash, a script hash of 20 or of 32 bytes, or a witness program of
--- version 0 to 16.
-withAddress :: Gen ByteString
-withAddress =
-  oneof
-    [ (\hash -> BS.pack [0x76, 0xa9, 20] <> hash <> BS.pack [0x88, 0xac]) <$> bytes 20,
-      (\hash -> BS.pack [0xa9, 20] <> hash <> BS.singleton 0x87) <$> bytes 20,
-      (\hash -> BS.pack [0xaa, 32] <> hash <> BS.singleton 0x87) <$> bytes 32,
-      program 0x00 <$> (elements [20, 32] >>= bytes),
-      program <$> choose (0x51, 0x60) <*> (chooseInt (2, 40) >>= bytes),
-      pure (BS.pack [0x51, 0x02, 0x4e, 0x73])
-    ]
-  where
-    program version pushed = BS.pack [version, fromIntegral (BS.length pushed)] <> pushed
-
--- | A script that is one step away from this one: a byte changed, a byte
--- taken off or put in at any place, a program of another size or of
--- another version, or the same script.
-nearly :: ByteString -> Gen ByteString
-nearly script =
-  oneof
-    [ do
-        at <- chooseInt (0, BS.length script - 1)
-        change <- oneof [elements [0x01, 0x80, 0xff], choose (1, 255)]
-        pure (changed at change script),
-      do
-        at <- chooseInt (0, BS.length script - 1)
-        pure (BS.take at script <> BS.drop (at + 1) script),
-      do
-        at <- chooseInt (0, BS.length script)
-        byte <- arbitrary
-        pure (BS.take at script <> BS.singleton byte <> BS.drop at script),
-      -- A witness program of any size from 0 to 75 bytes, after any byte
-      -- that pushes a small number or is beside one
-      do
-        version <- elements [0x00, 0x4f, 0x50, 0x51, 0x52, 0x60, 0x61]
-        size <- chooseInt (0, 75)
-        pushed <- bytes size
-        pure (BS.pack [version, fromIntegral size] <> pushed),
-      pure script
-    ]
 
 -- | The map of the regtest chain and the blocks of each of its files.
 loadPlan :: IO (ChainMap, [FileBlocks])

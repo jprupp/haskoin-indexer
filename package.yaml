@@ -147,6 +147,7 @@ library:
     - cbits/haskoin_indexer_sort.c
     - cbits/haskoin_indexer_spawn.c
     - cbits/haskoin_indexer_spend.c
+    - cbits/haskoin_indexer_walk.c
   include-dirs: cbits
   cc-options: -Wall -Wextra -O2
 executables:

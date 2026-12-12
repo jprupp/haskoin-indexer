@@ -34,6 +34,7 @@ extra-source-files:
     cbits/haskoin_indexer_sort.h
     cbits/haskoin_indexer_spawn.h
     cbits/haskoin_indexer_spend.h
+    cbits/haskoin_indexer_walk.h
     test/data/regtest/README.md
     test/data/regtest/generate.py
     test/data/regtest/chain.json
@@ -237,6 +238,7 @@ library
       Haskoin.Indexer.Wallet.Record
       Haskoin.Indexer.Wallet.Rest.Block
       Haskoin.Indexer.Wallet.Rest.Range
+      Haskoin.Indexer.Wallet.Rest.Reference
       Haskoin.Indexer.Wallet.Seen.Coder
       Haskoin.Indexer.Wallet.Seen.Snapshot
       Haskoin.Indexer.Wallet.Seen.State
@@ -284,6 +286,7 @@ library
       cbits/haskoin_indexer_sort.c
       cbits/haskoin_indexer_spawn.c
       cbits/haskoin_indexer_spend.c
+      cbits/haskoin_indexer_walk.c
   build-depends:
       aeson >=2.2.5.1 && <2.3
     , async >=2.2.6 && <2.3
@@ -484,6 +487,7 @@ test-suite spec
       Haskoin.Indexer.Scan.PlanSpec
       Haskoin.Indexer.Scan.RecordCases
       Haskoin.Indexer.Scan.ReferenceSpec
+      Haskoin.Indexer.Scan.ScriptFields
       Haskoin.Indexer.Scan.SummarySpec
       Haskoin.Indexer.Scan.TotalsSpec
       Haskoin.Indexer.SequenceData

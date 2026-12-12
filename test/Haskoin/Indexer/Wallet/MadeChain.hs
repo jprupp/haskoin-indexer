@@ -26,6 +26,7 @@ module Haskoin.Indexer.Wallet.MadeChain
     -- * Blocks
     Made (..),
     madeBlock,
+    madeAnswers,
     madeChain,
     genesisPrev,
   )
@@ -120,9 +121,15 @@ madeBlock :: AddressKinds -> Map OutPoint TxOut -> BlockHash -> Word32 -> [Tx] -
 madeBlock kinds spendable prev nonce txs =
   Made {hash, checked = either (error . describeBlockFailure) id (checkBlock kinds hash bytes spent)}
   where
+    (hash, bytes, spent) = madeAnswers spendable prev nonce txs
+
+-- | What the REST interface of a node answers for the block that
+-- 'madeBlock' makes, before any check: its hash, its bytes, and the
+-- outputs that it spends.
+madeAnswers :: Map OutPoint TxOut -> BlockHash -> Word32 -> [Tx] -> (BlockHash, ByteString, ByteString)
+madeAnswers spendable prev nonce txs = (headerHash header, encode Block {header, txs}, spent)
+  where
     header = BlockHeader {version = 0x20000000, prev, merkle = either error id (buildMerkleRoot (map txHash txs)), timestamp = 1700000000 + nonce, bits = 0x207fffff, nonce}
-    hash = headerHash header
-    bytes = encode Block {header, txs}
     -- The spent outputs: none for the coinbase
     spent = runPut $ do
       putVarInt (length txs)
