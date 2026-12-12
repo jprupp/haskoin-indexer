@@ -252,6 +252,11 @@ handedSpec = do
     published <- (.status) <$> post app "/transactions" "text/plain" (hexOf strangerTx)
     leftOutAfter <- mapM (fmap (\reply -> (reply.status, reply.body)) . get app) [strangerAsked, strangerRawAsked]
     (refusedFirst, published, leftOutAfter) `shouldBe` (400, 202, [(200, "[]"), (200, "[]")])
+  it "answers 200 for a transaction of another wallet that the node has in a block, and leaves its id out after" $ \made -> do
+    app <- servedWithNode made onCourse (nodeGiving Publication.InBlock)
+    published <- (.status) <$> post app "/transactions" "text/plain" (hexOf strangerTx)
+    leftOutAfter <- mapM (fmap (\reply -> (reply.status, reply.body)) . get app) [strangerAsked, strangerRawAsked]
+    (published, leftOutAfter) `shouldBe` (200, [(200, "[]"), (200, "[]")])
   it "still refuses the id of a transaction that the node refused" $ \made -> do
     app <- servedWithNode made onCourse (nodeGiving (Publication.Refused "bad-txns-inputs-missingorspent"))
     _ <- post app "/transactions" "text/plain" (hexOf strangerTx)

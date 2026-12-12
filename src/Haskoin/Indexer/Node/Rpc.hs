@@ -76,6 +76,7 @@ module Haskoin.Indexer.Node.Rpc
     Sent (..),
     sendTransaction,
     sentOf,
+    nodeSaid,
     NodeFacts (..),
     nodeFacts,
     zmqNotifications,
@@ -412,8 +413,10 @@ timeOf = either (const Nothing) Just . resultOf (withObject "entry" (.: "time"))
 
 -- | What the node did with a transaction to publish.
 data Sent
-  = -- | it took it, or had it already
+  = -- | it took it into its mempool, or had it there already
     Taken
+  | -- | it has it in a block of its chain already
+    InChain
   | -- | it refused it, with its reason
     Declined !Text
   deriving (Eq, Show)
@@ -422,19 +425,47 @@ data Sent
 sendTransaction :: Rpc -> Tx -> IO (Either RpcFailure Sent)
 sendTransaction rpc tx = sentOf <$> call rpc "sendrawtransaction" [String (encodeHex (Serialize.encode tx))]
 
--- | What the node did with a transaction, from its answer, as
--- haskoin-store reads it: an error that says that the node has the
--- transaction already is no refusal. A node that still loads ('loading')
--- or that is past its date of expiry ('expired') did not look at the
--- transaction: it could not be asked, as a node that does not answer.
+-- | What the node did with a transaction, from its answer. A node that
+-- still loads ('loading') or that is past its date of expiry ('expired')
+-- did not look at the transaction: it could not be asked, as a node that
+-- does not answer. Any other error of the node is what it said of the
+-- transaction ('nodeSaid').
 sentOf :: Either RpcFailure Value -> Either RpcFailure Sent
 sentOf = \case
   Right _ -> Right Taken
   Left failure | loading failure || expired failure -> Left failure
-  Left (NodeError _ why)
-    | "already" `T.isInfixOf` why -> Right Taken
-    | otherwise -> Right (Declined why)
+  Left (NodeError code why) -> Right (nodeSaid code why)
   Left failure -> Left failure
+
+-- | What an error of the node to @sendrawtransaction@ says of the
+-- transaction, by its code first.
+--
+-- * −27 (@RPC_VERIFY_ALREADY_IN_CHAIN@ of Bitcoin Cash Node,
+--   @RPC_VERIFY_ALREADY_IN_UTXO_SET@ of Bitcoin Core): an output of the
+--   transaction is unspent in the node's chain, so a block holds it.
+--   Both nodes give this code in that one case of the call.
+-- * −26 (@RPC_VERIFY_REJECTED@), a refusal of the mempool, whose message
+--   starts with its reason: @txn-already-known@ says the same as −27
+--   (the outputs are in the chain's coins), and @txn-already-in-mempool@
+--   that the mempool has the transaction. Both nodes check the chain and
+--   the mempool before the mempool judges, so neither reason comes in
+--   practice; they are read for what they mean all the same.
+-- * Anything else is a refusal, in the node's words.
+--
+-- haskoin-store reads the words alone: any message with "already" is a
+-- success. The code is read here because a message is free text, which
+-- the two nodes already word differently for the same fact, and a new
+-- refusal that says "already" would become a success.
+nodeSaid :: Int -> Text -> Sent
+nodeSaid code why
+  | code == -27 = InChain
+  | code == -26 && reason == "txn-already-known" = InChain
+  | code == -26 && reason == "txn-already-in-mempool" = Taken
+  | otherwise = Declined why
+  where
+    -- Bitcoin Core writes the reason, then ", " and details; Bitcoin
+    -- Cash Node the reason, then " (code N)"
+    reason = T.takeWhile (`notElem` [' ', ',']) why
 
 -- | What @\/health@ says of the node, and the log of wallet mode while
 -- the node downloads the chain.

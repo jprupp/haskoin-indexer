@@ -67,8 +67,8 @@
 --   search of haskoin-store over the lines of the wallet.
 -- * __Publishing__: a transaction that the records hold is in a block, as
 --   the whole index answers; any other goes to the node, which answers at
---   once. The routes keep the id of a transaction that the node took for
---   a while ('handOver').
+--   once. The routes keep the id of a transaction that the node took, or
+--   has in a block, for a while ('handOver').
 -- * @\/health@: "Haskoin.Indexer.Wallet.Web.Published".
 --
 -- Until the first sync of the index, or a new first sync, has ended, the
@@ -403,6 +403,12 @@ startOf published = \case
 -- the node takes are kept: see the head of the module. Refused while a
 -- sync of the index has not ended: a wallet that cannot be synced has
 -- nothing sound to send.
+--
+-- An id that the node has in its mempool or in a block is kept as
+-- handed. The block may be one that the follower has not read yet, or
+-- the transaction one that the wallet does not keep, such as any
+-- confirmed transaction of another wallet: either way the question that
+-- haskoin-wallet asks next about the id is left out, not refused.
 publishOf :: Serving -> Handed -> Published -> Tx -> IO (Either Failure Publication)
 publishOf serving handed published tx =
   runLookup (checkSync serving published >> fromStore (recordOfId published.wallet (txHash tx))) >>= \case
@@ -410,5 +416,5 @@ publishOf serving handed published tx =
     Right (Just _) -> pure (Right InBlock)
     Right Nothing -> do
       publication <- serving.node.send tx
-      when (publication == Publication.Published) (handOver handed (txHash tx))
+      when (publication `elem` [Publication.Published, InBlock]) (handOver handed (txHash tx))
       pure (Right publication)

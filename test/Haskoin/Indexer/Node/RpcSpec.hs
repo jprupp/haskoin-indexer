@@ -98,8 +98,25 @@ sentSpec :: Spec
 sentSpec = describe "what the node did with a transaction to publish" $ do
   it "took it when it gave its id" $
     sentOf (Right (String "3794f1da98497324ee279ef6330cf1fff15ae1d05f9e5bc0a7222012cabeea75")) `shouldBe` Right Taken
-  it "took it when it says that it has it already, as haskoin-store reads it" $
-    sentOf (Left (NodeError (-27) "Transaction already in block chain")) `shouldBe` Right Taken
+  -- The errors below are those that Bitcoin Cash Node 29.2.0 and Bitcoin
+  -- Core 32.1 gave on regtest to a transaction sent again after a block
+  -- took it, and the reasons of their mempools (validation.cpp)
+  it "has it in a block when Bitcoin Cash Node says error -27, that it is already in its chain" $
+    sentOf (Left (NodeError (-27) "transaction already in block chain")) `shouldBe` Right InChain
+  it "has it in a block when Bitcoin Core says error -27, that its outputs are already unspent in its chain" $
+    sentOf (Left (NodeError (-27) "Transaction outputs already in utxo set")) `shouldBe` Right InChain
+  it "has it in a block when its mempool refuses it as known already, whose outputs are in the chain" $
+    sentOf (Left (NodeError (-26) "txn-already-known (code 18)")) `shouldBe` Right InChain
+  it "took it when its mempool refuses it as one that it has already" $
+    sentOf (Left (NodeError (-26) "txn-already-in-mempool")) `shouldBe` Right Taken
+  it "refused it when its mempool gives another reason with the word already" $
+    -- No release gives this reason: a later one could
+    sentOf (Left (NodeError (-26) "txn-already-spent (code 18)")) `shouldBe` Right (Declined "txn-already-spent (code 18)")
+  it "refused it when another error than -26 and -27 has the words of a transaction in the chain" $
+    sentOf (Left (NodeError (-25) "transaction already in block chain")) `shouldBe` Right (Declined "transaction already in block chain")
+  it "refused it when the confirmed transaction is sent again after its outputs were all spent" $
+    -- Bitcoin Core 32.1 on regtest; Bitcoin Cash Node says "Missing inputs"
+    sentOf (Left (NodeError (-25) "bad-txns-inputs-missingorspent")) `shouldBe` Right (Declined "bad-txns-inputs-missingorspent")
   it "refused it with the message of its error" $
     sentOf (Left (NodeError (-26) "min relay fee not met, 0 < 110")) `shouldBe` Right (Declined "min relay fee not met, 0 < 110")
   it "could not be asked when its RPC cannot be reached" $

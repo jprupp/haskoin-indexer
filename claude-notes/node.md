@@ -43,6 +43,8 @@ and the node"; what the node sends in each case is in
 
 ## Runs against a node
 
+- The errors of `sendrawtransaction`, run on 29.2.0 and 32.1: `nodeSaid`. −26:
+  `reason, details` from Bitcoin Core, `reason (code N)` from Bitcoin Cash Node.
 - A regtest node of your own: `-regtest -datadir=SCRATCH -rpcport=A
   -port=B -listen=0 -zmqpubsequence=tcp://127.0.0.1:C`, and the program
   with `--node SCRATCH --node-rpc http://127.0.0.1:A`: it asks the node
@@ -75,14 +77,12 @@ and the node"; what the node sends in each case is in
   `checked` release in `Haskoin.Indexer.Networks`, built with `stack
   build`, on a regtest node of your own. A stopped node deletes its cookie:
   the line then says the cookie cannot be read, not that the RPC is down.
-- `getrawtransaction TXID 2` has no `prevout` for a transaction of the
-  mempool: take the spent amounts from `gettxout`, or from the parent in
-  the mempool.
+- `getrawtransaction TXID 2` has no `prevout` for a transaction of the mempool:
+  take the spent amounts from `gettxout`, or from the parent in the mempool.
 - Inside the smallest machine, start `systemd-run --user --scope ...
   taskset -c 0-3 BIN` from Python: `Popen.pid` is the program's.
-- The memory of the mempool: the live bytes of `+RTS -S` after the load,
-  against a start with `--node DIR --node-rpc http://127.0.0.1:1`, which
-  has none.
+- The memory of the mempool: the live bytes of `+RTS -S` after the load, against
+  a start with `--node DIR --node-rpc http://127.0.0.1:1`, which has none.
 
 ## The collector on mainnet
 

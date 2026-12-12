@@ -131,10 +131,12 @@ data Answers = Answers
 
 -- | What became of a transaction that a client asked to publish.
 data Publication
-  = -- | A block holds it already. haskoin-store answers this with the id
-    -- of the transaction, as a success.
+  = -- | A block holds it already: one of the index, or one of the node's
+    -- chain that the index has not read yet, or that wallet mode does not
+    -- keep. haskoin-store answers this with the id of the transaction, as
+    -- a success.
     InBlock
-  | -- | The node took it, or had it already.
+  | -- | The node took it into its mempool, or had it there already.
     Published
   | -- | The node refused it, with its reason.
     Refused !Text
@@ -151,7 +153,8 @@ data NodeAnswers = NodeAnswers
     -- time of now, and what the indexer knows of its node now. Each mode
     -- makes its report from it ("Haskoin.Indexer.Web.Health").
     moment :: IO Moment,
-    -- | hands a transaction that no block holds to the node
+    -- | hands a transaction that no block of the index holds to the
+    -- node
     send :: Tx -> IO Publication
   }
 
@@ -164,6 +167,7 @@ nodeAnswers limits version node =
       send = \tx ->
         sendTransaction (nodeRpc node) tx >>= \case
           Right Taken -> pure Published
+          Right InChain -> pure InBlock
           Right (Declined why) -> pure (Refused why)
           Left failure -> pure (NoNode (describeRpcFailure (rpcAddress (nodeRpc node)) failure))
     }

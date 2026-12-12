@@ -50,6 +50,7 @@ spec = do
     serverSpec
     healthSpec
     timeSpec
+    script32Spec
   aroundAll withCashRegtestIndex cashSpec
 
 answerSpec :: SpecWith Regtest
@@ -214,6 +215,11 @@ publishSpec = describe "POST /transactions" $ do
     -- without the witness
     post app "/transactions" "text/plain" otherTx
       `shouldReturn` Reply 202 [("Content-Type", "application/json")] "{\"txid\":\"f2a5509f8b553f8121a9c93dda4d8c30890dc0adfc275e793af30700823194e7\",\"message\":\"A full node took the transaction.\"}"
+  it "answers a transaction that the node has in a block that the index has not read with 200 and its id alone, as haskoin-store does" $ \regtest -> do
+    app <- serve defaultLimits (layerAnswers withoutNode {send = \_ -> pure InBlock} regtest.layers)
+    -- The id of otherTx, as above
+    post app "/transactions" "text/plain" otherTx
+      `shouldReturn` Reply 200 [("Content-Type", "application/json")] "{\"txid\":\"f2a5509f8b553f8121a9c93dda4d8c30890dc0adfc275e793af30700823194e7\"}"
   it "answers a transaction that the node refused with a user error that gives the node's reason, as haskoin-store does" $ \regtest -> do
     app <- serve defaultLimits (layerAnswers withoutNode {send = \_ -> pure (Refused "bad-txns-inputs-missingorspent")} regtest.layers)
     post app "/transactions" "text/plain" otherTx `shouldReturn` refused "A node refused the transaction: bad-txns-inputs-missingorspent"
@@ -448,6 +454,20 @@ timeSpec = describe "lastBlockAtOrBefore" $ do
   it "gives the last block for a time after it" $ \regtest ->
     lastBlockAtOrBefore (confirmed regtest.layers) 1800000000 `shouldBe` Just 240
 
+-- | The Base58 form of a script hash of 32 bytes on Bitcoin, which has no
+-- such address: the text that Bitcoin Cash reads as
+-- bchreg:pvhz0xpp... ('cashSpec'), whose version 196 is the script
+-- version of regtest on both chains.
+script32Spec :: SpecWith Regtest
+script32Spec = describe "the Base58 form of a script hash of 32 bytes on Bitcoin" $ do
+  it "refuses it in a parameter, as Bitcoin Core does" $ \regtest -> do
+    app <- serveLayers defaultLimits regtest.layers
+    get app "/address/balances?addresses=7aMEY4xaMX3nUduCut7HbhQRgfuCxmupjxRgnbwV5hkRUzRdNjg"
+      `shouldReturn` refused "Invalid value for parameter addresses: 7aMEY4xaMX3nUduCut7HbhQRgfuCxmupjxRgnbwV5hkRUzRdNjg"
+  it "answers it in the path with 404, as an address that does not parse" $ \regtest -> do
+    app <- serveLayers defaultLimits regtest.layers
+    get app "/address/7aMEY4xaMX3nUduCut7HbhQRgfuCxmupjxRgnbwV5hkRUzRdNjg/transactions" `shouldReturn` notFound
+
 -- | The coinbase of block 240 as its block file holds it, unmasked: 171
 -- bytes, the size that the node gives.
 coinbase240 :: L.ByteString
@@ -488,7 +508,7 @@ cashSpec = describe "on the chain of Bitcoin Cash Node" $ do
     -- Output 1 of tx 4 of block 118: 400 fungible tokens (fd9001); output
     -- 0 of tx 1 of block 118: a minting NFT (flags 22), no fungible token
     (.body) <$> get app "/address/unspent?addresses=bchreg:pvhz0xpp6qawrufzawcrwtkhlgqytmlwk3rvhsfvf9e0rehax4afksyj4uqal&limit=0"
-      `shouldReturn` "[{\"address\":\"bchreg:pvhz0xpp6qawrufzawcrwtkhlgqytmlwk3rvhsfvf9e0rehax4afksyj4uqal\",\"block\":{\"height\":118,\"position\":4},\"txid\":\"3ea2cca971848a9a6e37055611bc1f9c27f55cddfdce34af5829b44a5865883b\",\"index\":1,\"pkscript\":\"efcffce2e27909504017a6f7a8ca4e8e038d2b31c2a028358c39307b2330334ca710fd9001aa202e279821d03ae1f122ebb0372ed7fa0045efeeb446cbc12c4972f1e6fd357a9b87\",\"value\":6000,\"token\":{\"category\":\"a74c3330237b30398c3528a0c2312b8d038e4ecaa8f7a61740500979e2e2fccf\",\"amount\":\"400\"}},{\"address\":\"bchreg:pvhz0xpp6qawrufzawcrwtkhlgqytmlwk3rvhsfvf9e0rehax4afksyj4uqal\",\"block\":{\"height\":118,\"position\":1},\"txid\":\"022d73ba6f9bacdabdbc23b96ed1a6746d0d2aaa15825295f81f10e491879045\",\"index\":0,\"pkscript\":\"efcffce2e27909504017a6f7a8ca4e8e038d2b31c2a028358c39307b2330334ca722aa202e279821d03ae1f122ebb0372ed7fa0045efeeb446cbc12c4972f1e6fd357a9b87\",\"value\":10000,\"token\":{\"category\":\"a74c3330237b30398c3528a0c2312b8d038e4ecaa8f7a61740500979e2e2fccf\",\"amount\":\"0\",\"nft\":{\"capability\":\"minting\",\"commitment\":\"\"}}}]"
+      `shouldReturn` pvhzUnspent
   it "answers a token-aware address of type 2 with no unspent output, no transaction and a zero balance that names it, with status 200, as haskoin-store does" $ \regtest -> do
     app <- cashApp regtest
     mapM (get app) ["/address/unspent?addresses=bchreg:zrvrq4wrxfaaem5nza27h6smhw4zexms8urkug8pdp", "/address/bchreg:zrvrq4wrxfaaem5nza27h6smhw4zexms8urkug8pdp/transactions", "/address/balances?addresses=zrvrq4wrxfaaem5nza27h6smhw4zexms8urkug8pdp"]
@@ -508,9 +528,48 @@ cashSpec = describe "on the chain of Bitcoin Cash Node" $ do
   it "answers the same forms in the path of /address/{address}/transactions with 404, as haskoin-store does" $ \regtest -> do
     app <- cashApp regtest
     mapM (\text -> get app ("/address/" <> text <> "/transactions")) notAddresses `shouldReturn` map (const notFound) notAddresses
+  describe "the Base58 form of a script hash of 32 bytes, which Bitcoin Cash Node reads and writes" $ do
+    -- 7aMEY4... is the script version of regtest, 196, and the 32 bytes
+    -- 2e279821..., in Base58Check by a script of Python apart from
+    -- haskoin-core; bitcoin-tx -regtest of Bitcoin Cash Node 29.2.0 reads
+    -- it as the script aa20 2e279821... 87, the address bchreg:pvhz0xpp...
+    it "answers /address/balances with the balance of the address, which it names in CashAddr" $ \regtest -> do
+      app <- cashApp regtest
+      -- From chain.json: 2 unspent outputs, 10,000 + 6,000 = 16,000; 6
+      -- transactions (the test of the path below); received 5,000,000,000
+      -- (block 12) + 10,000 + 10,000 (block 116) + 10,000 + 6,000 (block
+      -- 118) = 5,000,036,000
+      (.body) <$> get app ("/address/balances?addresses=" <> legacy32)
+        `shouldReturn` "[{\"address\":\"bchreg:pvhz0xpp6qawrufzawcrwtkhlgqytmlwk3rvhsfvf9e0rehax4afksyj4uqal\",\"confirmed\":16000,\"unconfirmed\":0,\"utxo\":2,\"txs\":6,\"received\":5000036000}]"
+    it "answers /address/unspent with the outputs of the address, as for the CashAddr" $ \regtest -> do
+      app <- cashApp regtest
+      (.body) <$> get app ("/address/unspent?addresses=" <> legacy32 <> "&limit=0") `shouldReturn` pvhzUnspent
+    it "answers /address/{address}/transactions in the path with the transactions of the address" $ \regtest -> do
+      app <- cashApp regtest
+      -- The transactions that pay or spend bchreg:pvhz0xpp... in the
+      -- node's account of the chain (chain.json), newest first
+      (.body) <$> get app ("/address/" <> legacy32 <> "/transactions")
+        `shouldReturn` "[{\"txid\":\"74862470b072eb491edeb5cfed6b58c53458df1e240fbc541aa64e9a246a31f3\",\"block\":{\"height\":118,\"position\":6}},{\"txid\":\"3ea2cca971848a9a6e37055611bc1f9c27f55cddfdce34af5829b44a5865883b\",\"block\":{\"height\":118,\"position\":4}},{\"txid\":\"022d73ba6f9bacdabdbc23b96ed1a6746d0d2aaa15825295f81f10e491879045\",\"block\":{\"height\":118,\"position\":1}},{\"txid\":\"5978ffc3f055a296b815a9c13a7c0f140ec59c94c6858e6ef2ca8aaac947fc8a\",\"block\":{\"height\":116,\"position\":2}},{\"txid\":\"52bd6a3a4f2ab95643bb83dca68014ef94bc289530860f49532dbd71aa39248e\",\"block\":{\"height\":116,\"position\":1}},{\"txid\":\"42e3d927743c379a6ef6c3aabc79e88561f78ae3f68d40e4b8e9f99dc5ed61ba\",\"block\":{\"height\":12,\"position\":0}}]"
+    it "takes the Base58 form and the CashAddr in one list as the CashAddr twice" $ \regtest -> do
+      app <- cashApp regtest
+      [both, twice] <- mapM (get app . ("/address/balances?addresses=" <>)) [legacy32 <> "," <> cash32, cash32 <> "," <> cash32]
+      (both.status, both) `shouldBe` (200, twice)
+    it "refuses the Base58 form of 31 and of 33 bytes with the script version, and of 32 bytes with the key version" $ \regtest -> do
+      app <- cashApp regtest
+      mapM (get app . ("/address/balances?addresses=" <>)) wrongLength32
+        `shouldReturn` [refused ("Invalid value for parameter addresses: " <> L.fromStrict text) | text <- wrongLength32]
   where
+    -- Both forms of the script hash of 32 bytes 2e279821...
+    legacy32 = "7aMEY4xaMX3nUduCut7HbhQRgfuCxmupjxRgnbwV5hkRUzRdNjg"
+    cash32 = "bchreg:pvhz0xpp6qawrufzawcrwtkhlgqytmlwk3rvhsfvf9e0rehax4afksyj4uqal"
+    -- Base58Check by the same script: version 196 with the first 31 of the
+    -- 32 bytes, version 196 with the 32 bytes and a byte 00, version 111
+    -- with the 32 bytes; bitcoin-tx -regtest refuses each ("invalid TX
+    -- output address")
+    wrongLength32 = ["2VQAQofRKhLfQ2Zfx2cQhVBkChz99ZNwKLopz1DLxSYb4Qw4E5", "W2CJk8UJDZdHiysRaQakG9LPx6hRoBE9ibdxcHDUwkrf4ErT2od8", "4j7xYMorvMZY1uWFrcMMXSSbqyZAhvHPrdQY3sUHb1BTY6JWCEV"]
     cashApp regtest = serveLayersOn bchRegTest defaultLimits regtest.layers
     answered = Reply 200 [("Content-Type", "application/json")]
+    pvhzUnspent = "[{\"address\":\"bchreg:pvhz0xpp6qawrufzawcrwtkhlgqytmlwk3rvhsfvf9e0rehax4afksyj4uqal\",\"block\":{\"height\":118,\"position\":4},\"txid\":\"3ea2cca971848a9a6e37055611bc1f9c27f55cddfdce34af5829b44a5865883b\",\"index\":1,\"pkscript\":\"efcffce2e27909504017a6f7a8ca4e8e038d2b31c2a028358c39307b2330334ca710fd9001aa202e279821d03ae1f122ebb0372ed7fa0045efeeb446cbc12c4972f1e6fd357a9b87\",\"value\":6000,\"token\":{\"category\":\"a74c3330237b30398c3528a0c2312b8d038e4ecaa8f7a61740500979e2e2fccf\",\"amount\":\"400\"}},{\"address\":\"bchreg:pvhz0xpp6qawrufzawcrwtkhlgqytmlwk3rvhsfvf9e0rehax4afksyj4uqal\",\"block\":{\"height\":118,\"position\":1},\"txid\":\"022d73ba6f9bacdabdbc23b96ed1a6746d0d2aaa15825295f81f10e491879045\",\"index\":0,\"pkscript\":\"efcffce2e27909504017a6f7a8ca4e8e038d2b31c2a028358c39307b2330334ca722aa202e279821d03ae1f122ebb0372ed7fa0045efeeb446cbc12c4972f1e6fd357a9b87\",\"value\":10000,\"token\":{\"category\":\"a74c3330237b30398c3528a0c2312b8d038e4ecaa8f7a61740500979e2e2fccf\",\"amount\":\"0\",\"nft\":{\"capability\":\"minting\",\"commitment\":\"\"}}}]"
     qrvrq4Balance = "[{\"address\":\"bchreg:qrvrq4wrxfaaem5nza27h6smhw4zexms8uyu0kf8jj\",\"confirmed\":10000,\"unconfirmed\":0,\"utxo\":1,\"txs\":3,\"received\":5000010000}]"
     notAddresses = ["bchreg:qrvrq4wrxfaaem5nza27h6smhw4zexms8uyu0kf8jJ", "bitcoincash:qrvrq4wrxfaaem5nza27h6smhw4zexms8u6jasgrkg", "1Li6rp2GgYVh1xv3ChsGEJN4e2sif9eSx5", "bcrt1qf8myx27dfw02y2r4dqgt6u2muvf8xyzkwzanxj", "notanaddress"]
 

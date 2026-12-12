@@ -25,6 +25,11 @@ of the kernels in C, and a spec that fails on CI alone.
   and `Chain.committing` takes it for a failed write.
 - `cbits/check/run.sh` runs the kernels under the address and
   undefined-behaviour sanitizers. A new kernel adds a `*_check.c` there.
+- An address in a form that haskoin-core may read wrong: make its text in
+  Python apart from it (Base58Check), and read it offline with a node's
+  `bitcoin-tx -regtest -create outaddr=0.1:TEXT`. `chain.json` of
+  `bch-regtest`: `transactions`, each with `inputs` (`txid`, `vout`) and
+  `outputs` (`addresses`), to check the literal of an answer.
 - The formats of `blk`, `rev` and `xor.dat` are checked against Bitcoin Core
   32.1: `test/data/regtest/README.md` says what the check proves, the layout
   of the undo data, and `chain.json`, the node's own account of the chain.

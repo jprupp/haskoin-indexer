@@ -1865,10 +1865,16 @@ The indexer talks to the node in three ways:
   start and every 10 s, for the program and the version of the node: the
   start refuses a node of the other chain (decision 2, edge case 24);
   `sendrawtransaction` for `POST /transactions`. The RPC gives the reason when the node refuses a
-  transaction, which a peer never learns. A node that is still loading
-  (error -28) did not look at the transaction: the indexer answers 500,
-  as for a node that cannot be reached, where haskoin-store reads every
-  error but "already" as a refusal and answers 400. The indexer reads the node's
+  transaction, which a peer never learns. The indexer reads an error of
+  `sendrawtransaction` by its code (`nodeSaid`): −27, which both nodes give
+  when a block of their chain holds the transaction, is answered 200 with
+  the id alone, as haskoin-store answers it; −26 with the reason
+  `txn-already-known` is the same, and with `txn-already-in-mempool` the
+  node has it (202); any other error is a refusal (400), also one whose
+  words say "already". A node that is still loading (error −28), or a
+  Bitcoin Cash Node past its date of expiry (−100), did not look at the
+  transaction: the indexer answers 500, as for a node that cannot be
+  reached. Decision 4 lists where haskoin-store differs. The indexer reads the node's
   cookie file at each request, so the user sets no password, and a node
   that starts again is reached with its new cookie. A node of Bitcoin
   Cash has no channel `sequence` and is followed another way: see
@@ -5537,7 +5543,12 @@ afterwards.
     locking script, as haskoin-core 4.0.0 writes them. A
     token-aware address (CashAddr of type 2 or 3) has no key, as in
     haskoin-store, which keys its tables by the address as asked: no
-    transaction, no unspent output and a zero balance.
+    transaction, no unspent output and a zero balance. A script hash of
+    32 bytes (P2SH32) may also be asked in Base58, the legacy form that
+    Bitcoin Cash Node reads and writes. haskoin-core 4.0.0 reads it on
+    the networks of Bitcoin Cash only, and the key of an address is that
+    of its script, so both texts get the same answer, which names the
+    address in CashAddr, as from haskoin-store (`WebSpec`).
 12. A pruned node is refused at the start. A node that was reindexed has
     its blocks at other places, with the same hashes. The first build sees
     it by the digest of the places in the marker of step 2 ("The build as
@@ -9107,6 +9118,35 @@ seconds in less than two hours.
    block, marked deleted, and the indexer forgets it. Both answered the
    same for each such transaction of the stages; the script counts the
    case apart should they differ.
+
+   `POST /transactions` was then read against the code of Haskoin Store 3
+   (`Web/Publish.hs` and `Web/ToNode.hs`, commit a79e7343), not run. Both
+   answer 200 with `{"txid":ID}` for a transaction that a block holds, of
+   the server or of the node's chain; 202 with `A full node took the
+   transaction.` for one that the node takes or has in its mempool; 400
+   with `A node refused the transaction: REASON`; 400 `Failed to parse
+   request body`; 413 for a body that is too long; 500 when the node
+   cannot be asked. hw reads 200 and 202 alike. Three cases differ on
+   purpose:
+   - **A Bitcoin Cash Node past its date of expiry** (error −100): 400
+     `A node refused the transaction: RPC is disabled…` in haskoin-store,
+     500 in the indexer. The node judged nothing, and hw then says that
+     the server could not hand the transaction to a node, which is true.
+   - **The words "already"**: haskoin-store reads the node's words alone,
+     a success for any message with "already", the indexer the code of
+     the error (above). Both answer the same for every message that the
+     two nodes give today; a later refusal that says "already" would be
+     a success in haskoin-store.
+   - **`txn-already-known`** (−26): 202 in haskoin-store, 200 in the
+     indexer. The reason says that the outputs of the transaction are in
+     the coins of the chain. Neither node gives it through
+     `sendrawtransaction` today.
+
+   In wallet mode, a confirmed transaction that the wallet does not keep,
+   and whose outputs are all spent, gets 400 with the node's reason (−25,
+   `Missing inputs` or `bad-txns-inputs-missingorspent`), where
+   haskoin-store, which has every block, answers 200: the wallet index
+   cannot tell it from a transaction that no block holds.
 
    `hw` then used the indexer with no proxy. On regtest, beside the
    comparison, a throwaway wallet synced, saw a payment unconfirmed and

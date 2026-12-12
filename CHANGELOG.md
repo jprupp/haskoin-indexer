@@ -387,3 +387,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   of Haskoin Store for the network: 4 hours on Bitcoin, 8 hours on
   Bitcoin Cash, and 90 minutes there once its blocks are one minute
   apart.
+- `POST /transactions` of a transaction that a block of the node's chain
+  holds, which the index has not read or wallet mode does not keep, is
+  answered 200 with its id alone, as Haskoin Store 3 answers it, where it
+  was 202 with "A full node took the transaction.". The indexer reads the
+  error of the node by its code, not by its words: another error that
+  says "already" is a refusal.
+- On Bitcoin Cash, an address may be asked in the legacy Base58 form of a
+  script hash of 32 bytes (P2SH32), which Bitcoin Cash Node reads and
+  writes; the answer names it in CashAddr, as Haskoin Store 3 does.

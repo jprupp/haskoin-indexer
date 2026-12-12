@@ -32,6 +32,12 @@
 -- once, as haskoin-store answers it, and a question holds the readers of
 -- the wallet index no longer than before.
 --
+-- An id that the node says it has in a block is kept the same way: the
+-- block may be one that the follower has not read yet, and a confirmed
+-- transaction that the wallet does not keep is never held, so its id is
+-- left out for 'handedSeconds' and refused after, where it was refused
+-- at once.
+--
 -- An answer to the publication that waits until the follower holds the
 -- transaction was rejected. It held the readers while it waited, which
 -- the follower waits for after an undo, so a reorganisation held back

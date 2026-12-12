@@ -879,7 +879,14 @@ Bitcoin Cash: its mainnet, its testnet4 and regtest, by the names of
 haskoin-store. The indexer reads the files of a node of Bitcoin Cash Node
 29.2.0, and answers the same routes as on Bitcoin, with the JSON of
 haskoin-store for Bitcoin Cash: the addresses are in CashAddr, and an
-output that holds tokens comes with them.
+output that holds tokens comes with them. A request may name an address
+in CashAddr, with or without its prefix, or in the legacy Base58 form,
+as haskoin-store reads them. The Base58 form includes that of a script
+hash of 32 bytes (P2SH32), which Bitcoin Cash Node 29.2.0 reads and
+writes, such as `7aMEY4xaMX3nUduCut7HbhQRgfuCxmupjxRgnbwV5hkRUzRdNjg` on
+regtest. The answer is that of the CashAddr, here
+`bchreg:pvhz0xpp6qawrufzawcrwtkhlgqytmlwk3rvhsfvf9e0rehax4afksyj4uqal`,
+and names the address in CashAddr. On Bitcoin, such a text is no address.
 
 Without `--node`, the indexer runs that node itself, as it runs Bitcoin
 Core on Bitcoin: "The node that the indexer runs". It takes the
@@ -1623,7 +1630,10 @@ and hide its coins. `POST /transactions` publishes through the node as
 in the whole index. The id of a transaction that the node took is left
 out of the answers, and not refused, until the indexer hears of the
 transaction from the node, a moment later: haskoin-wallet asks for it
-again until it is listed, as with haskoin-store.
+again until it is listed, as with haskoin-store. So is the id of a
+transaction that the node has in a block, for 60 seconds: the block may
+be one that the index has not read yet, and the transaction may not be
+the wallet's.
 
 Until its first sync has ended, and during a new first sync, the index
 has not read every block of the node's chain, and an address whose
@@ -1881,11 +1891,16 @@ Two routes depend on the node:
 - `POST /transactions` gives the transaction to the node
   (`sendrawtransaction`). It answers 202 with
   `{"txid":"…","message":"A full node took the transaction."}` when the
-  node takes it, 400 with `A node refused the transaction: REASON` and the
-  node's reason when it refuses it, and 500 when the node cannot be
-  reached or is still loading at its start. A transaction that a block
-  holds already gets 200 and its id,
-  and does not go to the node.
+  node takes it or has it in its mempool already, 400 with `A node
+  refused the transaction: REASON` and the node's reason when it refuses
+  it, and 500 when the node cannot be reached, is still loading at its
+  start, or is a release of Bitcoin Cash Node past its date of expiry. A
+  transaction that a block holds already gets 200 and its id alone,
+  `{"txid":"…"}`, as from haskoin-store: without a question to the node
+  when the block is one of the index, and also when the node says that a
+  block of its chain holds it (its error −27), such as a block that the
+  index has not read yet. Any other error of the node is a refusal, also
+  one whose words say "already".
 - `GET /health` answers in the format of Haskoin Store 3, so that a
   client reads the indexer and Haskoin Store with the same code: "The
   report of `/health`".

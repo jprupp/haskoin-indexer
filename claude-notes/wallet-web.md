@@ -18,8 +18,9 @@ index: `web.md`.
   does (`Publication.Published`).
 - `hw` asks ids after `POST /transactions` (`listedWithin`) and, at each
   sync, the parents of its pending transactions (`recordStanding`): a
-  refusal fails `hw sync`. An id that the node took (`Wallet.Web.Handed`)
-  or the mempool of a node behind holds (`heldBack`) is left out: `leftOut`.
+  refusal fails `hw sync`. An id that the node took or has in a block
+  (`Wallet.Web.Handed`) or the mempool of a node behind holds (`heldBack`)
+  is left out: `leftOut`.
 - `hw` judges `/health` by `storeRefusal` of haskoin-wallet's `Store.hs`:
   a report not `ok` gives a reason from the data of each failing check
   (`failingReasons`); "still loading" only shows for an `ok` report whose
