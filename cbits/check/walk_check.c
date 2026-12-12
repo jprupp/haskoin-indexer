@@ -10,21 +10,26 @@
  *
  * A whole block must be walked, with the places, the amounts and the keys
  * of the builder. Its spent outputs must be refused when they are cut at
- * any byte, or when a byte follows them. Then the block and its spent
+ * any byte, or when a byte follows them, and their records must pass
+ * exactly when the room holds them all. Then the block and its spent
  * outputs are damaged: cut at a byte, a byte changed, a byte put in. The
  * walk of a damaged block keeps the records of the whole block, so their
- * ends pass the bytes that are left. What a damaged walk gives is the
- * matter of the Haskell tests, which compare it with the walk in Haskell;
- * here a walk must read and write nothing outside its buffers, and every
- * record of a walk that passes must lie inside the bytes. So every buffer
- * and every array is an allocation of its exact size, which the address
- * sanitizer guards. The refusals that no block read with its scan
+ * ends pass the bytes that are left. Last, the block is walked with scan
+ * records that do not belong to its bytes: places, sizes and counts drawn
+ * at random, with arrays below, equal to and above the sums of the counts.
+ * What such a walk gives is the matter of the Haskell tests, which
+ * compare it with the walk in Haskell; here a walk must read and write
+ * nothing outside its buffers, and every record of a walk that passes
+ * must lie inside the bytes. So every buffer and every array is an
+ * allocation of its exact size, and an empty one is NULL, which the
+ * address sanitizer guards. The refusals that no block read with its scan
  * reaches are checked too: arrays with too little room, more transactions
- * than bytes, and bytes of 4 GiB or more.
+ * than bytes, records closer than the size of an output, and bytes of 4
+ * GiB or more.
  *
  * Prints what failed, then the count of failures and of the walks of
- * damaged bytes that ended with each refusal, to show what the cases
- * reach; exits with 1 when there is a failure.
+ * damaged bytes and of drawn records that ended with each refusal, to
+ * show what the cases reach; exits with 1 when there is a failure.
  */
 
 #include <stdint.h>
@@ -56,8 +61,10 @@ typedef struct haskoin_indexer_walk_input input_t;
 
 static int failures = 0;
 
-/* The walks that ended with each refusal, to show what the cases cover. */
-static size_t ended[HASKOIN_INDEXER_WALK_TOO_LARGE + 1];
+/* The walks of damaged bytes, and of records drawn at random, that ended
+ * with each refusal, to show what the cases cover. */
+static size_t ended[HASKOIN_INDEXER_WALK_STRIDE + 1];
+static size_t foreign[HASKOIN_INDEXER_WALK_STRIDE + 1];
 
 static void fail(const char *what, int block, size_t at)
 {
@@ -81,10 +88,14 @@ static size_t below(size_t limit)
     return (size_t)(next_random() % limit);
 }
 
-/* An allocation of exactly "size" bytes, to be freed with free(). */
+/* An allocation of exactly "size" bytes, to be freed with free(): NULL
+ * for none, which the walk takes with a size or a room of 0, so that a
+ * read of an empty buffer faults. */
 static void *exact(size_t size)
 {
-    void *memory = malloc(size + (size == 0));
+    if (size == 0)
+        return NULL;
+    void *memory = malloc(size);
     if (memory == NULL) {
         printf("no memory\n");
         exit(1);
@@ -373,21 +384,26 @@ static void check_whole(const struct made *m, int block)
             inputs[i].outpoint_at != m->outpoint_at[i] || inputs[i].zero != 0)
             fail("the record of an input", block, m->outpoint_at[i]);
     }
-    /* With one record too few of room: refused, and nothing written past */
-    if (m->output_count > 0 &&
-        haskoin_indexer_walk_block(bytes, m->block.size, txs, m->tx_count, ALL_KINDS, outputs,
-                                   m->output_count - 1, inputs, m->spent_count,
+    /* With arrays of one record too few: refused, and nothing written
+     * past them */
+    output_t *fewer_outputs = exact(sizeof *outputs * (m->output_count - 1));
+    if (haskoin_indexer_walk_block(bytes, m->block.size, txs, m->tx_count, ALL_KINDS,
+                                   fewer_outputs, m->output_count - 1, inputs, m->spent_count,
                                    &refused) != HASKOIN_INDEXER_WALK_NO_ROOM)
         fail("an array of outputs too small", block, 0);
+    free(fewer_outputs);
     if (m->spent_count > 0) {
+        input_t *fewer_inputs = exact(sizeof *inputs * (m->spent_count - 1));
         if (haskoin_indexer_walk_block(bytes, m->block.size, txs, m->tx_count, ALL_KINDS,
-                                       outputs, m->output_count, inputs, m->spent_count - 1,
+                                       outputs, m->output_count, fewer_inputs,
+                                       m->spent_count - 1,
                                        &refused) != HASKOIN_INDEXER_WALK_INPUT_ROOM)
             fail("an array of inputs too small", block, 0);
         if (haskoin_indexer_walk_spent_outputs(spent, m->spent.size, ALL_KINDS,
-                                               (uint8_t *)inputs, sizeof *inputs,
+                                               (uint8_t *)fewer_inputs, sizeof *inputs,
                                                m->spent_count - 1) != HASKOIN_INDEXER_WALK_NO_ROOM)
             fail("an array of spent outputs too small", block, 0);
+        free(fewer_inputs);
     }
     free(bytes);
     free(spent);
@@ -488,6 +504,141 @@ static void walk_damaged_spent(const struct made *m, const uint8_t *damaged, siz
     free(counts);
 }
 
+/* A room drawn below, equal to or above a count, and kept small enough to
+ * allocate: a room drawn above that is drawn again below it. */
+static size_t room_for(uint64_t count)
+{
+    uint64_t room;
+    switch (below(3)) {
+    case 0:
+        room = count > 0 ? next_random() % count : 0;
+        break;
+    case 1:
+        room = count;
+        break;
+    default:
+        room = count + below(4);
+    }
+    return room <= 2 * MOST_RECORDS ? (size_t)room : below(MOST_RECORDS);
+}
+
+/* A field of a scan record: mostly the true one, else one off, below a
+ * scale, near the largest, or anything. */
+static uint32_t drawn(uint32_t true_value, uint32_t scale)
+{
+    switch (below(10)) {
+    case 0:
+        return (uint32_t)next_random();
+    case 1:
+        return UINT32_MAX - (uint32_t)below(4);
+    case 2:
+        return (uint32_t)below((size_t)scale + 1);
+    case 3:
+        return true_value + 1;
+    case 4:
+        return true_value - 1;
+    default:
+        return true_value;
+    }
+}
+
+/* The walk of the bytes of a block, whole, cut or with a byte changed,
+ * with records of its scan drawn at random: places anywhere, also inside
+ * another transaction or past the end, a size without witness that the
+ * bytes do not match, any counts; and arrays with rooms below, equal to
+ * and above the sums of the counts, each of its exact size. It must stay
+ * inside its buffers, and the records of a walk that passed must lie
+ * inside the bytes. */
+static void check_foreign_records(const struct made *m, int block)
+{
+    tx_t txs[20];
+    /* A third of the draws keep the records of the block, all but one
+     * field at most, so that some walks pass and reach the rooms; the
+     * others draw each record from one of the block's */
+    int kept = below(3) == 0;
+    size_t tx_count = kept ? m->tx_count : 1 + below(sizeof txs / sizeof txs[0]);
+    size_t changed = kept ? below(2 * tx_count) : tx_count;
+    uint64_t outputs_sum = 0, inputs_sum = 0;
+    uint32_t scale = (uint32_t)m->block.size + 100;
+    for (size_t at = 0; at < tx_count; at++) {
+        const tx_t *model = &m->txs[kept ? at : below(m->tx_count)];
+        tx_t *tx = &txs[at];
+        *tx = *model;
+        if (!kept || at == changed) {
+            tx->offset = drawn(model->offset, scale);
+            tx->size = drawn(model->size, scale);
+            tx->base_size = below(4) == 0 ? tx->size : drawn(model->base_size, scale);
+            tx->input_count = drawn(model->input_count, 300);
+            tx->output_count = drawn(model->output_count, 300);
+        }
+        outputs_sum += tx->output_count;
+        if (at > 0)
+            inputs_sum += tx->input_count;
+    }
+    size_t size = below(3) == 0 ? below(m->block.size + 1) : m->block.size;
+    uint8_t *bytes = copy_of(m->block.data, size);
+    if (size > 0 && below(3) == 0)
+        bytes[below(size)] ^= (uint8_t)(1 + below(255));
+    tx_t *records = exact(sizeof *records * tx_count);
+    memcpy(records, txs, sizeof *records * tx_count);
+    size_t output_room = room_for(outputs_sum), input_room = room_for(inputs_sum), refused;
+    output_t *outputs = exact(sizeof *outputs * output_room);
+    input_t *inputs = exact(sizeof *inputs * input_room);
+    uint32_t status = haskoin_indexer_walk_block(bytes, size, records, tx_count, ALL_KINDS,
+                                                 outputs, output_room, inputs, input_room,
+                                                 &refused);
+    if (status > HASKOIN_INDEXER_WALK_NO_ROOM) {
+        fail("a status that the bytes of a block cannot have", block, status);
+    } else if (status == HASKOIN_INDEXER_WALK_OK) {
+        foreign[status]++;
+        if (outputs_sum > output_room || inputs_sum > input_room)
+            fail("a walk that passed with more records than room", block, 0);
+        for (size_t i = 0; i < outputs_sum && i < output_room; i++)
+            if (!inside(&outputs[i], size))
+                fail("an output of drawn records outside the bytes", block, i);
+        for (size_t i = 0; i < inputs_sum && i < input_room; i++)
+            if (inputs[i].outpoint_at > size || size - inputs[i].outpoint_at < 36)
+                fail("an outpoint of drawn records outside the bytes", block, i);
+    } else {
+        foreign[status]++;
+        if (refused >= tx_count)
+            fail("a refused transaction that the records do not have", block, refused);
+    }
+    free(bytes);
+    free(records);
+    free(outputs);
+    free(inputs);
+}
+
+/* The walks of whole spent outputs with rooms below, equal to and above
+ * their counts, each array of its exact size: the form passes whatever
+ * its room, and gives the counts that fit; the records pass when they
+ * all fit, and are refused when they do not. */
+static void check_spent_rooms(const struct made *m, int block)
+{
+    uint8_t *spent = copy_of(m->spent.data, m->spent.size);
+    size_t count_room = room_for(m->tx_count), record_room = room_for(m->spent_count);
+    uint32_t *counts = exact(4 * count_room);
+    output_t *outputs = exact(sizeof *outputs * record_room);
+    size_t tx_count, output_count;
+    if (haskoin_indexer_walk_spent_form(spent, m->spent.size, counts, count_room, &tx_count,
+                                        &output_count) != HASKOIN_INDEXER_WALK_OK ||
+        tx_count != m->tx_count || output_count != m->spent_count)
+        fail("the form of spent outputs with a room of counts", block, count_room);
+    for (size_t at = 0; at < count_room && at < m->tx_count; at++)
+        if (counts[at] != (at == 0 ? 0 : m->txs[at].input_count))
+            fail("a count of spent outputs with a room of counts", block, at);
+    uint32_t status = haskoin_indexer_walk_spent_outputs(spent, m->spent.size, ALL_KINDS,
+                                                         (uint8_t *)outputs, sizeof *outputs,
+                                                         record_room);
+    if (status != (record_room >= m->spent_count ? HASKOIN_INDEXER_WALK_OK
+                                                 : HASKOIN_INDEXER_WALK_NO_ROOM))
+        fail("spent outputs with a room of records", block, record_room);
+    free(spent);
+    free(counts);
+    free(outputs);
+}
+
 /* Damages "bytes" at "at" in each way, and walks each damaged copy. */
 static void damage_at(const struct made *m, const uint8_t *bytes, size_t size, size_t at,
                       int is_block, int block)
@@ -544,6 +695,29 @@ static void check_edges(const struct made *m)
                                    &output, 1, &input, 1,
                                    &refused) != HASKOIN_INDEXER_WALK_TOO_LARGE)
         fail("bytes of 4 GiB", 0, 0);
+    /* Records closer than the size of an output: refused before a write.
+     * Two transactions, the coinbase with no spent output and one with 2
+     * outputs of an amount of 0 and an empty script, 9 bytes each */
+    static const uint8_t two[21] = {2, 0, 2};
+    uint8_t *two_spent = copy_of(two, sizeof two);
+    for (size_t stride = 0; stride < sizeof output; stride += 31) {
+        uint8_t *records = exact(2 * stride);
+        if (records != NULL)
+            memset(records, 0xaa, 2 * stride);
+        if (haskoin_indexer_walk_spent_outputs(two_spent, sizeof two, ALL_KINDS,
+                                               records != NULL ? records : (uint8_t *)&output,
+                                               stride, 2) != HASKOIN_INDEXER_WALK_STRIDE)
+            fail("records closer than an output", 0, stride);
+        for (size_t i = 0; i < 2 * stride; i++)
+            if (records[i] != 0xaa)
+                fail("a write into records closer than an output", 0, stride);
+        free(records);
+    }
+    /* No room, and no array: refused, as any room too small */
+    if (haskoin_indexer_walk_spent_outputs(two_spent, sizeof two, ALL_KINDS, NULL,
+                                           sizeof output, 0) != HASKOIN_INDEXER_WALK_NO_ROOM)
+        fail("spent outputs with no room and no array", 0, 0);
+    free(two_spent);
     /* 256 transactions in 3 bytes */
     uint8_t *many = copy_of((const uint8_t *)"\xfd\x00\x01", 3);
     if (haskoin_indexer_walk_spent_form(many, 3, NULL, 0, &tx_count, &output_count) !=
@@ -578,14 +752,20 @@ int main(void)
         make_block(&made);
         check_whole(&made, block);
         check_spent_ends(&made, block);
+        check_spent_rooms(&made, block);
+        for (int draw = 0; draw < 300; draw++)
+            check_foreign_records(&made, block);
         check_damaged(&made, block);
         if (block == 0)
             check_edges(&made);
     }
-    printf("walk: %d blocks, %d failures. Walks of damaged bytes by refusal, from 0:",
+    printf("walk: %d blocks, %d failures. By refusal, from 0: walks of damaged bytes",
            blocks, failures);
     for (size_t i = 0; i < sizeof ended / sizeof ended[0]; i++)
         printf(" %zu", ended[i]);
+    printf("; of records drawn at random");
+    for (size_t i = 0; i < sizeof foreign / sizeof foreign[0]; i++)
+        printf(" %zu", foreign[i]);
     printf("\n");
     return failures > 0;
 }

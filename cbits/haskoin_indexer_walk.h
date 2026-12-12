@@ -125,6 +125,11 @@ enum haskoin_indexer_walk_refusal {
     HASKOIN_INDEXER_WALK_NO_ROOM = 12,
     /* "the bytes are 4 GiB or more" */
     HASKOIN_INDEXER_WALK_TOO_LARGE = 13,
+    /* Of haskoin_indexer_walk_spent_outputs: a stride below the 32 bytes
+     * of an output, whose records would overlap and pass the room. A
+     * defect of the caller, not of the bytes: the binding raises an
+     * error, and has no words for it. */
+    HASKOIN_INDEXER_WALK_STRIDE = 14,
 };
 
 /*
@@ -156,7 +161,10 @@ uint32_t haskoin_indexer_walk_spent_form(const uint8_t *bytes, size_t size,
  * Each record starts with a struct haskoin_indexer_walk_output, so the
  * stride is its size, or the size of a struct haskoin_indexer_walk_input
  * to fill the spent outputs of the inputs of a block; the rest of a
- * record is left as it is. Writes "room" records at most.
+ * record is left as it is. Writes "room" records at most: "records" may
+ * be NULL when "room" is 0. A stride below the size of a struct
+ * haskoin_indexer_walk_output is refused before any read
+ * (HASKOIN_INDEXER_WALK_STRIDE).
  *
  * The same walk as haskoin_indexer_walk_spent_form, with the same
  * refusals, and HASKOIN_INDEXER_WALK_NO_ROOM: call it on bytes that the

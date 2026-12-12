@@ -61,7 +61,8 @@ through REST"; the answers and the words of the nodes are in
   walk in C, `cbits/haskoin_indexer_walk.c`, and `+RTS -s` shows the rest.
 - The walk in C and `Wallet.Rest.Reference` (Haskell) must give the same
   records and refusals: `BlockSpec`'s `bothWalks` compares them, also on
-  damaged bytes; a new refusal goes to both, the C enum and `refusalWords`.
+  damaged bytes; a new refusal of bytes goes to both, the C enum and
+  `refusalWords`; a defect of the caller (`STRIDE`) is an `error` instead.
 - A `peek` of a `TxRecord` decodes its whole id (12 to 82 µs a block for
   the counts): read its words with `VS.unsafeCast` (`txCounts`).
 

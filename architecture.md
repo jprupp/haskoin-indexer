@@ -6131,8 +6131,11 @@ same array of inputs. It allocates nothing for each output, and tests each
 bound before it reads, also on bytes that do not match their scan. The
 walk in Haskell that it replaced, `Wallet.Rest.Reference`, stays as its
 definition: the specs compare both, byte for byte, on the blocks of both
-fixtures, on blocks made at random, and on both damaged at each byte; the
-same records, or the same refusal with the same words. A record keeps a
+fixtures, on blocks made at random, on both damaged at each byte, and on
+the bytes of each fixture block with the scan of another; the same
+records, or the same refusal with the same words. Records closer than an
+output are refused before any write: a defect of the caller, which the
+binding raises as an error, since no answer of the node causes it. A record keeps a
 place in 32 bits, so spent outputs of 4 GiB or more are refused: wallet
 mode would stop at such a block, not keep a wrong place. The 780,000
 inputs of a block of 32 MB reach that only if they spend 5,500 bytes

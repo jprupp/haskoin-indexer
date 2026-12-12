@@ -271,6 +271,19 @@ spec = do
               isLeft new || fmap spentFacts new /= fmap spentFacts reference
             ]
             `shouldBe` []
+      it "gives the bytes of every block of both regtest chains, checked with the scan and the spent outputs of each other block of its chain, the answer of the walk in Haskell: the same records, or the same refusal" $
+        forM_ [bitcoinRegtest, cashRegtest] $ \fixture -> do
+          rest <- loadRestChain fixture
+          let kinds = addressKinds fixture.network
+              blocks = [(scannedOf rest hash, spent) | (hash, spent) <- Map.toList rest.spent]
+          [ (scanned.hash, other.hash)
+            | (scanned, spent) <- blocks,
+              (other, _) <- blocks,
+              other.hash /= scanned.hash,
+              let (new, reference) = bothWalks kinds (withBytes other.bytes scanned) spent,
+              new /= reference
+            ]
+            `shouldBe` []
       modifyMaxSuccess (const 200) $
         prop "gives blocks made at random, with script fields of every kind in their outputs and in their spent outputs, the records of the walk in Haskell, on Bitcoin and on Bitcoin Cash" $
           forAll ((,) <$> elements [Constants.btc, Constants.bch] <*> restBlock) $ \(network, (hash, bytes, spent)) ->

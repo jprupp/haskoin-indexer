@@ -453,10 +453,22 @@ walkBlock kinds bytes spentBytes txs outputCount inputCount = unsafePerformIO $ 
 -- @\/rest\/spenttxouts@, with its key, to records that start with it, as
 -- t'BlockOutput' and t'BlockInput' do, so many at most:
 -- @haskoin_indexer_walk_spent_outputs@. Gives its refusal, or 'ok'.
+--
+-- A record smaller than an output is a defect of this program, not of
+-- the bytes of the node: the walk refuses it before it writes, and this
+-- raises an error, as the sort raises one for fields outside its records
+-- ("Haskoin.Indexer.Kernel.Sort"). A t'BlockFailure' would blame the
+-- node.
 fillSpent :: forall record. (Storable record) => AddressKinds -> ByteString -> Ptr record -> Int -> IO Word32
-fillSpent kinds bytes records room =
-  unsafeUseAsCStringLen bytes $ \(start, size) ->
-    c_spentOutputs (castPtr start) (fromIntegral size) (kindBits kinds) (castPtr records) (fromIntegral (sizeOf (undefined :: record))) (fromIntegral room)
+fillSpent kinds bytes records room = do
+  refusal <-
+    unsafeUseAsCStringLen bytes $ \(start, size) ->
+      c_spentOutputs (castPtr start) (fromIntegral size) (kindBits kinds) (castPtr records) (fromIntegral stride) (fromIntegral room)
+  when (refusal == strideRefused) $
+    error ("the walk of spent outputs into records of " <> show stride <> " bytes, fewer than the 32 of an output")
+  pure refusal
+  where
+    stride = sizeOf (undefined :: record)
 
 -- | The outputs that each transaction of a block spends, from the answer of
 -- @\/rest\/spenttxouts@: the count of the spent outputs of each
@@ -479,6 +491,11 @@ spentOutputs kinds bytes = do
 -- | The walk in C went to the end: @HASKOIN_INDEXER_WALK_OK@.
 ok :: Word32
 ok = 0
+
+-- | The walk in C was given records smaller than an output:
+-- @HASKOIN_INDEXER_WALK_STRIDE@, a defect of its caller ('fillSpent').
+strideRefused :: Word32
+strideRefused = 14
 
 -- | The words of a refusal of the walk in C, a number of @enum
 -- haskoin_indexer_walk_refusal@: the words of the walk in Haskell

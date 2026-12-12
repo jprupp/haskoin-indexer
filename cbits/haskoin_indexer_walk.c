@@ -6,8 +6,9 @@
  * (Haskoin.Indexer.Wallet.Rest.Reference) step by step, so that both
  * refuse the same bytes for the same reason. A place is a count of bytes
  * from the start of the buffer. Each read tests its bound first, in a
- * form that cannot overflow: a place is never past the end that it is
- * tested against, and a buffer has fewer than 2^32 bytes.
+ * form that cannot overflow: a buffer has fewer than 2^32 bytes, and a
+ * place is never past the end that it is tested against, but the start
+ * of a transaction, which compact_at tests against its end first.
  */
 
 #include <string.h>
@@ -88,10 +89,14 @@ static int compact_at(const uint8_t *bytes, size_t end, size_t at, size_t *numbe
 }
 
 /*
- * The output at "at": when it ends at "end" or before, writes the place
- * after it to "next", and its record to "record" unless that is NULL,
- * and gives 1. Else gives 0. The record is copied whole, its key and its
- * padding of 0 too, so "record" needs no alignment.
+ * The output at "at", which must not be past "end": "end - at" is the
+ * room left, and a place past the end would make it wrap. Every caller
+ * gives a place that a compact_at or an output_at that passed gave, or a
+ * sum that it tested against "end". When the output ends at "end" or
+ * before, writes the place after it to "next", and its record to
+ * "record" unless that is NULL, and gives 1. Else gives 0. The record is
+ * copied whole, its key and its padding of 0 too, so "record" needs no
+ * alignment.
  */
 static int output_at(const uint8_t *bytes, size_t end, size_t at, uint32_t kinds,
                      uint8_t *record, size_t *next)
@@ -115,17 +120,19 @@ static int output_at(const uint8_t *bytes, size_t end, size_t at, uint32_t kinds
 }
 
 /*
- * The one walk of the spent outputs: of their form alone when "records"
- * is NULL, else of their records too. "counts" takes the count of the
- * first "count_room" transactions.
+ * The one walk of the spent outputs: of their form alone, or of their
+ * records too when "fill" is not 0. "counts" takes the count of the first
+ * "count_room" transactions.
  */
 static uint32_t walk_spent(const uint8_t *bytes, size_t size, uint32_t kinds,
-                           uint32_t *counts, size_t count_room, uint8_t *records,
-                           size_t stride, size_t record_room, size_t *tx_count,
-                           size_t *output_count)
+                           uint32_t *counts, size_t count_room, int fill,
+                           uint8_t *records, size_t stride, size_t record_room,
+                           size_t *tx_count, size_t *output_count)
 {
     *tx_count = 0;
     *output_count = 0;
+    if (fill && stride < sizeof(struct haskoin_indexer_walk_output))
+        return HASKOIN_INDEXER_WALK_STRIDE;
     if (size > UINT32_MAX)
         return HASKOIN_INDEXER_WALK_TOO_LARGE;
     size_t txs, at;
@@ -142,7 +149,7 @@ static uint32_t walk_spent(const uint8_t *bytes, size_t size, uint32_t kinds,
             counts[tx] = (uint32_t)outs;
         for (size_t i = 0; i < outs; i++) {
             uint8_t *record = NULL;
-            if (records != NULL) {
+            if (fill) {
                 if (written == record_room)
                     return HASKOIN_INDEXER_WALK_NO_ROOM;
                 record = records + written * stride;
@@ -163,7 +170,7 @@ uint32_t haskoin_indexer_walk_spent_form(const uint8_t *bytes, size_t size,
                                          uint32_t *counts, size_t room,
                                          size_t *tx_count, size_t *output_count)
 {
-    return walk_spent(bytes, size, 0, counts, room, NULL, 0, 0, tx_count, output_count);
+    return walk_spent(bytes, size, 0, counts, room, 0, NULL, 0, 0, tx_count, output_count);
 }
 
 uint32_t haskoin_indexer_walk_spent_outputs(const uint8_t *bytes, size_t size,
@@ -171,7 +178,7 @@ uint32_t haskoin_indexer_walk_spent_outputs(const uint8_t *bytes, size_t size,
                                             size_t stride, size_t room)
 {
     size_t tx_count, output_count;
-    return walk_spent(bytes, size, kinds, NULL, 0, records, stride, room, &tx_count,
+    return walk_spent(bytes, size, kinds, NULL, 0, 1, records, stride, room, &tx_count,
                       &output_count);
 }
 
@@ -189,7 +196,10 @@ struct written {
 /*
  * One transaction of the block, which ends at "end": its count of inputs,
  * each input, whose outpoint it places when the transaction spends
- * outputs, its count of outputs, and each output.
+ * outputs, its count of outputs, and each output. "start" may be past
+ * "end", which compact_at refuses; every place after it comes from a
+ * compact_at that passed or is a sum tested against "end", so the room
+ * "end - at" of an input and of an output never wraps.
  */
 static uint32_t walk_tx(const uint8_t *bytes, size_t end,
                         const struct haskoin_indexer_scan_tx *tx, size_t start,
