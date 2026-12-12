@@ -1326,7 +1326,7 @@ indexer says so (`The node downloads the chain: …`), then how far the
 index has read every 30 seconds, and that the index has the node's
 chain once the download is over. With `--node`, on a node of Bitcoin
 mainnet that keeps its blocks, the first sync of three accounts read
-980,000 blocks in 35 minutes, and the program held 864 MB of memory at
+980,000 blocks in 29 minutes, and the program held 887 MB of memory at
 most (on 2026-12-12, on a machine of 24 cores; the index uses about two
 of them for this work). On regtest, a node of a new chain has
 no chain to download, and the index has its chain at once, as above.

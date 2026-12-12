@@ -86,6 +86,11 @@ says why.
 - A whole check of Bitcoin takes 10 to 11 minutes (walk 430 to 470 s,
   2·10⁹ probes 215 to 245 s): in holds of 10 minutes, run it twice,
   `--probes 4096` (the walk), then `--walk 0 --checks 1 --probes 2000000000`.
+- `check` also takes the seen set of a wallet index after a first sync:
+  a new folder with `ln WALLET/seen-* FOLDER/` and `seen-manifest` made of
+  the lines of `WALLET/manifest` after its line `seen`. Against the whole
+  index of the same node it must print 0 fingerprints that the set does
+  not hold (the wallet's chain is the longer one).
 - Several settings share one read of the blocks: `keys ... | tee FIFO1
   FIFO2 | build A`, with `build B < FIFO1` and `build C < FIFO2` started
   first (`mkfifo`). The slowest builder sets the pace of all: compare them

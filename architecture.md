@@ -6319,6 +6319,28 @@ almost two thirds is the wait for the node's two answers of each block.
 The memory of the program did not change in that stretch (445 to 483 MB
 written at most in each of the six runs).
 
+A fold then stopped waiting for the merge step of the seen set that the
+worker writes: a step takes the name of its file and the number of its
+run when it is planned, and a fold commits beside it ("The seen set").
+The same stretch, with 4 cores, 6 connections and the timers, twice each
+in the order before, after, after, before:
+
+| | Before (6d0e3f6) | A fold beside a merge step (478cf23) |
+|---|---|---|
+| A block | 2.55 and 2.77 ms | 2.24 and 2.32 ms |
+| The folds | 38 and 41 s | 24 and 25 s |
+| Of which the wait for the step in flight | 15.9 and 16.0 s | 1.3 and 1.5 s |
+| The thread of the action waits for a block | 37 and 35 s | 36 and 36 s |
+| Largest resident memory | 652 and 644 MB | 681 and 673 MB |
+
+The whole sync then took 1,712 s on 2026-12-12 (d01dec3): 526 MB of the
+node's files a second, with 2.10 cores on average ("Checked on
+mainnet"). That is a fifth less than 2,111 s, where the late blocks gave
+a tenth: the gain is larger on the earlier chain, and the sync was at
+block 601,011 after 600 s, against 536,090 before. The processor time
+of the sync did not change (3,600 s against 3,588 s): the same work is
+done in less time, since the thread of the action no longer waits.
+
 The program reads with 6 connections. Since the sorts of each block
 moved into the readers, they are the limit between two folds: on blocks
 856,000 to 897,000 the thread of the action waited for a block 28 % of the
@@ -6331,7 +6353,14 @@ Since the walk and the match of a block are in C, the program takes a
 third less of the processor, and 8 connections read that stretch faster
 than 6: 2.41 and 2.56 ms a block against 2.61 and 2.78 ms (6d0e3f6, in
 the order 6, 8, 8, 6), with the same memory written, 459 to 483 MB at
-most. The program still reads with 6: no whole sync was timed with 8.
+most. Whole syncs do not show that gain. With 8 connections the sync of
+7140dd8 took 2,022 s against 2,111 s with 6, and the sync of d01dec3,
+whose folds no longer wait for a merge step, 1,691 s against 1,712 s:
+21 s less, 1 %, which one run of each cannot tell from chance, for a
+largest resident memory of 992 MB against 887 MB. On the late blocks
+alone 8 connections stay faster (2.09 and 2.06 ms a block against 2.24
+and 2.32 ms with 478cf23), but most of a first sync is not there. The
+program still reads with 6.
 6 is well below the 16 requests that a node serves at once, and the
 follower makes its RPC calls one at a time, so they find a free thread.
 
@@ -7809,7 +7838,10 @@ memory of one step, up to about 30 MB, and the peak of the open file
 descriptors by the inputs of one step at most: the worker opens each
 file of an input run that meets the part of the step (a file of each
 fresh run, and one or two of the base) while a fold opens the files of
-its new generation. Not counted on a real set. The pile of the seen set
+its new generation. On Bitcoin the largest resident memory rose by
+23 MB over a whole first sync, and by about 30 MB on blocks 857,000 to
+899,000 ("The speed"); the descriptors were not counted on a real set.
+The pile of the seen set
 can be larger during a long step, as the folds go on; the bound of the
 pile stays, and the thread of the steps waits for the step at it.
 
@@ -7949,19 +7981,19 @@ the next started again from the folder: 33 minutes in all, under the
 load of other programs, so no timing.
 The last run held 178 MB at most, and the folder holds 127 MB.
 
-**Checked on mainnet.** On 2026-12-12, the release build of 6d0e3f6 ran
+**Checked on mainnet.** On 2026-12-12, the release build of d01dec3 ran
 wallet mode with `--node` on a Bitcoin Core node of mainnet that keeps
 its blocks, on a quiet machine of 24 cores, with the three accounts of
 the test wallet of BIP 39 and `--yes`:
 
 | What | Measured |
 |---|---|
-| First sync, blocks 0 to 979,744 | 2,111 s (35 minutes) |
-| Processor during the sync | 3,588 s, 1.70 cores on average |
-| Largest resident memory | 864 MB (795 MB in the samples of the sync, one a minute, and 702 MB in those after it) |
-| Largest memory written by the program (`Private_Dirty`) | 573 MB during the sync, 447 MB after it |
-| The folder at the end | 7.42 GB (7.58 GB at most in the samples), of which 7.11 GB of the seen set (1.58 billion addresses paid, 64 bits) |
-| `/health`, then a balance | 503 and 400 in each of 35 samples of the sync, 200 and 200 after it |
+| First sync, blocks 0 to 979,801 | 1,712 s (29 minutes) |
+| Processor during the sync | 3,600 s, 2.10 cores on average |
+| Largest resident memory | 887 MB (875 MB in the samples of the sync, one a minute) |
+| Largest memory written by the program (`Private_Dirty`) | 522 MB during the sync |
+| The folder at the end | 7.52 GB, its largest size in the samples, of which 7.21 GB of the seen set (1.57 billion fingerprints of 64 bits, in 187 files) |
+| `/health`, then a balance | 503 and 400 in each of 28 samples of the sync, 200 and 200 after it |
 
 The same run took longer before:
 
@@ -7970,6 +8002,7 @@ The same run took longer before:
 | 7608faf (the night before) | 4,513 s | 1.26 cores | 745 MB | 313 MB, 385 MB |
 | b742bea (2026-12-11) | 2,511 s | 5,077 s, 2.02 cores | 942 MB | 563 MB, 463 MB |
 | 6d0e3f6 (2026-12-12) | 2,111 s | 3,588 s, 1.70 cores | 864 MB | 573 MB, 447 MB |
+| d01dec3 (2026-12-12) | 1,712 s | 3,600 s, 2.10 cores | 887 MB | 522 MB, not sampled |
 
 7608faf did all the work of a block in one thread, folded 144 blocks at
 a time, ran the merges of the seen set in that thread and read with 4
@@ -7980,20 +8013,28 @@ arrays; the tip layer is larger before a fold of 432 blocks; and the
 worker writes a step while the blocks go on. 6d0e3f6 walks and matches
 each block in C ("The speed"), which took a third of the processor time
 away and allocates less; the memory that the program writes stayed what
-it was.
+it was. d01dec3 lets a fold commit beside a merge step of the seen set
+("The seen set"): the thread of the action waits less, so the same
+processor time is spent in a fifth less time. The largest resident
+memory rose by 23 MB, as a fold and the write of a step now overlap;
+the set is left in 187 files where it was in 170, since folds add runs
+while a step is written.
 
-Then it followed the node for 15 minutes, and stopped on SIGTERM with
+Then it followed the node for a minute, and stopped on SIGTERM with
 the exit code 0. The node kept its blocks and its network in each of
-51 samples. Under the node's folder, the program opened only the
-cookie, 3,685 times, to read it: no call that can write, and no lock
+30 samples. Under the node's folder, the program opened only the
+cookie, 2,358 times, to read it: no call that can write, and no lock
 (`strace`). In the folder, only the node's own files changed (its log,
 its fee estimates, its peers). The answers at height 978,084, the
 height of a whole index of the same node, were those of the whole index
 for the 90 addresses of the window that have transactions (one of them
 only above that height) and for 50 that have none: 496 transactions,
 60,043 fields, no difference; 4 transactions above that height were
-left out. The whole index, opened
-read-only by the benchmark `answers`, was unchanged after the check: the
+left out. The seen set of that sync held the fingerprint of each of the
+1,566,177,080 keys of the address file of the whole index, none
+missing: the benchmark `seen-set check` walked that file against the
+set, in a folder of links to its files. The whole index, opened
+read-only by the benchmarks `answers` and `seen-set`, was unchanged after the checks: the
 same files, with the same sizes and times of change. Not tried: the node that the indexer runs, on mainnet.
 
 ### The program in wallet mode
