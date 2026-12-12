@@ -6341,6 +6341,37 @@ block 601,011 after 600 s, against 536,090 before. The processor time
 of the sync did not change (3,600 s against 3,588 s): the same work is
 done in less time, since the thread of the action no longer waits.
 
+Three more changes of 2026-12-12 took a fifth of that away, each timed
+by whole syncs of the release build (the first of the two runs of the
+last one was made before the last small changes of its review):
+
+| Build | First sync | Processor | Resident at most |
+|---|---|---|---|
+| d01dec3 | 1,712 s | 3,600 s | 887 MB |
+| The fingerprints merged as words of 64 bits (ddad7e9) | 1,518 s | 2,870 s | 941 MB |
+| The files of a fold synced together (e2d875c) | 1,421 s | 2,980 s | 868 MB |
+| The runs of a fold written at the same time (f5048f5), two runs | 1,361 and 1,351 s | 2,928 and 2,928 s | 852 and 950 MB |
+
+Timers in a whole sync of 478cf23 (1,695 s, 2,282 folds) showed where
+the time was. A merge step of the seen set took 1,135 ms, 59 % of it in
+the merge of the fingerprints: the worker could not keep up, so the
+thread of the action wrote steps itself for 216 s. With the fingerprints
+merged as words ("The seen set"), a step takes 431 ms, the worker 766 s
+where it took 1,273 s, and the thread of the action writes steps for
+18 s. A fold synced each of its small files alone, 81 ms a fold and
+182 s in all, and syncs all its files together now ("The fold and the
+journal"). The runs of the seen set of a fold were sorted and coded one
+after the other, some 210 s of the thread of the action, and are now
+written in threads ("The seen set"): 60 s less, and as much with the
+program held inside 4 processors, 1,381 s against 1,441 s. The largest
+resident memory moves more from one run to the next than with these
+changes: 852 to 950 MB in the three runs of the last two builds, 966
+and 976 MB inside 4 processors. The sync now reads 666 MB of the node's
+files a second, with 2.16 cores on average. Of the 1,515 s of a sync
+with the timers and the words of 64 bits, the thread of the action
+waited for a block 570 s and connected the blocks 446 s, and the readers
+spent most of their time in the wait for the node's answers.
+
 The program reads with 6 connections. Since the sorts of each block
 moved into the readers, they are the limit between two folds: on blocks
 856,000 to 897,000 the thread of the action waited for a block 28 % of the
@@ -8027,19 +8058,19 @@ the next started again from the folder: 33 minutes in all, under the
 load of other programs, so no timing.
 The last run held 178 MB at most, and the folder holds 127 MB.
 
-**Checked on mainnet.** On 2026-12-12, the release build of d01dec3 ran
+**Checked on mainnet.** On 2026-12-12, the release build of f5048f5 ran
 wallet mode with `--node` on a Bitcoin Core node of mainnet that keeps
 its blocks, on a quiet machine of 24 cores, with the three accounts of
 the test wallet of BIP 39 and `--yes`:
 
 | What | Measured |
 |---|---|
-| First sync, blocks 0 to 979,801 | 1,712 s (29 minutes) |
-| Processor during the sync | 3,600 s, 2.10 cores on average |
-| Largest resident memory | 887 MB (875 MB in the samples of the sync, one a minute) |
-| Largest memory written by the program (`Private_Dirty`) | 522 MB during the sync |
-| The folder at the end | 7.52 GB, its largest size in the samples, of which 7.21 GB of the seen set (1.57 billion fingerprints of 64 bits, in 187 files) |
-| `/health`, then a balance | 503 and 400 in each of 28 samples of the sync, 200 and 200 after it |
+| First sync, blocks 0 to 979,857 | 1,351 s (23 minutes) |
+| Processor during the sync | 2,920 s, 2.16 cores on average |
+| Largest resident memory | 950 MB (885 MB in the samples of the sync, one a minute) |
+| Largest memory written by the program (`Private_Dirty`) | 532 MB during the sync |
+| The folder at the end | 7.44 GB, its largest size in the samples, of which 7.14 GB of the seen set (1.57 billion fingerprints of 64 bits, in 167 files) |
+| `/health`, then a balance | 503 and 400 in each of 22 samples of the sync, 200 and 200 after it |
 
 The same run took longer before:
 
@@ -8049,6 +8080,7 @@ The same run took longer before:
 | b742bea (2026-12-11) | 2,511 s | 5,077 s, 2.02 cores | 942 MB | 563 MB, 463 MB |
 | 6d0e3f6 (2026-12-12) | 2,111 s | 3,588 s, 1.70 cores | 864 MB | 573 MB, 447 MB |
 | d01dec3 (2026-12-12) | 1,712 s | 3,600 s, 2.10 cores | 887 MB | 522 MB, not sampled |
+| f5048f5 (2026-12-12) | 1,351 s | 2,920 s, 2.16 cores | 950 MB | 532 MB, 430 MB |
 
 7608faf did all the work of a block in one thread, folded 144 blocks at
 a time, ran the merges of the seen set in that thread and read with 4
@@ -8064,14 +8096,18 @@ it was. d01dec3 lets a fold commit beside a merge step of the seen set
 processor time is spent in a fifth less time. The largest resident
 memory rose by 23 MB, as a fold and the write of a step now overlap;
 the set is left in 187 files where it was in 170, since folds add runs
-while a step is written.
+while a step is written. f5048f5 merges the fingerprints of the seen
+set as words, syncs the files of a fold together and writes its runs at
+the same time ("The speed"): a fifth less time again, with a fifth less
+processor time, and a memory that these runs cannot tell from the one
+before. Its worker keeps up, and the set is left in 167 files.
 
 Then it followed the node for a minute, and stopped on SIGTERM with
 the exit code 0. The node kept its blocks and its network in each of
-30 samples. Under the node's folder, the program opened only the
-cookie, 2,358 times, to read it: no call that can write, and no lock
+24 samples. Under the node's folder, the program opened only the
+cookie, 2,341 times, to read it: no call that can write, and no lock
 (`strace`). In the folder, only the node's own files changed (its log,
-its fee estimates, its peers). The answers at height 978,084, the
+its peers). The answers at height 978,084, the
 height of a whole index of the same node, were those of the whole index
 for the 90 addresses of the window that have transactions (one of them
 only above that height) and for 50 that have none: 496 transactions,

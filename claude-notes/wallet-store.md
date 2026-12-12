@@ -82,9 +82,12 @@ index".
 - A fold syncs its files together (`Store.commitFold`). A spec reads the
   cache of the system: it sees neither a missing sync nor the bound of 16
   syncs at once. What a fold syncs is told at `StoreAt (Synced names)`
-  (`syncPointOf` in `StoreSpec`). The proof of the order is a run under
-  `strace -f -y -e trace=fsync,rename`, with the release build.
-  Mutations that the specs catch: a numbered file opened without the cut,
+  (`syncPointOf` in `StoreSpec`).
+- The proof of the order of the syncs: a first sync of the release build
+  under `strace -f -y -e trace=fsync,rename,openat`. A `seen-*` file
+  written and not synced at a rename of the manifest is the step that the
+  worker still writes: it is synced before the rename of its own commit.
+- Mutations of a fold that the specs catch: a numbered file opened without the cut,
   the old manifest of `filesToSync` taken from the new one, a file missing
   from its list, `manifest.new` written before the runs, the rename before
   `Synced`, `syncTogether` after the rename or with its error swallowed.

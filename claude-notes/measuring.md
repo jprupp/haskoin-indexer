@@ -28,4 +28,7 @@ release build is the one to time (`## Build and test` of `CLAUDE.md`).
   a block against 3.2 ms from the drive). 8 connections gained 9 % there
   and 1 % on a whole sync. Judge a change of the readers or of the window
   on a whole sync with the timers, by region of the chain.
-
+- Wallet mode, memory of a whole first sync: the largest resident memory
+  moved from 852 to 950 MB between two runs of the same code, and to 976 MB
+  inside 4 processors (2026-12-12). One run cannot show a change of memory
+  under 100 MB: run each build twice, or compare the samples of the run.
