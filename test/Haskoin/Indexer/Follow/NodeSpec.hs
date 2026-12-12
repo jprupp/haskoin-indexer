@@ -12,7 +12,7 @@ module Haskoin.Indexer.Follow.NodeSpec (spec) where
 
 import Data.ByteString.Short (fromShort, toShort)
 import Data.Map.Strict qualified as Map
-import Haskoin.Indexer.Follow.Node (Cause (..), Comparison (..), NodeWay (..), RunBy (..), Stage (..), applyChanges, compareWith, expiryNews, loadMempool, mempoolNews, showsLoading, unknownOf)
+import Haskoin.Indexer.Follow.Node (Cause (..), Comparison (..), NodeState (..), NodeWay (..), RunBy (..), Stage (..), applyChanges, atStage, compareWith, expiryNews, loadMempool, mempoolNews, showsLoading, unknownOf)
 import Haskoin.Indexer.Hex (blockHash, txHash)
 import Haskoin.Indexer.Layers.Mempool (Coin (..), Member (..), emptyMempool, hasTx, memberOf, mempoolSize)
 import Haskoin.Indexer.MempoolTxs (Pooled (..), child, doomed, doomedChild, fan, fanA, fanB, fanC, fanD, mempoolOf, mh5cScript, rival, spend)
@@ -29,6 +29,7 @@ spec = do
   lookUpSpec
   comparisonSpec
   stageSpec
+  primedSpec
   expirySpec
 
 changesSpec :: Spec
@@ -103,14 +104,26 @@ comparisonSpec = describe "a list of the node's mempool, compared with the mempo
 
 stageSpec :: Spec
 stageSpec = describe "the stage while the mempool is compared with the node's" $ do
-  it "shows the mempool as being read after a connection, so that /health fails until the comparison ends" $
+  it "shows the mempool as being read after a connection, so that /health says that it is not synced until the comparison ends" $
     showsLoading Unknown Nothing `shouldBe` True
-  it "stays as it is after a lost message, so that /health stays well" $
+  it "stays as it is after a lost message, so that /health keeps the mempool synced" $
     showsLoading Gap Nothing `shouldBe` False
   it "stays as it is at the turn of a comparison" $
     showsLoading Turn Nothing `shouldBe` False
   it "stays as it is while the notifications are not heard, which the stage says already" $
     showsLoading Unknown (Just (NoChannel HintsWay "tcp://127.0.0.1:28342: the node closed the connection")) `shouldBe` False
+
+primedSpec :: Spec
+primedSpec = describe "whether the indexer has had the node's whole mempool once" $ do
+  it "is not so while the mempool is read for the first time" $
+    (atStage (Loading 1200 5000) unprimed).primed `shouldBe` False
+  it "is so once the indexer follows the node" $
+    (atStage Following unprimed).primed `shouldBe` True
+  it "stays so when the notifications are lost afterwards, and while the mempool is read again" $
+    map (\stage -> (atStage stage (atStage Following unprimed)).primed) [NoChannel SequenceWay "tcp://127.0.0.1:28332: the node closed the connection", Loading 0 5000]
+      `shouldBe` [True, True]
+  where
+    unprimed = NodeState {stage = Starting, facts = Nothing, held = 0, primed = False}
 
 expirySpec :: Spec
 expirySpec = describe "the warning of the node's date of expiry" $ do

@@ -154,7 +154,7 @@ import Haskoin.Indexer.Web.Answers (nodeAnswers)
 import Haskoin.Indexer.Web.Application (application)
 import Haskoin.Indexer.Web.Compress (compressed)
 import Haskoin.Indexer.Web.Gate (newGate, turnsOn)
-import Haskoin.Indexer.Web.Health (HealthLimits (..), beforeFollowing)
+import Haskoin.Indexer.Web.Health (HealthLimits (..))
 import Haskoin.Indexer.Web.Limits (defaultLimits)
 import Haskoin.Network.Data (Network (..))
 import Lines (Log, ask, failWith, logLine, say, warn)
@@ -553,7 +553,7 @@ follow options logs index writer accounts linking onSignal = do
   let serving =
         Serving
           { network,
-            node = nodeAnswers beforeFollowing HealthLimits {blockTimeout = options.blockTimeout, txTimeout = options.txTimeout} (showVersion Paths.version) node,
+            node = nodeAnswers HealthLimits {blockTimeout = options.blockTimeout, txTimeout = options.txTimeout} (showVersion Paths.version) node,
             readBlock = Range.readBlock routes kinds,
             nodeFacts = (\state -> state.facts) <$> readNodeState node
           }

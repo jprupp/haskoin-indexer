@@ -21,13 +21,14 @@ index: `web.md`.
   refusal fails `hw sync`. An id that the node took (`Wallet.Web.Handed`)
   or the mempool of a node behind holds (`heldBack`) is left out: `leftOut`.
 - `hw` judges `/health` by `storeRefusal` of haskoin-wallet's `Store.hs`:
-  a report not `ok` gives its reasons (blocks behind, no peer, old
-  block); "still loading" only shows for an `ok` report whose mempool is
-  `syncing`. The report of wallet mode: `Web.Health.beforeFollowing`.
+  a report not `ok` gives a reason from the data of each failing check
+  (`failingReasons`); "still loading" only shows for an `ok` report whose
+  check `mempool` is not `synced`. Wallet mode: `Published.walletReport`.
 - During a first sync (file `first-sync` of the generation) or a new
   one (`carried-ids`), `checkSync` of `Web.Answers` refuses by
-  `Refusals.syncRefusal`, and `walletHealth` fails, both from
-  `Published.syncSentence`. A new refused route goes through `synced`.
+  `Refusals.syncRefusal`, and `walletReport` answers a check
+  `preparation`, both from `Published.syncSentence`. A new refused route
+  goes through `synced`.
 - A spec that updates `stage` of a `Follower` and imports `SyncRun (..)`
   gets an ambiguous field: import `SyncRun (SyncRun)`, build it in order.
 - A test that a question holds its files must make the follower commit

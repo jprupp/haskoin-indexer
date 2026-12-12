@@ -79,10 +79,9 @@ dependencies:
   - deepseq ^>= 1.5.1.0
   - directory ^>= 1.3.10.1
   - filepath ^>= 1.5.5.0
-  # The types of the chain: blocks, transactions, scripts, addresses
-  - haskoin-core ^>= 3.0.0
-  # The JSON of the answers, which is the one of Haskoin Store
-  - haskoin-store-data ^>= 4.0.0
+  # The types of the chain (blocks, transactions, scripts, addresses), and
+  # the JSON of the answers, which is the one of Haskoin Store
+  - haskoin-core ^>= 4.0.0
   # The methods, statuses and queries of the routes
   - http-types ^>= 0.12.6
   # The RPC of the node, over HTTP on the machine: it is in the snapshot,
@@ -98,7 +97,7 @@ dependencies:
   # The node that the indexer runs: its start, and the wait for its end
   - process ^>= 1.6.26.1
   # The square root that gives a public key of the undo files back its y
-  - secp256k1-haskell ^>= 3.0.0
+  - secp256k1-haskell ^>= 3.1.2
   # The memory that the tasks of a step of the first build share, and the
   # turn of each bucket of step 4 to write
   - stm ^>= 2.5.3.1

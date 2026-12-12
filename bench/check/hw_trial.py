@@ -262,8 +262,8 @@ def wait_until_served(txid=None, state=None, ports=None):
         for _ in range(900):
             best = rpc("getbestblockhash")
             block = served(port, "/block/best?notx=true")
-            sync = (served(port, "/health") or {}).get("mempool", {}).get("sync")
-            loading = sync == "syncing" or (port == WALLET and (sync != "synced" or syncing(port)))
+            synced = mempool_synced(served(port, "/health"))
+            loading = synced is False or (port == WALLET and (synced is not True or syncing(port)))
             if block and block["hash"] == best and not loading:
                 found = served(port, f"/transactions?txids={txid}") if txid else None
                 if txid is None or found and (state is None or found[0]["block"].get("height", "mempool") == state):
@@ -271,6 +271,17 @@ def wait_until_served(txid=None, state=None, ports=None):
             time.sleep(0.2)
         else:
             fail("wait", f"the server on port {port} does not have the node's best block" + (f", nor {txid} at {state}" if txid else ""))
+
+
+def mempool_synced(health):
+    """Whether a report of /health says that the server has its node's
+    mempool: the field synced of its check of the mempool, in the format
+    of Haskoin Store 3; None for no report, or a report without that
+    check, as the one of wallet mode during a first sync."""
+    for check in (health or {}).get("checks", []):
+        if check.get("type") == "mempool":
+            return check["data"]["synced"]
+    return None
 
 
 def syncing(port):

@@ -71,7 +71,6 @@ import Data.Vector qualified as V
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHeader (..), BlockHeight)
-import Haskoin.Block.Headers (computeSubsidy)
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..))
 import Haskoin.Indexer.Kernel.Scan (ScanError (..), scanBlock)
 import Haskoin.Indexer.Node.BlockFiles (Place (..), headerSize)
@@ -79,7 +78,7 @@ import Haskoin.Indexer.Scan.Record (BlockScan (..), TxRecord (..))
 import Haskoin.Indexer.Settled.Confirmed (Confirmed (..))
 import Haskoin.Indexer.Settled.Index
 import Haskoin.Indexer.Settled.Txs
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Network (..), computeSubsidy)
 import Haskoin.Store.Data (BlockData (..), TxData)
 import Haskoin.Transaction.Common (Tx (..), TxHash, TxOut (..))
 import Text.Printf (printf)

@@ -42,7 +42,7 @@ import Haskoin.Indexer.Wallet.Tip (TipBlock (..))
 import Haskoin.Indexer.Wallet.Web.Answers (fixedWalletSource)
 import Haskoin.Indexer.Wallet.Web.Published (Published (..), Serving (..))
 import Haskoin.Indexer.Web.Answers (noNode)
-import Haskoin.Indexer.Web.Health (defaultHealthLimits)
+import Haskoin.Indexer.Web.Health (defaultHealthLimits, onCourse)
 import Haskoin.Indexer.Web.Json (blockJson, blocksJson, transactionsJson)
 import Haskoin.Indexer.Web.Limits (defaultLimits)
 import Haskoin.Indexer.WebCalls (Reply (..), get, post, serveLayersOn, serveSource)
@@ -105,7 +105,7 @@ withState fixture wanted pooledAt action = do
                   readBlock = \hash -> pure (if Map.member hash rest.spent then Right (checkedOf rest hash) else Left (Failed (Rest.NotFound "not available (pruned data)"))),
                   nodeFacts = pure Nothing
                 }
-        (mine, _) <- serveSource defaultLimits =<< fixedWalletSource serving Published {wallet, mempool, heldBack = const False, firstSync = Nothing, syncing = Nothing, warnings = []}
+        (mine, _) <- serveSource defaultLimits =<< fixedWalletSource serving Published {wallet, mempool, heldBack = const False, course = onCourse, syncing = Nothing, warnings = []}
         walletTxs <- recordsOfKind WalletTx wallet
         spenders <- recordsOfKind SpenderRecord wallet
         action

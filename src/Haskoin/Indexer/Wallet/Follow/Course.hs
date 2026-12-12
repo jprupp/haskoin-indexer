@@ -103,7 +103,7 @@
 -- A node whose chain does not come back to that height, after a
 -- reorganisation, or because it stays behind, keeps the sync waiting:
 -- the transactions of the index before that it has not read again stay
--- refused, and @\/health@ warns ("Haskoin.Indexer.Wallet.Follow.Web").
+-- refused, and @\/health@ says so ("Haskoin.Indexer.Wallet.Follow.Web").
 --
 -- Pure: "Haskoin.Indexer.Wallet.Follow.Chain" and
 -- "Haskoin.Indexer.Wallet.Follow" ask the node.
@@ -160,9 +160,8 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Bifunctor (first)
 import Haskoin.Block.Common (BlockHash, BlockHeight, blockHashToHex)
-import Haskoin.Indexer.Follow.Node (RunBy (..))
+import Haskoin.Indexer.Follow.Node (RunBy (..), inFirstDownload)
 import Haskoin.Indexer.Managed.Sync (ChainState (..), downloaded)
-import Haskoin.Indexer.Networks (NetworkFacts (..), factsOf)
 import Haskoin.Indexer.Node.Rpc (NodeFacts (..))
 import Haskoin.Indexer.Wallet.Index (Wallet, newestHeight)
 import Haskoin.Indexer.Wallet.Node.Kind (KindRefusal (..), NodeBlocks, NodeKind (..), blocksOf, describeKindRefusal, kindOf, newSyncAdvice, SyncNode)
@@ -463,16 +462,14 @@ data WaitReason
 -- | Whether the node downloads the chain, so that the index, at the
 -- node's best block, does not have the chain yet, given what the node
 -- says of itself and the height of the newest block of the index: the
--- node is in its first download, or has headers more than 3 blocks above
--- the index, the most that @\/health@ allows. On regtest the first
--- download counts with a peer only: a node of a new chain, with no peer,
--- stays in it until a block is mined, and has no chain to get. Until it
+-- node is in its first download ('inFirstDownload'), or has headers more
+-- than 3 blocks above the index, the most that @\/health@ allows. Until it
 -- is false, the log of a start says why it waits instead of that the
 -- index has the node's chain: on the node of the indexer, at a first
 -- start, for as long as the first download takes.
 nodeDownloads :: Network -> NodeFacts -> Int -> Bool
 nodeDownloads network facts newest =
-  (facts.initial && (not (factsOf network).regtest || facts.connections > 0)) || fromIntegral facts.headers > newest + 3
+  inFirstDownload network facts || fromIntegral facts.headers > newest + 3
 
 -- | The sentence of the reason of a wait. A proposal.
 describeSyncWait :: SyncWait -> String

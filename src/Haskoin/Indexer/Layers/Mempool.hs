@@ -110,7 +110,7 @@ import Data.Word (Word64)
 import Haskoin.Address (scriptToAddressBS)
 import Haskoin.Indexer.Layers.Outputs (Coin (..), OutputStarts, outputIn)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey, addressKey)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (ChainFamily (..), Network (..))
 import Haskoin.Store.Data (BlockRef (..), Prev (..), Spender (..), TxData (..), Unspent (..))
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash, TxIn (..), TxOut (..), decodeTx)
 import Haskoin.Util (eitherToMaybe)
@@ -316,7 +316,7 @@ memTxData mempool txid tx member =
       tx,
       prevs = IntMap.fromList (zip [0 ..] [Prev {script = fromShort coin.script, value = coin.value} | coin <- member.coins]),
       deleted = False,
-      rbf = mempool.network.replaceByFee,
+      rbf = mempool.network.chain == Bitcoin,
       timestamp = member.time,
       spenders = spendersOfTx mempool txid
     }

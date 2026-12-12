@@ -68,9 +68,9 @@ and the node"; what the node sends in each case is in
   transactions leaves and joins 150 times (22,000 messages lost none), then
   send a transaction: a loss shows at the next message. Invalidating the
   tip drops the wallet's mempool (lock time = height) with no message.
-- Regtest nodes of your own have no peer, so `/health` fails for that
-  alone: `mempool.sync` (`synced`) says that the indexer follows; `known`
-  counts what is left to read, not the mempool (`/address/balances` `txs`).
+- `/health` of a new regtest chain fails until a block is mined (a first
+  block of 2011). Its `pending` is what is left to read, not the mempool.
+  A node under `SIGSTOP` stays healthy for 40 s or more: its RPC hangs.
 - The line of another node version, for real: a scratch copy with another
   `checked` release in `Haskoin.Indexer.Networks`, built with `stack
   build`, on a regtest node of your own. A stopped node deletes its cookie:

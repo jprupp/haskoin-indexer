@@ -493,7 +493,7 @@ networksOfMagic magic = [facts.network | facts <- allFacts, facts.fileMagic == m
 -- upgrade of May 2023. On Bitcoin the byte that starts the token data is
 -- an opcode like any other ("Haskoin.Indexer.Scan.Tokens").
 --
--- haskoin-core and haskoin-store-data tell these networks by their
+-- haskoin-core tells these networks by their
 -- CashAddr prefix (@scriptToAddressBS@, @tokenPairs@), and the index must
 -- give the addresses and the JSON that they give, so this is the same
 -- test, and not a field of t'NetworkFacts' that could say otherwise.

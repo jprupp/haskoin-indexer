@@ -80,10 +80,10 @@ rpcSpec = describe "the RPC of a node that the user runs" $ do
 
 healthSpec :: Spec
 healthSpec = describe "the bounds of /health" $ do
-  it "are those of haskoin-store by default: 4 hours for a block, 30 minutes for a transaction" $
-    ((\options -> (options.blockTimeout, options.txTimeout)) <$> readLine []) `shouldBe` Right (14400, 1800)
+  it "are those of haskoin-store by default: the limit of the network for a block, 30 minutes for a transaction" $
+    ((\options -> (options.blockTimeout, options.txTimeout)) <$> readLine []) `shouldBe` Right (Nothing, 1800)
   it "are those of the options" $
-    ((\options -> (options.blockTimeout, options.txTimeout)) <$> readLine ["--block-timeout", "600", "--tx-timeout", "60"]) `shouldBe` Right (600, 60)
+    ((\options -> (options.blockTimeout, options.txTimeout)) <$> readLine ["--block-timeout", "600", "--tx-timeout", "60"]) `shouldBe` Right (Just 600, 60)
 
 pathSpec :: Spec
 pathSpec = describe "the files of the node" $ do

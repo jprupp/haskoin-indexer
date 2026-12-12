@@ -1988,24 +1988,77 @@ haskoin-store keeps it and marks it deleted. `hw` treats both the same:
 `deadTransactions` of `Sync.hs` of haskoin-wallet marks dead a
 transaction that the store reports deleted or does not return.
 
-**Health.** `/health` makes the checks of haskoin-store from what the
-indexer knows: the best block against the node's best header
-(`getblockchaininfo`), at most 3 below; the age of the best block,
-`--block-timeout`; the age of the last transaction or block,
-`--tx-timeout`; the transactions still to read while the whole mempool
-is read, against 10,000; and the node's peers, at least 1. As in
-haskoin-store, the age of the last transaction and the transactions to
-read are reported and decide nothing. The node's best header is asked
-every 10 s, so a block may come after it: the indexer then gives that
-block as the best header, which the comparison with haskoin-store
-showed after a reorganisation. The node's peers count only
-while the indexer follows the channel and has its whole mempool: while
-the RPC does not answer, the channel cannot be heard or the mempool is
-read whole, `/health` counts no peer, fails, and says why in its
-warnings, so that `hw` does not sync with a mempool that may be stale.
-The mempool part of the answer says one source to read a whole mempool
-from, and `sync`: `synced`, `syncing` while it is read, `unknown` without
-the node.
+**Health.** `/health` answers in the format of Haskoin Store 3, the
+type `Health` of `Haskoin.Store.Data` in haskoin-core 4.0.0, written by
+its encoder: a list of checks, each with a type, a state (passing,
+degraded, failing), a text for people and data for programs. The status
+is 200 when no check fails, and 503 with `Retry-After: 5` when one
+does; every answer has `Cache-Control: no-store`. haskoin-wallet reads
+the indexer and Haskoin Store with the same code: it needs the check
+`service`, for the network, refuses a report with a check that fails,
+with a reason from the data of that check, and waits while the check
+`mempool` says that the mempool is not synced.
+
+Each state of the indexer is said with the check and the data that
+Haskoin Store has for the same state (`Web.Health`), and the state of
+each check is the one that haskoin-core judges from its data
+(`nodeCheck`, `blocksCheck`, `mempoolCheck`). The texts are the
+indexer's own, since those of haskoin-core name Haskoin Store, its
+database and its fleet.
+
+- `service`: the version, the network, the time.
+- `node`: `rpc`, the node answered the last time that the indexer asked
+  for its peers and its best header (`getnetworkinfo`,
+  `getblockchaininfo`, every 10 s); `zmq`, the indexer hears the node's
+  notifications (it reads the whole mempool or follows it); `synced`,
+  the node is past its first download. Each fails the check when false.
+  The text is the line of the log for the stage of the node.
+- `blocks`: the node's best header and the best block of the layers. It
+  fails more than 3 blocks behind, when the best block is older than the
+  limit, and while the node's best header is not known (`headers` is
+  `null`), as in Haskoin Store. The node's best header is asked every 10
+  s, so a block may come after it: the indexer then gives that block as
+  the best header, which the comparison with haskoin-store showed after
+  a reorganisation.
+- `mempool`: `synced`, the indexer has the node's whole mempool;
+  `primed`, it had it once since its start; `pending`, the transactions
+  of a whole read still to read, against 10,000; `held`, those that
+  spend outputs found nowhere; the age of the last transaction or block
+  against `--tx-timeout`. It never fails, as in Haskoin Store: it is
+  degraded past either limit.
+
+So while the whole mempool is read, the report is healthy and not
+synced, and `hw` waits ("still loading"); while the RPC does not answer
+or the notifications are not heard, the check of the node fails. Before
+haskoin-core 4.0.0, the format of haskoin-store-data had no such state:
+the indexer counted no peer of the node then, to fail the report.
+
+What the indexer does not copy from Haskoin Store 3, and why:
+
+- No check `database`, `fleet` or `prices`: the indexer has none of
+  them, and the rules of the format ask a reader to need no check.
+- No check of the node's peers, as Haskoin Store 3: a node with no peer
+  shows in its best block, which gets old.
+- `synced` of a regtest node with no peer is true: it has no chain to
+  get (`Follow.Node.inFirstDownload`). Haskoin Store takes the node's
+  `initialblockdownload` alone, which a node of a new regtest chain
+  gives as true until a block is mined, and on an old chain for ever.
+- The age of the best block is never negative, as in Haskoin Store,
+  which also counts the age of a block dated ahead of the clock from
+  when it first heard of it. The indexer does not keep that time: a
+  node that stops getting blocks after one dated ahead fails the check
+  up to 2 hours later than there.
+- The text of a healthy report is the text of the check of the blocks.
+  The sentence of haskoin-core says that the server has every block up
+  to the node's best header, which is false 1 to 3 blocks below it.
+
+The limit of the age of the best block follows the network, with the
+figures of Haskoin Store, unless `--block-timeout` gives one: 4 hours
+on Bitcoin, 8 hours on Bitcoin Cash, and 90 minutes on Bitcoin Cash
+once its blocks are one minute apart, in May 2027. The indexer tells
+that switch from the times of its last 11 blocks at each report
+(`Web.Health.fasterBlocks`): on Bitcoin it reads none, and on Bitcoin
+Cash one, until a best block is dated after the switch.
 
 **Without the channel.** A node that publishes no `sequence` channel, or
 whose RPC does not answer, is followed through its files every 5 seconds,
@@ -2162,7 +2215,7 @@ Core does not change: no new call, no timer.
   the mempool layer that the list lacks leave, with every transaction
   that spends their outputs. A comparison runs at each connection, from
   an empty mempool at the first, and when the RPC answers again after a
-  failure: `/health` says that the indexer is not well until it ends. It
+  failure: `/health` says that the mempool is not synced until it ends. It
   runs too after each change of the best block of the layers, every 30
   seconds, and at once when a counter shows a lost message.
 - **The time of a transaction** is the node's (`getmempoolentry`), read
@@ -2191,9 +2244,10 @@ less doubt than that, for the time of one comparison. The log says it
 once, at the first gap since the indexer connected to the node: that
 messages were lost, that the indexer compared its whole mempool, and
 that this is expected at each block of more than 1,000 transactions.
-`/health` fails while the first comparison of a connection runs, while
-the notifications are not heard, while the RPC fails, and when the node
-is past its date of expiry; a comparison after a gap that fails is a
+`/health` says that the mempool is not synced while the first
+comparison of a connection runs, and fails while the notifications are
+not heard, while the RPC fails, and when the node is past its date of
+expiry; a comparison after a gap that fails is a
 failure of the RPC.
 
 While the notifications are not heard, the indexer follows the node's
@@ -3671,7 +3725,8 @@ answers itself (`Haskoin.Indexer.Web.Json`), and the text of the
 addresses in Base58 and Bech32 with the SHA-256 of the processor
 (`Haskoin.Indexer.Web.AddressText`): 0.36 µs for an address in Base58
 and 0.23 µs in Bech32, on the 20,476 addresses of the 6 latest blocks.
-The bytes are those of haskoin-store-data: the tests compare them on
+The bytes are those of haskoin-core's encoders (haskoin-store-data
+until haskoin-core 4.0.0): the tests compare them on
 generated values of every network, `bench/check/store_compare.py`
 against a real haskoin-store, and 739 questions on mainnet gave the
 same 349 MB from both encoders: those of the table, the transactions of
@@ -4775,14 +4830,16 @@ copies whole. The most resident memory was 214 MiB in both cases.
 
 ## The code
 
-The indexer is a Haskell package that uses haskoin-core for the types of the
-chain and haskoin-store-data for the values of the answers, the
-parameters, the errors and the report of `/health`. The JSON of the large
-answers is written by the indexer itself, straight into bytes
-(`Web/Json`): the bytes of the encoders of haskoin-store-data, which the
-tests compare on generated values, in a fraction of their time
-("Through HTTP"). The small answers keep the encoders of
-haskoin-store-data.
+The indexer is a Haskell package that uses haskoin-core 4.0.0 for the
+types of the chain and, in its modules `Haskoin.Store.Data` and
+`Haskoin.Store.WebCommon`, for the values of the answers, the
+parameters, the errors and the report of `/health`. Those modules were
+the package haskoin-store-data until haskoin-core 4.0.0 took them in:
+where this document says haskoin-store-data, it names them. The JSON of
+the large answers is written by the indexer itself, straight into bytes
+(`Web/Json`): the bytes of the encoders of `Haskoin.Store.Data`, which
+the tests compare on generated values, in a fraction of their time
+("Through HTTP"). The small answers keep those encoders.
 
 ```
 src/Haskoin/Indexer/
@@ -4858,7 +4915,7 @@ src/Haskoin/Indexer/
     Blocks       a block as haskoin-store gives it, and its transactions
     Addresses    the record of an address, its history, its unspent outputs
   CacheFirst   input/output: reads from the page cache first, and the parts of a question tried with their bytes in memory only
-  Answers      the questions of the wallet, as values of haskoin-store-data
+  Answers      the questions of the wallet, as values of Haskoin.Store.Data
   Networks     pure: the facts of each network, its files, its node and the blocks that prove its chain
   Options      the command line of the program
   FolderLock   input/output: one indexer at a time on a folder, by the lock of the system in two places
@@ -4894,8 +4951,8 @@ src/Haskoin/Indexer/
     Limits       the bounds of a request: items, offset, questions at once
     Routes       pure: the question of a request, or the error of haskoin-store
     Answers      the answers as a record of functions, those of one value of the layers, and their source
-    Health       pure: the report of /health from the layers and what the indexer knows of its node
-    Json         pure: the JSON of the large answers, the bytes of haskoin-store-data written at once
+    Health       pure: the report of /health, in the format of Haskoin Store 3, from the layers and what the indexer knows of its node
+    Json         pure: the JSON of the large answers, the bytes of Haskoin.Store.Data written at once
     AddressText  pure: the text of an address in Base58 or Bech32, without haskoin-core's slow path
     Gate         input/output: the questions admitted and the turns of those that run, in order of arrival
     Application  the application of WAI: turns, bodies, encoding, failures to the log
@@ -5455,7 +5512,7 @@ afterwards.
 11. On Bitcoin Cash, the script field of an output can start with a
     token prefix: the byte 0xef, a category of 32 bytes, a byte of flags,
     then a commitment, an amount of tokens, or both. The address key comes
-    from the locking script after a valid prefix, as haskoin-core 3.0.0
+    from the locking script after a valid prefix, as haskoin-core
     (`scriptToAddressBS`) and Bitcoin Cash Node do: an output with tokens
     has the address of its locking script. A field whose prefix is not
     valid, such as `ef00` or a commitment longer than the field, is a
@@ -5477,7 +5534,7 @@ afterwards.
     that the field holds tokens and the script of the address. A page of
     200,000 outputs with no tokens reads no block. The JSON of an output
     with tokens has its `token` field, and the plain CashAddr of its
-    locking script, as haskoin-store-data 4.0.0 writes them. A
+    locking script, as haskoin-core 4.0.0 writes them. A
     token-aware address (CashAddr of type 2 or 3) has no key, as in
     haskoin-store, which keys its tables by the address as asked: no
     transaction, no unspent output and a zero balance.
@@ -5549,8 +5606,8 @@ afterwards.
     blocks had a time before their parent's, by up to 100 minutes, and
     the best block was 116 minutes ahead. The indexer orders the blocks
     by their height and never by their time, so it takes them as they
-    come. `/health` then gives the best block a negative age, as
-    haskoin-store does, and counts it as new.
+    come. `/health` then gives the best block the age 0, never a
+    negative one, and counts it as new.
 21. Another version of the indexer built the index, in another version
     of the format of its files. The first line of the manifest gives the
     version. The first build leaves such an index as it is, and the
@@ -7423,7 +7480,7 @@ from the whole list, where the whole index reads only the page.
 | `/address/balances`, `/address/ADDRESS/transactions`, `/address/unspent` | a watched address, and an address that was never used | an unknown address, and an address that is not watched and may have been used |
 | a start at a hash | a transaction of the mempool or of the records, a block of the tip layer; no start for a left id, nor for an id of the node's mempool while the node is behind the index | any other hash |
 | `POST /transactions` | a transaction of the records is in a block, as the whole index answers; any other goes to the node, and the answer goes at once; the routes keep the id of one that the node took for 60 s (`Wallet.Web.Handed`) | |
-| `/health` | the checks of the whole index on the newest block of the wallet, with the node's peers before the indexer follows the node, and the refused addresses and a first sync; not well until a sync has ended ("During a sync") | |
+| `/health` | the checks of the whole index on the newest block of the wallet, and a check of its own, `wallet`, with the refused addresses and a first sync; until a sync has ended, a check `preparation`, which fails, in the place of those of the node, the blocks and the mempool ("During a sync") | |
 
 Every refusal of the last column but those of the blocks, and
 `POST /transactions`, also holds for every question until the first
@@ -7456,28 +7513,33 @@ A peer that the node finds only after the index's first look comes too
 late: the sync has ended at the node's chain as it was, as on a new
 chain. A later start of an index whose sync has ended reads the
 blocks that came meanwhile and answers as an index behind its node,
-which `/health` says, as haskoin-store does. An index of a version that
+which `/health` says. An index of a version that
 wrote no mark is past its first sync. The blocks are answered during a
 sync: a height is answered only once the index has read it, as
 haskoin-store answers a height that it has. `/health` is how a client
-learns the state: until the sync has ended it is not well, at any
-height, and its warning is the sentence of the refusal but for its last
-part (`Wallet.Web.Published.syncSentence`). One fact, the mark of the
-sync as the follower last gave it (`Published.syncing`), decides both,
-so `/health` is never well while a question is refused for a sync.
-Without it, `/health` was well up to 3 blocks below the node's headers
-and while the indexer read the node's mempool, at the end of a sync
-that the routes still refused, and `hw` failed with the refusal: on
-regtest, with a node held 3 blocks below its headers, 102 of 175
-moments. haskoin-store-data counts the blocks, the last block, the
-peers and the database, and no state of a sync, and `hw` explains only
-those checks; so the check of the blocks fails, with `max` -1: no block
-behind is allowed, and not even none. `hw` then says that the index is
-N blocks behind the chain it knows, 0 at the very end; the warning,
-which `hw` does not show, says the rest. The status of a refusal is that of the others, 400
-with `user-error`: haskoin-store's `behind-fleet` (503) says "not now",
-but its message is fixed, and the sentence of how far the sync is
-would be lost.
+learns the state: until the sync has ended it is not healthy, at any
+height. Its report is then the one of a Haskoin Store that builds its
+database: the check `service`, and a check `preparation`, which always
+fails, in the place of the checks of the node, the blocks and the
+mempool (`Wallet.Web.Published.preparationCheck`). Its text and its
+field `step` are the sentence of the refusal but for its last part
+(`syncSentence`); its `phase` is `bootstrap`, `waiting-for-download`
+while the index stands at the node's best block and the node downloads
+the chain, or `waiting-for-node` while the node has given no answer. One
+fact, the mark of the sync as the follower last gave it
+(`Published.syncing`), decides the refusal and the check, so `/health`
+is never healthy while a question is refused for a sync. Without it,
+`/health` was healthy up to 3 blocks below the node's headers and while
+the indexer read the node's mempool, at the end of a sync that the
+routes still refused, and `hw` failed with the refusal: on regtest,
+with a node held 3 blocks below its headers, 102 of 175 moments. `hw`
+then says that the server is building its database, or that its node
+is still downloading the chain. Before haskoin-core 4.0.0, the format
+had no state of a sync, and the check of the blocks failed in its
+place, with a limit of -1. The status of a refusal is that of the
+others, 400 with `user-error`: haskoin-store's `behind-fleet` (503)
+says "not now", but its message is fixed, and the sentence of how far
+the sync is would be lost.
 
 **A transaction that the routes publish.** The node announces it to the
 follower a moment after it takes it. `hw` asks for it at once, and then
@@ -7531,43 +7593,58 @@ the last block and at a block before a fold, with and without
 transactions in the mempool; and each refusal with its status and JSON.
 
 **`/health`.** The checks are those of the whole index on the newest
-block of the wallet, with the node's peers and best header, which the
-indexer asks every 10 s from its start, while it reads blocks too
-(`Follow.Node.watchPeers`). Until a first sync, or a new one, has
-ended, `ok` is false at any height ("During a sync" above). During the
-read of the blocks that came while the program was stopped, the best
-block is below the node's best header, so `ok` is false while it is
-more than 3 blocks below. Either way `hw` says that the index is N
-blocks behind the chain it knows. Until the indexer has the node's
-whole mempool, the report gives the node's peers, and `syncing` for the
-mempool (`Web.Health.beforeFollowing`): `hw` 0.10 then says that the
-server is still loading its unconfirmed transactions, and syncs nothing,
-as with a whole index that counts no peer then. The report is `ok` in
-that time, as haskoin-store's while its mempool is read:
-haskoin-store-data counts the blocks, the last block, the peers and the
-database, and not the mempool. Counting no peer, as the whole index
-does, made `hw` say "it has no peer, and its last block is 946 days
-old" for the whole of a first sync. Measured on 2026-12-09, on regtest
-and on testnet4 with a mempool of about 50 transactions: `hw` said
-"still loading" for 0.2 s at the end of a first sync, and at a start of
-an index that has its chain, which `hw` took 0.3 s after the port first
-answered. At the end of a first sync, it now says that the index is not
-healthy instead, until the sync has ended.
-The whole index reads a mainnet mempool of 32,000 transactions in 2 s
-("Measured on mainnet" under "The mempool and the node"), and wallet
-mode reads it the same way. The refused addresses
-change neither `ok` nor the status: each reason is a sentence
-of the warnings, one for the addresses that a deleted block paid and
-one for those whose key another address of the wallet has, and a field
-of the indexer's own, `wallet`, holds them for programs:
-`{"refused-addresses": N, "first-sync": null}`, where N counts every
-watched address of a refused key, or, during
-a first sync, `{"height": H, "node-height": N}` in its place. `hw`
-judges the checks and the state of Redis only, so it goes on syncing,
-and stops at the refusal of an address that it asks. The log says the
-warning of the addresses that a deleted block paid too, once the index
-has the node's chain at each start and each time that their count
-grows, for a user who reads the log of a service and not `/health`.
+block of the wallet, with what the indexer knows of its node, which it
+asks every 10 s from its start, while it reads blocks too
+(`Follow.Node.watchPeers`). What wallet mode has of its own is said
+with the fields that Haskoin Store has for the same state
+(`Web.Health.Course`, `Wallet.Web.Published.walletReport`):
+
+- Until a first sync, or a new one, has ended, the check `preparation`
+  stands for the checks of the node, the blocks and the mempool, and
+  fails at any height ("During a sync" above).
+- During the read of the blocks that came while the program was
+  stopped, the check of the node fails with `checking`, the blocks read
+  of the node's, as a Haskoin Store that checks its chain at each start;
+  `zmq` is false, since the indexer does not listen yet. `hw` says that
+  the server is checking its chain against its node, as after each
+  start. The check of the blocks fails too more than 3 blocks below the
+  node's best header.
+- Once the follower ended, the check of the node fails with `stop`, the
+  reason, and `zmq` false.
+- While the node is behind the index, the answers leave the node's
+  mempool out, so `synced` of the check of the mempool is false: `hw`
+  waits, where a sync would take its own unconfirmed transactions, which
+  the answers leave out, for transactions that the network forgot
+  (`deadTransactions`).
+- Until the indexer has the node's whole mempool, the report is healthy
+  and `synced` is false: `hw` says that the server is still loading its
+  unconfirmed transactions, and syncs nothing. Measured on 2026-12-09,
+  with the format of that day, on regtest and on testnet4 with a mempool
+  of about 50 transactions: `hw` said "still loading" for 0.2 s at the
+  end of a first sync, and at a start of an index that has its chain,
+  which `hw` took 0.3 s after the port first answered. The whole index
+  reads a mainnet mempool of 32,000 transactions in 2 s ("Measured on
+  mainnet" under "The mempool and the node"), and wallet mode reads it
+  the same way.
+
+A check of the indexer's own type, `wallet`, the last of the list,
+holds the rest. Its data is `{"first-sync": null, "refused-addresses":
+N}`, where N counts every watched address of a refused key, with
+`{"height": H, "node-height": N}` for `first-sync` while the follower
+reads the node's chain by height. It never fails, so the refused
+addresses change neither `ok` nor the status. It is degraded, with a
+sentence for each reason in its text, while the index refuses addresses
+(one sentence for those that a deleted block paid and one for those
+whose key another address of the wallet has) and while the follower
+waits for the node (a node behind the index, blocks that the node no
+longer has, a node that contradicts itself). A reader passes over a
+check of a type that it does not know, as the format asks: `hw` goes on
+syncing, and stops at the refusal of an address that it asks. Before
+haskoin-core 4.0.0 these were a field `wallet` of the report and its
+warnings. The log says the sentence of the addresses that a deleted
+block paid too, once the index has the node's chain at each start and
+each time that their count grows, for a user who reads the log of a
+service and not `/health`.
 
 **One state a question.** A question reads one value from its first
 read to the last byte of its answer: the value that the follower gave
@@ -7717,7 +7794,8 @@ two looks in a row end at the same best block, and then waits for the
 notifications again (`Looks` of `Follow.Course`): a quiet node costs a
 few calls after a restart, and nothing more. A start again from the
 first step would leave the follower of the notifications for a time,
-and `/health` would count no peer while the node is behind. The node counts its uptime on
+and `/health` would say that the indexer does not hear its node while
+the node is behind. The node counts its uptime on
 the clock of the system, and the follower on a clock that stops while
 the computer sleeps: after a sleep, the follower checks a node that did
 not restart, which costs a few calls. The check of the program in
@@ -7977,14 +8055,17 @@ balance of the blocks alone, as before P; P, which the answers leave
 out, is dead in its history (`deadTransactions`); and the pending
 transaction is in conflict (`deadAmong`). Once the node is level, the
 next sync shows P unconfirmed again and the pending transaction out of
-conflict. While the follower reads the node's chain by height, at a
-first sync and at each start, `/health` names a first sync: the wallet's
-newest height, and the node's best height, which the follower records
-before it reads the blocks. A node that is behind the index, and a
-follower that ended, are each a warning of `/health`, with the
-follower's sentence: for a node behind, its height and the height of the
-newest block of the index, which the user compares with it, and not the
-height of the last fold, which decides that the node is behind.
+conflict. Since `/health` has the format of Haskoin Store 3, it says
+that the mempool is not synced while the node is behind, and a `hw` that
+reads that format waits instead. While the follower reads the node's
+chain by height, at a first sync and at each start, `/health` says how
+far it is: the wallet's newest height, and the node's best height, which
+the follower records before it reads the blocks. A node that is behind
+the index is a warning of the check `wallet` of `/health`, with the
+follower's sentence: its height and the height of the newest block of
+the index, which the user compares with it, and not the height of the
+last fold, which decides that the node is behind. A follower that ended
+fails the check of the node, with its reason.
 
 **Checked on regtest.** A throwaway program drove a regtest node of each
 program, 60 rounds each, and a pruned node of Bitcoin Core, 40 rounds:
@@ -8861,16 +8942,21 @@ seconds in less than two hours.
    encoders. The alternative was a new binary interface, which is faster
    to encode but needs a second client in `hw`.
 
-   The library keeps haskoin-store-data. It still takes from it the
+   The library kept haskoin-store-data. It took from it the
    records of the answers, which the readers of the files, the layers
    and the routes share, the fee and the replacement flag of a
    transaction (`toTransactionWithId`), the parsing of the parameters,
    the errors with their messages, and the report of `/health`: 30 names
-   in 10 modules. Without it, the program would build 39 packages fewer
-   (146 instead of 185), lens, wreq, tls and http-client-tls among them,
-   but the tests would still need it as the reference of the bytes, and
-   the indexer would keep its own copy of these parts, whose bytes must
-   stay those of haskoin-store, for no gain of speed.
+   in 10 modules. Without it, the program would have built 39 packages
+   fewer (146 instead of 185), lens, wreq, tls and http-client-tls among
+   them, but the tests would still have needed it as the reference of
+   the bytes, and the indexer would have kept its own copy of these
+   parts, whose bytes must stay those of haskoin-store, for no gain of
+   speed. Since 2026-12-12 the question is closed: haskoin-core 4.0.0
+   holds these parts itself (`Haskoin.Store.Data`,
+   `Haskoin.Store.WebCommon`), and the package haskoin-store-data is
+   gone. The indexer takes them from haskoin-core, with the report of
+   `/health` in the format of Haskoin Store 3.
 2. **The dependency on the node's undo files. Made on 2026-12-01: Bitcoin
    Core 32.1, and a warning for any other node.** The undo files make the
    first build parallel. Their format, and those of the block files and
@@ -9001,7 +9087,12 @@ seconds in less than two hours.
    - **The facts of `/health` that each server has of its own** (3
      answers): the version, the time, the ages, the database and Redis of
      haskoin-store, the sources of a whole mempool, the warnings. The
-     status, the checks and their limits are the same.
+     status, the checks and their limits are the same. That run was of
+     the format before haskoin-core 4.0.0, against Haskoin Store 2. In
+     the format of Haskoin Store 3, the indexer has no check of a
+     database, a fleet or prices, and differs in the cases that "The
+     mempool and the node" lists under "Health"; a run against Haskoin
+     Store 3 is still to make.
    - **A transaction that haskoin-store refuses before the node does**
      (1 answer): both answer 400, haskoin-store with the words of its own
      checks, the indexer with the node's reason, `A node refused the

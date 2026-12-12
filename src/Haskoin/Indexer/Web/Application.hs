@@ -78,7 +78,6 @@ import Control.Exception (SomeAsyncException, SomeException, catch, evaluate, fr
 import Control.Monad ((<=<))
 import Data.Aeson (ToJSON (..), encode)
 import Data.Aeson qualified as A
-import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Encoding (encodingToLazyByteString, fromEncoding)
 import Data.ByteString.Builder (toLazyByteString)
 import Data.ByteString (ByteString)
@@ -87,13 +86,14 @@ import Data.ByteString.Char8 qualified as C
 import Data.ByteString.Lazy qualified as L
 import Haskoin.Indexer.Answers (Limits (..))
 import Haskoin.Indexer.Settled.Index (Failure (..), describeFailure)
-import Haskoin.Indexer.Web.Answers (Answers (..), HealthReport (..), Publication (..), Source (..), plainReport, sourceHealth, withAnswers)
+import Haskoin.Indexer.Web.Answers (Answers (..), Publication (..), Source (..), sourceHealth, withAnswers)
 import Haskoin.Indexer.Web.Gate (Gate, inTurn, weightOf)
 import Haskoin.Indexer.Web.Json (balancesJson, blockJson, blocksJson, rawTxsJson, transactionsJson, txRefsJson, unspentsJson)
 import Haskoin.Indexer.Web.Limits (WebLimits (..), formBytes)
 import Haskoin.Indexer.Web.Routes (Paging (..), Question (..), askedOf, isPublish, question)
 import Haskoin.Network.Data (Network)
-import Haskoin.Store.Data (Except (..), Healthy (..), TxId (..))
+import Haskoin.Store.Data (Except (..), TxId (..))
+import Haskoin.Store.Data qualified as Store (Health)
 import Haskoin.Transaction.Common (txHash, txHashToHex)
 import Haskoin.Transaction.Judge (maxTxSize)
 import Network.HTTP.Types (ResponseHeaders, Status, hContentType, status200, status202, status413, status429, status500, status503)
@@ -167,7 +167,7 @@ reply network answers = \case
   AddressTxs address paging -> withLimits paging (traverse (ok . txRefsJson) <=< answers.addressTxs address)
   Unspents addresses paging -> withLimits paging (traverse (ok . unspentsJson network) <=< answers.unspents addresses)
   Publish tx -> traverse (published tx) =<< answers.publish tx
-  Health -> Right . (,Nothing) . healthResponse . plainReport <$> answers.health
+  Health -> Right . (,Nothing) . healthResponse <$> answers.health
   where
     -- The answers of haskoin-store with a node to hand transactions to
     published tx = \case
@@ -209,18 +209,19 @@ errorResponse refusal = jsonResponse (statusOf refusal) [] (encode refusal)
 busyResponse :: Response
 busyResponse = jsonResponse status429 [("Retry-After", "1")] "{\"error\":\"server-busy\"}"
 
--- | The answer of @\/health@, as haskoin-store: 503 when the report is
--- not well, with a time to come back. The fields of the indexer's own go
--- in the object of the report, beside its fields, which they never
--- replace; with none, the bytes are those of the report.
-healthResponse :: HealthReport -> Response
+-- | The answer of @\/health@, as Haskoin Store 3 (@getHealth@ of
+-- @Haskoin.Store.Api.Health@): the report in the JSON of haskoin-core,
+-- with 200 when no check fails and 503 when one does, so that a load
+-- balancer reads the status and a person the body; with a 503, the time
+-- to ask again; and on every answer @Cache-Control: no-store@, since a
+-- report that a cache kept would tell of the indexer as it was.
+healthResponse :: Store.Health -> Response
 healthResponse report
-  | isOK report.check = jsonResponse status200 [] body
-  | otherwise = jsonResponse status503 [("Retry-After", "5")] body
+  | report.ok = jsonResponse status200 [noStore] body
+  | otherwise = jsonResponse status503 [noStore, ("Retry-After", "5")] body
   where
-    body = case (report.fields, toJSON report.check) of
-      (fields@(_ : _), A.Object object) -> encode (A.Object (object <> KeyMap.fromList fields))
-      _ -> encode report.check
+    body = encodingToLazyByteString (toEncoding report)
+    noStore = ("Cache-Control", "no-store")
 
 -- | A response in JSON.
 jsonResponse :: Status -> ResponseHeaders -> L.ByteString -> Response

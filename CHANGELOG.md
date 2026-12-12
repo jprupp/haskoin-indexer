@@ -44,7 +44,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - SHA-256 with the SHA instructions of x86-64 processors, and in plain C on
   the others.
 - Answers of the wallet's questions from a complete index and the node's
-  files, as values of haskoin-store-data: the best block, blocks by height
+  files, as values of haskoin-core's `Haskoin.Store.Data`: the best block, blocks by height
   and the latest blocks, the transactions of a block, transactions by id,
   in full or raw, balances, the history and the unspent outputs of
   addresses. The index is checked when it opens, and a damaged file gives
@@ -84,9 +84,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   connection came back. Folds run beside the calls, so a new block and
   the mempool reach the answers while a fold writes.
 - `POST /transactions` publishes through the node's RPC, with the answers
-  of haskoin-store and the node's reason for a refusal. `/health` makes
-  every check of haskoin-store on the node's best header, peers and
-  mempool, and says in plain words when the node cannot be reached or
+  of haskoin-store and the node's reason for a refusal. `/health` says
+  how the indexer stands with its node, its blocks and its mempool, and
+  says in plain words when the node cannot be reached or
   publishes no `sequence` channel, with the line to add to `bitcoin.conf`.
   haskoin-wallet syncs and publishes with the indexer, with no proxy.
 - The options `--node-rpc`, `--block-timeout`, `--tx-timeout` and
@@ -138,7 +138,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - The large answers are written in JSON by the indexer itself, with the
   same bytes as haskoin-store: the transactions, the unspent outputs,
   the balances and the histories of addresses 3.6 to 9 times as fast as
-  with the encoders of haskoin-store-data, with the text of the
+  with the encoders of haskoin-core, with the text of the
   addresses in Base58 and Bech32 written 4 to 7 times as fast. On
   mainnet inside 4 cores and 8 GB, the transactions of a block take 39
   to 53 ms through HTTP instead of 82 to 94, and 200,000 unspent outputs
@@ -373,3 +373,17 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   the question says so before the account is added. While a new first
   sync runs, such an account starts it again with every account, after
   a yes at the terminal.
+- `/health` in the format of Haskoin Store 3, with haskoin-core 4.0.0,
+  which now holds the types of the answers (the package
+  haskoin-store-data is gone): a list of checks (`service`, `node`,
+  `blocks`, `mempool`), each with its state, a text and its data, so that
+  haskoin-wallet reads the indexer and Haskoin Store with the same code
+  and says in its own words why it waits. The report stays healthy while
+  the indexer reads the node's mempool, and says that the mempool is not
+  synced. Wallet mode answers a check `preparation` until its first
+  sync has ended, and a check of its own, `wallet`, for the addresses
+  that it refuses. Every answer has `Cache-Control: no-store`. Without
+  `--block-timeout`, the limit of the age of the best block is the one
+  of Haskoin Store for the network: 4 hours on Bitcoin, 8 hours on
+  Bitcoin Cash, and 90 minutes there once its blocks are one minute
+  apart.

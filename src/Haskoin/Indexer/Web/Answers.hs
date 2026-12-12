@@ -62,8 +62,6 @@ module Haskoin.Indexer.Web.Answers
 
     -- * Where a question takes them
     Source (..),
-    HealthReport (..),
-    plainReport,
     withAnswers,
     sourceHealth,
     followedSource,
@@ -71,11 +69,10 @@ module Haskoin.Indexer.Web.Answers
   )
 where
 
-import Data.Aeson (Value)
-import Data.Aeson.Key (Key)
 import Data.ByteString (ByteString)
 import Data.Functor.Identity (Identity (..))
 import Data.Text (Text)
+import Data.Text qualified as T
 import Data.Word (Word32, Word64)
 import Haskoin.Address (Address)
 import Haskoin.Block.Common (BlockHash (..), BlockHeader (..), BlockHeight)
@@ -85,14 +82,14 @@ import Haskoin.Indexer.Files.Blocks (BlockEntry (..))
 import Haskoin.Indexer.Follow (Follower, readLayers, withLayers)
 import Haskoin.Indexer.Follow.Node (BlocksFrom (..), Node, NodeState (..), Stage (..), nodeBlocksFrom, nodeNetwork, nodeRpc, readNodeState)
 import Haskoin.Indexer.Layers (Layers (..), confirmed)
-import Haskoin.Indexer.Layers.Mempool (hasTx, newestTime)
+import Haskoin.Indexer.Layers.Mempool (hasTx, mempoolNetwork, newestTime)
 import Haskoin.Indexer.Node.Rpc (Sent (..), describeRpcFailure, rpcAddress, sendTransaction)
 import Haskoin.Indexer.Settled.Confirmed (Confirmed (..))
 import Haskoin.Indexer.Settled.Index (Failure, runLookup)
 import Haskoin.Indexer.Settled.Txs (findTx)
-import Haskoin.Indexer.Web.Health (HealthLimits, Tips (..), healthOf)
+import Haskoin.Indexer.Web.Health (HealthLimits, Moment (..), Tips (..), fasterBlocks, healthOf)
 import Haskoin.Network.Data (Network)
-import Haskoin.Store.Data (Balance, BlockData, HealthCheck, Transaction, TxRef, Unspent)
+import Haskoin.Store.Data (Balance, BlockData, Health, Transaction, TxRef, Unspent)
 import Haskoin.Store.WebCommon (StartParam (..))
 import Haskoin.Transaction.Common (Tx, TxHash (..), txHash)
 import System.Posix.Time (epochTime)
@@ -127,7 +124,7 @@ data Answers = Answers
     -- 'Nothing' for a list from its newest entry.
     startOf :: StartParam -> IO (Either Failure (Maybe Start)),
     -- | @GET \/health@: the report of now
-    health :: IO HealthCheck,
+    health :: IO Health,
     -- | @POST \/transactions@: what became of a transaction to publish
     publish :: Tx -> IO (Either Failure Publication)
   }
@@ -150,26 +147,20 @@ data Publication
 
 -- | What the answers ask of the node, beside the layers.
 data NodeAnswers = NodeAnswers
-  { -- | the report of @\/health@, with the tips of the layers of the
-    -- question
-    report :: Tips -> IO HealthCheck,
+  { -- | What a report of @\/health@ is made from, beside the layers: the
+    -- time of now, and what the indexer knows of its node now. Each mode
+    -- makes its report from it ("Haskoin.Indexer.Web.Health").
+    moment :: IO Moment,
     -- | hands a transaction that no block holds to the node
     send :: Tx -> IO Publication
   }
 
--- | What the answers ask of a node, given what each report of
--- @\/health@ becomes with the node's state that made it, with the bounds
--- of @\/health@ and a version of the indexer. The whole index changes
--- nothing of the report (@const id@), and wallet mode gives the node's
--- peers before it follows the node
--- ('Haskoin.Indexer.Web.Health.beforeFollowing').
-nodeAnswers :: (NodeState -> HealthCheck -> HealthCheck) -> HealthLimits -> String -> Node -> NodeAnswers
-nodeAnswers reported limits version node =
+-- | What the answers ask of a node, with the bounds of @\/health@ and a
+-- version of the indexer.
+nodeAnswers :: HealthLimits -> String -> Node -> NodeAnswers
+nodeAnswers limits version node =
   NodeAnswers
-    { report = \tips -> do
-        now <- epochTime
-        known <- readNodeState node
-        pure (reported known (healthOf (nodeBlocksFrom node) limits (nodeNetwork node) version (fromIntegral (fromEnum now)) known tips)),
+    { moment = momentOf (nodeBlocksFrom node) limits (nodeNetwork node) version <$> epochSeconds <*> readNodeState node,
       send = \tx ->
         sendTransaction (nodeRpc node) tx >>= \case
           Right Taken -> pure Published
@@ -184,9 +175,19 @@ nodeAnswers reported limits version node =
 noNode :: HealthLimits -> Network -> String -> NodeAnswers
 noNode limits network version =
   NodeAnswers
-    { report = \tips -> (\now -> healthOf FromBlockFiles limits network version (fromIntegral (fromEnum now)) NodeState {stage = Starting, facts = Nothing, held = 0} tips) <$> epochTime,
+    { moment = (\now -> momentOf FromBlockFiles limits network version now NodeState {stage = Starting, facts = Nothing, held = 0, primed = False}) <$> epochSeconds,
       send = \_ -> pure (NoNode "the indexer has no node")
     }
+
+-- | What a report is made from, for a version of the indexer that reads
+-- the node's new blocks from a place, at a time and with what the indexer
+-- knows of its node then.
+momentOf :: BlocksFrom -> HealthLimits -> Network -> String -> Word64 -> NodeState -> Moment
+momentOf from limits network version now node = Moment {from, limits, network, version = T.pack version, now, node}
+
+-- | The time of the system, in seconds since 1970.
+epochSeconds :: IO Word64
+epochSeconds = fromIntegral . fromEnum <$> epochTime
 
 -- | The answers of one value of the layers, with what they ask of the
 -- node: see the head of the module.
@@ -203,7 +204,7 @@ layerAnswers node layers =
       addressTxs = Layered.addressTxs layers,
       unspents = Layered.unspents layers,
       startOf = layerStart layers,
-      health = node.report Tips {height = chain.best, blockTime = timestamp, txTime = newestTime layers.mempool},
+      health = (`healthOf` tips) <$> node.moment,
       publish = \tx ->
         runLookup (findTx chain (txHash tx)) >>= \case
           Left failure -> pure (Left failure)
@@ -212,7 +213,15 @@ layerAnswers node layers =
     }
   where
     chain = confirmed layers
-    timestamp = maybe 0 (\entry -> entry.header.timestamp) (chain.entryAt chain.best)
+    tips = Tips {height = chain.best, blockTime = timestamp, faster = fasterBlocks (mempoolNetwork layers.mempool) times, txTime = newestTime layers.mempool}
+    timestamp = case times of
+      newest : _ -> newest
+      [] -> 0
+    -- The times of the best block and of the 10 below it, the newest
+    -- first: a lazy list, read past its first time only on Bitcoin Cash
+    -- once its blocks are dated after its switch to one-minute blocks
+    -- ('fasterBlocks')
+    times = [entry.header.timestamp | below <- [0 .. min chain.best 10], Just entry <- [chain.entryAt (chain.best - below)]]
 
 -- | Where a list starts, as haskoin-store reads the parameter @height@
 -- (@parseStart@ of @Haskoin.Store.Web@), on the layers:
@@ -283,22 +292,8 @@ data Source = Source
     -- stays whole until the question ends ('withAnswers').
     answering :: forall a. (Answers -> IO a) -> IO a,
     -- | the report of @\/health@ of now ('sourceHealth')
-    healthNow :: IO HealthReport
+    healthNow :: IO Health
   }
-
--- | The answer of @\/health@: the report of haskoin-store, and the fields
--- that a mode of the indexer adds to its object. The report is a record
--- of haskoin-store-data, closed to fields of the indexer's own; a client
--- that does not know a field passes over it, as haskoin-wallet does.
-data HealthReport = HealthReport
-  { check :: !HealthCheck,
-    -- | none for the whole index
-    fields :: ![(Key, Value)]
-  }
-
--- | A report with no field of the indexer's own: the whole index's.
-plainReport :: HealthCheck -> HealthReport
-plainReport check = HealthReport {check, fields = []}
 
 -- | Runs a question on the answers of one state of the chain: see the
 -- head of the module.
@@ -307,7 +302,7 @@ withAnswers Source {answering} = answering
 
 -- | The report of @\/health@ of now. It reads no file, so it does not
 -- hold the layers that it takes ('Haskoin.Indexer.Follow.readLayers').
-sourceHealth :: Source -> IO HealthReport
+sourceHealth :: Source -> IO Health
 sourceHealth Source {healthNow} = healthNow
 
 -- | The answers of the layers that a follower keeps up to date, for a
@@ -318,10 +313,10 @@ followedSource network node follower =
   Source
     { network,
       answering = \question -> withLayers follower (question . layerAnswers node),
-      healthNow = readLayers follower >>= \layers -> plainReport <$> (layerAnswers node layers).health
+      healthNow = readLayers follower >>= \layers -> (layerAnswers node layers).health
     }
 
 -- | The same answers for every question, of a network: for a test, or
 -- for layers that never change.
 fixedSource :: Network -> Answers -> Source
-fixedSource network answers = Source {network, answering = \question -> question answers, healthNow = plainReport <$> answers.health}
+fixedSource network answers = Source {network, answering = \question -> question answers, healthNow = answers.health}

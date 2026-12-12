@@ -100,9 +100,12 @@ data Options = Options
     cores :: !Int,
     -- | the address of the RPC of the node, as the user wrote it
     nodeRpc :: !(Maybe String),
-    -- | the most seconds since the best block for @\/health@
-    blockTimeout :: !Word64,
-    -- | the most seconds since the last transaction for @\/health@
+    -- | the most seconds since the best block for @\/health@; 'Nothing'
+    -- for the limit of the network, as in Haskoin Store
+    -- ('Haskoin.Indexer.Web.Health.blockTimeoutOf')
+    blockTimeout :: !(Maybe Word64),
+    -- | the most seconds since the last transaction or block before
+    -- @\/health@ says that the mempool is quiet
     txTimeout :: !Word64,
     -- | whether the start asks for wallet mode: @--wallet@
     wallet :: !Bool,
@@ -173,8 +176,8 @@ parser =
     <*> optional (option (positive "count of cores") (long "build-cores" <> metavar "N" <> help "the cores that the first build, and the start of the server that brings the index to the node, compute on, at most those of the machine (default: all of them); up to N more threads read the node's files ahead of the scan of the blocks"))
     <*> option (positive "count of cores") (long "cores" <> metavar "N" <> value 4 <> showDefault <> help "the cores that answer questions and follow the node once the server listens, at most those of the machine; --build-cores gives those of the first build")
     <*> optional (strOption (long "node-rpc" <> metavar "URL" <> help "with --node, the JSON-RPC of the node, http://[USER:PASSWORD@]HOST[:PORT] (default: http://127.0.0.1 on the port of the network, with the cookie of the node's data folder)"))
-    <*> option (positive "count of seconds") (long "block-timeout" <> metavar "SECONDS" <> value (4 * 3600) <> showDefault <> help "/health says that the indexer is not well when its best block is older")
-    <*> option (positive "count of seconds") (long "tx-timeout" <> metavar "SECONDS" <> value (30 * 60) <> showDefault <> help "/health says that the last transaction is too old when it is older, as haskoin-store does, but does not count it to say whether the indexer is well")
+    <*> optional (option (positive "count of seconds") (long "block-timeout" <> metavar "SECONDS" <> help "/health says that the indexer is not healthy when its best block is older (default: by the network, as haskoin-store: 14400 on Bitcoin, 28800 on Bitcoin Cash, 5400 once its blocks are one minute apart)"))
+    <*> option (positive "count of seconds") (long "tx-timeout" <> metavar "SECONDS" <> value (30 * 60) <> showDefault <> help "the check of the mempool of /health is degraded when no transaction or block came for longer, as in haskoin-store; the indexer stays healthy")
     <*> switch (long "wallet" <> help "at the first start of an index, wallet mode: an index of the accounts of --descriptors only, on a node that the indexer prunes as it reads, or on a node that you run; a later start needs no option, the index remembers its mode")
     <*> optional (strOption (long "descriptors" <> metavar "FILE" <> help "in wallet mode, the accounts: a file of output descriptors, one a line, or the file of hw exportwallet, that only you can read; - for standard input"))
     <*> optional (option (eitherReader bits) (long "fingerprint-bits" <> metavar "BITS" <> help "at the first start of wallet mode, the width of the fingerprints of the addresses that the chain has paid: 48, 56, 64, 72, 80, 88 or 96 (default: 64); more bits take more room, and refuse fewer addresses by mistake"))

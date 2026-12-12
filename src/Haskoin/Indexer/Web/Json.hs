@@ -10,14 +10,15 @@
 -- Portability : POSIX
 --
 -- The JSON of the answers of the routes, written straight into bytes:
--- the same bytes as the encoders of haskoin-store-data, in less time.
+-- the same bytes as the encoders of haskoin-core
+-- (@Haskoin.Store.Data@), in less time.
 --
 -- == The problem
 --
 -- The interface is the one of haskoin-store (decision 1 of
 -- @architecture.md@), so an answer must be the bytes that haskoin-store
 -- gives: the same keys in the same order, the same numbers, @null@ and
--- absent fields, hex and addresses. The encoders of haskoin-store-data
+-- absent fields, hex and addresses. The encoders of haskoin-core
 -- give them, through the 'Data.Aeson.Encoding.Encoding' of aeson. On
 -- mainnet they took as long as the reads of the large answers: 50 ms for
 -- the 7 to 8 MB of the transactions of a block, and 0.46 s for 200,000
@@ -46,11 +47,11 @@
 -- longer. A transaction of testnet4 took 3.0 µs, of which 1.1 µs for the
 -- text of its addresses.
 --
--- The tests compare each encoder with the encoder of haskoin-store-data
+-- The tests compare each encoder with the encoder of haskoin-core
 -- on generated values, and the routes with a real haskoin-store
 -- (@bench\/check\/store_compare.py@). The other answers, the report of
 -- @\/health@ and the errors, are small and keep the encoders of
--- haskoin-store-data.
+-- haskoin-core.
 module Haskoin.Indexer.Web.Json
   ( blockJson,
     blocksJson,
@@ -70,7 +71,6 @@ import Data.ByteString.Short (ShortByteString)
 import Data.Maybe (isJust)
 import Haskoin.Address (Address)
 import Haskoin.Block.Common (BlockHash (..), BlockHeader (..), headerHash)
-import Haskoin.Crypto.Hash (Hash256 (..))
 import Haskoin.Indexer.Web.AddressText (addressJson, addressJsonBytes)
 import Haskoin.Network.Data (Network (..))
 import Haskoin.Store.Data (Balance (..), BlockData (..), BlockRef (..), Spender (..), StoreInput (..), StoreOutput (..), Transaction (..), TxRef (..), Unspent (..), scriptTokens)
@@ -115,7 +115,7 @@ blockJson network b =
     <> lit "}"
 
 -- | Raw transactions, as @\/transactions\/raw@ gives them: the hex of
--- the bytes of each. haskoin-store-data writes each transaction again
+-- the bytes of each. haskoin-core writes each transaction again
 -- from a decoded value (@RawResultList@); these are the bytes that the
 -- node holds, which are the same.
 rawTxsJson :: [ByteString] -> Builder
@@ -300,7 +300,7 @@ maybeAddressJson :: Network -> Maybe Address -> Builder
 maybeAddressJson network = maybe (lit "null") (addressJson network)
 
 -- | The CashTokens of an output script, on the networks of Bitcoin Cash
--- only, as haskoin-store-data writes them: rare, and left to aeson.
+-- only, as haskoin-core writes them: rare, and left to aeson.
 tokenJson :: Network -> ByteString -> Builder
 tokenJson network script
   | isJust network.cashAddrPrefix = lit ",\"token\":" <> fromEncoding (toEncoding (scriptTokens network script))

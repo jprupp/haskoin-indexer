@@ -28,7 +28,7 @@ index".
   files with zeros at their size, linked from outside the folder, and give
   the bytes back after the call (`mergeFailedMidway`): `openSnapshot` reads
   each size once, so a file cut short breaks every snapshot of the call.
-- haskoin-core 3.0.0's `buildMerkleRoot` gives an `Either`.
+- haskoin-core's `buildMerkleRoot` gives an `Either`.
 - A window of given keys and scripts, with no wallet: `watching`
   (`WalletRun`). Block 1 of the cases worked by hand, on `firstCoinbase`:
   `secondBlock` (`secondBlockOf` the kinds of Bitcoin Cash, for tokens),
@@ -37,7 +37,7 @@ index".
   `Wallet/Followed.hs`. Watching every paid address of Bitcoin Core's
   fixture leaves no spender record: the spec deals a third to no chain.
 - The whole index's answers: `Haskoin.Indexer.Answers`; its `Limits`
-  comes from there, not from haskoin-store-data.
+  comes from there, not from `Haskoin.Store.WebCommon`.
 - `blocks.dat` of the wallet is the whole index's with bytes 80 to 87
   and 92 to 103 zero (`StoreSpec`).
 - Two wallets that reach one chain by other steps fold at other

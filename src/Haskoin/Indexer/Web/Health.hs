@@ -15,100 +15,149 @@
 -- == The problem
 --
 -- haskoin-wallet asks @\/health@ before it syncs, sweeps or sends, and
--- goes on only when the answer says that the server is well.
--- haskoin-store says so when four checks pass: its blocks reach the best
--- header, the best header is less than 4 hours old, it has a peer, and
--- its database takes writes. The age of its last transaction and the
--- transactions that wait are reported, and decide nothing. A wallet needs
--- more than the blocks: the unconfirmed transactions, its own included,
--- and a way to publish one. The indexer has both from its node only.
+-- goes on only when the answer says that the server is healthy and has the
+-- unconfirmed transactions of its node. It must be able to ask the
+-- indexer or Haskoin Store with the same code. Haskoin Store 3 answers a
+-- list of checks, each with a type, a state (passing, degraded, failing),
+-- a text for people and data for programs: t'Haskoin.Store.Data.Health'
+-- of haskoin-core. haskoin-wallet reads the data of the checks that it
+-- knows, and puts its own words on them.
 --
 -- == The answer
 --
--- The answer is the report of haskoin-store, each check with what the
--- indexer knows ('healthOf'):
+-- The answer is that type, written by the encoder of haskoin-core, so
+-- that its JSON is the one of Haskoin Store. Each state of the indexer is
+-- said with the check and the data that Haskoin Store uses for the same
+-- state, and the indexer leaves out the checks of what it does not have:
+-- it has no database, no fleet and no price service, and a reader must
+-- not need a check to be there (the rules of the format, in haskoin-core).
+-- The whole index answers four checks ('healthOf'):
 --
--- * The best header is the one that the node gives by RPC, and the best
---   block that of the layers: a node that still syncs, or an indexer that
---   cannot follow its files, fails the check. The node's header is asked
---   every 10 s, so a block may come after it: the best header is then
---   that block, which the node has, and not a header below it.
--- * The age of the last block is that of the best block of the layers:
---   a node that stops getting blocks fails the check after 4 hours, as
---   haskoin-store does.
--- * The age of the last transaction is that of the newest transaction of
---   the mempool, or of the best block when it is newer.
--- * The transactions that wait are those of a read of the whole mempool
---   that are not read yet.
--- * The peers are those of the node, while the indexer follows its
---   messages and has its whole mempool; else none, with a warning that
---   says why and what to do, and what the indexer does meanwhile, in the
---   words of the mode: where it reads the node's new blocks, a
---   t'Haskoin.Indexer.Follow.Node.BlocksFrom'. Without the messages, or while the mempool
---   is read, the indexer lists fewer unconfirmed transactions than the
---   node has, and haskoin-wallet would take one of its own that the
---   indexer does not list yet as one that the network forgot. A warning
---   is the sentence of the log without its last period, as haskoin-store
---   writes its warnings: the text of the report puts one after each.
+-- * @service@: the version of the indexer, its network and the time.
+--   haskoin-wallet reads the network there.
+-- * @node@: the node answered its RPC the last time that the indexer
+--   asked for its peers and its best header (@rpc@), the indexer hears its
+--   notifications (@zmq@), and the node is past its first download
+--   (@synced@). Each fails the check when it is false. A regtest node with
+--   no peer has no chain to get, and counts as past its download
+--   ('inFirstDownload'): a node of a new regtest chain says that it
+--   downloads until a block is mined, and Haskoin Store, which takes the
+--   node's word alone, fails there.
+-- * @blocks@: the best header that the node gave by RPC, and the best
+--   block of the layers. The check fails when the index is more than 3
+--   blocks behind, when the best block is older than the limit, and while
+--   the node's best header is not known, as Haskoin Store does: the index
+--   is not measured against its own best block, which would pass whatever
+--   the node has. The node's header is asked every 10 s, so a block may
+--   come after it: the best header is then that block.
+-- * @mempool@: whether the indexer has the node's whole mempool
+--   (@synced@), had it once since its start (@primed@), and the
+--   transactions of a whole read that are still to read (@pending@). It
+--   never fails, as in Haskoin Store: an indexer that has every block
+--   answers rightly about blocks. haskoin-wallet waits by itself while
+--   @synced@ is false: until then the indexer lists fewer unconfirmed
+--   transactions than the node has, and the wallet would take one of its
+--   own that is not listed yet for one that the network forgot. The check
+--   is degraded, which does not fail the report, when no transaction or
+--   block came for longer than a limit, or more than 10,000 transactions
+--   are still to read.
 --
--- The report of the mempool says the same: one source, the node, while
--- the indexer follows it; @syncing@ while its mempool is read, @synced@
--- once it is, and @unknown@ without the node; the transactions held,
--- which spend an output found nowhere.
+-- The state of each check is the one that haskoin-core judges from its
+-- data ('nodeCheck', 'blocksCheck', 'mempoolCheck'), so that a check
+-- never says one thing and holds another. The text of each check is the
+-- indexer's own: the texts of haskoin-core name Haskoin Store, its
+-- database and its fleet. The text of the report is the one of
+-- haskoin-core, except when every check passes ('reportOf'). The text of the check of the node is the
+-- sentence of the log for the stage of the node
+-- ('Haskoin.Indexer.Follow.Node.describeStage'), which says what to
+-- change in the node's settings when the indexer cannot hear it.
 --
--- == Wallet mode
+-- == The limit of the age of the best block
 --
--- Wallet mode reads the node's blocks at each start before it follows
--- the node's messages: the blocks that came while it was stopped, or the
--- whole chain at its first start. Its report ('beforeFollowing') gives
--- the node's peers until it has the node's whole mempool, and says that
--- the mempool is read (@syncing@). haskoin-wallet, from 0.10, refuses a
--- store whose mempool is read with a sentence of its own, "still loading
--- its unconfirmed transactions", where a report with no peer made it say
--- that the store has no peer, for the whole first sync. It still takes
--- no unconfirmed transaction of its own that the index does not list yet
--- for one that the network forgot. The report is well then, as that of
--- haskoin-store while its mempool is read: haskoin-store-data counts the
--- blocks, the last block, the peers and the database, and not the
--- mempool.
+-- It is the one of the option @--block-timeout@ when the user gives one,
+-- and else follows the network, with the figures of Haskoin Store
+-- ('blockTimeoutOf'): 4 hours on Bitcoin, 8 hours on Bitcoin Cash, whose
+-- difficulty rule lets miners leave for hours, and 90 minutes on Bitcoin
+-- Cash once its blocks are one minute apart, from May 2027
+-- ('fasterBlocks').
 --
--- The bounds of the checks are the defaults of haskoin-store: 3 blocks
--- behind the headers, a last block of 4 hours and a last transaction of
--- 30 minutes, which the options of the program change as those of
--- haskoin-store do, 10,000 transactions that wait, 1 peer.
+-- The age is never negative: a block dated ahead of the clock is new.
+-- Haskoin Store also counts the age of such a block from when it first
+-- heard of it. The indexer does not keep that time, so a node that stops
+-- getting blocks after one dated ahead fails the check up to 2 hours
+-- later than it would there.
+--
+-- == What a mode adds
+--
+-- Wallet mode reads the node's blocks at each start before it hears the
+-- node's notifications, may stop for good, and leaves the node's mempool
+-- out of its answers while the node is behind the index. It says so with
+-- a t'Course', which the checks of the node and of the mempool take: the
+-- fields @checking@ and @stop@ of the check of the node, which Haskoin
+-- Store has for its own start and for a follower that stopped, and a
+-- mempool that is not synced. The rest of what wallet mode says is in
+-- "Haskoin.Indexer.Wallet.Web.Published".
 module Haskoin.Indexer.Web.Health
   ( HealthLimits (..),
     defaultHealthLimits,
+    blockTimeoutOf,
     Tips (..),
+    fasterBlocks,
+    Moment (..),
+    Course (..),
+    onCourse,
     healthOf,
-    beforeFollowing,
-    warningOf,
+    reportOf,
+    serviceCheckOf,
+    followChecks,
+    answers,
   )
 where
 
-import Data.Text qualified as T
 import Data.Int (Int64)
-import Data.Maybe (fromMaybe)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.Maybe (isJust, isNothing)
+import Data.Text (Text)
+import Data.Text qualified as T
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHeight)
-import Haskoin.Indexer.Follow.Node (BlocksFrom (..), NodeState (..), Stage (..), describeStage, pendingTxs)
+import Haskoin.Indexer.Follow.Node (BlocksFrom (..), NodeState (..), Stage (..), describeStage, inFirstDownload, pendingTxs)
 import Haskoin.Indexer.Node.Rpc (NodeFacts (..))
-import Haskoin.Network.Data (Network (..))
-import Haskoin.Store.Data (BlockHealth (..), CountHealth (..), HealthCheck (..), MaxHealth (..), MempoolHealth (..), MempoolSync (..), TimeHealth (..))
+import Haskoin.Network.Data (ChainFamily (..), Network (..))
+import Haskoin.Network.Ticks (medianTimePast)
+import Haskoin.Store.Data (BlocksHealth (..), Check (..), CheckStatus (..), Detail (..), Health (..), MempoolHealth (..), NodeHealth (..), ServiceHealth (..), blocksCheck, blocksLag, healthText, mempoolCheck, nodeCheck)
 
 -- | The bounds of the checks that the options of the program set.
 data HealthLimits = HealthLimits
-  { -- | the most seconds since the best block (@--block-timeout@)
-    blockTimeout :: !Word64,
-    -- | the most seconds since the last transaction (@--tx-timeout@)
+  { -- | the most seconds since the best block (@--block-timeout@);
+    -- 'Nothing' for the limit of the network ('blockTimeoutOf')
+    blockTimeout :: !(Maybe Word64),
+    -- | the most seconds since the last transaction or block before the
+    -- check of the mempool is degraded (@--tx-timeout@)
     txTimeout :: !Word64
   }
   deriving (Eq, Show)
 
--- | The bounds of haskoin-store: 4 hours for a block, 30 minutes for a
--- transaction.
+-- | The bounds of Haskoin Store: the limit of the network for a block,
+-- 30 minutes for a transaction.
 defaultHealthLimits :: HealthLimits
-defaultHealthLimits = HealthLimits {blockTimeout = 4 * 3600, txTimeout = 30 * 60}
+defaultHealthLimits = HealthLimits {blockTimeout = Nothing, txTimeout = 30 * 60}
+
+-- | The seconds that the best block may be old before the check of the
+-- blocks fails, given whether the next block of the chain is a one-minute
+-- block ('fasterBlocks'): the user's limit when there is one, else the
+-- one of the network, with the figures of Haskoin Store
+-- (@blockTimeoutBy@ of its @Web.State@, which says where they come from).
+-- The age of the best block grows until the next one is found, so the
+-- limit is above the longest gap that a working chain shows: 4 hours on
+-- Bitcoin, 8 hours on Bitcoin Cash with ten-minute blocks, 90 minutes
+-- with one-minute blocks.
+blockTimeoutOf :: HealthLimits -> Network -> Bool -> Word64
+blockTimeoutOf limits network faster = case (limits.blockTimeout, network.chain, faster) of
+  (Just limit, _, _) -> limit
+  (Nothing, BitcoinCash, True) -> 90 * 60
+  (Nothing, BitcoinCash, False) -> 8 * 3600
+  (Nothing, Bitcoin, _) -> 4 * 3600
 
 -- | What the layers of a question say of the newest block and
 -- transaction.
@@ -117,73 +166,256 @@ data Tips = Tips
     height :: !BlockHeight,
     -- | its time, in seconds since 1970
     blockTime :: !Word32,
+    -- | whether the block after the best one is a one-minute block of
+    -- Bitcoin Cash ('fasterBlocks')
+    faster :: !Bool,
     -- | the second that the newest transaction of the mempool came, if
     -- the mempool has one
     txTime :: !(Maybe Word64)
   }
   deriving (Eq, Show)
 
--- | The report of the indexer at a time, in seconds since 1970, for a
--- version of the indexer that reads the node's new blocks from a place,
--- with bounds, what it knows of its node, and the tips of its layers: see
--- the head of the module.
-healthOf :: BlocksFrom -> HealthLimits -> Network -> String -> Word64 -> NodeState -> Tips -> HealthCheck
-healthOf from limits network version now node tips =
-  HealthCheck
-    { blocks = BlockHealth {headers = maybe tips.height (max tips.height . (.headers)) node.facts, blocks = tips.height, max = 3},
-      lastBlock = TimeHealth {age = ageOf (fromIntegral tips.blockTime), max = fromIntegral limits.blockTimeout},
-      lastTx = TimeHealth {age = ageOf (maybe blockTime (max blockTime) tips.txTime), max = fromIntegral limits.txTimeout},
-      pendingTxs = MaxHealth {count = fromIntegral (pendingTxs node), max = 10000},
-      peers = CountHealth {count = if following then maybe 0 (\facts -> fromIntegral facts.connections) node.facts else 0, min = 1},
-      network = network.name,
-      version,
-      time = now,
-      redis = Nothing,
-      database = Nothing,
-      mempool =
-        Just
-          MempoolHealth
-            { sources = if following then 1 else 0,
-              dirty = not following,
-              known = fromIntegral (pendingTxs node),
-              held = fromIntegral node.held,
-              sync = case node.stage of
-                Following -> MempoolSynced
-                Loading _ _ -> MempoolSyncing
-                _ -> MempoolUnknown
-            },
-      warnings =
-        [warningOf (describeStage from node.stage) | not following]
-          <> ["The RPC of the node did not answer the last time that the indexer asked for its peers" | following, Nothing <- [node.facts]]
+-- | Whether the block after the best block of a chain is a one-minute
+-- block, given the times of the best block and of the blocks before it,
+-- the newest first: the median of the times of the best block and of the
+-- 10 before it is at or after the time at which the network switches
+-- (@fasterBlocksTime@, 15 May 2027 on Bitcoin Cash, never on Bitcoin). It
+-- is the rule of 'Haskoin.Network.Ticks.fasterBlocksHeight' for a chain
+-- that has switched at or below its best block.
+--
+-- The list is read past its first time only when that time is at or
+-- after the switch. A best block dated before the switch cannot have such
+-- a median: its time is above the median of the 11 blocks before it, so
+-- fewer than 6 of the 10 before it are dated at or after the switch. The
+-- cost on a request is then one comparison, and nothing on Bitcoin.
+fasterBlocks :: Network -> [Word32] -> Bool
+fasterBlocks network times = case (network.fasterBlocksTime, times) of
+  (Just switch, newest : older) | newest >= switch -> medianTimePast (newest :| take 10 older) >= switch
+  _ -> False
+
+-- | What a report is made from, beside the layers: what the program sets
+-- once, and what the indexer knows of its node at one moment.
+data Moment = Moment
+  { -- | where the indexer reads the node's new blocks, for the sentence of
+    -- the stage
+    from :: !BlocksFrom,
+    limits :: !HealthLimits,
+    network :: !Network,
+    -- | the version of the indexer
+    version :: !Text,
+    -- | the moment, in seconds since 1970
+    now :: !Word64,
+    -- | what the indexer knows of its node then
+    node :: !NodeState
+  }
+
+-- | Where the follower of a mode stands, for the checks of the node and
+-- of the mempool: see the head of the module.
+data Course = Course
+  { -- | The follower reads the blocks that the node got before the start
+    -- of the indexer, and does not follow the node yet: the height that it
+    -- has read, of the node's height. The field @checking@ of the check,
+    -- which fails it for as long.
+    reading :: !(Maybe (Int, Int)),
+    -- | why the follower stopped for good, in its own words: the field
+    -- @stop@ of the check, which fails it
+    stopped :: !(Maybe Text),
+    -- | the answers leave the node's mempool out: the mempool is not
+    -- synced, whatever the indexer holds of it
+    poolLeftOut :: !Bool
+  }
+  deriving (Eq, Show)
+
+-- | A follower that follows its node, with the node's mempool in its
+-- answers: the whole index, always.
+onCourse :: Course
+onCourse = Course {reading = Nothing, stopped = Nothing, poolLeftOut = False}
+
+-- | The report of the whole index at a moment, with the tips of its
+-- layers: see the head of the module.
+healthOf :: Moment -> Tips -> Health
+healthOf moment tips = reportOf (serviceCheckOf moment : followChecks moment onCourse tips)
+
+-- | The report of a list of checks, with its text for people. A report
+-- with a check that fails or is degraded has the text of haskoin-core:
+-- the state, the types of those checks, and the text of the first. A
+-- report whose checks all pass says how far the index is, in the text of
+-- the check of the blocks, and that the mempool is not synced when it is
+-- not. The sentence of haskoin-core for that case is not used: it says
+-- that the server has every block up to the node's best header, which is
+-- false while the index is 1 to 3 blocks below it.
+reportOf :: [Check] -> Health
+reportOf checks = Health {text = if all passes checks then T.unwords ("Healthy." : said) else healthText checks, checks}
+  where
+    passes check = check.status == Passing
+    said = [check.text | check <- checks, told check.detail]
+    told = \case
+      BlocksDetail _ -> True
+      MempoolDetail mempool -> not mempool.synced
+      _ -> False
+
+-- | The check @service@: it passes, and says which program answers, for
+-- which network, and when. The time is in the data only: the text would
+-- format it a second time on every request.
+serviceCheckOf :: Moment -> Check
+serviceCheckOf moment =
+  Check
+    { status = Passing,
+      text = "haskoin-indexer " <> moment.version <> " on " <> net <> ".",
+      detail = ServiceDetail ServiceHealth {version = moment.version, net, time = moment.now}
     }
   where
-    following = node.stage == Following
-    blockTime = fromIntegral tips.blockTime
-    ageOf :: Word64 -> Int64
-    ageOf time = fromIntegral now - fromIntegral time
+    net = T.pack moment.network.name
 
--- | The report of wallet mode, from that of 'healthOf' and the node's
--- state that made it ("Wallet mode" in the head of the module). While
--- the indexer has not reached the node's messages ('Starting') or reads
--- its mempool ('Loading'), and has the node's peers and best header: the
--- node's peers, a mempool that is read, and no warning that the indexer
--- has not reached its node. Otherwise the report of 'healthOf'.
-beforeFollowing :: NodeState -> HealthCheck -> HealthCheck
-beforeFollowing node check = case (node.stage, node.facts) of
-  (Starting, Just facts) -> reading facts (filter (/= warningOf (describeStage FromRest Starting)) check.warnings)
-  (Loading _ _, Just facts) -> reading facts check.warnings
-  _ -> check
+-- | The checks @node@, @blocks@ and @mempool@ at a moment, given where
+-- the follower of the mode stands and the tips of its layers: see the
+-- head of the module.
+followChecks :: Moment -> Course -> Tips -> [Check]
+followChecks moment course tips =
+  [ worded (nodeText moment course) (nodeCheck (nodeHealth moment course)),
+    worded (blocksText blocks) (blocksCheck blocks),
+    worded (mempoolText moment course mempool) (mempoolCheck mempool)
+  ]
   where
-    reading facts warnings =
-      check
-        { peers = CountHealth {count = fromIntegral facts.connections, min = 1},
-          mempool = readMempool <$> check.mempool,
-          warnings
-        }
-    readMempool pool = MempoolHealth {sources = pool.sources, dirty = pool.dirty, known = pool.known, held = pool.held, sync = MempoolSyncing}
+    blocks = blocksHealth moment tips
+    mempool = mempoolHealth moment course tips
 
--- | A warning of the report, from a sentence of the log: without its last
--- period. A warning of haskoin-store has none, and the text of the report
--- puts one after each ('Haskoin.Store.Data.healthText').
-warningOf :: String -> T.Text
-warningOf sentence = let text = T.pack sentence in fromMaybe text (T.stripSuffix "." text)
+-- | A check that haskoin-core judged, with a text of the indexer in the
+-- place of the one of haskoin-core.
+worded :: Text -> Check -> Check
+worded text check = Check {status = check.status, text, detail = check.detail}
+
+-- | How the indexer stands with its node: the data of the check @node@.
+-- A node that gave no answer the last time is not said to download the
+-- chain: nothing says so.
+nodeHealth :: Moment -> Course -> NodeHealth
+nodeHealth moment course =
+  NodeHealth
+    { rpc = answers moment.node,
+      zmq = hears moment.node.stage course,
+      synced = not (any (inFirstDownload moment.network) moment.node.facts),
+      stop = course.stopped,
+      -- The blocks read, of the node's: those of heights 0 to each height
+      checking = (\(height, top) -> (height + 1, top + 1)) <$> course.reading,
+      reorganising = False
+    }
+
+-- | Whether the node answered its RPC the last time that the indexer
+-- asked: it gave its peers and its best header, and its stage is not one
+-- of a node that refuses the calls.
+answers :: NodeState -> Bool
+answers node = isJust node.facts && case node.stage of
+  NoRpc _ -> False
+  Expired _ -> False
+  _ -> True
+
+-- | Whether the indexer hears the notifications of its node: it reads
+-- the node's whole mempool, which it does once it hears them, or follows
+-- them; and its follower has not ended, after which the stage of the node
+-- stays the last one, and nothing listens.
+hears :: Stage -> Course -> Bool
+hears stage course = isNothing course.stopped && case stage of
+  Loading _ _ -> True
+  Following -> True
+  _ -> False
+
+-- | The text of the check @node@: why the follower does not follow, when
+-- its mode says so, else the sentence of the stage of the node; then what
+-- else fails the check.
+nodeText :: Moment -> Course -> Text
+nodeText moment course =
+  T.unwords $
+    [ case (course.stopped, course.reading, moment.node.stage) of
+        (Just why, _, _) -> "The indexer no longer follows its node. " <> why
+        (_, Just (done, total), _) -> "The indexer does not follow its node yet: it reads the blocks that the node got while the indexer was stopped, at height " <> shown done <> " of " <> shown total <> "."
+        (_, _, Following) -> "The indexer follows the node's mempool and blocks."
+        -- The node answered, so the sentence of the stage, that the indexer
+        -- has not reached it, would be false
+        (_, _, Starting) | isJust moment.node.facts -> "The indexer does not hear the notifications of its node yet."
+        (_, _, stage) -> T.pack (describeStage moment.from stage)
+    ]
+      <> ["The RPC of the node did not answer the last time that the indexer asked for its peers and its best header." | hears moment.node.stage course, Nothing <- [moment.node.facts]]
+      <> ["The node downloads the chain: its chain is behind the network's, and so is the index." | any (inFirstDownload moment.network) moment.node.facts]
+
+-- | Whether the index has the blocks of its node, and whether its best
+-- block is recent: the data of the check @blocks@.
+blocksHealth :: Moment -> Tips -> BlocksHealth
+blocksHealth moment tips =
+  BlocksHealth
+    { headers = max tips.height . (.headers) <$> moment.node.facts,
+      blocks = tips.height,
+      maxLag = 3,
+      age = ageAt moment (fromIntegral tips.blockTime),
+      maxAge = fromIntegral (blockTimeoutOf moment.limits moment.network tips.faster)
+    }
+
+-- | The seconds since a time, at a moment: never negative, since a time
+-- ahead of the clock is of something that has just happened.
+ageAt :: Moment -> Word64 -> Int64
+ageAt moment time = max 0 (fromIntegral moment.now - fromIntegral time)
+
+-- | The text of the check @blocks@: how far the index is, then how old
+-- its best block is, each with its limit.
+blocksText :: BlocksHealth -> Text
+blocksText blocks = T.unwords [lag, "Its best block is " <> seconds blocks.age <> " old, and may be " <> seconds blocks.maxAge <> " old."]
+  where
+    lag = case (blocks.headers, blocksLag blocks) of
+      (Just top, Just behind)
+        | behind == 0 -> "The index has every block up to the best header of the node, at height " <> shown top <> "."
+        | otherwise -> "The index is at height " <> shown blocks.blocks <> ", " <> shown behind <> " below the best header of the node, and may be " <> shown blocks.maxLag <> " below."
+      _ -> "The index is at height " <> shown blocks.blocks <> ", and the indexer does not know the best header of its node."
+
+-- | How the indexer stands with the mempool of its node: the data of the
+-- check @mempool@. The mempool is dirty when the indexer neither follows
+-- the node's notifications nor reads its whole mempool: it may have
+-- missed transactions, and has not read the mempool since. The ids on
+-- their way (@known@) are those of a whole read that are not read yet,
+-- and those that are held, as Haskoin Store counts them. Nothing of the
+-- indexer is short after a reorganisation (@restoring@): the node's
+-- notifications name the transactions that come back.
+mempoolHealth :: Moment -> Course -> Tips -> MempoolHealth
+mempoolHealth moment course tips =
+  MempoolHealth
+    { synced = heard && node.stage == Following && not course.poolLeftOut,
+      primed = node.primed,
+      restoring = False,
+      dirty = not heard,
+      known = pending + held,
+      held,
+      pending,
+      maxPending = 10000,
+      age = ageAt moment (maybe blockTime (max blockTime) tips.txTime),
+      maxAge = fromIntegral moment.limits.txTimeout
+    }
+  where
+    node = moment.node
+    heard = hears node.stage course
+    pending = fromIntegral (pendingTxs node)
+    held = fromIntegral node.held
+    blockTime = fromIntegral tips.blockTime
+
+-- | The text of the check @mempool@: whether the indexer has the node's
+-- mempool, then what degrades the check, then the transactions that it
+-- could not take.
+mempoolText :: Moment -> Course -> MempoolHealth -> Text
+mempoolText moment course mempool =
+  T.unwords $
+    [ case moment.node.stage of
+        _ | mempool.dirty -> "The indexer does not hear the node's new transactions: see the check of the node."
+        Following | course.poolLeftOut -> "The answers leave the node's mempool out: the node is behind the index."
+        stage@(Loading _ _) -> T.pack (describeStage moment.from stage)
+        _ -> "The indexer has the node's mempool."
+    ]
+      <> ["No transaction or block came for " <> seconds mempool.age <> ", more than the " <> seconds mempool.maxAge <> " allowed." | mempool.age > mempool.maxAge]
+      <> [shown mempool.pending <> " transactions are still to read, more than the " <> shown mempool.maxPending <> " allowed." | mempool.pending > mempool.maxPending]
+      <> [shown mempool.held <> " of its transactions spend outputs that the indexer does not have, and are left out." | mempool.held > 0]
+
+-- | A number in a text.
+shown :: (Show a) => a -> Text
+shown = T.pack . show
+
+-- | A count of seconds in a text, as a program reads it in the data: not
+-- rounded to minutes or hours.
+seconds :: Int64 -> Text
+seconds 1 = "1 second"
+seconds count = shown count <> " seconds"

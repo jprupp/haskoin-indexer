@@ -60,12 +60,12 @@ import Data.IntMap.Strict qualified as IntMap
 import Data.List (zipWith4)
 import Data.Vector.Storable qualified as VS
 import Data.Vector.Unboxed qualified as VU
-import Haskoin.Block.Headers (headerWork)
 import Haskoin.Indexer.Build.ScanFiles (SettledUndo (..))
 import Haskoin.Indexer.Files.Blocks (BlockEntry, blockEntry)
 import Haskoin.Indexer.Node.BlockFiles (Place (..))
 import Haskoin.Indexer.Node.ChainMap (ChainBlock (..), ChainMap, LinkedBlock (..), chainBlocks, chainLength)
 import Haskoin.Indexer.Scan.BuildRecord (BlockResult (..))
+import Haskoin.Indexer.Work (headerWork)
 
 -- | The sums of a count over the blocks below each height: the count of
 -- the transactions gives the number of the first transaction of each

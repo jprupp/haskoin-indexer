@@ -14,12 +14,14 @@ apart from the user's wallet, and what it asks of a server.
   network, the type, the journal, the server.
 - `bench/check/hw_trial.py` runs a whole trial, on both chains: see
   `compare.md`.
-- `hw sync` refuses a server whose `/health` fails, or says that its
-  mempool is `syncing`: the indexer's while it does not hear the node or
-  reads its whole mempool, haskoin-store's for 20 s after its chain
-  moves by more than 2 blocks at once. Wallet mode just started is `ok`
-  with `mempool.sync` `syncing` until it has read the node's mempool
-  ("still loading"): a trial waits for `synced`.
+- `hw sync` refuses a server whose `/health` fails, or whose check
+  `mempool` is not `synced` ("still loading"): the indexer's while it
+  reads its whole mempool, and wallet mode's while the node is behind the
+  index. A trial waits for `synced` (`mempool_synced` of `hw_trial.py`).
+- `~/.local/bin/hw` of 2026-12-12 is hw master (89db82f0), which reads the
+  format of Haskoin Store 3: it synced with a healthy indexer on regtest,
+  and refused one with an old block in its own words. Its setup without
+  questions: the `config.toml` that `Wallet` of `hw_trial.py` writes.
 - `hw --json addresses [--change]` lists them in `groups[].addresses[]`,
   one group for each portfolio and network.
 - `hw` 0.10.0 cannot read the database of `testnet4-wallet` (`The stored

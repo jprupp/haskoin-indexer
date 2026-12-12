@@ -138,7 +138,7 @@ import Haskoin.Indexer.Wallet.View
 import Haskoin.Indexer.Wallet.Web.Handed (Handed, handOver, handedNow, newHanded)
 import Haskoin.Indexer.Wallet.Web.Published (Published (..), Serving (..), walletHealth)
 import Haskoin.Indexer.Wallet.Web.Refusals
-import Haskoin.Indexer.Web.Answers (Answers (..), HealthReport (..), Publication (..), NodeAnswers (..), Source (..), searchLastAtOrBefore)
+import Haskoin.Indexer.Web.Answers (Answers (..), Publication (..), NodeAnswers (..), Source (..), searchLastAtOrBefore)
 -- The constructor of a publication that the node took has the name of
 -- the type of a moment of the answers
 import Haskoin.Indexer.Web.Answers qualified as Publication (Publication (..))
@@ -163,7 +163,7 @@ walletAnswers serving handed lately published =
       addressTxs = \address -> runLookup . synced . addressTxsOf network published address,
       unspents = \addresses -> runLookup . synced . unspentsOf network published addresses,
       startOf = runLookup . synced . startOf published,
-      health = (\report -> report.check) <$> walletHealth serving published,
+      health = walletHealth serving published,
       publish = publishOf serving handed published
     }
   where

@@ -222,13 +222,17 @@ def indexer_view(addrs):
 
 
 def health():
-    """The sync of the mempool that /health says, and its text. The nodes of
-    the trial have no peer, so /health fails for that alone: the sync is
-    what says whether the indexer follows its node."""
+    """Whether /health says that the indexer has its node's mempool
+    ("synced" or "not synced", from the check of the mempool), and the text
+    of the report. A report with a check that fails (status 503) is "not
+    healthy": the indexer does not hear its node."""
     try:
         status, body = get("/health")
         answer = json.loads(body)
-        return answer["mempool"]["sync"], answer["text"]
+        mempool = [check["data"] for check in answer["checks"] if check["type"] == "mempool"]
+        if not answer["ok"] or not mempool:
+            return "not healthy", answer["text"]
+        return ("synced" if mempool[0]["synced"] else "not synced"), answer["text"]
     except Exception as e:
         return None, str(e)
 

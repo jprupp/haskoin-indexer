@@ -283,7 +283,7 @@ run settings access readers logLine asker connections = do
   why <-
     -- The node's peers and best header for @\/health@ until the follower
     -- follows the node's messages, also while the look at the start
-    -- waits for the node's blocks ('Haskoin.Indexer.Web.Health.beforeFollowing')
+    -- waits for the node's blocks ('Haskoin.Indexer.Web.Health.Course')
     withAsync (watchPeers access.node) (const firstRead) >>= \case
       Left why -> pure why
       Right synced -> do

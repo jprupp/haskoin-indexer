@@ -75,7 +75,6 @@ import Foreign.Marshal.Alloc (allocaBytes)
 import Foreign.Ptr (Ptr, minusPtr, plusPtr)
 import Foreign.Storable (peekElemOff, pokeByteOff, pokeElemOff)
 import Haskoin.Address (Address (..), addrToText)
-import Haskoin.Crypto.Hash (Hash160 (..), Hash256 (..))
 import Haskoin.Indexer.Kernel.Sha256 (doubleSha256)
 import Haskoin.Network.Data (Network (..))
 

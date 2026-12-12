@@ -77,8 +77,8 @@
 -- question about addresses and transactions is refused meanwhile, with
 -- one sentence ('syncRefusal'): what runs, how far, in the words of the
 -- program's progress lines ("Haskoin.Indexer.Wallet.Follow.Course"), and
--- when it answers. @\/health@ is not well meanwhile, with the same
--- sentence, but for when, as its warning
+-- when it answers. @\/health@ is not healthy meanwhile, with the same
+-- sentence, but for when, in a check of the type of a preparation
 -- ("Haskoin.Indexer.Wallet.Web.Published"). A stop does not end a sync:
 -- a later start refuses until the sync has ended. A later start of an
 -- index whose sync has ended reads the blocks that came meanwhile, and
@@ -218,7 +218,7 @@ noBlockYet = "The indexer holds no block yet."
 
 -- | The sentence that refuses a question about addresses or
 -- transactions while a sync of the index has not ended: the sentence of
--- that sync ('syncSentence', which is also the warning of @\/health@),
+-- that sync ('syncSentence', which @\/health@ says too),
 -- then when the index answers. 'Nothing', the question is answered, when
 -- every sync has ended. The one rule of every route (the head of the
 -- module). A proposal.

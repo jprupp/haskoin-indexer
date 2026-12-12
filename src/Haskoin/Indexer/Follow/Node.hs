@@ -104,7 +104,7 @@
 -- messages that came meanwhile wait in the queue; a change of the mempool
 -- below the sequence of the list is in it already, and is skipped. Until
 -- the list is read, the answers keep the mempool before it, and
--- @\/health@ says that the indexer is not well.
+-- @\/health@ says that the mempool is not synced: haskoin-wallet waits.
 --
 -- The list is read 0.2 s after the subscription is sent: the node takes
 -- a subscription in a thread of its own, and drops what it publishes
@@ -174,15 +174,15 @@
 -- layer that the list lacks leave, with every transaction that spends
 -- their outputs ('compareWith'). A comparison runs at each connection,
 -- from an empty mempool at the first, and when the RPC answers again
--- after a failure: @\/health@ says that the indexer is not well until it
--- ends ('Unknown'). It runs too after each change of the best block of
+-- after a failure: @\/health@ says that the mempool is not synced until
+-- it ends ('Unknown'). It runs too after each change of the best block of
 -- the layers, and every 'compareSeconds'.
 --
 -- A comparison runs at once too when a counter shows a lost message
--- ('Gap'), and the stage stays as it is: the indexer stays well. The
+-- ('Gap'), and the stage stays as it is: the mempool stays synced. The
 -- node keeps 1,000 messages at most for the indexer, so on a busy day
 -- each block of more transactions loses some: that is how the indexer
--- works on Bitcoin Cash, and no doubt to fail @\/health@ for. A
+-- works on Bitcoin Cash, and no doubt to make haskoin-wallet wait for. A
 -- transaction that left the node's mempool with no message stays in the
 -- mempool layer for up to 'compareSeconds' already; a gap leaves less
 -- doubt than that, for the time of one comparison. The log says it once
@@ -228,8 +228,10 @@ module Haskoin.Indexer.Follow.Node
     NodeState (..),
     Stage (..),
     readNodeState,
+    atStage,
     describeStage,
     pendingTxs,
+    inFirstDownload,
 
     -- * Following it
     withNodeTiming,
@@ -286,7 +288,7 @@ import Haskoin.Indexer.Layers.Tip (tipHash)
 import Haskoin.Indexer.Networks (Client (..), NetworkFacts (..), NodeWay (..), factsOf)
 import Haskoin.Indexer.Node.BlocksFolder (pooled)
 import Haskoin.Indexer.Node.Hints (Counters, Heed (..), heedOf, hintTopics, hintsAddress, hintsOf)
-import Haskoin.Indexer.Node.Rpc (NodeFacts, Rpc, RpcFailure, Snapshot (..), bestBlockHash, describeRpcAddress, describeRpcFailure, expired, mempoolEntries, mempoolEntriesFirst, mempoolIds, mempoolSnapshot, nodeFacts, nodeVersion, rpcAddress, zmqNotifications)
+import Haskoin.Indexer.Node.Rpc (NodeFacts (..), Rpc, RpcFailure, Snapshot (..), bestBlockHash, describeRpcAddress, describeRpcFailure, expired, mempoolEntries, mempoolEntriesFirst, mempoolIds, mempoolSnapshot, nodeFacts, nodeVersion, rpcAddress, zmqNotifications)
 import Haskoin.Indexer.Node.Sequence (Change (..), Meaning (..), meaningOf)
 import Haskoin.Indexer.Node.Version (NodeVersion, versionNews, wrongClient)
 import Haskoin.Indexer.Node.Zmq (ZmqError (..), ZmqMessage (..), describeZmqAddress, parseZmqAddress, reachableAddress, subscribe)
@@ -325,7 +327,7 @@ data RunBy
 -- who runs it, and where the indexer reads its new blocks. It is followed
 -- in the way of the program of its network.
 newNode :: Network -> Rpc -> Maybe NodeVersion -> RunBy -> BlocksFrom -> IO Node
-newNode network rpc version runBy blocksFrom = Node network (factsOf network).client rpc version runBy blocksFrom <$> newTVarIO NodeState {stage = Starting, facts = Nothing, held = 0}
+newNode network rpc version runBy blocksFrom = Node network (factsOf network).client rpc version runBy blocksFrom <$> newTVarIO NodeState {stage = Starting, facts = Nothing, held = 0, primed = False}
 
 -- | What the user does about a release of Bitcoin Cash Node that expires,
 -- given who runs the node. The node that the indexer runs is the
@@ -361,7 +363,13 @@ data NodeState = NodeState
     -- | the transactions of its mempool that could not join the mempool
     -- layer since the mempool was last read whole: an output that they
     -- spend was found nowhere
-    held :: !Int
+    held :: !Int,
+    -- | Whether the indexer has had the node's whole mempool at least
+    -- once since it started ('Following'). A later read of the whole
+    -- mempool, after lost messages, does not take it back: @\/health@
+    -- tells a mempool that fills for the first time from one that is
+    -- read again.
+    primed :: !Bool
   }
   deriving (Eq, Show)
 
@@ -396,12 +404,26 @@ data Stage
 readNodeState :: Node -> IO NodeState
 readNodeState node = readTVarIO node.state
 
+-- | What the indexer knows of its node once it is at a stage: the stage,
+-- and that the indexer has had the node's whole mempool once it follows
+-- the node, which no later stage takes back.
+atStage :: Stage -> NodeState -> NodeState
+atStage stage now = NodeState {stage, facts = now.facts, held = now.held, primed = now.primed || stage == Following}
+
 -- | The transactions of the node's mempool that the indexer has still to
 -- read: those of a read of the whole mempool that are not read yet.
 pendingTxs :: NodeState -> Int
 pendingTxs state = case state.stage of
   Loading done total -> total - done
   _ -> 0
+
+-- | Whether a node of a network is in its first download, given what it
+-- said of itself: it does not have the chain of its network yet. On
+-- regtest the first download counts with a peer only: a node of a new
+-- chain, with no peer, says that it downloads until a block is mined, and
+-- has no chain to get.
+inFirstDownload :: Network -> NodeFacts -> Bool
+inFirstDownload network facts = facts.initial && (not (factsOf network).regtest || facts.connections > 0)
 
 -- | Where the indexer reads the node's new blocks, which the sentences of
 -- its troubles say ('describeStage'). The whole index reads the node's
@@ -737,7 +759,7 @@ install link snapshot = do
       seconds followSeconds
     Right entries -> do
       (mempool, held) <- link.keeper.replaceMempool entries
-      updateState link (\now -> NodeState {stage = now.stage, facts = now.facts, held})
+      updateState link (\now -> NodeState {stage = now.stage, facts = now.facts, held, primed = now.primed})
       writeIORef link.listedAt snapshot.sequence
       writeIORef link.phase Messages
       setStage link Following
@@ -778,7 +800,7 @@ joinMembers follower node txids entries change = do
     Left failure -> pure (Just ("the outputs that new transactions spend could not be read: " <> describeFailure failure))
     Right (members, held) -> do
       changeMempool follower (change members)
-      when (held > 0) $ updateNodeState node (\now -> NodeState {stage = now.stage, facts = now.facts, held = now.held + held})
+      when (held > 0) $ updateNodeState node (\now -> NodeState {stage = now.stage, facts = now.facts, held = now.held + held, primed = now.primed})
       pure Nothing
 
 -- | The mempool after changes, in their order, given the transactions that
@@ -811,7 +833,7 @@ setNodeStage :: (String -> IO ()) -> Node -> Stage -> IO ()
 setNodeStage logLine node stage = do
   before <- atomically $ do
     now <- readTVar node.state
-    writeTVar node.state NodeState {stage, facts = now.facts, held = now.held}
+    writeTVar node.state (atStage stage now)
     pure now.stage
   when (trouble stage && before /= stage) $ logLine (describeStage node.blocksFrom stage)
 
@@ -960,11 +982,11 @@ data Cause
   deriving (Eq, Show)
 
 -- | Whether a comparison shows in the stage as a mempool being read
--- ('Loading'), once the node gave its list, so that @\/health@ fails
--- until it ends, given why it runs and where the indexer stands without
+-- ('Loading'), once the node gave its list, so that @\/health@ says
+-- that the mempool is not synced until it ends, given why it runs and where the indexer stands without
 -- the notifications, if they are not heard: only after what the node
 -- said became unknown, while the notifications are heard. Else the stage
--- stays: it is well, or it says already that the notifications are not
+-- stays: the mempool is synced, or the stage says already that the notifications are not
 -- heard, and a comparison does not make the log say it again.
 showsLoading :: Cause -> Maybe Stage -> Bool
 showsLoading cause unheard = cause == Unknown && isNothing unheard
@@ -1082,7 +1104,7 @@ applyListed hinted cause at txids = do
     Left failure -> pure (Just failure)
     Right entries -> do
       (mempool, held) <- hinted.keeper.mendMempool comparison.gone entries
-      updateNodeState hinted.node (\now -> NodeState {stage = now.stage, facts = now.facts, held})
+      updateNodeState hinted.node (\now -> NodeState {stage = now.stage, facts = now.facts, held, primed = now.primed})
       writeIORef hinted.compared (Just at)
       writeIORef hinted.due . (+ fromIntegral compareSeconds) =<< getMonotonicTime
       writeIORef hinted.pending Hearing
@@ -1330,7 +1352,7 @@ watchPeers node = forever (askFacts node >> seconds 10)
 askFacts :: Node -> IO (Maybe (NodeFacts, Maybe Word64))
 askFacts node = do
   answer <- either (const Nothing) Just <$> nodeFacts node.rpc
-  atomically (modifyTVar' node.state (\now -> NodeState {stage = now.stage, facts = fst <$> answer, held = now.held}))
+  atomically (modifyTVar' node.state (\now -> NodeState {stage = now.stage, facts = fst <$> answer, held = now.held, primed = now.primed}))
   pure answer
 
 -- | The line that warns that the node's release of Bitcoin Cash Node

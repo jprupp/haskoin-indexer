@@ -103,15 +103,18 @@ Read a file before any work on what its line names.
   `../haskoin-wallet/src/Haskoin/Wallet/Store.hs`. `webStore` there gives the
   request of haskoin-store for each question.
 - The routes and their parameters are in `Haskoin/Store/WebCommon.hs` of
-  `../haskoin-store-data`, and the JSON of each answer in
-  `Haskoin/Store/Data.hs`.
+  `../haskoin-core` (haskoin-store-data before 4.0.0), and the JSON of each
+  answer and of `/health` in `Haskoin/Store/Data.hs`.
+- How Haskoin Store 3 fills its `/health`: `Web/Health.hs`, `NodeHealth.hs`
+  and `Web/State.hs` of `../haskoin-store/src/Haskoin/Store`.
 - How the mempool changes a balance: `applySummary` of
   `../haskoin-store/src/Haskoin/Store/Database/Query/Pooled.hs`.
 - How haskoin-store listens to its node: `NodeZmq.hs`, a ZeroMQ subscriber
   written without a library, and `NodeRpc.hs`, in
   `../haskoin-store/src/Haskoin/Store`.
-- `../haskoin-core` is its master, not the 3.0.0 that Stack builds: read
-  the sources in use from `stack unpack haskoin-core-3.0.0`.
+- Stack builds haskoin-core 4.0.0 at the commit of `stack.yaml`, which is
+  not on Hackage yet. `../haskoin-core` is its master: read the sources in
+  use with `git -C ../haskoin-core show COMMIT:PATH`.
 
 ### Traps
 
@@ -150,7 +153,8 @@ Read a file before any work on what its line names.
   from another thread, for a failure: `trySync` of `Haskoin.Indexer.Exceptions`.
   A `finally` whose cleanup throws turns a stop into its failure: see
   `SeenMerges.withWorker`, or `finallyEach`.
-- `crypton` 1.1.5, which haskoin-core hashes with, has no code for the SHA
-  instructions of the processor (none in its library): hence our SHA-256 in C.
+- haskoin-core 4 hashes SHA-256 with a C kernel of its own
+  (`haskoin_sha256*`); ours (`haskoin_indexer_sha256*`) links beside it,
+  and the scan kernel calls it in C. Its other hashes are `crypton`'s.
 - A timing or a measure of speed: `claude-notes/measuring.md`. A spec, its
   data, a kernel check, or a failure on CI alone: `claude-notes/tests.md`.

@@ -10,7 +10,8 @@
 -- Portability : POSIX
 --
 -- The answers to the questions that haskoin-wallet asks its server, as
--- values of the types of haskoin-store-data: a server encodes them, and
+-- values of the types of @Haskoin.Store.Data@ of haskoin-core: a server
+-- encodes them, and
 -- its JSON is the one of haskoin-store.
 --
 -- == The problem

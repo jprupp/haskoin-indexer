@@ -25,10 +25,17 @@
 --
 -- The script of index @i@ is the one of the address that haskoin-core
 -- gives the key @i@ of the chain, for the type of the account: the key is
--- derived with 'tryDerivePubPath', the address with 'xPubAddr',
--- 'xPubWitnessAddr' or 'xPubCompatWitnessAddr', and its script with
--- 'addressToScriptBS'. The address key is 'addressKey' of the whole
--- index, as it is: one function computes the key everywhere.
+-- derived with 'pubSubKey', the address with 'xPubAddr', 'xPubWitnessAddr'
+-- or, for a nested SegWit address, 'payToScriptAddress' of the witness
+-- output of the key, and its script with 'addressToScriptBS'. The address
+-- key is 'addressKey' of the whole index, as it is: one function computes
+-- the key everywhere.
+--
+-- The nested SegWit address is not asked of @xPubCompatWitnessAddr@, which
+-- wants the network since haskoin-core 4 and gives no address where the
+-- network has no SegWit: a chain is derived the same way on every network,
+-- and the reader of the descriptors is the one place that refuses a SegWit
+-- account on Bitcoin Cash ("Haskoin.Indexer.Wallet.Descriptor").
 --
 -- An index gives nothing when BIP 32 gives no key there (once in 2^127),
 -- as Bitcoin Core and @hw@ skip it, or when it has the hard bit: the
@@ -50,25 +57,27 @@ module Haskoin.Indexer.Wallet.Derive
 where
 
 import Data.ByteString (ByteString)
-import Haskoin.Address (Address, addressToScriptBS)
-import Haskoin.Crypto.Keys.Extended (DerivPathI (..), KeyIndex, XPubKey, tryDerivePubPath, xPubAddr, xPubCompatWitnessAddr, xPubWitnessAddr)
+import Haskoin.Address (Address, addressToScriptBS, payToScriptAddress)
+import Haskoin.Crypto.Keys.Extended (KeyIndex, XPubKey, pathIndex, pubSubKey, xPubAddr, xPubKeyHash, xPubWitnessAddr)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey, addressKey)
 import Haskoin.Indexer.Wallet.Descriptor (Chain (..), ScriptType (..))
 import Haskoin.Network.Data (Network)
+import Haskoin.Script.Standard (ScriptOutput (..))
 import Haskoin.Util (eitherToMaybe)
 
 -- | The output script of an index of a chain, or 'Nothing' where the
 -- chain has no key.
 chainScript :: Chain -> KeyIndex -> Maybe ByteString
-chainScript chain index
-  | index >= 0x80000000 = Nothing
-  | otherwise = addressToScriptBS . address chain.script =<< eitherToMaybe (tryDerivePubPath (Deriv :/ index) chain.key)
+chainScript chain index = do
+  step <- pathIndex index
+  key <- eitherToMaybe (pubSubKey chain.key step)
+  addressToScriptBS =<< address chain.script key
   where
-    address :: ScriptType -> XPubKey -> Address
-    address script = case script of
-      Pkh -> xPubAddr
-      Wpkh -> xPubWitnessAddr
-      ShWpkh -> xPubCompatWitnessAddr
+    address :: ScriptType -> XPubKey -> Maybe Address
+    address script key = case script of
+      Pkh -> Just (xPubAddr key)
+      Wpkh -> Just (xPubWitnessAddr key)
+      ShWpkh -> eitherToMaybe (payToScriptAddress (PayWitnessPKHash (xPubKeyHash key)))
 
 -- | The address key of an index of a chain on a network, or 'Nothing'
 -- where the chain has no key.

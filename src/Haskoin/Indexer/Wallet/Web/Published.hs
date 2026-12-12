@@ -52,35 +52,54 @@
 -- it takes its moment with 'Haskoin.Indexer.Wallet.Index.peekReaders',
 -- and holds nothing.
 --
--- == What @\/health@ adds
+-- == What @\/health@ says
 --
--- The checks are those of the whole index ("Haskoin.Indexer.Web.Health"),
--- on the newest block of the wallet. Until the first sync of the index,
--- or a new first sync, has ended, the report is not well, whatever the
--- height: the answers refuse every question about addresses and
--- transactions until then ("Haskoin.Indexer.Wallet.Web.Refusals"), and a
--- client that waits for @ok@, as haskoin-wallet does, must not ask
--- before. Without this, the report was well up to 3 blocks below the
--- node's headers, and while the node's mempool was read, at the end of
--- a sync that the answers still refused. So the check of the blocks
--- allows no block behind then, and fails even at none (@max@ -1), and
--- the warning is the sentence of the sync ('syncSentence'), which is
--- also the start of the refusal: one fact, 'syncing', decides both.
--- haskoin-wallet then says that the index is so many blocks behind the
--- chain, from that check, and shows no warning.
+-- The report is the one of Haskoin Store 3, as the whole index answers
+-- it ("Haskoin.Indexer.Web.Health"), with what wallet mode has of its
+-- own, each said with the check that Haskoin Store uses for the same
+-- state ('walletReport'):
 --
--- The addresses that the index refuses change neither @ok@ nor the
--- status: each reason is a sentence in the warnings, and they are also
--- in a field of the indexer's own, @wallet@, for programs, with how far
--- a first sync reads. haskoin-wallet reads neither (@storeIsWell@ reads
--- @ok@ and @redis@), so it goes on syncing, and stops only on a refusal
--- of an address that it asks.
+-- * __A first sync, or a new one, that has not ended.__ The answers
+--   refuse every question about addresses and transactions until then
+--   ("Haskoin.Indexer.Wallet.Web.Refusals"), and a client that waits for
+--   a healthy report, as haskoin-wallet does, must not ask before. The
+--   report is the one of a Haskoin Store that builds its database: the
+--   check @service@, and a check @preparation@, which always fails, in
+--   the place of the checks of the node, the blocks and the mempool. Its
+--   phase is @bootstrap@ while the index reads the chain,
+--   @waiting-for-download@ while the index is at the node's best block
+--   and the node downloads the chain, and @waiting-for-node@ while the
+--   node does not answer. Its @step@ and its text are the sentence of
+--   the sync ('syncSentence'), which is also the start of the refusal:
+--   one fact, 'syncing', decides both. A new first sync says why the
+--   index is built again (@rebuild@). The checks of the blocks cannot say
+--   this state: a sync that has read the node's best block and has not
+--   ended is not behind.
+-- * __The read of the blocks of a start__, before the index follows the
+--   node's notifications: the field @checking@ of the check of the node,
+--   which Haskoin Store has for the check of its chain at each start,
+--   with the height read and the node's (@course@).
+-- * __A follower that ended__: the field @stop@ of that check, with the
+--   reason.
+-- * __A node behind the index__: the answers leave the node's mempool
+--   out, so the check of the mempool says that it is not synced, and
+--   haskoin-wallet waits, where it would take its own unconfirmed
+--   transactions for forgotten ones.
+-- * __What only wallet mode has__: a check of a type of the indexer's
+--   own, @wallet@, the last of the list. Its data has the count of the
+--   addresses that the index refuses, and how far a first sync reads. It
+--   never fails. It is degraded, which leaves the report healthy, when
+--   the index refuses addresses or its follower has a warning, and its
+--   text has a sentence for each. A reader that does not know the type
+--   passes over it, as the rules of the format ask, and haskoin-wallet
+--   does: it goes on syncing, and stops only on a refusal of an address
+--   that it asks.
 module Haskoin.Indexer.Wallet.Web.Published
   ( Published (..),
-    FirstSync (..),
     SyncRun (..),
     Serving (..),
     walletHealth,
+    walletReport,
     syncSentence,
     refusedCounts,
     refusedKeys,
@@ -91,7 +110,7 @@ where
 
 import Data.Aeson (Value, object, (.=))
 import Data.Map.Strict qualified as Map
-import Data.Maybe (mapMaybe, maybeToList)
+import Data.Maybe (mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -99,6 +118,8 @@ import Data.Text qualified as T
 import Haskoin.Address (addrToText, scriptToAddressBS)
 import Haskoin.Block.Common (BlockHash, BlockHeader (..))
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..))
+import Haskoin.Indexer.Follow.Node (NodeState (..), inFirstDownload)
+import Haskoin.Indexer.Follow.Node qualified as Node (describeStage)
 import Haskoin.Indexer.Layers.Mempool (Mempool, mempoolNetwork, newestTime)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey)
 import Haskoin.Indexer.Node.Rpc (NodeFacts (..))
@@ -111,11 +132,10 @@ import Haskoin.Indexer.Wallet.Store (storeLastEntry)
 import Haskoin.Indexer.Wallet.Store.Small (Unknown (..))
 import Haskoin.Indexer.Wallet.Tip (TipBlock (..))
 import Haskoin.Indexer.Wallet.Window (ownersOf, scriptOfOwner)
-import Haskoin.Indexer.Web.Answers (HealthReport (..), NodeAnswers (..))
-import Haskoin.Indexer.Web.Health (Tips (..), warningOf)
+import Haskoin.Indexer.Web.Answers (NodeAnswers (..))
+import Haskoin.Indexer.Web.Health (Course (..), Moment (..), Tips (..), answers, fasterBlocks, followChecks, reportOf, serviceCheckOf)
 import Haskoin.Network.Data (Network (..))
-import Haskoin.Store.Data (HealthCheck (..))
-import Haskoin.Store.Data qualified as Store
+import Haskoin.Store.Data (Check (..), CheckStatus (..), Detail (..), Health, PreparationHealth (..), PreparePhase (..))
 import Haskoin.Transaction.Common (TxHash)
 
 -- | What the answers of wallet mode read at one moment: see the head of
@@ -130,25 +150,20 @@ data Published = Published
     -- is left out of an answer, never refused
     -- ("Haskoin.Indexer.Wallet.Follow.Web").
     heldBack :: !(TxHash -> Bool),
-    -- | a first sync that reads the node's chain by height, if one does,
-    -- for @\/health@
-    firstSync :: !(Maybe FirstSync),
+    -- | Where the follower stands, for the checks of the node and of the
+    -- mempool of @\/health@: the read of the node's chain by height, at a
+    -- first sync and at each start, with the height that it reached and
+    -- the node's; the reason of a follower that ended; answers without
+    -- the node's mempool.
+    course :: !Course,
     -- | a first sync or a new first sync that has not ended, if one has
     -- not: the answers refuse the questions about addresses and
     -- transactions until it has
     syncing :: !(Maybe SyncRun),
-    -- | the warnings of the follower, a sentence each without its last
-    -- period, as "Haskoin.Indexer.Web.Health" writes them
+    -- | the warnings of the follower, a sentence each: they degrade the
+    -- check @wallet@ of @\/health@
     warnings :: ![Text]
   }
-
--- | How far a first sync is: the height that it reached, and the height
--- of the node's best block.
-data FirstSync = FirstSync
-  { height :: !Int,
-    nodeHeight :: !Int
-  }
-  deriving (Eq, Show)
 
 -- | A sync of the index that has not ended, at one moment: which one
 -- ('Haskoin.Indexer.Wallet.Index.walletSync'), and the stage of the
@@ -176,35 +191,70 @@ data Serving = Serving
     nodeFacts :: !(IO (Maybe NodeFacts))
   }
 
--- | The report of @\/health@ at one moment, with the node's report and
--- what the node said of itself last: see the head of the module.
-walletHealth :: Serving -> Published -> IO HealthReport
-walletHealth serving published = do
-  check <- serving.node.report (tipsOf published)
-  facts <- serving.nodeFacts
-  let sync = syncSentence serving.network published.syncing (newestHeight published.wallet) facts
-  pure HealthReport {check = walletCheck published sync check, fields = [("wallet", walletField published)]}
+-- | The report of @\/health@ at one moment: see the head of the module.
+walletHealth :: Serving -> Published -> IO Health
+walletHealth serving published = (`walletReport` published) <$> serving.node.moment
 
--- | The node's checks with what wallet mode adds, given the sentence of a
--- sync that has not ended, if one has not: the warnings of the wallet,
--- and that sentence, with a check of the blocks that then fails at any
--- height (the head of the module).
-walletCheck :: Published -> Maybe String -> HealthCheck -> HealthCheck
-walletCheck published sync check =
-  HealthCheck
-    { blocks = maybe check.blocks (const Store.BlockHealth {headers = check.blocks.headers, blocks = check.blocks.blocks, max = -1}) sync,
-      lastBlock = check.lastBlock,
-      lastTx = check.lastTx,
-      pendingTxs = check.pendingTxs,
-      peers = check.peers,
-      network = check.network,
-      version = check.version,
-      time = check.time,
-      redis = check.redis,
-      database = check.database,
-      mempool = check.mempool,
-      warnings = check.warnings <> published.warnings <> walletWarnings published <> map warningOf (maybeToList sync)
+-- | The report of a moment of the wallet, with what the indexer knows of
+-- its node then: the check of the service, then the check of a sync that
+-- has not ended, or else the checks of the node, the blocks and the
+-- mempool, then the check of the wallet (the head of the module).
+walletReport :: Moment -> Published -> Health
+walletReport moment published =
+  reportOf (serviceCheckOf moment : maybe following (pure . preparationCheck moment published) published.syncing <> [walletCheck published])
+  where
+    following = followChecks moment published.course (tipsOf published)
+
+-- | The check @preparation@ of a sync that has not ended: it fails, and
+-- says what the index is doing, in the sentence of the sync. The node's
+-- best block is the one that the read of the chain last saw, when it
+-- reads. The index of coin statistics that Haskoin Store waits for has no
+-- like here.
+preparationCheck :: Moment -> Published -> SyncRun -> Check
+preparationCheck moment published run =
+  Check
+    { status = Failing,
+      text = said,
+      detail =
+        PreparationDetail
+          PreparationHealth
+            { phase,
+              rpc,
+              synced = not downloading,
+              headers = (.headers) <$> facts,
+              blocks = fromIntegral . snd <$> published.course.reading,
+              index = Nothing,
+              step = Just said,
+              problem = if rpc then Nothing else Just (T.pack (Node.describeStage moment.from moment.node.stage)),
+              rebuild = case run.kind of
+                FirstSyncRuns -> Nothing
+                NewSyncRuns -> Just "A new first sync reads the whole chain again, from its first block."
+            }
     }
+  where
+    facts = moment.node.facts
+    newest = newestHeight published.wallet
+    rpc = answers moment.node
+    downloading = any (inFirstDownload moment.network) facts
+    said = maybe "" T.pack (syncSentence moment.network (Just run) newest facts)
+    phase
+      | not rpc = PrepareWaitingForNode
+      | run.stage == Following, any (\known -> nodeDownloads moment.network known newest) facts = PrepareWaitingForDownload
+      | otherwise = PrepareBootstrap
+
+-- | The check @wallet@, of the indexer's own: the count of the addresses
+-- that the index refuses and how far a first sync reads, in its data. It
+-- is degraded when the index refuses addresses or the follower has a
+-- warning, with a sentence for each, and never fails.
+walletCheck :: Published -> Check
+walletCheck published =
+  Check
+    { status = if null warnings then Passing else Degraded,
+      text = if null warnings then "The wallet index answers for every address that it watches." else T.unwords warnings,
+      detail = OtherDetail "wallet" (walletData published)
+    }
+  where
+    warnings = published.warnings <> walletWarnings published
 
 -- | The sentence of a sync of the index that has not ended, given the
 -- network, that sync if one has not, the height of the newest block of
@@ -215,8 +265,8 @@ walletCheck published sync check =
 -- download while the index stands at the node's best block and the node
 -- downloads the chain ('nodeDownloads'), or else why the index waits
 -- ('describeStage'). With nothing from the node yet, it does not say how
--- far. The warning of @\/health@ and the start of the refusal of a
--- question ('Haskoin.Indexer.Wallet.Web.Refusals.syncRefusal'): one
+-- far. The step of the check @preparation@ of @\/health@ and the start
+-- of the refusal of a question ('Haskoin.Indexer.Wallet.Web.Refusals.syncRefusal'): one
 -- source, so that the two never disagree. A proposal.
 syncSentence :: Network -> Maybe SyncRun -> Int -> Maybe NodeFacts -> Maybe String
 syncSentence network run newest node = sentence <$> run
@@ -247,18 +297,26 @@ tipsOf :: Published -> Tips
 tipsOf published =
   Tips
     { height = fromIntegral (max 0 (newestHeight published.wallet)),
-      blockTime = maybe (mempoolNetwork published.mempool).genesisHeader.timestamp (\entry -> entry.header.timestamp) newest,
+      blockTime = case times of
+        newest : _ -> newest
+        [] -> network.genesisHeader.timestamp,
+      faster = fasterBlocks network times,
       txTime = newestTime published.mempool
     }
   where
-    newest = case reverse (walletTip published.wallet) of
-      block : _ -> Just block.entry
-      [] -> storeLastEntry (walletStore published.wallet)
+    network = mempoolNetwork published.mempool
+    -- The times of the blocks of the tip layer, the newest first, or of
+    -- the last block of the store when the layer has none. The layer
+    -- keeps 100 blocks or the whole chain, so it has the 11 that say
+    -- whether the blocks of Bitcoin Cash are one minute apart.
+    times = case reverse (walletTip published.wallet) of
+      [] -> [entry.header.timestamp | Just entry <- [storeLastEntry (walletStore published.wallet)]]
+      blocks -> [block.entry.header.timestamp | block <- blocks]
 
 -- | The warnings of wallet mode for the addresses that it refuses, by
--- their reason.
+-- their reason, a sentence each.
 walletWarnings :: Published -> [Text]
-walletWarnings published = [refusedWarning deleted | deleted > 0] <> [sharedWarning shared | shared > 0]
+walletWarnings published = [refusedWarning deleted <> "." | deleted > 0] <> [sharedWarning shared <> "." | shared > 0]
   where
     (deleted, shared) = refusedCounts published.wallet
 
@@ -304,7 +362,8 @@ newlyRefused network wallet before = (length owners, take 3 (mapMaybe textOf own
 -- blocks that it did not keep paid them, given how many were refused
 -- since the last look and the first ones as text ('newlyRefused'): the
 -- address, or how many with the first three, why, and the way out with
--- its cost, as the warning of @\/health@ says. The follower writes it once
+-- its cost, as the check of the wallet of @\/health@ says. The follower
+-- writes it once
 -- at a start, then at each look that finds more, so that a user who
 -- reads only the log learns which addresses, and what to do.
 refusedLine :: Int -> [Text] -> Maybe Text
@@ -330,11 +389,13 @@ sharedWarning = \case
   1 -> "1 address is refused: another address of the wallet has the same key in the index"
   count -> T.pack (show count) <> " addresses are refused: each has the same key in the index as another address of the wallet"
 
--- | The field @wallet@ of the report: the count of the addresses that the
--- index refuses, and a first sync that runs.
-walletField :: Published -> Value
-walletField published =
+-- | The data of the check @wallet@: the count of the addresses that the
+-- index refuses, and how far the read of the node's chain by height is,
+-- at a first sync and at each start, @null@ when the index does not read
+-- it.
+walletData :: Published -> Value
+walletData published =
   object
     [ "refused-addresses" .= uncurry (+) (refusedCounts published.wallet),
-      "first-sync" .= fmap (\sync -> object ["height" .= sync.height, "node-height" .= sync.nodeHeight]) published.firstSync
+      "first-sync" .= fmap (\(height, nodeHeight) -> object ["height" .= height, "node-height" .= nodeHeight]) published.course.reading
     ]

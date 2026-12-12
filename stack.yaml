@@ -1,4 +1,4 @@
-# The resolver is the one of haskoin-store and haskoin-store-data
+# The resolver is the one of haskoin-store
 resolver: nightly-2026-11-07
 ghc-options:
   "$everything": -O2
@@ -11,10 +11,26 @@ nix:
 packages:
   - .
 extra-deps:
-  - base16-2.0
-  - secp256k1-haskell-3.0.0
-  - haskoin-core-3.0.0
-  - haskoin-store-data-4.0.0
+  # haskoin-core 4.0.0 needs secp256k1-haskell 3.1.2 or later, which has no
+  # dependency on base16 and is not on Hackage yet: taken by commit until its
+  # release, which must replace this entry by the Hackage version
+  # (secp256k1-haskell-3.1.2)
+  - git: https://github.com/jprupp/secp256k1-haskell.git
+    commit: 4a8910257e40e1b371964a7c82ce0c4e7bfe8da4
+  # haskoin-core 4.0.0, which holds the types of the chain and, since the
+  # package haskoin-store-data went into it, the JSON of the answers of
+  # Haskoin Store, is not on Hackage yet: this commit, the one that
+  # haskoin-store pins, stands in for it. haskoin-core-4.0.0 must be released
+  # on Hackage, and put here in place of the commit, before this package is
+  # released.
+  - git: https://github.com/jprupp/haskoin-core.git
+    commit: eb8c45040a53c6c190d9bcae2ba460766ff9281f
+  # warpy 0.1.0, which haskoin-core describes the endpoints of Haskoin Store
+  # with, is not on Hackage yet: this commit stands in for it. Its Hackage
+  # release (warpy-0.1.0) must replace it before this package is released.
+  # The indexer imports nothing of it.
+  - git: https://github.com/jprupp/warpy.git
+    commit: a48276c34a756c407033685fddf6e9e5395f4b8f
   # Warp keeps the timeout of each connection in time-manager. In 0.3.2, the
   # version of the snapshot, every pause, resume and tickle edits GHC's one
   # timer queue, four times a request: past as many clients as cores, the

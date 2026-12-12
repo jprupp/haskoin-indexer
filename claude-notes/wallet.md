@@ -5,11 +5,12 @@ their derivation, the export of `hw`, the literals of their tests, and
 the node that it prunes (`Haskoin.Indexer.Wallet.Node`, `withWalletNode`).
 The start of a node in C: `managed.md`.
 
-## haskoin-core 3.0.0
+## haskoin-core 4.0.0
 
-- One child of an extended public key without an exception:
-  `tryDerivePubPath (Deriv :/ i) key`. `tryPubSubKey` is not exported,
-  and `pubSubKey` throws.
+- One child of an extended public key: `pubSubKey key =<< pathIndex i`,
+  an `Either`; `pathIndex` refuses an index of 2^31 or more.
+  `xPubCompatWitnessAddr` needs a network: `Wallet.Derive` makes the
+  nested SegWit script with `payToScriptAddress (PayWitnessPKHash …)`.
 - A key at depth 255 has no child (`nextDepth`): the addresses of a chain
   need an account at depth 253 at most. `chainOf` of
   `Haskoin.Indexer.Wallet.Descriptor` refuses the others.

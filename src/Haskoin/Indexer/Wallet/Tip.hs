@@ -115,7 +115,6 @@ import Data.Vector.Storable qualified as VS
 import Data.Vector.Unboxed qualified as VU
 import Data.Word (Word32, Word8)
 import Haskoin.Block.Common (BlockHash)
-import Haskoin.Block.Headers (headerWork)
 import Haskoin.Indexer.Files.Address.Fold (Changes (..))
 import Haskoin.Indexer.Files.Address.Record (Output (..))
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..))
@@ -130,6 +129,7 @@ import Haskoin.Indexer.Wallet.Record (Record (..), RecordKind (..), higherKind, 
 import Haskoin.Indexer.Wallet.Rest.Block (BlockInput (..), BlockOutput (..), CheckedBlock (..), inputsOf, spentScript, txBytes, txCount)
 import Haskoin.Indexer.Wallet.Tip.Match (Match (..), blockMatch)
 import Haskoin.Indexer.Wallet.Window (Window, watchedKeyOf, watchedOutput, watchedSpent, windowTable)
+import Haskoin.Indexer.Work (headerWork)
 import Haskoin.Store.Data (Prev (..))
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash, TxIn (..), TxOut (..))
 

@@ -104,9 +104,13 @@ comparison of `store_compare.py`: `compare.md`.
   page of unspent outputs, 11-17%. Find rows by comparing with the next.
 - A property of `JsonSpec` whose values hold lists of lists made with
   `listOf` took 134 s: `fewOf` of `StoreValues` bounds each list to 6.
-- aeson writes a `HealthCheck` through `toJSON`, keys sorted: fields of a
-  mode go in `HealthReport.fields`, merged into that object only when
-  there are some, so the whole index's bytes do not change.
+- `/health` is `Health` of haskoin-core's `Haskoin.Store.Data`: build each
+  check with its judge (`nodeCheck`, `blocksCheck`, `mempoolCheck`) and put
+  the indexer's text on it (`worded`). The texts of the library name the
+  store, and its `healthText` is wrong 1 to 3 blocks behind: `reportOf`.
+- What a mode adds to `/health` is a `Course` for `followChecks`, or a
+  check of its own type (`OtherDetail`): its data is a `Value`, so aeson
+  sorts its keys. A spec pins the bytes: `encode` the report or a check.
 - An answer that the client must see as its error, not a 500 with a line
   in the log: a case of `Failure` (`Refusal`), mapped in
   `Application.failureResponse` alone. `Follow.Loop.lasting` must list it.

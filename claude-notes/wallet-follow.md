@@ -107,9 +107,10 @@ follower of wallet mode".
   on `currentState`, never on the wallet it was written from.
 - A check of the node at a start goes in `Follow.checkNode`, which also
   runs after a restart of the node (`Chain.Restarted`, `checkedAgain`)
-  in place: leaving `withNodeTiming` for it left `/health` with 0 peers.
+  in place: leaving `withNodeTiming` for it left `/health` without the
+  node's notifications.
 - What `/health` says comes from the stage and `nodeHeight` of the
-  given state, not from `Env.stageOf`: a change of either must be given
+  given state (`Follow.Web.courseOf`), not from `Env.stageOf`: a change of either must be given
   (`Chain.setStage`, `settled`), or a first sync reads as finished or
   as still running.
 - The mempool layer indexes addresses by key alone, and is the whole

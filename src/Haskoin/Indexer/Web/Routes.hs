@@ -38,7 +38,7 @@
 --   parse passes to the next route, and a request that no route takes is
 --   not found.
 -- * A value of a parameter is cut at its commas and parsed by the
---   instance of @Param@ of haskoin-store-data. Each parameter is parsed in
+--   instance of @Param@ of haskoin-core. Each parameter is parsed in
 --   the order of the route, and the first one that is wrong is named in
 --   the error.
 -- * A limit of 0 is the most items that a list may have, and no limit is
@@ -278,7 +278,7 @@ capture :: (Param a) => Parsing -> Text -> Maybe a
 capture p name = lookup name p.captures >>= parseParam p.network . T.splitOn ","
 
 -- | A parameter that a request may leave out, by its name in
--- haskoin-store-data.
+-- haskoin-core.
 optional :: forall a. (Param a) => Parsing -> Either Except (Maybe a)
 optional p = case lookup label p.params of
   Nothing -> Right Nothing

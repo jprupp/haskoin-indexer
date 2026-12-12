@@ -675,7 +675,7 @@ def known(method, target, stale, store, index):
     or None for a new one."""
     params = urllib.parse.parse_qsl(urllib.parse.urlsplit(target).query)
     if target == "/health" and store[0] == index[0] and health_view(store[2]) == health_view(index[2]):
-        return "the facts of /health that each server has of its own: version, time, ages, peers, database, cache, mempool, warnings"
+        return "the facts of /health that each server has of its own: version, time, ages, texts, mempool, and the checks of the database, the fleet and the prices, which the indexer does not have"
     if store[0] == index[0] and store[0] == 200 and without_times(store[2]) is not None and without_times(store[2]) == without_times(index[2]):
         return "the second that a transaction entered the mempool: the node's clock for the indexer, its own for haskoin-store"
     if method == "GET" and deleted_left_out(target, store, index):
@@ -775,15 +775,16 @@ def without_times(body):
 
 
 def health_view(body):
-    """What /health says that both servers must agree on: the checks that
-    decide whether a server is well, but the ages, which are of the moment
-    of each request, and the count of peers: the indexer counts the node's,
-    haskoin-store its own, and its RPC as one when it reads a whole mempool
-    there."""
+    """What /health says that both servers must agree on, in the format of
+    Haskoin Store 3: whether the server is healthy, its network, how it
+    stands with its node, and the heights and the limits of the check of
+    the blocks, but the ages, which are of the moment of each request."""
     health = json.loads(body)
-    return {"ok": health["ok"], "blocks": health["blocks"], "peers": (health["peers"]["ok"], health["peers"]["min"]),
-            "pending-txs": health["pending-txs"], "net": health["net"],
-            "last-block": (health["last-block"]["ok"], health["last-block"]["max"]), "last-tx": (health["last-tx"]["ok"], health["last-tx"]["max"])}
+    data = {check["type"]: check["data"] for check in health["checks"]}
+    blocks = data["blocks"]
+    return {"ok": health["ok"], "net": data["service"]["net"], "node": data["node"],
+            "blocks": (blocks["headers"], blocks["blocks"], blocks["max-lag"], blocks["max-age"]),
+            "mempool": (data["mempool"]["max-pending"], data["mempool"]["max-age"])}
 
 
 def fate(txid):

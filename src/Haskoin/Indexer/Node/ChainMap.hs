@@ -244,12 +244,12 @@ import Data.Set qualified as Set
 import Data.Vector.Unboxed qualified as VU
 import Data.Text qualified as T
 import Haskoin.Block.Common (BlockHash, BlockHeader (..), BlockHeight, blockHashToHex, headerHash)
-import Haskoin.Block.Headers (headerWork)
 import Haskoin.Indexer.Kernel.Sha256 (doubleSha256)
 import Haskoin.Indexer.Node.BlockFiles (BlockRecord (..), Place (..))
 import Haskoin.Indexer.Node.BlockTable
 import Haskoin.Indexer.Node.HashIndex
 import Haskoin.Indexer.Node.UndoFiles (UndoRecord (..), checkUndo, checksumSize, undoChecksum)
+import Haskoin.Indexer.Work (headerWork)
 import Haskoin.Network.Data (Network (..))
 
 -- | A block of the files that links to the first block of the network, as

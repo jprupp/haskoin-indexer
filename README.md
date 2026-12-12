@@ -70,7 +70,9 @@ build, how the indexer follows the chain, the tests and the build order.
   Bitcoin Cash, for mainnet: 254 GB for the node, and 41 GB for the
   index, with 113 GB at most at the peak of its first build; for
   testnet4: 0.5 GB and 0.13 GB, with 0.2 GB at the peak.
-- The C library `libsecp256k1`, which haskoin-core needs.
+- The C library `libsecp256k1`, 0.4.0 or later with its `ellswift` module,
+  which haskoin-core 4.0.0 needs. Ubuntu 24.04 ships 0.2.0, which is too
+  old; Ubuntu 26.04 ships one that does.
 - No node to install or to set up, by default. To use a node that you
   run: Bitcoin Core 32.1 on the same machine, not pruned, with its ZeroMQ
   sequence notifications on, and run by the same user as the indexer.
@@ -979,10 +981,11 @@ and `/health` does not fail. The log says it once for each connection to
 the node: `Messages of the node were lost, and the indexer compares its
 whole mempool with the node's. …`
 
-`/health` fails while the indexer compares its whole mempool for the
-first time after it connects to the node, while it cannot hear the
-notifications or reach the RPC, and while the node is past its date of
-expiry.
+While the indexer compares its whole mempool for the first time after
+it connects to the node, `/health` stays healthy and says that the
+mempool is not synced: haskoin-wallet waits. `/health` fails while the
+indexer cannot hear the notifications or reach the RPC, and while the
+node is past its date of expiry.
 
 ### Tokens
 
@@ -1319,7 +1322,7 @@ line that names the option. `--yes` does not answer the question of a
 node folder that holds the blocks of another ("The node of wallet
 mode"). While the first sync runs, the indexer
 writes how far it is every 30 seconds, and `/health` says it too, and
-is not well (503) until the sync has ended. On
+is not healthy (503) until the sync has ended. On
 mainnet the node of the indexer has no block at a first start: it
 downloads the chain, and the index reads each block as it comes. The
 indexer says so (`The node downloads the chain: …`), then how far the
@@ -1331,11 +1334,13 @@ most (on 2026-12-12, on a machine of 24 cores; the index uses about two
 of them for this work). On regtest, a node of a new chain has
 no chain to download, and the index has its chain at once, as above.
 haskoin-wallet does not sync with the indexer meanwhile: `hw sync` says
-`The store at URL says it is not healthy: its index is N blocks behind
-the chain it knows, …`, N being 0 at the very end, while the indexer
-reads the node's mempool. Any question about addresses and transactions
+`The store at URL says it is not healthy: it is building its database`,
+or `…: its node is still downloading the chain` while the index waits
+for the node's download. Any question about addresses and transactions
 is refused until the sync has ended ("What wallet mode answers"). At a
-later start, once it has the node's chain, the indexer reads the node's
+later start, the indexer reads the blocks that came while it was
+stopped, and `hw sync` says `…: it is checking its chain against its
+node, as after each start, …`. Then the indexer reads the node's
 mempool, and `hw sync` says that the store `is still loading its
 unconfirmed transactions` for that moment.
 
@@ -1636,13 +1641,17 @@ The sentence says how far the index has read of the node's best
 header, and while the node downloads the chain, it says so (`The node
 downloads the chain: …`). While a new first sync waits for a node of
 yours, it says why, in the words of the log. The blocks that the index
-has read are answered meanwhile. `/health` is not well (503) until the
-sync has ended, whatever the height, and warns with the same sentence,
-but for its last part: a client that waits until `/health` is well
-never meets the refusal. haskoin-wallet asks `/health` before any other
-question, so it does not sync until the sync has ended. A later start of an index whose sync has
-ended answers at once, while it reads the blocks that came meanwhile, as
-an index behind its node, which `/health` says.
+has read are answered meanwhile. `/health` is not healthy (503) until
+the sync has ended, whatever the height. In the place of its checks of
+the node, the blocks and the mempool, it then has a check of the type
+`preparation`, as a Haskoin Store that builds its database, with the
+same sentence, but for its last part: a client that waits until
+`/health` is healthy never meets the refusal. haskoin-wallet asks
+`/health` before any other question, so it does not sync until the sync
+has ended. A later start of an index whose sync has ended answers at
+once, while it reads the blocks that came meanwhile: `/health` says so
+in its check of the node, which fails until the indexer follows the
+node.
 
 Wallet mode listens on 127.0.0.1 only, and refuses `--host`: its
 answers are those of one wallet, which no other machine may ask.
@@ -1676,8 +1685,8 @@ or a refusal of an address says so, as in these cases:
 - An address is refused because `the index read a block that paid it
   before it watched the address`: the window of its chain had not
   reached it yet, or its account was added later ("Adding an
-  account"). A warning of `/health` and a line of the log say how many
-  addresses are refused.
+  account"). The check `wallet` of `/health` and a line of the log say
+  how many addresses are refused.
 
 Each of these lines ends with the command, and with what the sync costs
 on the node: the node that the indexer runs downloads the whole chain
@@ -1736,7 +1745,7 @@ of its headers, and the indexer has read the node's whole mempool. A
 transaction that the index answered before, and that the sync found in
 no block, is answered as gone from then on. If
 the node's chain is shorter than the index's was, the sync waits for it,
-says so in the log, and `/health` warns until it ends.
+says so in the log, and `/health` says so until it ends.
 
 ### Answers during a new first sync
 
@@ -1811,8 +1820,8 @@ to free the node for another index.
 | `--build-cores N` | all the cores of the machine | The cores that the first build computes on, and the start of the server, which reads the node's newer blocks; at most those of the machine. Up to N more threads read the node's files ahead of the scan of the blocks: they wait for the drive, or copy from the cache of the system. The walk of the node's files at the start of the build and of the server reads 64 of them at once, whatever N, for the same reason. With 4, a build of the first 300 block files of mainnet used 4 cores at most, but 6.5 in the scan of the blocks |
 | `--cores N` | `4` | The cores that answer requests and follow the node once the server listens, at most those of the machine |
 | `--node-rpc URL` | `http://127.0.0.1:PORT`, with the cookie | With `--node` only: the RPC of the node that you run, `http://[USER:PASSWORD@]HOST[:PORT]`. PORT is 8332 for `btc` and `bch`, 48332 for `btctest4`, 28332 for `bchtest4`, and 18443 for `btcreg` and `bchreg`. Without a user, the indexer reads the cookie file of the node's data folder |
-| `--block-timeout SECONDS` | `14400` | `/health` fails when the best block is older: 4 hours, as in haskoin-store |
-| `--tx-timeout SECONDS` | `1800` | `/health` says that no transaction came for that long, but does not fail for it, as haskoin-store does |
+| `--block-timeout SECONDS` | by the network | `/health` fails when the best block is older. Without the option, the limit is the one of haskoin-store for the network: `14400` (4 hours) on Bitcoin; `28800` (8 hours) on Bitcoin Cash, and `5400` (90 minutes) once its blocks are one minute apart, from May 2027 |
+| `--tx-timeout SECONDS` | `1800` | The check of the mempool of `/health` is degraded when no transaction or block came for that long, as in haskoin-store. `/health` does not fail for it |
 | `--wallet` | the whole index | At the first start of an index, wallet mode: an index of the accounts of `--descriptors` only. A later start needs no option of wallet mode: "Wallet mode" |
 | `--descriptors FILE` | | In wallet mode, the accounts: a file of output descriptors, one a line, or the file of `hw exportwallet`, that only its owner can read; `-` for the standard input. At the first start, and at a later one to add accounts: "Adding an account" |
 | `--fingerprint-bits BITS` | `64` | At the first start of wallet mode, the width of the fingerprints of the addresses that the chain has paid: 48, 56, 64, 72, 80, 88 or 96 |
@@ -1877,19 +1886,9 @@ Two routes depend on the node:
   reached or is still loading at its start. A transaction that a block
   holds already gets 200 and its id,
   and does not go to the node.
-- `GET /health` makes the checks of haskoin-store, and answers 503 when
-  one fails: the best block at most 3 blocks below the node's best
-  header; the best block at most `--block-timeout` old; at least one
-  peer of the node. It also reports, as haskoin-store does, the age of
-  the last transaction against `--tx-timeout` and the transactions still
-  to read against 10,000, but these decide nothing. While the indexer
-  cannot reach the node's RPC or hear its notifications, or reads its
-  whole mempool, it counts no peer, and a warning in the answer says why.
-  haskoin-wallet refuses a server whose health fails, so it does not
-  sync with an indexer whose mempool may be stale. In wallet mode, the
-  check of the blocks also fails, at any height, until the first sync
-  of the index, or a new first sync, has ended, and a warning says how
-  far the sync is ("What wallet mode answers").
+- `GET /health` answers in the format of Haskoin Store 3, so that a
+  client reads the indexer and Haskoin Store with the same code: "The
+  report of `/health`".
 
 The other routes of haskoin-store answer 404. The answers differ from those
 of haskoin-store in a few cases, which `architecture.md` lists under
@@ -1906,6 +1905,80 @@ compression would cost the server a fifth of the answers of the sync that
 it gives a second. A proxy on this machine in front of the indexer, or a
 tunnel to it, gets them plain too, and can compress them itself.
 haskoin-store compresses every answer for every client that asks.
+
+### The report of `/health`
+
+`GET /health` says whether a client can rely on the indexer now. The
+answer is the one of Haskoin Store 3 (`Health` of `Haskoin.Store.Data`,
+in haskoin-core 4.0.0): a list of checks, each with its type, whether it
+is `ok`, whether it is `degraded`, a `text` for people and `data` for
+programs. The status is 200 when no check fails, and 503, with
+`Retry-After: 5`, when one does. A degraded check does not fail: it
+tells the operator to look. Every answer has `Cache-Control: no-store`.
+The report of an indexer of regtest that follows its node, with the
+lines broken here:
+
+```json
+{"ok":true,"degraded":false,
+ "text":"Healthy. The index has every block up to the best header of the node, at height 240. Its best block is 600 seconds old, and may be 14400 seconds old.",
+ "checks":[
+  {"type":"service","ok":true,"degraded":false,
+   "text":"haskoin-indexer 0.1.0 on btcreg.",
+   "data":{"version":"0.1.0","net":"btcreg","time":"2025-06-17T08:46:40Z"}},
+  {"type":"node","ok":true,"degraded":false,
+   "text":"The indexer follows the node's mempool and blocks.",
+   "data":{"rpc":true,"zmq":true,"synced":true,"following":true,"stop":null,"checking":null,"reorganising":false}},
+  {"type":"blocks","ok":true,"degraded":false,
+   "text":"The index has every block up to the best header of the node, at height 240. Its best block is 600 seconds old, and may be 14400 seconds old.",
+   "data":{"headers":240,"blocks":240,"lag":0,"max-lag":3,"age":600,"max-age":14400}},
+  {"type":"mempool","ok":true,"degraded":false,
+   "text":"The indexer has the node's mempool.",
+   "data":{"synced":true,"primed":true,"restoring":false,"dirty":false,"known":0,"held":0,"pending":0,"max-pending":10000,"age":600,"max-age":1800}}]}
+```
+
+| Check | It fails when | Its data |
+|---|---|---|
+| `service` | never | The version of the indexer, its network and the time. haskoin-wallet reads the network there |
+| `node` | the node did not answer its RPC the last time that the indexer asked (`rpc`); the indexer does not hear the node's notifications (`zmq`); the node is in its first download (`synced`); in wallet mode, the indexer reads the blocks of a start (`checking`), or its follower ended (`stop`) | The text is the line of the log for the trouble ("Messages") |
+| `blocks` | the index is more than 3 blocks below the node's best header; the best block is older than `--block-timeout`; the node did not say its best header yet (`headers` is `null`) | The two heights, their difference and the age of the best block, with their limits |
+| `mempool` | never. It is degraded when no transaction or block came for `--tx-timeout`, or more than 10,000 transactions are still to read | `synced` says whether the indexer has the node's whole mempool, `primed` whether it had it once since its start, `pending` the transactions still to read, `held` those that spend outputs that the indexer does not have |
+| `preparation` | always: wallet mode answers it, in the place of `node`, `blocks` and `mempool`, until its first sync, or a new first sync, has ended | `phase` is `bootstrap` while the index reads the chain, `waiting-for-download` while it waits for the node's download, `waiting-for-node` while the node has not answered; `step` says how far the sync is, in the words of the refusals ("What wallet mode answers") |
+| `wallet` | never: wallet mode adds it. It is degraded while the index refuses addresses, or its follower waits for the node | `refused-addresses`, and `first-sync`: the heights of the index and of the node while the index reads the node's chain by height |
+
+The indexer has no database, no fleet and no price service, so it has no
+check of the types `database`, `fleet` and `prices` of Haskoin Store. A
+regtest node with no peer counts as past its first download, where
+Haskoin Store takes the node's word and fails on a new regtest chain.
+Unlike Haskoin Store, the indexer does not count the age of a block that
+is dated ahead of the clock from when it first heard of it: its age is 0
+until the clock passes its date.
+
+haskoin-wallet asks `/health` before each sync, and refuses a server
+that is not healthy, with the reason in its own words, from the data of
+the checks that fail. It also waits while the report is healthy and
+`synced` of the check `mempool` is false: until then the indexer lists
+fewer unconfirmed transactions than the node has, and the wallet would
+take one of its own for a transaction that the network forgot.
+
+| State of the indexer | Status | What `hw sync` says |
+|---|---|---|
+| It follows its node | 200 | Nothing: it syncs |
+| It reads the node's whole mempool, at its start and after it lost the node | 200 | `The store at URL is still loading its unconfirmed transactions. Try again in a few minutes` |
+| The node's RPC does not answer, or the node is past its date of expiry | 503 | `The store at URL says it is not healthy: its node does not answer, and it gets no news of new blocks and transactions from its node, and it does not know the best block of its node yet` |
+| It cannot hear the node's notifications | 503 | `…: it gets no news of new blocks and transactions from its node` |
+| The node is in its first download | 503 | `…: its node is still downloading the chain` |
+| The index is more than 3 blocks below the node | 503 | `…: its index is N blocks behind the chain it knows` |
+| The best block is older than the limit | 503 | `…: its last block is 5 hours old, and it allows 4 hours` |
+| Wallet mode, in its first sync or a new one | 503 | `…: it is building its database` |
+| Wallet mode, in its first sync, at the node's best block while the node downloads the chain | 503 | `…: its node is still downloading the chain` |
+| Wallet mode, in its first sync, while the node has not answered | 503 | `…: it is starting, and its node does not answer yet` |
+| Wallet mode, while it reads the blocks of a start | 503 | `…: it is checking its chain against its node, as after each start, and it gets no news of new blocks and transactions from its node` |
+| Wallet mode, once its follower ended | 503 | `…: it gets no news of new blocks and transactions from its node, and it stopped following its node (REASON)` |
+| Wallet mode, while the node is behind the index | 200 | `The store at URL is still loading its unconfirmed transactions. Try again in a few minutes`: the answers leave the node's mempool out meanwhile |
+
+A report with several checks that fail gets each reason, joined with
+`, and`: an index behind a node that downloads the chain is said to be
+`N blocks behind` too.
 
 ## Limits
 
@@ -2079,8 +2152,8 @@ file. A transaction to publish is another case: `POST /transactions:
 cannot publish transaction TXID: The RPC of the node at URL cannot be
 reached: Connection refused.`
 
-The lines on the node are the warnings of `/health` too, without their
-last period, while the trouble lasts. Each is written once when the trouble begins, and the
+The lines on the node are the text of the check `node` of `/health` too,
+while the trouble lasts. Each is written once when the trouble begins, and the
 indexer mends it by itself: it connects again, reads the whole mempool,
 and writes the line `The indexer hears the node at ADDRESS, and reads its
 whole mempool.`, or on Bitcoin Cash `…, and compares its whole mempool

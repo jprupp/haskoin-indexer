@@ -92,9 +92,10 @@ import Haskoin.Crypto.Keys.Extended
     KeyIndex,
     XPubKey (..),
     fingerprintToText,
+    pathIndex,
     pathToStr,
+    pubSubKey,
     textToFingerprint,
-    tryDerivePubPath,
     xPubExport,
   )
 import Haskoin.Indexer.Wallet.Descriptor.Checksum (checksum)
@@ -298,8 +299,9 @@ parseOrigin text = do
         Text.all isDigit digits,
         Text.length digits <= 10,
         n <- read (Text.unpack digits) :: Integer,
-        n < 0x80000000 =
-          Right (fromInteger n)
+        n < 0x80000000,
+        Just step' <- pathIndex (fromInteger n) =
+          Right step'
       | otherwise = Left BadOriginStep
 
 -- | The chains that the path after the key gives. A key alone may have no
@@ -321,7 +323,7 @@ chainsOfPath alone path = case path of
 -- refused when BIP 32 gives no key at that step, or when the addresses
 -- below it would be past the depth of 255 that BIP 32 allows.
 chainOf :: ScriptType -> XPubKey -> Branch -> Either Refusal Chain
-chainOf script account branch = case tryDerivePubPath (Deriv :/ branchIndex branch) account of
+chainOf script account branch = case pubSubKey account =<< maybe (Left "") Right (pathIndex (branchIndex branch)) of
   Right key | key.depth < 255 -> Right Chain {script, branch, key}
   _ -> Left (ChainUnderivable (fromIntegral (branchIndex branch)))
 

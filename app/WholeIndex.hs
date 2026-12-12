@@ -234,7 +234,7 @@ serveFollower options logs cores linking follower onSignal = do
         say ("Serving blocks 0 to " <> show best <> " on " <> options.host <> ":" <> show options.port <> " with " <> show cores <> " cores.")
         say ("It follows the node through its RPC at " <> linking.described <> " and its ZeroMQ notifications.")
       limits = HealthLimits {blockTimeout = options.blockTimeout, txTimeout = options.txTimeout}
-      answers = nodeAnswers (const id) limits (showVersion version) node
+      answers = nodeAnswers limits (showVersion version) node
       app = compressed (application (logLine logs) defaultLimits gate (followedSource options.network answers follower))
       -- Ends with the line of a failure, which closes the server: a stop
       -- of the server cancels it instead

@@ -56,22 +56,26 @@
 --   ('Haskoin.Indexer.Wallet.Follow.Steps.heldIds'): a transaction that
 --   comes while the node is behind may never reach the layer, nor one
 --   that came before a start while the node is behind.
--- * __A first sync__ while the stage is
---   'Haskoin.Indexer.Wallet.Follow.Course.Syncing': the newest height of
---   the wallet, and the node's best height as last read. That stage also
---   covers the read of the blocks that came while the program was
---   stopped, at each start: @\/health@ then says how far that read is.
+-- * __The course of the follower__, for the checks of @\/health@
+--   (@courseOf@). While the stage is
+--   'Haskoin.Indexer.Wallet.Follow.Course.Syncing', the read of the
+--   node's chain by height: the newest height of the wallet, and the
+--   node's best height as last read. That stage covers a first sync and
+--   the read of the blocks that came while the program was stopped, at
+--   each start: @\/health@ then says how far that read is. Once the
+--   follower ended ('Haskoin.Indexer.Wallet.Follow.followWallet' gives
+--   the readers its last value with the reason), that reason. While the
+--   node is behind the index, that the answers leave its mempool out.
 -- * __A sync that has not ended__, the first or a new one, by the marks
 --   of the index ('Haskoin.Indexer.Wallet.Index.walletSync'), whatever
 --   the stage, with the stage: the answers refuse the questions about
---   addresses and transactions meanwhile, and @\/health@ is not well,
---   with the sentence of the sync as its warning
+--   addresses and transactions meanwhile, and @\/health@ is not healthy,
+--   with the sentence of the sync
 --   ('Haskoin.Indexer.Wallet.Web.Published.syncSentence').
--- * __A warning__ while the node is behind the index, and once the
---   follower ended ('Haskoin.Indexer.Wallet.Follow.followWallet' gives
---   the readers its last value with the reason): the sentence of the
---   stage ('Haskoin.Indexer.Wallet.Follow.Course.describeStage'), as
---   "Haskoin.Indexer.Web.Health" writes its warnings.
+-- * __A warning__ while the node is behind the index, lacks blocks that
+--   a new first sync reads, or contradicts itself: the sentence of the
+--   stage ('Haskoin.Indexer.Wallet.Follow.Course.describeStage'), which
+--   degrades the check of the wallet of @\/health@.
 module Haskoin.Indexer.Wallet.Follow.Web
   ( followerSource,
     webPublishedOf,
@@ -80,15 +84,16 @@ where
 
 import Data.Set qualified as Set
 import Data.Text (Text)
+import Data.Text qualified as T
 import Haskoin.Indexer.Layers.Mempool (Mempool, emptyMempool, hasTx, mempoolNetwork)
 import Haskoin.Indexer.Wallet.Follow.Course (Stage (..), describeStage)
 import Haskoin.Indexer.Wallet.Follow.Pool (Pool (..))
 import Haskoin.Indexer.Wallet.Follow.Steps (Follower (..))
 import Haskoin.Indexer.Wallet.Index (Readers, newestHeight, walletSync)
 import Haskoin.Indexer.Wallet.Web.Answers (walletSource)
-import Haskoin.Indexer.Wallet.Web.Published (FirstSync (..), Published (..), Serving, SyncRun (..))
+import Haskoin.Indexer.Wallet.Web.Published (Published (..), Serving, SyncRun (..))
 import Haskoin.Indexer.Web.Answers (Source)
-import Haskoin.Indexer.Web.Health (warningOf)
+import Haskoin.Indexer.Web.Health (Course (..))
 import Haskoin.Transaction.Common (TxHash)
 
 -- | The routes of wallet mode over the readers of a follower: see the
@@ -98,8 +103,8 @@ followerSource serving readers = walletSource serving readers webPublishedOf
 
 -- | What a question reads in a value of the follower: its wallet, its
 -- mempool layer, except while the node is behind, when the answers leave
--- the ids of the layer and of the node's last list out instead, a first
--- sync and its warnings (the head of the module). The pending entries are
+-- the ids of the layer and of the node's last list out instead, its
+-- course and its warnings (the head of the module). The pending entries are
 -- not in the answers: their spent outputs are not all known.
 webPublishedOf :: Follower -> Published
 webPublishedOf follower =
@@ -107,7 +112,7 @@ webPublishedOf follower =
     { wallet = follower.wallet,
       mempool = answered,
       heldBack,
-      firstSync = syncOf follower,
+      course = courseOf follower,
       syncing = (\kind -> SyncRun {kind, stage = follower.stage}) <$> walletSync follower.wallet,
       warnings = warningsOf follower.stage
     }
@@ -123,20 +128,24 @@ mempoolsOf follower = case follower.stage of
   NodeBehind _ _ -> (emptyMempool (mempoolNetwork follower.pool.layer), \txid -> hasTx follower.pool.layer txid || Set.member txid follower.heldIds)
   _ -> (follower.pool.layer, const False)
 
--- | A first sync that runs, while the follower reads the node's chain.
-syncOf :: Follower -> Maybe FirstSync
-syncOf follower = case follower.stage of
-  Syncing -> Just FirstSync {height, nodeHeight = maybe height (max height) follower.nodeHeight}
-  _ -> Nothing
+-- | Where the follower stands, for the checks of @\/health@: the head
+-- of the module.
+courseOf :: Follower -> Course
+courseOf follower = case follower.stage of
+  Syncing -> Course {reading = Just (height, maybe height (max height) follower.nodeHeight), stopped = Nothing, poolLeftOut = False}
+  Ended why -> Course {reading = Nothing, stopped = Just (T.pack why), poolLeftOut = False}
+  NodeBehind _ _ -> Course {reading = Nothing, stopped = Nothing, poolLeftOut = True}
+  _ -> Course {reading = Nothing, stopped = Nothing, poolLeftOut = False}
   where
     -- A wallet with no block yet has reached none: 0
     height = max 0 (newestHeight follower.wallet)
 
--- | The warnings of a stage.
+-- | The warnings of a stage: its sentence, for a stage that waits for
+-- the node. A follower that ended is no warning: it fails the check of
+-- the node.
 warningsOf :: Stage -> [Text]
 warningsOf stage = case stage of
-  NodeBehind _ _ -> [warningOf (describeStage stage)]
-  BlocksGone _ -> [warningOf (describeStage stage)]
-  NodeDisagrees _ -> [warningOf (describeStage stage)]
-  Ended _ -> [warningOf (describeStage stage)]
+  NodeBehind _ _ -> [T.pack (describeStage stage)]
+  BlocksGone _ -> [T.pack (describeStage stage)]
+  NodeDisagrees _ -> [T.pack (describeStage stage)]
   _ -> []
