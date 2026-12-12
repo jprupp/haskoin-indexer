@@ -22,11 +22,9 @@ comparison of `store_compare.py`: `compare.md`.
   rules, its `CompressionSpec.hs` and the store's `askEncoded` the cases.
   The store's `autohead` runs outside it: a HEAD gets the headers of a GET.
 - A built Haskoin Store 3.0.0 is in the pod images of haskoin-store
-  (`--entrypoint /bin/haskoin-store`, `compare.md`): it refuses more than
-  5,000 items of any kind, and compresses for the loopback too. Store
-  2.0.0, of the timings below, is in `localhost/hw-regtest-services`; it
-  ignores SIGTERM: `podman kill`. Its defaults (`--help`): 200,000 items,
-  5,000 full items, an offset of 50,000, 100 items without a limit.
+  (`--entrypoint /bin/haskoin-store`, `compare.md`): it compresses for the
+  loopback too. Store 2.0.0, of the timings below, is in
+  `localhost/hw-regtest-services`; it ignores SIGTERM: `podman kill`.
 
 ## Measures
 

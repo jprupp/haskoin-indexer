@@ -157,5 +157,7 @@ Read a file before any work on what its line names.
 - haskoin-core 4 hashes SHA-256 with a C kernel of its own
   (`haskoin_sha256*`); ours (`haskoin_indexer_sha256*`) links beside it,
   and the scan kernel calls it in C. Its other hashes are `crypton`'s.
+- A worktree made for an agent starts from `origin/master` as last fetched,
+  not from local `master`: the agent runs `git merge --ff-only COMMIT` first.
 - A timing or a measure of speed: `claude-notes/measuring.md`. A spec, its
   data, a kernel check, or a failure on CI alone: `claude-notes/tests.md`.
