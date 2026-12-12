@@ -9363,10 +9363,14 @@ seconds in less than two hours.
    on the fields that both servers have.
    - On Bitcoin, at block 287: 56,189 requests, 56,012 answers the same
      bytes, with the same status, type and headers. The stages of the
-     mempool: 5,274 requests, 3 differences, all of `/health`.
+     mempool: 5,274 requests, 3 differences, all of `/health`. With zstd
+     in the indexer (the final run, at commit 4764d31): 56,016 the same,
+     173 differences, none new, and the same 3 in the stages.
    - On Bitcoin Cash, at block 131 and at block 280 once folded: 58,037
      and 58,200 requests, 1,171 differences each. The five stages: 8,274
-     requests, 446 differences. Across the switch to one-minute blocks,
+     requests, 446 differences. With zstd in the indexer (the final run,
+     at commit 4764d31): 1,162 differences each, none new, and 402 in the
+     stages, none new. Across the switch to one-minute blocks,
      both servers give a tenth of the subsidy from the block after the
      switch, at block 309 and, after a reorganisation of 9 blocks that
      moved the switch, at block 318; once the blocks of 2027 left the
@@ -9385,7 +9389,8 @@ seconds in less than two hours.
    - **More than 5,000 items** (5 answers): the bound above.
    - **zstd** (12 answers, not counted as known): the store answers zstd
      when a client asks for it, the indexer gzip or plain. They are the
-     same bytes once decoded.
+     same bytes once decoded. Since commit 6a57051 the indexer answers
+     zstd too, and these 12 are the same.
 
    The stages of Bitcoin Cash add two causes, both of the store:
    - **A transaction that left the node's mempool with no message** (395
@@ -9395,6 +9400,18 @@ seconds in less than two hours.
      (`getmempoolentry`), and so does the indexer; the store keeps the
      second that it first entered, against its own rule
      (`docs/mempool-mirror.md`, "The time of a transaction of the pool").
+     It depends on the order in which the store hears the node: the
+     final run had none.
+
+   `/health` differs by one more fault of the store, which the
+   comparison leaves out: after the reorganisation and the replacement at
+   the end of the chain of Bitcoin, the store's check of the mempool may
+   say `held` 1 with `known` 0, until the next block. haskoin-core counts
+   in `held` transactions that are offered or wait for a parent, and
+   counts them in `known` too; the store counts every id of its mirror's
+   lists, also one that a block held. The indexer says 0, and hw reads
+   neither field. It depends on the order in which the store hears the
+   node: 10 answers of a run of the final build had it, other runs none.
 
    The causes of Haskoin Store 2 are gone: the store now gives the node's
    second for a transaction of the mempool, keeps no deleted transaction,

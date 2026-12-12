@@ -39,8 +39,13 @@ Bitcoin Cash. The result and its known causes: decision 4 of
   (`bad-header-finalization` past that), any depth by `invalidateblock`.
 - Python 3.14 (`compression.zstd`). The run of 2026-12-12: about 25
   minutes on Bitcoin, 35 on Bitcoin Cash, both at once on other ports.
-- The indexer has no zstd until the work on it is merged: 12 new
-  differences of coding on each chain, the same bytes once decoded.
+- Some differences come and go with the order in which the store hears
+  the node: its `held` of `/health` after the reorganisation at the end
+  of the Bitcoin chain (`uncounted_held`), the second of a transaction
+  given back on Bitcoin Cash (`returned_late`). A cause seen once is
+  not gone because the next run lacks it.
+- `differences.txt` names the check and field of a `/health` difference
+  (`where_different`), and writes its bodies whole.
 
 ## Bitcoin Core
 

@@ -871,6 +871,27 @@ def first_difference(store, index):
         return f"byte {at}: haskoin-store {store[at:at + 100]!r}, indexer {index[at:at + 100]!r}"
 
 
+def where_different(target, store, index):
+    """A line that says where two answers differ: for two reports of
+    /health, each part of their views (`health_views`) that differs, with
+    both values; for others, the first difference of their bodies."""
+    if target.startswith("/health") and store[0] == index[0] and store[1] == index[1] == "application/json":
+        views = health_views(store[2], index[2])
+        (store_ok, store_degraded, store_checks), (index_ok, index_degraded, index_checks) = views
+        parts = [f"the report is {state}: haskoin-store {a}, indexer {b}"
+                 for state, a, b in [("ok", store_ok, index_ok), ("degraded", store_degraded, index_degraded)] if a != b]
+        for name in sorted(store_checks):
+            (a_ok, a_degraded, a_data), (b_ok, b_degraded, b_data) = store_checks[name], index_checks[name]
+            parts += [f"check {name} is {state}: haskoin-store {a}, indexer {b}"
+                      for state, a, b in [("ok", a_ok, b_ok), ("degraded", a_degraded, b_degraded)] if a != b]
+            parts += [f"check {name}, {field}: haskoin-store {json.dumps(a_data[field])}, indexer {json.dumps(b_data[field])}"
+                      for field in sorted(a_data) if a_data[field] != b_data[field]]
+        if parts:
+            return "the views of /health differ: " + "; ".join(parts)
+        return "the views of /health agree: the difference is in the headers or a fact of each server"
+    return f"first difference: {first_difference(store[2], index[2])}"
+
+
 def compare(stage, asked, stale, first=True):
     """Asks both servers each request, counts the differences by kind and
     cause, and writes the new ones to WORK/differences.txt under the name
@@ -897,9 +918,12 @@ def compare(stage, asked, stale, first=True):
             out.write(f"## {stage}, {kind}: {len(found)} of {counts[kind]}\n\n")
             for method, target, body, store, index in found:
                 out.write(f"{method} {target}" + (f"\n  body: {body[:200]}" if body else "") + "\n")
-                out.write(f"  haskoin-store: {store[0]} {store[1]} {dict(store[3])} {store[2][:600]!r}\n")
-                out.write(f"  indexer:       {index[0]} {index[1]} {dict(index[3])} {index[2][:600]!r}\n")
-                out.write(f"  first difference: {first_difference(store[2], index[2])}\n\n")
+                # A report of /health whole: the part of a check that
+                # differs may lie past the cut of other bodies
+                cut = None if target.startswith("/health") else 600
+                out.write(f"  haskoin-store: {store[0]} {store[1]} {dict(store[3])} {store[2][:cut]!r}\n")
+                out.write(f"  indexer:       {index[0]} {index[1]} {dict(index[3])} {index[2][:cut]!r}\n")
+                out.write(f"  {where_different(target, store, index)}\n\n")
     print(f"{stage}: {sum(counts.values())} requests, {sum(causes.values())} differences, {causes['new']} of them new", flush=True)
     for kind in counts:
         print(f"  {kind}: {counts[kind]} requests, {len(differences.get(kind, []))} new differences", flush=True)
@@ -919,21 +943,39 @@ def compare(stage, asked, stale, first=True):
 OWN_FACTS = {("service", "version"), ("service", "time"), ("blocks", "age"), ("mempool", "age")}
 
 
+def uncounted_held(checks):
+    """Whether the check of the mempool of haskoin-store counts as held more
+    transactions than it has on their way (`known`). haskoin-core defines
+    `held` as transactions being offered, or waiting for one that they
+    spend from, which `known` counts too; the mirror of haskoin-store 3
+    counts every id of its lists, also one that a block of its view held,
+    which it keeps until the tip moves (docs/mempool-mirror.md, "What it
+    remembers"). After the reorganisation and replacement at the end of
+    the chain of Bitcoin, one such id stays held with nothing known, until
+    the next block, as the store's mirror heard the ids and the blocks: a
+    count of the store's lists, which hw does not read, and not a count of
+    the indexer's, whose held are transactions that it leaves out."""
+    mempool = checks.get("mempool", {}).get("data", {})
+    return mempool.get("held", 0) > mempool.get("known", 0)
+
+
 def health_views(store, index):
     """What two answers of /health in the format of Haskoin Store 3 must
     agree on, one view of each: the state of the report, and of each check
     that both have, its state and each field of its data that both have,
-    but the facts of each server (OWN_FACTS). The texts are each server's
-    own words."""
+    but the facts of each server (OWN_FACTS), and the held of a store that
+    counts more than it has on their way (`uncounted_held`). The texts are
+    each server's own words."""
     store, index = json.loads(store), json.loads(index)
     checks = [{check["type"]: check for check in health["checks"]} for health in (store, index)]
+    left_out = OWN_FACTS | ({("mempool", "held")} if uncounted_held(checks[0]) else set())
 
     def view(health, own):
         shared = {}
         for name in own.keys() & checks[0].keys() & checks[1].keys():
             fields = checks[0][name]["data"].keys() & checks[1][name]["data"].keys()
             shared[name] = (own[name]["ok"], own[name]["degraded"],
-                            {field: own[name]["data"][field] for field in fields if (name, field) not in OWN_FACTS})
+                            {field: own[name]["data"][field] for field in fields if (name, field) not in left_out})
         return health["ok"], health["degraded"], shared
 
     return view(store, checks[0]), view(index, checks[1])
