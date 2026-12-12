@@ -85,6 +85,8 @@ module Haskoin.Indexer.Wallet.Seen.Coder
     defaultWidth,
     fingerprint,
     fingerprintsOf,
+    copyFingerprints,
+    sortFingerprints,
 
     -- * Blocks
     blockBytes,
@@ -187,29 +189,47 @@ fingerprint (Width bytes) (AddressKey key) = BS.take bytes (fromShort key)
 
 -- | The fingerprints of address keys given one after the other, each of
 -- 'addressKeySize' bytes, sorted, with the duplicates that the keys
--- make: what the blocks of a fold add to the seen set, ready for
--- 'encodeMore', which skips the duplicates. Copied out of the keys by
+-- make: what a question asks of the seen set
+-- ("Haskoin.Indexer.Wallet.Seen.Snapshot"), in the order of its blocks,
+-- and ready for 'encodeMore', which skips the duplicates. A fold gathers
+-- the fingerprints of its runs with the two functions below
+-- ("Haskoin.Indexer.Wallet.Seen.Gather"). Copied out of the keys by
 -- one call of the C, in place of one call from Haskell for each key (a
 -- million in a fold), then sorted by the sort kernel
 -- ("Haskoin.Indexer.Kernel.Sort"). Bytes that are not whole keys are
 -- refused.
 fingerprintsOf :: Width -> ByteString -> Either String ByteString
-fingerprintsOf (Width bytes) keys
-  | BS.length keys `mod` addressKeySize /= 0 = Left "the address keys of a fold are not whole keys"
-  | otherwise = unsafeDupablePerformIO $ do
-      -- The bytes of a new ByteString belong to this call alone, and are
-      -- pinned, as the copy and the sort are safe calls
-      sorted <- BI.mallocByteString size
-      withForeignPtr sorted $ \out -> unsafeUseAsCString keys $ \from -> do
-        copied <- c_fingerprints (castPtr from) (fromIntegral count) (fromIntegral bytes) out
-        if copied /= 0
-          then pure (Left (refusal (fromIntegral copied)))
-          else do
-            outcome <- sortBuffer Layout {recordSize = bytes, keyOffset = 0, keySize = bytes} out size
-            pure (either (const (Left "the sort kernel refused the fingerprints")) (const (Right (BI.BS sorted size))) outcome)
+fingerprintsOf width@(Width bytes) keys = unsafeDupablePerformIO $ do
+  -- The bytes of a new ByteString belong to this call alone, and are
+  -- pinned, as the copy and the sort are safe calls
+  sorted <- BI.mallocByteString size
+  withForeignPtr sorted $ \out ->
+    copyFingerprints width keys out >>= \case
+      Left why -> pure (Left why)
+      Right () -> fmap (const (BI.BS sorted size)) <$> sortFingerprints width out count
   where
     count = BS.length keys `div` addressKeySize
     size = count * bytes
+
+-- | Copies the fingerprints of address keys given one after the other,
+-- each of 'addressKeySize' bytes, to memory that has room for them, in
+-- their order: one call of the C for all of them. The memory must be
+-- pinned, as the call is safe. Bytes that are not whole keys are refused,
+-- and nothing is copied.
+copyFingerprints :: Width -> ByteString -> Ptr Word8 -> IO (Either String ())
+copyFingerprints (Width bytes) keys out
+  | BS.length keys `mod` addressKeySize /= 0 = pure (Left "the address keys of a fold are not whole keys")
+  | otherwise = unsafeUseAsCString keys $ \from -> do
+      copied <- c_fingerprints (castPtr from) (fromIntegral (BS.length keys `div` addressKeySize)) (fromIntegral bytes) out
+      pure (if copied /= 0 then Left (refusal (fromIntegral copied)) else Right ())
+
+-- | Sorts so many fingerprints in pinned memory, in place, with the sort
+-- kernel ("Haskoin.Indexer.Kernel.Sort"). A fingerprint is its whole
+-- record, so the order of equal ones does not show.
+sortFingerprints :: Width -> Ptr Word8 -> Int -> IO (Either String ())
+sortFingerprints (Width bytes) memory count =
+  either (const (Left "the sort kernel refused the fingerprints")) Right
+    <$> sortBuffer Layout {recordSize = bytes, keyOffset = 0, keySize = bytes} memory (count * bytes)
 
 -- | The bytes of a block: 4,096, a page of the system and a block of
 -- most drives, so that a check reads one page

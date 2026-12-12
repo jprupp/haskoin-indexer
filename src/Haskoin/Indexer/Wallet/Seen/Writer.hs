@@ -68,11 +68,15 @@
 -- ('Haskoin.Indexer.Wallet.Seen.Coder.mergeFingerprints'), then coded.
 -- The bound is about 1 MB read for each input, and 24 bytes for each of
 -- their fingerprints in that range: some 30 MB for a flush of Bitcoin. A
--- fold takes its keys in pieces and writes a run for each
--- 'Haskoin.Indexer.Wallet.Seen.State.foldKeys' keys: about 37 MB for
--- 2^20 keys at 64 bits (35.4 bytes a key: 24, the width and 3.4), 36 MB
--- at 56, where a fold of the largest blocks of Bitcoin Cash pays 3.7
--- million keys. Beside them the writer holds the tables of first
+-- fold takes its keys in pieces, gathers the fingerprints of a run for
+-- each 'Haskoin.Indexer.Wallet.Seen.State.foldKeys' keys, and writes its
+-- runs in groups of 4 at most ('runsAtOnce'), each in a thread of its
+-- own. A run holds its fingerprints, 8 MB for 2^20 keys at 64 bits, 7 MB
+-- at 56, and the blocks of one call of the coder (about 0.4 MB, twice
+-- while they are joined): 36 to 40 MB for a group of 4 at 64 bits, with
+-- the old and the new array of the last run at its last growth (computed,
+-- not measured), whatever the size of the fold, where a fold of the
+-- largest blocks of Bitcoin Cash pays 3.7 million keys. Beside them the writer holds the tables of first
 -- fingerprints, the width in bytes for each block of 4 kB of the set:
 -- 14.0 MB on Bitcoin at 64 bits, 9.3 MB at 56 (measured, 2026-12-08 and
 -- 2026-12-07).
@@ -91,6 +95,7 @@ module Haskoin.Indexer.Wallet.Seen.Writer
     piecesOf,
     writeFold,
     writeFoldUnsynced,
+    runsAtOnce,
     stepDue,
     writeStep,
     applyChange,
@@ -117,6 +122,7 @@ module Haskoin.Indexer.Wallet.Seen.Writer
   )
 where
 
+import Control.Concurrent.Async (forConcurrently)
 import Control.Exception (IOException, bracket, onException, try)
 import Control.Monad (forM, forM_, unless, when)
 import Control.Monad.Trans.Class (lift)
@@ -125,19 +131,21 @@ import Data.Bits (shiftL, (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Unsafe (unsafeIndex)
-import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
+import Data.Either (isRight)
+import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.List (sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, maybeToList)
 import Data.Set qualified as Set
 import Haskoin.Indexer.Build.Drive (readDecoded, removeIfThere, syncFile, syncFolder, writeDurably)
+import Haskoin.Indexer.Exceptions (trySync)
 import Haskoin.Indexer.Files.Manifest (FileName, fileNameText)
 import Haskoin.Indexer.Files.Sorted (recordsBelow)
 import Haskoin.Indexer.Node.BlockFiles (File (..))
-import Haskoin.Indexer.Scan.AddressKey (addressKeySize)
 import Haskoin.Indexer.Settled.Index (positionedFile)
-import Haskoin.Indexer.Wallet.Seen.Coder (Coded (..), Width, blockBytes, decodeBlock, encodeEnd, encodeMore, fingerprintsOf, mergeFingerprints, newEncoder, widthBits, widthBytes)
+import Haskoin.Indexer.Wallet.Seen.Coder (Coded (..), Width, blockBytes, decodeBlock, encodeEnd, encodeMore, mergeFingerprints, newEncoder, widthBits, widthBytes)
+import Haskoin.Indexer.Wallet.Seen.Gather (Gathered, gatherKeys, gatheredCount, gatheredFull, gathering, sortGathered)
 import Haskoin.Indexer.Wallet.Seen.State
 import System.Directory (doesFileExist, listDirectory)
 import System.FilePath ((</>))
@@ -281,85 +289,178 @@ piecesOf pieces feed = runExceptT (mapM_ (ExceptT . feed) pieces)
 -- block paid too would be a wrong answer.
 --
 -- A run holds the keys of the fold up to 'foldKeys' of the policy, and a
--- fold of more keys writes a run for each so many: the memory of a fold
--- is that of one run, and of the piece that the caller gives, whatever
--- the size of its blocks. A block of Bitcoin Cash can pay millions of
--- keys. The runs of a fold are in one change, so a crash leaves all of
--- them or none.
+-- fold of more keys writes a run for each so many, in the order of the
+-- keys. The runs are gathered as fingerprints
+-- ("Haskoin.Indexer.Wallet.Seen.Gather"), and written in groups of so
+-- many at once ('runsAtOnce'), each run sorted, coded and written in a
+-- thread of its own: the sort and the coder of the 4 or 5 runs of a fold
+-- of late blocks of Bitcoin take some 70 ms each, one run after the
+-- other, on the thread that applies the blocks, whose readers stand still
+-- while it folds. A group ends whole before
+-- the next one is gathered, so the memory of a fold is that of one group,
+-- and of the piece that the caller gives, whatever the size of its
+-- blocks. A block of Bitcoin Cash can pay millions of keys. The runs of a
+-- fold are in one change, so a crash leaves all of them or none.
 --
--- Each run is on the drive, with its name, when its point is told. For
+-- The name of a run is its place in the fold, from the next file number
+-- of the state, whatever thread ends first; its point is told by the
+-- calling thread once its group ended, in the order of the names. A
+-- refusal or an exception, a stop of the program included, removes every
+-- file that a group of the fold started, and lets the exception go on: a
+-- delete that fails then is let be, as the next opening of the set
+-- deletes the file ('openWriter'), and must not turn a stop into a
+-- failure.
+--
+-- Each run is on the drive, with its name, when its point is told: each
+-- file is synced in its thread, and the folder once after the group. For
 -- the tests and the benchmark @seen-set@, which commit each change alone
 -- ('commitAlone').
-writeFold :: Writer -> Pieces -> (SeenPoint -> IO ()) -> IO (Either String Change)
-writeFold = foldRuns writeRunFile
+writeFold :: Int -> Writer -> Pieces -> (SeenPoint -> IO ()) -> IO (Either String Change)
+writeFold = foldRuns SyncedHere
 
 -- | 'writeFold' with no sync: the caller must have the system write each
 -- file that the change adds, and the names of the folder, to the drive
 -- before it commits the state of the change. A fold of wallet mode syncs
 -- them together with the other files of its commit, in one wait
--- ("Haskoin.Indexer.Wallet.Store"), where 'writeFold' waits for each run
--- and for the folder after it.
-writeFoldUnsynced :: Writer -> Pieces -> (SeenPoint -> IO ()) -> IO (Either String Change)
-writeFoldUnsynced = foldRuns writeRunUnsynced
+-- ("Haskoin.Indexer.Wallet.Store"), where 'writeFold' waits for each
+-- group of runs.
+writeFoldUnsynced :: Int -> Writer -> Pieces -> (SeenPoint -> IO ()) -> IO (Either String Change)
+writeFoldUnsynced = foldRuns SyncedByCaller
 
--- | A writer of the file of a run: 'writeRunFile', or 'writeRunUnsynced'.
-type RunWriter = FilePath -> Width -> FileName -> Part -> Int -> ((ByteString -> IO (Either String ())) -> IO (Either String ())) -> IO (Either String (Maybe (RunFile, ByteString)))
+-- | The runs of a fold that a program of so many cores writes at once
+-- ('writeFold'): one for each core, so that @--cores 1@ writes one run at
+-- a time, and 4 at most. The sort and the coder are @safe@ calls of C,
+-- which the cores of the runtime do not hold back, and each run of a
+-- group holds some 8 MB of fingerprints and their coded blocks: the cap
+-- keeps the memory of a fold the same on every machine. A fold of late
+-- blocks of Bitcoin has 4 or 5 runs, so more would rarely help.
+runsAtOnce :: Int -> Int
+runsAtOnce cores = max 1 (min 4 cores)
 
--- | 'writeFold', with a writer of the file of each run.
-foldRuns :: RunWriter -> Writer -> Pieces -> (SeenPoint -> IO ()) -> IO (Either String Change)
-foldRuns writeRun writer pieces tell = do
-  held <- newIORef noneHeld
-  written <- newIORef []
-  let width = writer.state.width
-      most = max 1 writer.policy.foldKeys
-      -- Writes the keys held as the next run of the fold
-      writeHeld = do
-        Held {keys} <- lift (readIORef held)
-        lift (writeIORef held noneHeld)
-        unless (null keys) $ do
-          fingerprints <- except (fingerprintsOf width (BS.concat (reverse keys)))
-          before <- lift (readIORef written)
-          let name = nameAt writer.state.lineage (writer.state.nextFile + length before)
-              count = BS.length fingerprints `div` widthBytes width
-          file <- ExceptT (writeRun writer.folder width name wholeRange count (\feed -> feed fingerprints))
-          lift . forM_ file $ \(runFile, table) -> do
-            writeIORef written (Wrote {file = runFile, table} : before)
-            tell (FileWritten runFile.name)
-      -- Holds the keys of a piece, and writes a run each time that the
-      -- keys held reach the most of a run. A piece is held as a copy, so
-      -- that the caller's piece is not kept once this returns.
+-- | Where the files of a fold are synced: in 'writeFold', or by the
+-- caller of 'writeFoldUnsynced'.
+data FoldSync = SyncedHere | SyncedByCaller
+  deriving (Eq)
+
+-- | 'writeFold', synced here or by the caller, with at most so many runs
+-- written at once.
+foldRuns :: FoldSync -> Int -> Writer -> Pieces -> (SeenPoint -> IO ()) -> IO (Either String Change)
+foldRuns sync atOnce writer pieces tell = do
+  folding <- newIORef (Folding {current = gathering width writer.policy.foldKeys, waiting = [], started = 0, written = []})
+  let -- Writes the runs that wait, as one group, then tells their points
+      writeWaiting = do
+        Folding {waiting, started} <- lift (readIORef folding)
+        let runs = zip (map nameOf [started ..]) (reverse waiting)
+        -- The names are counted as started before the group, so that the
+        -- cleanup covers them whatever the group leaves
+        lift (modifyIORef' folding (\f -> f {waiting = [], started = started + length runs}))
+        files <- ExceptT (writeGroup sync writer.folder width runs)
+        lift . forM_ files $ \wrote -> do
+          modifyIORef' folding (\f -> f {written = wrote : f.written})
+          tell (FileWritten wrote.file.name)
+      -- A run that is gathered whole waits for its group, which is
+      -- written once as many runs wait as may be written at once
+      push run = do
+        lift (modifyIORef' folding (\f -> f {current = gathering width writer.policy.foldKeys, waiting = run : f.waiting}))
+        Folding {waiting} <- lift (readIORef folding)
+        when (length waiting >= max 1 atOnce) writeWaiting
+      -- Gathers the keys of a piece, run after run
       add piece = unless (BS.null piece) $ do
-        Held {count} <- lift (readIORef held)
-        let (now, later) = BS.splitAt ((most - count) * addressKeySize) piece
-        lift (modifyIORef' held (holding (BS.copy now)))
-        unless (BS.null later && count + BS.length now `div` addressKeySize < most) writeHeld
+        Folding {current} <- lift (readIORef folding)
+        (run, later) <- ExceptT (gatherKeys current piece)
+        if gatheredFull run then push run else lift (modifyIORef' folding (\f -> f {current = run}))
         add later
-      given piece
-        | BS.length piece `mod` addressKeySize /= 0 = pure (Left "the address keys of a fold are not whole keys")
-        | otherwise = runExceptT (add piece)
-      removeWritten = readIORef written >>= mapM_ (\wrote -> removeIfThere (writer.folder </> fileNameText wrote.file.name))
-  outcome <- runExceptT (ExceptT (pieces given) >> writeHeld) `onException` removeWritten
-  files <- reverse <$> readIORef written
+      -- The last run, short, and the last group
+      finish = do
+        Folding {current} <- lift (readIORef folding)
+        when (gatheredCount current > 0) (push current)
+        Folding {waiting} <- lift (readIORef folding)
+        unless (null waiting) writeWaiting
+      -- Removes the files that the groups started may have written. A
+      -- delete that fails is let be: thrown, it would take the place of
+      -- the refusal or of the exception of the fold, a stop included
+      removeStarted = do
+        Folding {started} <- readIORef folding
+        forM_ [0 .. started - 1] $ \i -> trySync (removeIfThere (writer.folder </> fileNameText (nameOf i)))
+  outcome <- runExceptT (ExceptT (pieces (runExceptT . add)) >> finish) `onException` removeStarted
+  files <- reverse . (.written) <$> readIORef folding
   case outcome of
-    Left why -> removeWritten >> pure (Left why)
+    Left why -> removeStarted >> pure (Left why)
     Right () -> pure (Right Change {state = afterFold (map (.file) files) writer.state, added = [(wrote.file.name, wrote.table) | wrote <- files], dropped = []})
+  where
+    width = writer.state.width
+    -- The name of the run at a place of the fold
+    nameOf i = nameAt writer.state.lineage (writer.state.nextFile + i)
+
+-- | A fold under way, on the thread that calls it. Its fields are strict,
+-- so that a count is never a thunk that holds what it counts.
+data Folding = Folding
+  { -- | the run that the next keys go to
+    current :: !Gathered,
+    -- | the runs gathered whole and not written, the last first
+    waiting :: ![Gathered],
+    -- | the runs of the groups started so far: their names are the first
+    -- ones of the fold
+    started :: !Int,
+    -- | the files of the groups that ended, the last first
+    written :: ![Wrote]
+  }
 
 -- | A file of a run that a fold wrote, and its table. Its fields are
 -- strict, as the list of them is kept from run to run of the fold.
 data Wrote = Wrote {file :: !RunFile, table :: !ByteString}
 
--- | The keys of a fold held for its next run, the last piece first. Its
--- fields are strict, so that a count is never a thunk that holds the
--- pieces it counts.
-data Held = Held {count :: !Int, keys :: ![ByteString]}
+-- | Writes the runs of a group under their names, each in a thread of its
+-- own: their files, in the order of the runs, or the refusal of the
+-- first refused in that order. Each thread gives its file back as its
+-- value, and writes nothing that another reads. An exception in a thread
+-- cancels the others, and is thrown once they ended
+-- ('forConcurrently'), so that no thread of a failed fold still writes
+-- when the caller removes its files. A group of one run, as each fold of
+-- a program of one core and each fold at the tip of the chain, is
+-- written by the calling thread. Synced here, each file is synced in its
+-- thread, and the folder once after the group.
+writeGroup :: FoldSync -> FilePath -> Width -> [(FileName, Gathered)] -> IO (Either String [Wrote])
+writeGroup sync folder width runs = do
+  files <- sequence <$> case runs of
+    [run] -> pure <$> write run
+    _ -> forConcurrently runs write
+  when (sync == SyncedHere && isRight files) (syncFolder folder)
+  pure files
+  where
+    write = uncurry (writeGathered sync folder width)
 
--- | No key held.
-noneHeld :: Held
-noneHeld = Held {count = 0, keys = []}
+-- | Writes a run of a fold under a name: sorted where it was gathered,
+-- then fed to the coder by chunks of 'feedFingerprints'.
+writeGathered :: FoldSync -> FilePath -> Width -> FileName -> Gathered -> IO (Either String Wrote)
+writeGathered sync folder width name run = runExceptT $ do
+  sorted <- ExceptT (sortGathered run)
+  -- The count with the duplicates, as the coder takes the parameter of
+  -- the first block from it
+  let count = BS.length sorted `div` widthBytes width
+  written <- ExceptT (writeRunUnsynced folder width name wholeRange count (feedSlices (feedFingerprints * widthBytes width) sorted))
+  -- Never: a run of one key or more gives a block
+  (file, table) <- maybe (throwE "a run of a fold gave no file") pure written
+  when (sync == SyncedHere) (lift (syncFile (folder </> fileNameText name)))
+  pure $! Wrote {file, table}
 
--- | The keys held, and a piece more.
-holding :: ByteString -> Held -> Held
-holding piece Held {count, keys} = Held {count = count + BS.length piece `div` addressKeySize, keys = piece : keys}
+-- | The fingerprints that a run of a fold gives the coder at each call:
+-- 65,536, 512 kB at 64 bits. The coder gives back the blocks of each
+-- call, which are written before the next, so that a thread does not
+-- hold the coded blocks of its whole run, and twice while it joins them.
+-- The blocks are those of one call for the whole run: the coder keeps its
+-- state from call to call.
+feedFingerprints :: Int
+feedFingerprints = 65536
+
+-- | Feeds bytes to an action by slices of so many bytes, in their order,
+-- and stops at the first refusal.
+feedSlices :: Int -> ByteString -> (ByteString -> IO (Either String ())) -> IO (Either String ())
+feedSlices size bytes feed
+  | BS.null bytes = pure (Right ())
+  | otherwise =
+      let (slice, rest) = BS.splitAt size bytes
+       in feed slice >>= either (pure . Left) (const (feedSlices size rest feed))
 
 -- | Whether a step of a merge is due ('plan'): whether 'writeStep' would
 -- write one.
@@ -508,6 +609,9 @@ fingerprintsIn width table file from to = case blocksOver width table from to of
       let start = recordsBelow bytes (bytesOf width from) decoded
           end = if to >= 1 `shiftL` widthBits width then BS.length decoded `div` bytes else recordsBelow bytes (bytesOf width to) decoded
        in BS.take ((end - start) * bytes) (BS.drop (start * bytes) decoded)
+
+-- | A writer of the file of a run: 'writeRunFile', or 'writeRunUnsynced'.
+type RunWriter = FilePath -> Width -> FileName -> Part -> Int -> ((ByteString -> IO (Either String ())) -> IO (Either String ())) -> IO (Either String (Maybe (RunFile, ByteString)))
 
 -- | Writes a file of a run from sorted fingerprints that an action feeds
 -- in turn, of a part, of which there are about so many: the file and its

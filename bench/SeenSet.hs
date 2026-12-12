@@ -27,7 +27,9 @@
 -- none is given, and so is the width of the fingerprints, @--width@, 48
 -- to 96 bits: a FOLDER that holds a set keeps the width of its manifest.
 -- With @--join N@, one fold of the set takes N folds of the input, for
--- larger first runs.
+-- larger first runs. The runs of a fold are written as many at once as
+-- the indexer writes on as many cores as @+RTS -N@ gives
+-- ('Haskoin.Indexer.Wallet.Seen.Writer.runsAtOnce').
 -- A FOLDER that holds a set goes on from it: the keys of the last folds
 -- of a chain, given again to a copy of its set, measure what following
 -- the chain writes once the set is whole. @--fold-log FILE@ adds a line
@@ -260,6 +262,7 @@ build folder given = do
       foldLog = Map.lookup "fold-log" given
   state <- either die pure =<< readAlone width folder
   writer <- either die pure =<< openWriter policy folder state
+  atOnce <- runsAtOnce <$> getNumCapabilities
   totals <- newIORef (Totals 0 0 0 0 0 0 0 (AtHeight 0 0) (AtHeight 0 0) (AtHeight 0 0) (AtHeight 0 0) 0 Map.empty 0)
   hSetBinaryMode stdin True
   start <- getMonotonicTime
@@ -296,7 +299,7 @@ build folder given = do
                     feedKeys stdin next.keyCount feed >>= either (pure . Left) (const (more (left - 1) feed))
                 pieces feed = feedKeys stdin first.keyCount feed >>= either (pure . Left) (const (more joined feed))
             (w', time) <- timed $ do
-              change <- writeFold w pieces ignore >>= either die pure
+              change <- writeFold atOnce w pieces ignore >>= either die pure
               FoldHead {height, keyCount} <- readIORef joinedHead
               modifyIORef' totals (\t -> t {foldFingerprints = t.foldFingerprints + addedCount change})
               forM_ foldLog $ \file -> appendFile file (unwords (map show [height, keyCount, addedCount change, addedBytes change]) <> "\n")

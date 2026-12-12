@@ -6462,7 +6462,9 @@ and the check of the kernel run at each width.
   The largest fold of 144 blocks of Bitcoin pays 1.7 million keys, and
   of Bitcoin Cash 3.7 million; a fold of 432 blocks, far behind the node
   ("The tip layer"), up to three times as many. The runs of a fold are
-  committed together. A fold of a block that later leaves the chain is
+  committed together. They are sorted, coded and written at the same
+  time, each in a thread of its own: 4 at most, and one for each core
+  that `--cores` gives. A fold of a block that later leaves the chain is
   never taken out: its keys stay "seen", which can refuse an address for
   nothing, where a key taken out that another block paid would be a
   wrong answer.
@@ -6670,12 +6672,16 @@ alone are 11.7 GB, twice the set. A first sync at 1/2 that went on at
 higher: 5.63 GB on Bitcoin. One share serves both.
 
 **Memory.** The writer holds the tables of first fingerprints, the
-width for each block of 4 kB of the set, and one of two things at a
-time: a step of a merge, about 1 MB read for each input and 24 bytes for
-each fingerprint of the range that it merges, or a run of a fold, about
-24 bytes for each of its keys, held then joined, and the width and 3.4
-bytes for each fingerprint, sorted then coded. A run of a fold holds
-2^20 keys at most: 37 MB at 64 bits, 36 MB at 56. The live data, as the
+width for each block of 4 kB of the set, and two things, which
+overlap since a fold commits beside a merge step: a step of a merge,
+about 1 MB read for each input and 24 bytes for each fingerprint of the
+range that it merges, and the runs of a fold that are written at the
+same time, 4 at most. A run is held as its fingerprints, the width for
+each of its keys, copied when the keys are given and sorted where they
+lie, with the blocks of one call of the coder, about 0.4 MB. It holds
+2^20 keys at most, 8 MB at 64 bits: 36 to 40 MB for a group of 4
+(computed, not measured), where one run held as its keys of 12 bytes,
+then joined, sorted and coded whole, took 37 MB. The live data, as the
 runtime samples it at its major collections, was 40 MB at most on
 Bitcoin and 49 MB on Bitcoin Cash at 56 bits, and the resident memory
 168 to 279 MB; at 64 bits, 28 and 16 MB, and 329 and 159 MB at most

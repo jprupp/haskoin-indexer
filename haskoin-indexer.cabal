@@ -241,6 +241,7 @@ library
       Haskoin.Indexer.Wallet.Rest.Range
       Haskoin.Indexer.Wallet.Rest.Reference
       Haskoin.Indexer.Wallet.Seen.Coder
+      Haskoin.Indexer.Wallet.Seen.Gather
       Haskoin.Indexer.Wallet.Seen.Snapshot
       Haskoin.Indexer.Wallet.Seen.State
       Haskoin.Indexer.Wallet.Seen.Writer

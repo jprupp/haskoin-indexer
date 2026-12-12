@@ -221,6 +221,7 @@ module Haskoin.Indexer.Wallet.Store
   )
 where
 
+import Control.Concurrent (getNumCapabilities)
 import Control.Concurrent.STM (STM, TVar, atomically, check, modifyTVar', newTVarIO, readTVar, readTVarIO, writeTVar)
 import Control.Exception (bracket, bracketOnError, mask, onException)
 import Control.Monad (forM, forM_, unless, when, (<$!>))
@@ -263,7 +264,7 @@ import Haskoin.Indexer.Wallet.Record qualified as Record
 import Haskoin.Indexer.Wallet.Seen.Coder (Width)
 import Haskoin.Indexer.Wallet.Seen.Snapshot (Snapshot, closeSnapshot, openSnapshot)
 import Haskoin.Indexer.Wallet.Seen.State (Policy, RunFile (..), SeenState (..), Step (..), fileBytes, outOfReach, pileOf, stateNames)
-import Haskoin.Indexer.Wallet.Seen.Writer (Change (..), Planned (..), SeenPoint (..), Writer, applyChange, openWriter, piecesOf, planStep, settleChange, stepDue, writeFoldUnsynced, writePlanned, writerState)
+import Haskoin.Indexer.Wallet.Seen.Writer (Change (..), Planned (..), SeenPoint (..), Writer, applyChange, openWriter, piecesOf, planStep, runsAtOnce, settleChange, stepDue, writeFoldUnsynced, writePlanned, writerState)
 import Haskoin.Indexer.Wallet.Store.Manifest
 import Haskoin.Indexer.Wallet.Tip (Funding (..), Spending (..))
 import Haskoin.Transaction.Common (TxHash)
@@ -826,8 +827,10 @@ foldTrimmed store journalAbove blocks hook =
     Right files -> do
       writeFolded store files hook
       fresh <- notFrozen store.folder blocks
+      -- The cores that --cores gives the program
+      atOnce <- runsAtOnce <$> getNumCapabilities
       -- The last step that can refuse the fold: the manifest comes after
-      writeFoldUnsynced store.seen (piecesOf [b.outputKeys | b <- fresh]) (hook . SeenAt) >>= \case
+      writeFoldUnsynced atOnce store.seen (piecesOf [b.outputKeys | b <- fresh]) (hook . SeenAt) >>= \case
         Left why -> pure (Left why)
         Right change -> do
           let m' = foldedManifest store.manifest files change.state

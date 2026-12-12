@@ -89,7 +89,8 @@ Read a file before any work on what its line names.
 - `claude-notes/wallet-store.md`: the wallet index: window, tip layer and its match kernel, store, folds, journal, benchmark `wallet-index`.
 - `claude-notes/wallet-follow.md`: the follower of wallet mode, `Wallet.Follow`, its trials.
 - `claude-notes/wallet-rest.md`: a node's REST interface, `Node.Rest`, `Wallet.Rest`.
-- `claude-notes/wallet-seen.md`: the seen set, `Wallet.Seen`, its coder in C, benchmark `seen-set`.
+- `claude-notes/wallet-seen.md`: the seen set, `Wallet.Seen`, its coder in C.
+- `claude-notes/seen-set-benchmark.md`: a run of the benchmark `seen-set`, a check of a seen set, "same bytes".
 - `claude-notes/wallet-web.md`: the answers of wallet mode, `Wallet.Web`, their specs.
 - `claude-notes/measuring.md`: a timing, a measure of speed or of allocation.
 - `claude-notes/tests.md`: a spec and its data, a kernel check, a failure on CI alone.

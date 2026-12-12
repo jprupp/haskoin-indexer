@@ -5,15 +5,17 @@
 -- | The seen set on the drive, at every width: every key that a fold adds
 -- is seen after each fold, each step of a merge, a restart and a crash at
 -- each point, also when a fold commits between the write of a step and
--- its commit; a flush ends after its own steps when folds and merges of
--- one step come between them; a snapshot reads its state while merges
--- delete its files; linked files survive the merges and the deletions of
+-- its commit; the runs of a fold written several at once keep the keys,
+-- the names and the order of their points, and a refusal, a failure or
+-- a stop leaves none of their files; a flush ends after its own steps
+-- when folds and merges of one step come between them; a snapshot reads
+-- its state while merges delete its files; linked files survive the merges and the deletions of
 -- the other folder; a check reads one block of each file at most; and
 -- the false alarms are the keys that share a fingerprint with one that
 -- the set holds.
 module Haskoin.Indexer.Wallet.Seen.WriterSpec (spec) where
 
-import Control.Exception (Exception, bracket, throwIO, try)
+import Control.Exception (Exception, IOException, bracket, throwIO, try)
 import Control.Monad (foldM, forM, forM_, when)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
@@ -28,11 +30,11 @@ import Haskoin.Indexer.Files.Manifest (fileName, fileNameText)
 import Haskoin.Indexer.Hex (hex)
 import Haskoin.Indexer.RegtestData (withFolderOf)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..))
-import Haskoin.Indexer.Wallet.Seen.Coder (Width, defaultWidth, widthBits, widthOfBits, widths)
+import Haskoin.Indexer.Wallet.Seen.Coder (Width, decodeBlock, defaultWidth, widthBits, widthOfBits, widths)
 import Haskoin.Indexer.Wallet.Seen.Snapshot
 import Haskoin.Indexer.Wallet.Seen.State (Merging (..), Policy (..), Run (..), RunFile (..), SeenState (..), Tier (..), stateNames, wholeRange)
 import Haskoin.Indexer.Wallet.Seen.Writer
-import System.Directory (listDirectory, removeFile)
+import System.Directory (createDirectory, doesFileExist, listDirectory, removeFile)
 import System.FilePath ((</>))
 import Test.Hspec
 import Test.Hspec.QuickCheck (modifyMaxSuccess)
@@ -50,22 +52,26 @@ spec = do
           writer <- openNew width folder
           added <- newIORef []
           let check w = readIORef added >>= \keys -> seenAll w keys >>= (`shouldBe` True)
-          _ <- foldAllWith cadence writer folds ignore (\blocks -> modifyIORef' added (concatMap keysOf blocks <>)) check
+          _ <- foldAllWith serverAtOnce cadence writer folds ignore (\blocks -> modifyIORef' added (concatMap keysOf blocks <>)) check
           reopened <- reopen width folder
           seenAll reopened (concatMap (concatMap keysOf) folds)
     it "sees every key of the folds committed before a crash at any point, and of all folds once it goes on" $
-      crashes testPolicy width maxBound (fixedFolds 8 300)
+      crashes serverAtOnce testPolicy width maxBound (fixedFolds 8 300)
     it "sees the same after a crash at any point when each fold is followed by one step of a merge at most" $
       -- One run a fold: with two, the merges of one step that they make
       -- take every step, and no merge of several steps starts
-      crashes testPolicy {foldKeys = 300} width 1 (fixedFolds 8 300)
+      crashes serverAtOnce testPolicy {foldKeys = 300} width 1 (fixedFolds 8 300)
     it "sees the same after a crash at any point when each step is written before a fold and committed after it" $
       crashesWith foldBeside testPolicy {foldKeys = 300} width (fixedFolds 8 300)
 
   -- A first sync far behind its node folds 432 blocks at a time, then 144
-  describe "folds of 900 keys, then of 300, at 64 bits" $
+  describe "folds of 900 keys, then of 300, at 64 bits" $ do
     it "sees every key of the folds committed before a crash at any point, and of all folds once it goes on" $
-      crashes testPolicy defaultWidth maxBound (fixedFolds 3 900 <> drop 3 (fixedFolds 8 300))
+      crashes serverAtOnce testPolicy defaultWidth maxBound (fixedFolds 3 900 <> drop 3 (fixedFolds 8 300))
+    it "sees the same when the 4 runs of a fold of 900 keys are written 2 at once" $
+      -- 900 keys at most 256 a run: runs of 256, 256, 256 and 132, in
+      -- two groups of 2
+      crashes 2 testPolicy defaultWidth maxBound (fixedFolds 3 900 <> drop 3 (fixedFolds 8 300))
 
   describe "writeFold" $ do
     it "adds only the keys of the blocks that it is given" $ withFolderOf [] $ \folder -> do
@@ -77,19 +83,95 @@ spec = do
     it "writes a run of tier 0 for each 256 keys of a fold given in pieces of 100" $ withFolderOf [] $ \folder -> do
       writer <- openNew width56 folder
       let keys = randomKeys 83 600
-      Right change <- writeFold writer (piecesOf (map BS.concat (chunks 100 keys))) (const (pure ()))
+      Right change <- writeFold serverAtOnce writer (piecesOf (map BS.concat (chunks 100 keys))) (const (pure ()))
       -- 600 keys, distinct at 56 bits: runs of 256, 256 and 88
       [(run.tier, sum [file.count | file <- run.files]) | run <- change.state.runs] `shouldBe` [(Fresh 0, 256), (Fresh 0, 256), (Fresh 0, 88)]
     it "refuses a piece that is not whole keys, and leaves no file of the runs that it wrote" $ withFolderOf [] $ \folder -> do
       writer <- openNew width56 folder
-      -- 300 whole keys make a run of 256 before the piece of 13 bytes
-      written <- writeFold writer (piecesOf [BS.concat (randomKeys 84 300), BS.replicate 13 0]) (const (pure ()))
+      -- 300 whole keys make a run of 256 before the piece of 13 bytes,
+      -- written at once when one run is written at a time
+      written <- writeFold 1 writer (piecesOf [BS.concat (randomKeys 84 300), BS.replicate 13 0]) (const (pure ()))
       either id (const "written") written `shouldBe` "the address keys of a fold are not whole keys"
       listDirectory folder `shouldReturn` []
     it "writes no file for a fold of no key" $ withFolderOf [] $ \folder -> do
       writer <- openNew width56 folder
       _ <- foldAll writer [[]] ignore
       listDirectory folder `shouldReturn` ["seen-manifest"]
+    it "names the 5 runs of a fold written 2 at once seen-0-0 to seen-0-4, numbers them 0 to 4, and tells their points in that order" $ withFolderOf [] $ \folder -> do
+      writer <- openUnder twoKeyRuns width56 folder
+      told <- newIORef []
+      change <- writeFold 2 writer (piecesOf [BS.concat nineKeys]) (\point -> modifyIORef' told (point :)) >>= either fail pure
+      [(run.number, map (fileNameText . (.name)) run.files) | run <- change.state.runs]
+        `shouldBe` [(0, ["seen-0-0"]), (1, ["seen-0-1"]), (2, ["seen-0-2"]), (3, ["seen-0-3"]), (4, ["seen-0-4"])]
+      reverse <$> readIORef told `shouldReturn` map (FileWritten . fromJust . fileName) ["seen-0-0", "seen-0-1", "seen-0-2", "seen-0-3", "seen-0-4"]
+    it "tells the point of each run of a fold written 2 at once when its file is in the folder" $ withFolderOf [] $ \folder -> do
+      writer <- openUnder twoKeyRuns width56 folder
+      there <- newIORef []
+      let look (FileWritten name) = doesFileExist (folder </> fileNameText name) >>= \found -> modifyIORef' there ((fileNameText name, found) :)
+          look _ = pure ()
+      _ <- writeFold 2 writer (piecesOf [BS.concat nineKeys]) look >>= either fail pure
+      reverse <$> readIORef there `shouldReturn` [("seen-0-0", True), ("seen-0-1", True), ("seen-0-2", True), ("seen-0-3", True), ("seen-0-4", True)]
+    forM_ [1, 2, 4] $ \atOnce ->
+      it ("writes 9 keys given in one piece as runs of 2, 2, 2, 2 and 1 fingerprints, in the order of the keys, " <> show atOnce <> " at once") $ withFolderOf [] $ \folder -> do
+        writer <- openUnder twoKeyRuns width56 folder
+        _ <- writeFold atOnce writer (piecesOf [BS.concat nineKeys]) (const (pure ())) >>= either fail pure
+        -- The first 7 bytes of each key, two keys a run, sorted in each
+        forM ["seen-0-0", "seen-0-1", "seen-0-2", "seen-0-3", "seen-0-4"] (oneBlockFingerprints width56 . (folder </>))
+          `shouldReturn` map (Right . BS.concat . map hex) [["12000000000000", "91000000000000"], ["34000000000000", "83000000000000"], ["56000000000000", "75000000000000"], ["28000000000000", "67000000000000"], ["49000000000000"]]
+    it "writes each group of 2 runs before it takes the keys of the next group" $ withFolderOf [] $ \folder -> do
+      writer <- openUnder twoKeyRuns width56 folder
+      told <- newIORef (0 :: Int)
+      toldBefore <- newIORef []
+      -- The 9 keys in pieces of 2, 2, 2, 2 and 1, a run each: the points
+      -- told so far are noted before each piece is given
+      let give feed sofar piece = either (pure . Left) (\() -> (readIORef told >>= \points -> modifyIORef' toldBefore (points :)) >> feed piece) sofar
+          pieces feed = foldM (give feed) (Right ()) [BS.concat (take 2 (drop from nineKeys)) | from <- [0, 2, 4, 6, 8]]
+      _ <- writeFold 2 writer pieces (const (modifyIORef' told (+ 1))) >>= either fail pure
+      reverse <$> readIORef toldBefore `shouldReturn` [0, 0, 2, 2, 4]
+    it "refuses a piece that is not whole keys after a group of runs was written, and removes the files of that group" $ withFolderOf [] $ \folder -> do
+      writer <- openUnder twoKeyRuns width56 folder
+      -- 4 keys make 2 runs, a group of 2, written before the piece of 13
+      -- bytes
+      written <- writeFold 2 writer (piecesOf [BS.concat (take 4 nineKeys), BS.replicate 13 0]) (const (pure ()))
+      either id (const "written") written `shouldBe` "the address keys of a fold are not whole keys"
+      listDirectory folder `shouldReturn` []
+    it "throws when a run of a group cannot be written, and leaves no file of the other runs of the fold" $ withFolderOf [] $ \folder -> do
+      writer <- openUnder twoKeyRuns width56 folder
+      -- A folder in the place of the fourth run, of the second group of
+      -- 2. The third run, seen-0-2, is written by another thread at the
+      -- same time: a cleanup of the returned runs alone leaves its file
+      -- only when that thread created it before it was cancelled
+      createDirectory (folder </> "seen-0-3")
+      thrown <- try (writeFold 2 writer (piecesOf [BS.concat nineKeys]) (const (pure ())))
+      either (\(_ :: IOException) -> "thrown") (const "no exception") thrown `shouldBe` ("thrown" :: String)
+      listDirectory folder `shouldReturn` ["seen-0-3"]
+    it "leaves no file of the fold after a stop at the point of its first run" $ withFolderOf [] $ \folder -> do
+      writer <- openUnder twoKeyRuns width56 folder
+      let stopAtFirst point = when (point == FileWritten (fromJust (fileName "seen-0-0"))) (throwIO Stop)
+      stopped <- try (writeFold 2 writer (piecesOf [BS.concat nineKeys]) stopAtFirst)
+      either (\Stop -> "stopped") (const "not stopped") stopped `shouldBe` ("stopped" :: String)
+      listDirectory folder `shouldReturn` []
+    it "codes the first block of a run with the parameter of the count of its keys, those that share a fingerprint included" $ withFolderOf [] $ \folder -> do
+      writer <- openNew width56 folder
+      -- Two keys of one fingerprint of 56 bits: the block holds 1, and
+      -- its parameter comes from a count of 2, m = 2^56 / 2 = 2^55, the
+      -- largest k with 2^k <= 0.9624 m is 54 = 0x36. Its header: the
+      -- count 0001, then 36.
+      _ <- writeFold serverAtOnce writer (piecesOf [hex "0102030405060711111111ff" <> hex "0102030405060722222222ff"]) (const (pure ())) >>= either fail pure
+      BS.take 3 <$> BS.readFile (folder </> "seen-0-0") `shouldReturn` hex "000136"
+    it "writes a run of more fingerprints than the coder takes in one call, and sees each of its keys" $ withFolderOf [] $ \folder -> do
+      writer <- openUnder testPolicy {foldKeys = 100000} width56 folder
+      -- 70,000 keys in one run: two calls of the coder of 65,536 and
+      -- 4,464 fingerprints
+      let keys = randomKeys 85 70000
+      change <- writeFold serverAtOnce writer (piecesOf [BS.concat keys]) (const (pure ())) >>= either fail pure
+      [(run.tier, sum [file.count | file <- run.files]) | run <- change.state.runs] `shouldBe` [(Fresh 0, 70000)]
+      committed <- commitChange writer change
+      seenAll committed keys `shouldReturn` True
+
+  describe "runsAtOnce" $
+    it "writes 1 run at a time on 1 core, 2 on 2 cores, and 4 on 4 cores or on 24" $
+      map runsAtOnce [1, 2, 4, 24] `shouldBe` [1, 2, 4, 4]
 
   describe "openWriter" $ do
     it "deletes the files that the manifest does not name" $ withFolderOf [] $ \folder -> do
@@ -138,7 +220,7 @@ spec = do
       writer <- openNew width56 folder >>= \w -> foldAll w early ignore
       nexts <- newIORef []
       let record w = modifyIORef' nexts (fmap (.next) (writerState w).merging :)
-      finished <- foldAllWith 1 writer beside ignore (const (pure ())) record
+      finished <- foldAllWith serverAtOnce 1 writer beside ignore (const (pure ())) record
       -- The part that a merge of several steps writes next, after each
       -- change that moves it
       map NE.head . NE.group . reverse <$> readIORef nexts `shouldReturn` [Nothing, Just 1, Just 2, Just 3, Nothing]
@@ -154,10 +236,10 @@ spec = do
       -- file holds one block: 300 fingerprints of 56 bits fit one
       let (one, two) = (fixedFolds 1 300, drop 1 (fixedFolds 2 300))
           run number tier name count = Run {number, tier, files = [RunFile {name = fromJust (fileName name), part = wholeRange, count, blocks = 1}]}
-      planned <- openNew width56 folder >>= \w -> foldAllWith 0 w one ignore (const (pure ())) (const (pure ()))
+      planned <- openNew width56 folder >>= \w -> foldAllWith serverAtOnce 0 w one ignore (const (pure ())) (const (pure ()))
       (step, reserved) <- maybe (fail "no step is due") pure (planStep planned)
       written <- writePlanned planned step >>= either fail pure
-      folded <- foldAllWith 0 reserved two ignore (const (pure ())) (const (pure ()))
+      folded <- foldAllWith serverAtOnce 0 reserved two ignore (const (pure ())) (const (pure ()))
       afterBeside <- either fail pure (settleChange folded step written) >>= commitChange folded
       (writerState afterBeside).runs `shouldBe` [run 2 (Fresh 1) "seen-0-2" 300, run 3 (Fresh 0) "seen-0-3" 256, run 4 (Fresh 0) "seen-0-4" 44]
       seenAll afterBeside (concatMap (concatMap keysOf) (one <> two)) `shouldReturn` True
@@ -276,6 +358,38 @@ width56 = fromJust (widthOfBits 56)
 testPolicy :: Policy
 testPolicy = Policy {fanIn = 2, flushShare = 4, partBytes = 2 * 4108, foldKeys = 256}
 
+-- | Runs of 2 keys at most: 9 keys make 5 runs, and a fold of a few
+-- literal keys has several groups of runs written at once.
+twoKeyRuns :: Policy
+twoKeyRuns = testPolicy {foldKeys = 2}
+
+-- | Nine keys whose fingerprints of 56 bits, their first 7 bytes, are
+-- not in order, so that the sort of each run of 2 shows.
+nineKeys :: [ByteString]
+nineKeys =
+  map
+    hex
+    [ "910000000000001111111111",
+      "120000000000002222222222",
+      "830000000000003333333333",
+      "340000000000004444444444",
+      "750000000000005555555555",
+      "560000000000006666666666",
+      "670000000000007777777777",
+      "280000000000008888888888",
+      "490000000000009999999999"
+    ]
+
+-- | The runs of a fold written at once on a server of 4 cores or more,
+-- as wallet mode writes them.
+serverAtOnce :: Int
+serverAtOnce = 4
+
+-- | The fingerprints of a file of one block: the block, then its first
+-- fingerprint, the table.
+oneBlockFingerprints :: Width -> FilePath -> IO (Either String ByteString)
+oneBlockFingerprints width path = BS.readFile path >>= \bytes -> pure (decodeBlock width (BS.drop 4096 bytes) (BS.take 4096 bytes))
+
 -- | Nothing to tell.
 ignore :: Event -> IO ()
 ignore _ = pure ()
@@ -295,17 +409,18 @@ reopen = openNew
 -- | Folds blocks of keys, each fold followed by every step of a merge
 -- that is due, and commits each change alone.
 foldAll :: Writer -> [[ByteString]] -> (Event -> IO ()) -> IO Writer
-foldAll writer folds tell = foldAllWith maxBound writer folds tell (const (pure ())) (const (pure ()))
+foldAll writer folds tell = foldAllWith serverAtOnce maxBound writer folds tell (const (pure ())) (const (pure ()))
 
--- | 'foldAll', with at most so many steps of merges after each fold, so
--- that a merge of several steps runs beside the folds and the merges of
--- one step, an action after each fold is committed, given its blocks,
--- and a check after each change.
-foldAllWith :: Int -> Writer -> [[ByteString]] -> (Event -> IO ()) -> ([ByteString] -> IO ()) -> (Writer -> IO ()) -> IO Writer
-foldAllWith cadence writer folds tell folded check = foldM one writer folds
+-- | 'foldAll', with so many runs of a fold written at once, with at most
+-- so many steps of merges after each fold, so that a merge of several
+-- steps runs beside the folds and the merges of one step, an action after
+-- each fold is committed, given its blocks, and a check after each
+-- change.
+foldAllWith :: Int -> Int -> Writer -> [[ByteString]] -> (Event -> IO ()) -> ([ByteString] -> IO ()) -> (Writer -> IO ()) -> IO Writer
+foldAllWith atOnce cadence writer folds tell folded check = foldM one writer folds
   where
     one w blocks = do
-      change <- writeFold w (piecesOf blocks) (tell . At) >>= either fail pure
+      change <- writeFold atOnce w (piecesOf blocks) (tell . At) >>= either fail pure
       w' <- commit w change CommittedFold
       folded blocks
       check w'
@@ -332,7 +447,7 @@ foldBeside writer folds tell check = go writer Nothing folds
   where
     go w untaken [] = settled w untaken
     go w untaken (blocks : rest) = do
-      change <- writeFold w (piecesOf blocks) (tell . At) >>= either fail pure
+      change <- writeFold serverAtOnce w (piecesOf blocks) (tell . At) >>= either fail pure
       w' <- commit w change CommittedFold
       check w'
       w'' <- settled w' untaken
@@ -358,14 +473,15 @@ foldBeside writer folds tell check = go writer Nothing folds
 commitChange :: Writer -> Change -> IO Writer
 commitChange w change = commitAlone (writerFolder w) change.state >> applyChange w change (\_ -> pure ())
 
--- | Plays a crash at each point of the folds, each fold followed by so
--- many steps of merges at most, one run for each point: every key
+-- | Plays a crash at each point of the folds, with so many runs of a fold
+-- written at once, each fold followed by so many steps of merges at most,
+-- one run for each point: every key
 -- of the folds committed before it is seen once the set is opened again,
 -- the folder holds only the files that its manifest names, and once the
 -- folds go on, every key is seen. The folds must pass through a merge of
 -- several steps, whose crashes leave a merge half done.
-crashes :: Policy -> Width -> Int -> [[ByteString]] -> IO ()
-crashes policy width cadence = crashesWith (\w folds tell check -> foldAllWith cadence w folds tell (const (pure ())) check) policy width
+crashes :: Int -> Policy -> Width -> Int -> [[ByteString]] -> IO ()
+crashes atOnce policy width cadence = crashesWith (\w folds tell check -> foldAllWith atOnce cadence w folds tell (const (pure ())) check) policy width
 
 -- | 'crashes', with the folds and the steps that a way of running them
 -- gives.
