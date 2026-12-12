@@ -335,9 +335,9 @@ chainKeysFrom window chain from =
   where
     keyOfRank = wordsKey . rankKey window.table
 
--- | The bytes of memory of the table of a window.
+-- | The bytes of memory of the table of a window, its filter included.
 windowBytes :: Window -> Int
-windowBytes window = tableBytes window.table
+windowBytes window = tableBytes window.table + filterBytes window.table
 
 -- | Whether the window watches an address key.
 isWatched :: Window -> AddressKey -> Bool

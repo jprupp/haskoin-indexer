@@ -29,6 +29,12 @@ module Haskoin.Indexer.Wallet.MadeChain
     madeAnswers,
     madeChain,
     genesisPrev,
+
+    -- * Blocks of the cases worked by hand
+    firstCoinbase,
+    secondBlock,
+    paysW0Twice,
+    paysNoAddress,
   )
 where
 
@@ -46,10 +52,11 @@ import Haskoin.Address (Address, scriptToAddressBS)
 import Haskoin.Block.Common (Block (..), BlockHash, BlockHeader (..), headerHash)
 import Haskoin.Block.Merkle (buildMerkleRoot)
 import Haskoin.Crypto.Hash (sha256)
-import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds, outputKey)
+import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds, addressKinds, outputKey)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey)
 import Haskoin.Indexer.Wallet.Rest.Block (CheckedBlock, checkBlock, describeBlockFailure)
 import Haskoin.Network.Common (VarInt (..))
+import Haskoin.Network.Constants (btcRegTest)
 import Haskoin.Network.Data (Network)
 import Test.QuickCheck (Gen, chooseInt, elements)
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxIn (..), TxOut (..), txHash)
@@ -192,3 +199,32 @@ paymentBlocks names tag height coins count
         (before, picked : after) -> (picked :) <$> pickFrom (n - 1) (before <> after)
         _ -> pure []
     coinsOf tx = [(outpoint, output.value) | (outpoint, output) <- Map.toList (outpointsOf [tx])]
+
+-- | The coinbase of block 0 of the cases worked by hand, which pays x0.
+firstCoinbase :: Tx
+firstCoinbase = coinbaseOf 0 0 "x0" 5000000000
+
+-- | Block 1 of a chain of Bitcoin's regtest whose block 0 has only
+-- 'firstCoinbase': its coinbase pays w0, then transactions.
+secondBlock :: [Tx] -> CheckedBlock
+secondBlock txs = (madeChain (addressKinds btcRegTest) Map.empty genesisPrev 0 0 [[firstCoinbase], coinbaseOf 1 0 "w0" 5000000000 : txs] !! 1).checked
+
+-- | Block 1 of a chain: its coinbase pays w0, and a transaction spends the
+-- coinbase of block 0, which paid x0, and pays w0 and w1.
+paysW0Twice :: CheckedBlock
+paysW0Twice = secondBlock [spending [OutPoint (txHash firstCoinbase) 0] [("w0", 1000000000), ("w1", 3999990000)]]
+
+-- | Block 1 of a chain: its coinbase pays w0, and a transaction spends the
+-- coinbase of block 0, which paid x0, with an output of @OP_RETURN@,
+-- which has no address, and one to w1.
+paysNoAddress :: CheckedBlock
+paysNoAddress =
+  secondBlock
+    [ Tx
+        { version = 2,
+          inputs = [TxIn {outpoint = OutPoint (txHash firstCoinbase) 0, script = BS.empty, sequence = maxBound}],
+          outputs = [TxOut {value = 0, script = BS.pack [0x6a]}, TxOut {value = 3999990000, script = scriptOf "w1"}],
+          witness = [],
+          locktime = 0
+        }
+    ]

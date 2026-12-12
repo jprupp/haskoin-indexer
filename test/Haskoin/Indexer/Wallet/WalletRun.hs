@@ -11,6 +11,7 @@ module Haskoin.Indexer.Wallet.WalletRun
     namedChain,
     forcedChain,
     listedChain,
+    watching,
 
     -- * Settings
     smallSettings,
@@ -57,7 +58,8 @@ import Haskoin.Indexer.Wallet.Record (Record)
 import Haskoin.Indexer.Wallet.Store (allRecords, storeFiles, storeFolder, storeManifest)
 import Haskoin.Indexer.Wallet.Tip (TipBlock (..))
 import Haskoin.Indexer.Wallet.Store.Manifest (StoreManifest (..))
-import Haskoin.Indexer.Wallet.Window (WindowSettings (..))
+import Haskoin.Indexer.Wallet.KeyTable (packKeys)
+import Haskoin.Indexer.Wallet.Window (ChainStart (..), Window, WindowSettings (..), newWindow)
 import System.Directory (listDirectory)
 import System.FilePath ((</>))
 
@@ -92,6 +94,14 @@ listedChain label listed = ChainSetting {label, source = \from count -> [(i, key
     -- 0xee four times, then the index: 12 bytes that no SHA-256 of a
     -- script starts with, in practice
     filler i = AddressKey (SBS.toShort (runPut (putWord32be 0xeeeeeeee >> putWord64be (fromIntegral i))))
+
+-- | A window that watches one chain, whose indexes from 0 have these keys
+-- and scripts: for a case of the keys of a window alone, with no wallet.
+watching :: [(AddressKey, ByteString)] -> Window
+watching given =
+  newWindow
+    WindowSettings {lookahead = length given, gap = 1, growth = 1}
+    [ChainStart {source = \_ _ -> [], scripts = \index -> snd <$> lookup index (zip [0 ..] given), used = -1, keys = packKeys (map fst given)}]
 
 -- | Settings small enough for cases worked by hand: a lookahead of 3,
 -- a step of 3 and a growth of 1, a tip layer of 3 blocks after a fold

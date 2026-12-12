@@ -5042,6 +5042,13 @@ Four rules keep the C small and safe:
 The kernels read only the files of the user's own node. The code that reads
 requests from the network is Haskell.
 
+Wallet mode has two kernels of its own, described with it: the coder of
+the seen set ("The seen set") and the match of a block against the keys
+of the wallet ("The tip layer", "The match of a block"). They keep the
+four rules; the reference of the match is the pass of the tip layer in
+Haskell, which a property compares with it on the blocks of both regtest
+fixtures and on blocks made in the test.
+
 One more C file is no kernel: `haskoin_indexer_room.c` asks the system the
 room on a drive (`statvfs`), which no Haskell library of the package gives:
 the `unix` package has no binding for it. The join of base and recent asks
@@ -6272,9 +6279,14 @@ the key sets of each block, a fold takes 432 blocks while the index is
 far behind the node, and a worker writes the merges of the seen set
 beside it. With them and 6 connections, the same sync took 2,511 s:
 358 MB of the node's files a second, with 2.02 cores on average
-("Checked on mainnet"). What that thread still does for each block is
+("Checked on mainnet"). What that thread still did for each block was
 mostly the match of the block's keys against the window: about 1.5 ms
-of the 3.4 ms of a block on blocks 856,000 to 897,000.
+of the 3.4 ms of a block on blocks 856,000 to 897,000. A kernel in C now
+asks the keys of the whole block first ("The tip layer", "The match of a
+block"): 42 to 79 µs a late block in place of 358 to 716 µs in a program
+apart, and 144 to 251 µs in place of 747 to 1,489 µs with the block out
+of the cache of the processor. A whole first sync has not been timed
+with it.
 
 The program reads with 6 connections. Since the sorts of each block
 moved into the readers, they are the limit between two folds: on blocks
@@ -6702,7 +6714,10 @@ multiplication: on 2026-12-11, A B B A, a window of 3 accounts took
 about 30 s more of one core over a first sync of Bitcoin (7.6 billion
 lookups). Each growth of the window then places every key again, since
 the count of slots changes: 57 to 60 ms for 1,000 keys a chain in a
-window of 6 chains, as with the power of two.
+window of 6 chains, as with the power of two. Each table also keeps a
+filter of 2 bytes a key, made anew with its slots, for the match of a
+whole block in C ("The tip layer", "The match of a block"): 1.2 MB for
+a window of 3 accounts.
 
 The keys of a chain are also on the drive, so that a start does not
 derive them again: `window-N.dat`, 12 bytes a key by rising index, and
@@ -6789,6 +6804,34 @@ more round for them. What the blocks read again change for each
 address is computed after the last round: a key of a later round may
 have been paid before the earliest block of the first, and spent after
 it.
+
+**The match of a block** (`Haskoin.Indexer.Wallet.Tip.Match`,
+`cbits/haskoin_indexer_match.c`). A pass asks of each output and each
+spent output whether the window watches its key, and of each input
+whether a table of ids holds the first 12 bytes of its outpoint: about
+30,000 lookups for a late block of Bitcoin, nearly all of them no. One
+by one in Haskell they took 1.65 ms a block of mainnet in the thread
+that applies the blocks, the limit of a first sync: about 1,000 s of the
+2,511 s of a first sync of Bitcoin. So a pass first asks the same
+lookups of a kernel in C, for the whole block in one call. When no key
+and no id is in a table, and the kinds before hold no wallet
+transaction, the pass gives back the kinds before: the pass in Haskell
+(`exactPass`) would find nothing, as the comment of `passBlock` proves
+from its code. Any other block goes through the pass in Haskell, which
+did not change: it alone checks the whole script, and the spends of the
+wallet transactions of the block itself, which no table holds. The
+second caller, which reads a block of the layer again when keys enter
+the window, and each pass of a block of Bitcoin Cash, take the same
+path. Each table of keys keeps a filter for the kernel, made anew with
+its slots: a word of 64 bits for each 4 keys, in which each key sets 3
+bits, 1.2 MB for a window of 3 accounts. The kernel reads the filter of
+32 keys at once with no branch, and the slots only of the keys that pass
+it: 0.9 % of the keys of 16 blocks of mainnet against that window. The
+times are in "Measured". The module header gives the designs that were
+measured and rejected: the same lookups with no filter (2 to 4 times
+slower), and a test on the sorted key sets, about twice as fast with
+the block out of the cache, which needs a third sorted set from each
+reader and has nothing for the second caller.
 
 The tip layer folds when it holds 244 blocks: the oldest 144 go to the
 store, and 100 stay, as in the whole index.
@@ -7146,6 +7189,19 @@ build, at a load of 1.5 to 2.2, A B B A:
   first key. A match, on a chain of an extended public key: 25 µs for a
   script, 27 to 38 µs for an output of a block, almost all of it the
   derivation of the script.
+- **The match of a block.** On 2026-12-12, 16 blocks of mainnet from
+  heights 478,000 to 895,003, none of which pays the test wallet of
+  BIP 39, against a window of its 3 accounts (600,000 keys) and tables
+  of 1,000 and 50 ids; a program apart built with `-O2`, the median of
+  101 calls on one core, two runs, at a load of 4 to 7:
+
+  | | Before (`exactPass`) | After (`passBlock`) |
+  |---|---|---|
+  | Block and tables in the cache | 358 to 716 µs | 42 to 79 µs |
+  | Every cache emptied before each call | 747 to 1,489 µs | 209 to 374 µs |
+  | Every cache emptied but for the filters and the tables of ids | | 144 to 251 µs |
+
+  A block of 9,000 to 16,700 keys passes 34 to 264 of them to the slots.
 - **A fold.** 144 blocks of one transaction each: 67 to 82 ms, and 41
   kB written, with 0 or 5 blocks that pay a watched key; with 10,000
   wallet transactions in the store, 68 to 75 ms and 841 kB written, as

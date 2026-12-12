@@ -53,6 +53,22 @@
 -- first bytes of a SHA-256: their first and third words are as good as a
 -- hash.
 --
+-- == The filter
+--
+-- A set also keeps a __filter__: one word of 64 bits for each 4 keys, in
+-- which each key sets 3 bits ("Haskoin.Indexer.Wallet.Tip.Match", where
+-- the C header gives the word and the bits of a key). A key with one of
+-- its bits clear is not in the set. The pass of a block asks thousands of
+-- keys at once in C, and nearly all of them are misses: the filter
+-- answers most of them from 2 bytes a key that stay in the cache of the
+-- processor, where the slots of a window of 3 accounts take 9.6 MB, and
+-- the misses that pass it, about 1 in 110, are looked up in the slots.
+-- The filter is built with the slots, by the same kernel that reads it,
+-- so that a set and its filter never differ. The lookups of this module
+-- do not read it: one key at a time, a read of its word costs what a
+-- read of its slot costs. 'tableBytes' counts the keys and the slots,
+-- 'filterBytes' the filter: 1.2 MB for a window of 600,000 keys.
+--
 -- == The rejected designs
 --
 -- * A @HashMap@ or a 'Data.Map.Map' of keys: a node and a key on the
@@ -69,11 +85,13 @@
 -- * A sorted array searched by halves: 17 reads of memory for each
 --   lookup in a window of 100,001 keys, and a copy of the array to add
 --   one key.
--- * A kernel in C: the loop in Haskell makes no value of the heap and
---   reads the same memory. On 2026-12-08 a lookup in the outputs of a
---   block took 12 to 13 ns in a window of one chain, hit or miss, and 16
---   ns a hit and 24 ns a miss in one of 20 chains, whose 58 MB do not
---   fit the cache (the benchmark @wallet-index@).
+-- * A kernel in C for one lookup: the loop in Haskell makes no value of
+--   the heap and reads the same memory. On 2026-12-08 a lookup in the
+--   outputs of a block took 12 to 13 ns in a window of one chain, hit or
+--   miss, and 16 ns a hit and 24 ns a miss in one of 20 chains, whose 58
+--   MB do not fit the cache (the benchmark @wallet-index@). The keys of a
+--   whole block are asked in C ("Haskoin.Indexer.Wallet.Tip.Match"): one
+--   call for thousands of keys, read with the filter and no branch.
 module Haskoin.Indexer.Wallet.KeyTable
   ( KeyTable,
     emptyTable,
@@ -81,7 +99,9 @@ module Haskoin.Indexer.Wallet.KeyTable
     insertBytes,
     tableCount,
     tableBytes,
+    filterBytes,
     rankKey,
+    tableArrays,
 
     -- * The words of a key
     keyWords,
@@ -100,6 +120,7 @@ where
 
 import Control.Monad (foldM_, forM_)
 import Control.Monad.ST (ST, runST)
+import Control.Monad.ST.Unsafe (unsafeIOToST)
 import Data.Bits (shiftL, shiftR, (.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
@@ -110,6 +131,8 @@ import Data.ByteString.Unsafe qualified as BS (unsafeIndex)
 import Data.Vector.Storable qualified as VS
 import Data.Vector.Storable.Mutable qualified as VSM
 import Data.Word (Word32, Word64, Word8)
+import Foreign.C.Types (CSize (..))
+import Foreign.Ptr (Ptr)
 import GHC.Exts (Word (W#), timesWord2#)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), addressKeySize)
 
@@ -119,24 +142,45 @@ data KeyTable = KeyTable
     -- | three words for each rank
     keys :: !(VS.Vector Word32),
     -- | twice as many slots as keys, at least 8
-    slots :: !(VS.Vector Word64)
+    slots :: !(VS.Vector Word64),
+    -- | one word for each 4 keys, at least one ('filterWords')
+    filter :: !(VS.Vector Word64)
   }
 
 -- | A set with no key.
 emptyTable :: KeyTable
-emptyTable = KeyTable {count = 0, keys = VS.empty, slots = VS.replicate 8 0}
+emptyTable = KeyTable {count = 0, keys = VS.empty, slots = VS.replicate 8 0, filter = VS.replicate 1 0}
 
 -- | How many keys a set holds, counting a key added twice twice.
 tableCount :: KeyTable -> Int
 tableCount table = table.count
 
--- | The bytes of memory of the arrays of a set.
+-- | The bytes of memory of the keys and the slots of a set.
 tableBytes :: KeyTable -> Int
 tableBytes table = 4 * VS.length table.keys + 8 * VS.length table.slots
+
+-- | The bytes of memory of the filter of a set: 2 bytes a key.
+filterBytes :: KeyTable -> Int
+filterBytes table = 8 * VS.length table.filter
+
+-- | The arrays of a set as the kernel in C reads them
+-- ("Haskoin.Indexer.Wallet.Tip.Match"): its slots, the three words of
+-- each key by rank, and its filter.
+tableArrays :: KeyTable -> (VS.Vector Word64, VS.Vector Word32, VS.Vector Word64)
+tableArrays table = (table.slots, table.keys, table.filter)
 
 -- | The words of the key of a rank of a set.
 rankKey :: KeyTable -> Int -> (Word32, Word32, Word32)
 rankKey table rank = (table.keys VS.! (3 * rank), table.keys VS.! (3 * rank + 1), table.keys VS.! (3 * rank + 2))
+
+-- | The words of the filter for so many keys: one for each 4, 16 bits a
+-- key, and at least one. At 16 bits a key, with 3 bits set by each key,
+-- 0.8 % of the keys that the set does not hold pass it, by the counts of
+-- keys in a word; 0.9 % on 16 blocks of mainnet against a window of
+-- 600,000 keys ("Haskoin.Indexer.Wallet.Tip.Match"). 8 bits a key would
+-- pass about 4 %, 4 times as many.
+filterWords :: Int -> Int
+filterWords n = max 1 ((n + 3) `div` 4)
 
 -- | The slots for so many keys: exactly twice as many, and at least 8.
 -- A count of keys that changes changes the count of slots: each growth
@@ -182,7 +226,7 @@ insertBytes table pieces
 
 -- | The set of the words of keys that follow those of a set: its slots
 -- copied when their count still suits, else made anew, and each new rank
--- placed, in the order of the ranks.
+-- placed, in the order of the ranks; then its filter, made anew.
 placed :: KeyTable -> VS.Vector Word32 -> ST s KeyTable
 placed table keys = do
   let count = VS.length keys `div` 3
@@ -190,7 +234,19 @@ placed table keys = do
       kept = size == VS.length table.slots
   slots <- if kept then VS.thaw table.slots else VSM.replicate size 0
   forM_ [if kept then table.count else 0 .. count - 1] (place slots size keys)
-  KeyTable count keys <$> VS.unsafeFreeze slots
+  frozen <- VS.unsafeFreeze slots
+  KeyTable count keys frozen <$> filterOf count keys
+
+-- | The filter of the first keys of an array of words, by the kernel that
+-- reads it: see the head of the module. Into a new array, which nothing
+-- else holds, so the call is pure.
+filterOf :: Int -> VS.Vector Word32 -> ST s (VS.Vector Word64)
+filterOf count keys = unsafeIOToST $ do
+  let size = filterWords count
+  bits <- VSM.new size
+  VS.unsafeWith keys $ \words' -> VSM.unsafeWith bits $ \into ->
+    c_filter words' (fromIntegral count) into (fromIntegral size)
+  VS.unsafeFreeze bits
 
 -- | The words of keys after those of an array, in a new array of their
 -- exact size. Rejected: @old VS.++ VS.fromList ...@, which the rules of
@@ -312,3 +368,10 @@ ranksOf table (w0, w1, w2) = go (startSlot size w0 w2) []
 -- | Whether a set holds an address key.
 memberKey :: KeyTable -> AddressKey -> Bool
 memberKey table key = let (a, b, c) = keyWords key in firstRank table a b c >= 0
+
+-- | @haskoin_indexer_match_filter@ of @cbits\/haskoin_indexer_match.h@:
+-- the filter of so many keys, into so many words. Safe: a start builds the
+-- filter of a window of millions of keys, and holds no other thread at a
+-- collection meanwhile.
+foreign import ccall safe "haskoin_indexer_match_filter"
+  c_filter :: Ptr Word32 -> CSize -> Ptr Word64 -> CSize -> IO ()

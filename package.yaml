@@ -137,6 +137,7 @@ library:
     - cbits/haskoin_indexer_crc32c.c
     - cbits/haskoin_indexer_ids.c
     - cbits/haskoin_indexer_mark.c
+    - cbits/haskoin_indexer_match.c
     - cbits/haskoin_indexer_memory.c
     - cbits/haskoin_indexer_read.c
     - cbits/haskoin_indexer_room.c

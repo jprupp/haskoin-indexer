@@ -5,15 +5,10 @@
 module Haskoin.Indexer.Wallet.Tip.KeySetsSpec (spec) where
 
 import Data.ByteString qualified as BS
-import Data.Map.Strict qualified as Map
 import Haskoin.Indexer.Hex (hex)
-import Haskoin.Indexer.Kernel.ScanRecords (addressKinds)
 import Haskoin.Indexer.RegtestData (withFolderOf)
 import Haskoin.Indexer.Wallet.MadeChain
-import Haskoin.Indexer.Wallet.Rest.Block (CheckedBlock)
 import Haskoin.Indexer.Wallet.Tip.KeySets
-import Haskoin.Network.Constants (btcRegTest)
-import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxIn (..), TxOut (..), txHash)
 import System.Directory (listDirectory)
 import Test.Hspec
 
@@ -54,31 +49,3 @@ spec = do
     a = BS.replicate 12 1
     b = BS.replicate 12 2
     c = BS.replicate 12 3
-
--- | Block 1 of a chain: its coinbase pays w0, and a transaction spends the
--- coinbase of block 0, which paid x0, and pays w0 and w1.
-paysW0Twice :: CheckedBlock
-paysW0Twice = secondBlock (spending [OutPoint (txHash firstCoinbase) 0] [("w0", 1000000000), ("w1", 3999990000)])
-
--- | Block 1 of a chain: its coinbase pays w0, and a transaction spends the
--- coinbase of block 0, which paid x0, with an output of @OP_RETURN@,
--- which has no address, and one to w1.
-paysNoAddress :: CheckedBlock
-paysNoAddress =
-  secondBlock
-    Tx
-      { version = 2,
-        inputs = [TxIn {outpoint = OutPoint (txHash firstCoinbase) 0, script = BS.empty, sequence = maxBound}],
-        outputs = [TxOut {value = 0, script = BS.pack [0x6a]}, TxOut {value = 3999990000, script = scriptOf "w1"}],
-        witness = [],
-        locktime = 0
-      }
-
--- | Block 1 of a chain whose block 0 has only 'firstCoinbase': its
--- coinbase pays w0, then a transaction.
-secondBlock :: Tx -> CheckedBlock
-secondBlock tx = (madeChain (addressKinds btcRegTest) Map.empty genesisPrev 0 0 [[firstCoinbase], [coinbaseOf 1 0 "w0" 5000000000, tx]] !! 1).checked
-
--- | The coinbase of block 0, which pays x0.
-firstCoinbase :: Tx
-firstCoinbase = coinbaseOf 0 0 "x0" 5000000000

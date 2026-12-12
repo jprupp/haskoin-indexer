@@ -8,6 +8,10 @@ release build is the one to time (`## Build and test` of `CLAUDE.md`).
   -optc-O2 -threaded -XGHC2024 -isrc -Icbits -outputdir DIR prog.hs cbits/*.c`;
   `app/Main.hs` needs a stub `Paths_haskoin_indexer` (`version`). A release tree:
   `-package haskoin-indexer`, and for `vector` `-package-id` (`ghc-pkg field vector id`).
+- A timer of a pure function: GHC shares a call with the same arguments
+  across the loop (0.011 µs a block, or 0). Give the timed action the
+  number of its iteration, and `-fno-full-laziness -fno-cse`. Caches
+  emptied: write 256 MB between two calls.
 - Timings that read or write the drive drift slower run after run, also
   from a cool drive (whole builds: 475 to 777 s in 2 hours): run A B B A.
 - On a processor of performance and efficiency cores, a run's threads land

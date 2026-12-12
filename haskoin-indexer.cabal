@@ -24,6 +24,7 @@ extra-source-files:
     cbits/haskoin_indexer_crc32c.h
     cbits/haskoin_indexer_ids.h
     cbits/haskoin_indexer_mark.h
+    cbits/haskoin_indexer_match.h
     cbits/haskoin_indexer_memory.h
     cbits/haskoin_indexer_read.h
     cbits/haskoin_indexer_room.h
@@ -248,6 +249,7 @@ library
       Haskoin.Indexer.Wallet.Store.Small
       Haskoin.Indexer.Wallet.Tip
       Haskoin.Indexer.Wallet.Tip.KeySets
+      Haskoin.Indexer.Wallet.Tip.Match
       Haskoin.Indexer.Wallet.View
       Haskoin.Indexer.Wallet.Web.Answers
       Haskoin.Indexer.Wallet.Web.Handed
@@ -276,6 +278,7 @@ library
       cbits/haskoin_indexer_crc32c.c
       cbits/haskoin_indexer_ids.c
       cbits/haskoin_indexer_mark.c
+      cbits/haskoin_indexer_match.c
       cbits/haskoin_indexer_memory.c
       cbits/haskoin_indexer_read.c
       cbits/haskoin_indexer_room.c
@@ -544,6 +547,7 @@ test-suite spec
       Haskoin.Indexer.Wallet.StoreSpec
       Haskoin.Indexer.Wallet.TestKeys
       Haskoin.Indexer.Wallet.Tip.KeySetsSpec
+      Haskoin.Indexer.Wallet.TipSpec
       Haskoin.Indexer.Wallet.WalletRun
       Haskoin.Indexer.Wallet.WebSpec
       Haskoin.Indexer.Wallet.WindowSpec

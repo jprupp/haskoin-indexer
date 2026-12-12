@@ -37,6 +37,12 @@ spec = do
       -- 12 bytes of words a key: 1,200,012; and 200,002 slots, twice
       -- 100,001, of 8 bytes: 1,600,016
       tableBytes (insertKeys emptyTable (map (keyWords . keyAt) [0 .. 100000])) `shouldBe` 2800028
+  describe "filterBytes" $ do
+    it "holds the filter of 100,001 keys in 200,008 bytes: a word of 8 bytes for each 4 keys" $
+      -- 100,001 / 4 = 25,000.25: 25,001 words of 8 bytes
+      filterBytes (insertKeys emptyTable (map (keyWords . keyAt) [0 .. 100000])) `shouldBe` 200008
+    it "holds the filter of a set with no key in one word: 8 bytes" $
+      filterBytes emptyTable `shouldBe` 8
   describe "wordsKey" $
     it "gives back the key of its words" $
       wordsKey (keyWords (keyAt 7)) `shouldBe` keyAt 7

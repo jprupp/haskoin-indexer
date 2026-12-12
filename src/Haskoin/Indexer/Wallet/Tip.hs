@@ -47,6 +47,16 @@
 -- nothing of the wallet: a record more, and no spender, which
 -- 'effectsOf' finds by the whole id.
 --
+-- A pass first asks the match kernel in C whether the block may hold a
+-- key of the wallet at all ("Haskoin.Indexer.Wallet.Tip.Match"): the
+-- lookups of the keys and of the first 12 bytes of the ids above, for
+-- the whole block in one call, with no question of the whole script.
+-- Nearly every block holds none, and the pass then gives back the kinds
+-- that it got without a look at its transactions; 'passBlock' proves that
+-- the transaction by transaction pass ('exactPass') would give the same.
+-- Any other block goes through 'exactPass', which stays what it was: the
+-- kernel only spares the reads of blocks where that pass finds nothing.
+--
 -- A kind only rises from pass to pass (none, spender record, wallet
 -- transaction, 'Haskoin.Indexer.Wallet.Record.higherKind'): the watched
 -- keys and the wallet transactions only grow.
@@ -74,6 +84,7 @@ module Haskoin.Indexer.Wallet.Tip
     -- * The passes
     Kinds,
     passBlock,
+    exactPass,
     usesOf,
     recordsOf,
 
@@ -117,7 +128,8 @@ import Haskoin.Indexer.Scan.Tokens (marked)
 import Haskoin.Indexer.Wallet.KeyTable (KeyTable, bytesWords, firstRank, vectorWords, wordsKey)
 import Haskoin.Indexer.Wallet.Record (Record (..), RecordKind (..), higherKind, recordTx)
 import Haskoin.Indexer.Wallet.Rest.Block (BlockInput (..), BlockOutput (..), CheckedBlock (..), inputsOf, spentScript, txBytes, txCount)
-import Haskoin.Indexer.Wallet.Window (Window, watchedKeyOf, watchedOutput, watchedSpent)
+import Haskoin.Indexer.Wallet.Tip.Match (Match (..), blockMatch)
+import Haskoin.Indexer.Wallet.Window (Window, watchedKeyOf, watchedOutput, watchedSpent, windowTable)
 import Haskoin.Store.Data (Prev (..))
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash, TxIn (..), TxOut (..))
 
@@ -182,9 +194,36 @@ holdsAny block = any (\key -> inSet key block.outputKeys || inSet key block.spen
 -- | One pass over the transactions of a block: the kinds that the passes
 -- before gave, raised where this pass finds more (see the head of the
 -- module). The tables hold the first 12 bytes of the ids of the wallet
--- transactions outside the block.
+-- transactions outside the block. It gives exactly what 'exactPass'
+-- gives, and asks the match kernel first.
+--
+-- Why the kinds before are the answer when the kernel says 'NoMatch' and
+-- they hold no wallet transaction. In 'exactPass', a transaction is a
+-- wallet transaction only when 'watchedOutput' or 'watchedSpent' holds
+-- for one of its outputs or inputs, and both need a key byte that is not
+-- 0 and a key of the window (@keyedAt@ of "Haskoin.Indexer.Wallet.Window"):
+-- 'NoMatch' says that no output and no spent output has both, so no
+-- transaction is found a wallet transaction. The set of the ids of the
+-- wallet transactions of the block, @own@, starts with those of the
+-- kinds before, none, and grows only by a transaction whose kind is then
+-- a wallet transaction: a kind of the pass, of which there is none, or a
+-- kind before, of which there is none; so it stays empty. An input then
+-- spends from the wallet only when the first 12 bytes of its outpoint
+-- are in a table, and 'NoMatch' says that none is. So the pass finds
+-- nothing for any transaction, inserts no kind, and gives back the kinds
+-- before. With a wallet transaction among the kinds before, an input may
+-- spend it by its whole id, which no table holds: that block goes through
+-- 'exactPass', as every block that the kernel may find something in.
 passBlock :: Window -> [KeyTable] -> CheckedBlock -> Kinds -> Kinds
-passBlock window tables block before = go 0 (Set.fromList [idBytes at | (at, WalletTx) <- IntMap.toList before]) before
+passBlock window tables block before
+  | WalletTx `notElem` before && blockMatch (windowTable window) tables block == NoMatch = before
+  | otherwise = exactPass window tables block before
+
+-- | 'passBlock' transaction by transaction, with no kernel: the
+-- definition of a pass, and the reference that the specs compare
+-- 'passBlock' with.
+exactPass :: Window -> [KeyTable] -> CheckedBlock -> Kinds -> Kinds
+exactPass window tables block before = go 0 (Set.fromList [idBytes at | (at, WalletTx) <- IntMap.toList before]) before
   where
     outputs = VS.unsafeCast block.outputs :: VS.Vector Word8
     inputs = VS.unsafeCast block.inputs :: VS.Vector Word8

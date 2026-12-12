@@ -29,6 +29,9 @@ index".
   the bytes back after the call (`mergeFailedMidway`): `openSnapshot` reads
   each size once, so a file cut short breaks every snapshot of the call.
 - haskoin-core 3.0.0's `buildMerkleRoot` gives an `Either`.
+- A window of given keys and scripts, with no wallet: `watching`
+  (`WalletRun`). Block 1 of the cases worked by hand, on `firstCoinbase`:
+  `secondBlock`, `paysW0Twice`, `paysNoAddress` (`MadeChain`).
 - The node's history with its connected branches: `historyOf` in
   `Wallet/Followed.hs`. Watching every paid address of Bitcoin Core's
   fixture leaves no spender record: the spec deals a third to no chain.
@@ -79,6 +82,10 @@ index".
   are its `source-dirs`, and `other-modules` names the two modules.
   `haskell-dev` does not build it: type-check it (`tests.md`), or use
   `stack` in a release tree.
+- The match kernel (`cbits/haskoin_indexer_match.c`, `Tip.Match`) reads
+  the arrays of `KeyTable` and the records of `Rest.Block` as they lie in
+  memory: a change of either layout changes the kernel and its check
+  `cbits/check/match_check.c`. `TipSpec` compares it with `exactPass`.
 - An array kept for long and built by `old VS.++ VS.fromList xs` keeps
   up to as much again of spare room: vector fuses it into one array
   grown by doubling. Build it at its size (`appendWords` in `KeyTable`).

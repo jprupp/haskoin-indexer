@@ -86,7 +86,7 @@ Read a file before any work on what its line names.
 - `claude-notes/managed.md`: the node the indexer runs, `Managed`, node downloads, a start with no `--node`, a spec that runs the program.
 - `claude-notes/node.md`: RPC, ZeroMQ, the mempool layer, `Follow.Node`, `/health`, publishing, program options, a run against a node.
 - `claude-notes/wallet.md`: wallet mode, `Wallet`, descriptors, the export of `hw`, a pruned regtest node.
-- `claude-notes/wallet-store.md`: the wallet index: window, tip layer, store, folds, journal, benchmark `wallet-index`.
+- `claude-notes/wallet-store.md`: the wallet index: window, tip layer and its match kernel, store, folds, journal, benchmark `wallet-index`.
 - `claude-notes/wallet-follow.md`: the follower of wallet mode, `Wallet.Follow`, its trials.
 - `claude-notes/wallet-rest.md`: a node's REST interface, `Node.Rest`, `Wallet.Rest`.
 - `claude-notes/wallet-seen.md`: the seen set, `Wallet.Seen`, its coder in C, benchmark `seen-set`.

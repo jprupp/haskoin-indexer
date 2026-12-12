@@ -9,7 +9,6 @@
 -- descendants at several depths.
 module Haskoin.Indexer.Wallet.Follow.PoolSpec (spec) where
 
-import Data.ByteString (ByteString)
 import Data.List (sort)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -19,11 +18,10 @@ import Haskoin.Indexer.Hex (txHash)
 import Haskoin.Indexer.Kernel.ScanRecords (addressKinds)
 import Haskoin.Indexer.Layers.Mempool (Coin, Member (..), memberIds)
 import Haskoin.Indexer.MempoolTxs
-import Haskoin.Indexer.Scan.AddressKey (AddressKey, addressKey)
+import Haskoin.Indexer.Scan.AddressKey (addressKey)
 import Haskoin.Indexer.Wallet.Follow.Pool
 import Haskoin.Indexer.Wallet.MadeChain (scriptOf)
-import Haskoin.Indexer.Wallet.KeyTable (packKeys)
-import Haskoin.Indexer.Wallet.Window (ChainStart (..), Window, WindowSettings (..), newWindow)
+import Haskoin.Indexer.Wallet.WalletRun (watching)
 import Haskoin.Network.Constants (btcRegTest)
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash, TxIn (..))
 import Test.Hspec
@@ -107,10 +105,3 @@ spec = do
     watchingMqxi = watching [(mqxiKey, mqxiScript)]
     watchingBoth = watching [(mqxiKey, mqxiScript), (mh5cKey, mh5cScript)]
     forcedMqxi = watching [(mqxiKey, scriptOf "w0")]
-    -- A window that watches one chain, whose indexes from 0 have these
-    -- keys and scripts
-    watching :: [(AddressKey, ByteString)] -> Window
-    watching given =
-      newWindow
-        WindowSettings {lookahead = length given, gap = 1, growth = 1}
-        [ChainStart {source = \_ _ -> [], scripts = \index -> snd <$> lookup index (zip [0 ..] given), used = -1, keys = packKeys (map fst given)}]
