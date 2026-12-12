@@ -6251,8 +6251,11 @@ the release options, on 16 blocks of Bitcoin mainnet from heights
 where the walk in Haskell took 1.47 ms and 108 ns, with 9 to 17 MB
 allocated for each block against 0.4 to 0.8 MB, the arrays of the
 answer. The address keys take 36 ns of the 48: one SHA-256 of each
-script, so a faster walk needs a faster hash. The reader as a whole
-was not measured again. The node takes 30 to 70 % of that. With one
+script, so a faster walk needs a faster hash. In the program, with 6
+readers on 4 cores and timers around each step, the check of the spent
+outputs of a block took 3.9 ms of a reader's time on blocks 857,000 to
+899,000 with the walk in Haskell and 1.2 ms with the walk in C, the
+pauses of the collector included. The node takes 30 to 70 % of that. With one
 connection, large blocks keep the reader's thread busy all the time,
 and small ones leave it waiting for the node: 730 µs a block on the
 testnet4 of Bitcoin Cash Node, for three requests and 200 µs of
@@ -6288,8 +6291,31 @@ of the 3.4 ms of a block on blocks 856,000 to 897,000. A kernel in C now
 asks the keys of the whole block first ("The tip layer", "The match of a
 block"): 42 to 79 µs a late block in place of 358 to 716 µs in a program
 apart, and 144 to 251 µs in place of 747 to 1,489 µs with the block out
-of the cache of the processor. A whole first sync has not been timed
-with it.
+of the cache of the processor. With that kernel and the walk of a block
+in C ("Reading through REST"), the same sync took 2,111 s on 2026-12-12:
+426 MB of the node's files a second, with 1.70 cores on average.
+
+Each of the two kernels was timed on blocks 857,000 to 899,000, with 4
+cores, 6 connections and timers around each step, twice each in the
+order before, walk, both, both, walk, before:
+
+| | Before (de968d2) | The walk in C | The walk and the match in C |
+|---|---|---|---|
+| A block | 3.27 and 3.39 ms | 2.86 and 3.02 ms | 2.61 and 2.77 ms |
+| Processor time of the program | 418 and 402 s | 326 and 306 s | 274 and 258 s |
+| The check of the spent outputs, in the readers | 162 and 156 s | 49 and 47 s | 46 and 43 s |
+| The passes of the blocks, in the thread of the action | 64 and 62 s | 58 and 55 s | 14.5 and 13.5 s |
+| That thread waits for a block | 20 and 20 s | 8 and 7 s | 37 and 35 s |
+| The folds | 34 and 37 s | 39 and 42 s | 39 and 42 s |
+
+The processor time fell by a third and a block by a fifth: the thread
+of the action no longer limits the sync alone. With both kernels it
+waits for a block a third of the 105 s of the stretch, and the folds
+take 40 s more, about 0.4 s each: about half of that is the fold of the
+store, and most of the rest the wait for a merge step of the seen set. Of the time that the readers work,
+almost two thirds is the wait for the node's two answers of each block.
+The memory of the program did not change in that stretch (445 to 483 MB
+written at most in each of the six runs).
 
 The program reads with 6 connections. Since the sorts of each block
 moved into the readers, they are the limit between two folds: on blocks
@@ -6298,9 +6324,14 @@ time with 4 connections and 10 % with 6, and a block took 4.2 to 4.3 ms
 with 4 and 3.9 ms with 6 (4 cores, release build). Two more blocks then
 wait in memory, and the peak of the memory that the program wrote rose from
 389 MB to 445 MB in that stretch. With 8 connections the processor, with
-the 4 cores that `--cores` gives by default, is the limit first. 6 is well
-below the 16 requests that a node serves at once, and the follower makes
-its RPC calls one at a time, so they find a free thread.
+the 4 cores that `--cores` gives by default, was then the limit first.
+Since the walk and the match of a block are in C, the program takes a
+third less of the processor, and 8 connections read that stretch faster
+than 6: 2.41 and 2.56 ms a block against 2.61 and 2.78 ms (6d0e3f6, in
+the order 6, 8, 8, 6), with the same memory written, 459 to 483 MB at
+most. The program still reads with 6: no whole sync was timed with 8.
+6 is well below the 16 requests that a node serves at once, and the
+follower makes its RPC calls one at a time, so they find a free thread.
 
 ### The seen set
 
@@ -7863,33 +7894,43 @@ the next started again from the folder: 33 minutes in all, under the
 load of other programs, so no timing.
 The last run held 178 MB at most, and the folder holds 127 MB.
 
-**Checked on mainnet.** On 2026-12-11, the release build of b742bea ran
+**Checked on mainnet.** On 2026-12-12, the release build of 6d0e3f6 ran
 wallet mode with `--node` on a Bitcoin Core node of mainnet that keeps
 its blocks, on a quiet machine of 24 cores, with the three accounts of
 the test wallet of BIP 39 and `--yes`:
 
 | What | Measured |
 |---|---|
-| First sync, blocks 0 to 979,722 | 2,511 s (42 minutes) |
-| Processor during the sync | 5,077 s, 2.02 cores on average |
-| Largest resident memory | 942 MB (890 MB in the samples of the sync, one a minute, and 817 MB in those after it) |
-| Largest memory written by the program (`Private_Dirty`) | 563 MB during the sync, 463 MB after it |
-| The folder at the end | 7.47 GB, its largest size, of which 7.17 GB of the seen set (1.58 billion addresses paid, 64 bits) |
-| `/health`, then a balance | 503 and 400 in each of 41 samples of the sync, 200 and 200 after it |
+| First sync, blocks 0 to 979,744 | 2,111 s (35 minutes) |
+| Processor during the sync | 3,588 s, 1.70 cores on average |
+| Largest resident memory | 864 MB (795 MB in the samples of the sync, one a minute, and 702 MB in those after it) |
+| Largest memory written by the program (`Private_Dirty`) | 573 MB during the sync, 447 MB after it |
+| The folder at the end | 7.42 GB (7.58 GB at most in the samples), of which 7.11 GB of the seen set (1.58 billion addresses paid, 64 bits) |
+| `/health`, then a balance | 503 and 400 in each of 35 samples of the sync, 200 and 200 after it |
 
-The night before, the same run of 7608faf, which did all the work of a
-block in one thread, folded 144 blocks at a time, ran the merges of the
-seen set in that thread and read with 4 connections, took 4,513 s with
-1.26 cores on average. It held less memory: 745 MB resident at most,
-and 313 MB written during the sync, 385 MB after it. The speed costs
+The same run took longer before:
+
+| Build | First sync | Processor | Resident at most | Written during the sync, after it |
+|---|---|---|---|---|
+| 7608faf (the night before) | 4,513 s | 1.26 cores | 745 MB | 313 MB, 385 MB |
+| b742bea (2026-12-11) | 2,511 s | 5,077 s, 2.02 cores | 942 MB | 563 MB, 463 MB |
+| 6d0e3f6 (2026-12-12) | 2,111 s | 3,588 s, 1.70 cores | 864 MB | 573 MB, 447 MB |
+
+7608faf did all the work of a block in one thread, folded 144 blocks at
+a time, ran the merges of the seen set in that thread and read with 4
+connections. b742bea sorts in the readers, folds 432 blocks, writes the
+merges in a worker and reads with 6 connections. That speed costs
 memory: more blocks wait for the thread of the action, with their sorted
 arrays; the tip layer is larger before a fold of 432 blocks; and the
-worker writes a step while the blocks go on.
+worker writes a step while the blocks go on. 6d0e3f6 walks and matches
+each block in C ("The speed"), which took a third of the processor time
+away and allocates less; the memory that the program writes stayed what
+it was.
 
 Then it followed the node for 15 minutes, and stopped on SIGTERM with
 the exit code 0. The node kept its blocks and its network in each of
-57 samples. Under the node's folder, the program opened only the
-cookie, 4,020 times, to read it: no call that can write, and no lock
+51 samples. Under the node's folder, the program opened only the
+cookie, 3,685 times, to read it: no call that can write, and no lock
 (`strace`). In the folder, only the node's own files changed (its log,
 its fee estimates, its peers). The answers at height 978,084, the
 height of a whole index of the same node, were those of the whole index
