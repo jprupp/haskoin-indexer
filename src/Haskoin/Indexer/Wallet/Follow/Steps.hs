@@ -83,6 +83,7 @@ module Haskoin.Indexer.Wallet.Follow.Steps
 
     -- * The merges of the seen set
     mergeStep,
+    planStep,
     commitStep,
 
     -- * The mempool
@@ -127,7 +128,7 @@ import Haskoin.Indexer.Wallet.Index
 import Haskoin.Indexer.Wallet.KeyTable (bytesWords, firstRank)
 import Haskoin.Indexer.Wallet.Record (Record (..), RecordKind (..))
 import Haskoin.Indexer.Wallet.Rest.Block (CheckedBlock (..), txBytes, txIds)
-import Haskoin.Indexer.Wallet.Store (WrittenStep, entryAt, lookupFundings, storeHeight, storeLastEntry, storeWalletIds)
+import Haskoin.Indexer.Wallet.Store (PlannedStep, WrittenStep, entryAt, lookupFundings, storeHeight, storeLastEntry, storeWalletIds)
 import Haskoin.Indexer.Wallet.Tip (TipBlock (..))
 import Haskoin.Indexer.Wallet.Tip.KeySets (KeySets, sortedKeySets)
 import Haskoin.Network.Data (Network)
@@ -220,6 +221,10 @@ data Gate
   | -- | the thread of the steps is about to wait for the result of the
     -- step in flight
     StepAwaited
+  | -- | The thread of the steps committed a fold while a step is in
+    -- flight. The action waits until the worker has put its result: a
+    -- test that runs it makes each step in flight see one fold.
+    FoldBeside (IO ())
   | -- | the worker is about to write the file of a step: a stop there
     -- leaves no file
     BeforeWrite
@@ -376,11 +381,23 @@ mergeStep context follower =
     Right Nothing -> pure Nothing
     Right (Just wallet) -> Nothing <$ give context follower {wallet}
 
+-- | The next step of a merge of the seen set that is due, if any,
+-- planned on the wallet of the follower, and the state whose wallet
+-- holds the names of the step given ('Haskoin.Indexer.Wallet.Index.planMergeStep'):
+-- the caller hands the step to another thread only after, so that the
+-- state of the follower is always the one that it gave, and the folds
+-- after the plan take later names.
+planStep :: Context -> Follower -> IO (Maybe PlannedStep)
+planStep context follower = case planMergeStep follower.wallet of
+  Nothing -> pure Nothing
+  Just (planned, wallet) -> Just planned <$ give context follower {wallet}
+
 -- | A step of a merge of the seen set that the worker wrote beside the
--- steps, committed on the wallet of the follower, never on the one that
--- it was written from, and its state given. Throws, and commits nothing,
--- when a commit came since the step was planned, or its file is not
--- whole: a defect ('Haskoin.Indexer.Wallet.Index.commitWrittenStep').
+-- steps, committed on the wallet of the follower, with the folds since
+-- its plan, never on the one that it was planned on, and its state
+-- given. Throws, and commits nothing, when more than folds came since
+-- the step was planned, or its file is not whole: a defect
+-- ('Haskoin.Indexer.Wallet.Index.commitWrittenStep').
 commitStep :: Context -> Follower -> WrittenStep -> IO ()
 commitStep context follower written = commitWrittenStep (quiet context) follower.wallet written >>= \wallet -> give context follower {wallet}
 

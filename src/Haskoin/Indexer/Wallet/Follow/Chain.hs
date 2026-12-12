@@ -109,7 +109,7 @@ module Haskoin.Indexer.Wallet.Follow.Chain
   )
 where
 
-import Control.Exception (Exception, SomeAsyncException, SomeException, displayException, fromException, throwIO, try)
+import Control.Exception (Exception, SomeAsyncException, SomeException, catch, displayException, fromException, throwIO, try)
 import Control.Monad (unless, when)
 import Data.Bifunctor (first)
 import Data.ByteString qualified as BS
@@ -127,7 +127,7 @@ import Haskoin.Indexer.Node.BlockFiles (Place (..))
 import Haskoin.Indexer.Node.Rest.Client (Connection)
 import Haskoin.Indexer.Node.Rpc (Rpc, RpcFailure (..), call, callMany, describeRpcFailure, mempoolIds, rpcAddress)
 import Haskoin.Indexer.Wallet.Follow.Course
-import Haskoin.Indexer.Wallet.Follow.SeenMerges (Worker, afterBlock, rangeEnds, withWorker)
+import Haskoin.Indexer.Wallet.Follow.SeenMerges (StepFileKept (..), Worker, afterBlock, rangeEnds, withWorker)
 import Haskoin.Indexer.Wallet.Follow.Statement (Disagreement (..), Response (..), disagreementLine, forkIn, forkWindow, namedOf, namedWindow, respond)
 import Haskoin.Indexer.Wallet.Follow.Steps
 import Haskoin.Indexer.Wallet.Index (BlockSource, newestHash, newestHeight, setPrunedBelow, walletStore)
@@ -458,7 +458,7 @@ followChain env facts = do
   -- A worker writes steps of merges of the seen set while the range is
   -- read: nothing may open a store of this folder meanwhile, as an open
   -- deletes the file of the step in flight, which no state names yet
-  (at, end) <- withWorker env.context $ \worker -> do
+  (at, end) <- keptFileLasts . withWorker env.context $ \worker -> do
     (at, end) <- readRange env.connections env.kinds start facts.blocks.height blockSorts (deliver env facts named worker)
     committing (Right <$> rangeEnds env.context worker (end == AtBest))
     pure (at, end)
@@ -627,16 +627,24 @@ setLink env network action done =
 
 -- | A step that commits the files of the wallet index: refused, a halt
 -- that the follower tries again; an exception other than a stop, a halt
--- that lasts. See the head of the module. A proposal: the sentence of
--- the latter.
+-- that lasts (@lastingWrite@). See the head of the module.
 committing :: IO (Either String a) -> IO a
 committing step =
   guarded step >>= \case
     Right (Right value) -> pure value
     Right (Left why) -> throwIO (Retry why)
-    Left why -> lasting why
-  where
-    lasting why = throwIO (Lasting ("A write of the wallet index failed: " <> why <> " The index stops; its next start goes on from its files."))
+    Left why -> lastingWrite why
+
+-- | The read of a range with its worker, whose file of a step that never
+-- commits could not be deleted safely: a halt that lasts, as a write
+-- that failed ('committing').
+keptFileLasts :: IO a -> IO a
+keptFileLasts action = action `catch` \(StepFileKept why) -> lastingWrite why
+
+-- | A halt that lasts, for a write of the wallet index that failed: why.
+-- A proposal: the sentence.
+lastingWrite :: String -> IO a
+lastingWrite why = throwIO (Lasting ("A write of the wallet index failed: " <> why <> " The index stops; its next start goes on from its files."))
 
 -- | An action, with an exception that is not asynchronous given as its
 -- sentence.

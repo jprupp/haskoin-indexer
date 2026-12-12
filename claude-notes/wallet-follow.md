@@ -27,10 +27,10 @@ follower of wallet mode".
   Core) and a comparison (`Steps.mendStep`, Bitcoin Cash Node): StopsSpec
   plays both. Tip ids that left the chain during a stop reach the left ids
   through `Steps.unheard`: moments (AfterStep 3, 1) and (10, 1) need it.
-- Merges in a spec: `follows` is a range of one block, whose merges run in
-  line; `readsTo`/`readsUpTo` give steps to the worker, in a fixed order
-  (`scheduled`; `Held` keeps a whole file uncommitted while blocks connect).
-  Only `mergingSettings` on `mergingChain` reaches merges of several steps.
+- Merges in a spec: `follows` runs them in line; `readsTo`/`readsUpTo` give
+  steps to the worker in a fixed order (`scheduled`: `Held` keeps a whole file
+  untaken, `Beside` lets one fold commit beside each step). Only
+  `mergingSettings` reaches merges of several steps (`mergingChain`, `besideChain`).
 - A step refused: empty the files that the seen set names at `BeforeWrite`,
   or, in line, at the `Committed` before it, and give their bytes back
   after (`refusedRun`, `MergeSpec`). `pileBound = 0` still gives steps to

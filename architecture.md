@@ -6443,15 +6443,27 @@ decoder in Haskell took 16.0 ns a fingerprint and wrote nothing, the C
   wallet mode", "The merges of the seen set"). The merge still ends
   after its own steps, whatever folds and merges of one step come
   between them.
-- One change of the set at a time: a fold or a step of a merge is
-  planned on the committed state, and committed before the next one is
-  planned. A step and the first run of a fold take the name of their
-  file from the same number of the state, so two changes planned on one
-  state would take one name. Only the write of the file of a step may
-  run in another thread; its commit checks that the store is still at
-  the commit that the step was planned on, and that the file is on the
-  drive with the size that the step says, else it is a defect and
-  commits nothing.
+- One step at a time, and each name given once. A step and a fold take
+  the name of their file and the number of their run from the same
+  counters of the state (`next-file`, `next-run`). So the plan of a step
+  takes its numbers out of the counters at once (`reserve`), and the
+  folds after it take later ones: folds may commit while the file of
+  the step is written in another thread. Between the plan and the
+  commit of a step only folds may commit, which add runs of tier 0 and
+  change no other run, no file and not the merge of several steps that
+  runs. The step then commits on the state of that moment (`settle`),
+  which is the state that the step committed first, then the folds,
+  would have made: `settle` reads only the input runs, the output run,
+  the merge of several steps and the order of the numbers, which a fold
+  does not change. Before it commits, the store checks that its manifest
+  is the one on the drive, that only folds came since the plan
+  (`onlyFoldsSince`), and that the file is on the drive with the size
+  that the step says; every commit, of a fold, an undo or a step, also
+  checks the new state as a start does (`checkState`). A check that
+  fails is a defect, and commits nothing. The reservation lives in the
+  writer of the store alone, not in its manifest: the counters reach the
+  drive with the next commit, and a step that never commits leaves its
+  numbers unused in that run of the program.
 
 A check reads, in each file whose part holds the fingerprint, the one
 block that the table names: no read when the fingerprint is the first of
@@ -6466,10 +6478,14 @@ its manifest, by one rename, and only then are the files that the new
 state no longer names deleted. A crash before the commit leaves files that
 no manifest names; a crash after it leaves files that the new state
 dropped. The start deletes both: every file of the folder with the name of
-a file of the set that the manifest does not name. So does a stop while
-another thread writes the file of a step: the file has a name that no
-state names, and nothing but the start deletes it, since the next
-change may take the name. A file is never written
+a file of the set that the manifest does not name. A step whose file
+another thread wrote, and that never commits (its range of blocks ends by
+a failure or a stop first), leaves a file that no state names: the
+follower deletes it once the worker has stopped, if its state does not
+name it and is past its name, and the manifest on the drive does not
+name it; else it deletes nothing and stops for good. A step that the
+follower took keeps its file, whatever comes after, since its manifest
+may be on the drive. A file is never written
 twice, so a reader that holds a file open reads it whole while merges go
 on: a snapshot of the set is its files, open.
 
@@ -7734,13 +7750,16 @@ never meet one. The thread of the steps keeps at most one step in
 flight, and decides by a pure function (`decide`):
 
 1. after a block, it commits the step that has ended, and gives the
-   next step that is due to the worker;
-2. before a fold, it waits for the step in flight and commits it, so
-   that the rule of one change at a time holds ("The seen set"); after
-   the fold it gives the next step, and does not wait;
+   next step that is due to the worker: it plans the step, gives the
+   readers the state that holds the names of the step ("The seen set"),
+   and only then hands the step to the worker;
+2. a fold that is due commits beside the step in flight, under later
+   names, and the step goes on; with no step in flight, the next step
+   is given after the fold;
 3. after a block, while the pile, the runs outside the merge of several
-   steps that runs, holds more than 32 runs, it runs the steps that are
-   due in line: a check of a key reads one block of 4 kB in each run;
+   steps that runs, holds more than 32 runs, it waits for the step in
+   flight, commits it, and runs the steps that are due in line: a check
+   of a key reads one block of 4 kB in each run;
 4. for the last block of a range it gives no step: near the tip each
    block is a range of its own, and its merges run in line after it, as
    before;
@@ -7758,13 +7777,28 @@ for it, before it returns or throws, also on a stop. So the two never
 run at once, and the worker's variables need no lock.
 
 It commits a step as one that it ran in line, on the wallet of the
-moment. A fold may then wait for one step: 0.3 to 0.8 s on Bitcoin,
-less the time to connect the blocks of one fold. Rejected: every step
-that is due ended before the next fold, which hides little of a flush of
-the base, about 100 s on Bitcoin; and folds that commit while a step is
-written, which need names of files reserved outside the committed state.
+moment, with the folds since its plan. The worker forgets the file of a
+step when the thread of the steps takes its result, before the checks
+and the manifest of the commit. Once the worker has stopped, the file of
+a step whose result was never taken is deleted, under the checks of
+"The seen set"; a check that fails stops the index for good.
+
+Before, the rule was one change of the seen set at a time: a fold
+waited for the step in flight, 0.3 to 0.8 s on Bitcoin, 17 s of 105 s
+over blocks 857,000 to 899,000 with 6d0e3f6. Rejected: every step that
+is due ended before the next fold, which hides little of a flush of the
+base, about 100 s on Bitcoin; folds that wait for the step with their
+blocks kept in the tip layer meanwhile, about 100 kB a late block; one
+run for each fold, about 100 MB for a fold of 432 late blocks in place
+of 25 MB, which leaves the larger merges; and the names reserved in the
+manifest on the drive, a commit of its own for each plan.
+
 The worker is one more thread that works during a first sync, on the
-cores of `--cores`; it holds the memory of one step, as before.
+cores of `--cores`; it holds the memory of one step. A fold and the
+write of a step now overlap, so the peak of the heap can rise by the
+memory of one step, up to about 30 MB. The pile of the seen set can be
+larger during a long step, as the folds go on; the bound of the pile
+stays, and the thread of the steps waits for the step at it.
 
 **Stops and failures.** The signal of a stop ends the follower at once,
 wherever it is. Each write of the wallet index is one that a start
@@ -7867,11 +7901,14 @@ follower that never stopped, and every transaction that an answer
 showed is answered again or named among the left ids. It does so too
 for blocks read in ranges, with a small policy of the seen set that
 makes merges of one step, flushes of the base and a merge of a tier in
-several steps beside the steps, in three fixed orders of the two
+several steps beside the steps, in four fixed orders of the two
 threads: the worker writes a step as soon as it is given, or only when
 the thread of the steps waits for it, or at once but puts its result only when
 the thread of the steps waits for it, so that a stop at a write between
-two folds finds the whole file of a step that no state names. There the files of the seen set may
+two folds finds the whole file of a step that no state names, or at
+once but puts its result once a fold committed beside it, so that each
+step in flight sees one fold. The last two are also stopped by an
+exception from another thread, as a stop of the program. There the files of the seen set may
 differ from those of a follower that never stopped, as a stop moves
 where a range of the start ends, and so when the merges run; the
 answers, the keys of the seen set and the rest of the checks are the
@@ -7882,7 +7919,10 @@ finds in the seen set the key of every block that the folds took. The
 spec of the merges beside the steps also stops the worker before it
 writes and once its file is whole, refuses a step in the worker and one
 in line over the bound, makes a write throw, ends the worker before it
-gives its result, and bounds the pile at 2 runs. A third asks the
+writes and once its file is whole, which leaves no file that no state
+names, makes a range fail with a step in flight and reads on,
+commits a merge of one step and the first, a middle and the last step of
+a flush each after a fold beside it, and bounds the pile at 2 runs. A third asks the
 routes through the readers of the follower after each of 12 blocks and
 12 transactions of the mempool: each answer is the answer of the routes
 on the wallet and the mempool of that moment.

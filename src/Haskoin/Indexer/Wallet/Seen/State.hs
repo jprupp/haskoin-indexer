@@ -57,6 +57,38 @@
 -- * A check reads every file whose range holds the fingerprint, inputs
 --   and outputs of a merge alike: a fingerprint in both is found twice.
 --
+-- == A step and the folds beside it
+--
+-- A step may be written while folds commit, in another thread
+-- ("Haskoin.Indexer.Wallet.Follow.SeenMerges"). A step and a fold take
+-- the names of their files, and the numbers of their runs, from the same
+-- counters of the state. So the plan of a step takes its numbers out of
+-- the counters at once ('reserve'): the folds after it take later ones,
+-- and each number is given once. Between the plan and the commit of a
+-- step, only folds may commit: they add runs of tier 0, and change no
+-- other run, no file, and not the merge of several steps that runs
+-- ('onlyFoldsSince'). The step then commits on the state of that moment
+-- ('settle'), which is the state that the step, committed first, then
+-- the folds, would have made:
+--
+-- > settle step written (afterFold f (reserve step s))
+-- >   == afterFold f (afterStep step written s)
+--
+-- since 'afterStep' is 'reserve', then 'settle', and 'settle' reads only
+-- the input runs, the output run, the merge of several steps, and the
+-- order of the numbers, none of which a fold changes. The one new state
+-- that a commit makes is the one between, the plan and the folds: a
+-- state of today with a gap in its counters, which 'checkState' takes.
+-- A step that is never committed leaves its numbers unused; its file,
+-- which no state names, may be deleted once no state can give the name
+-- again ('outOfReach').
+--
+-- Rejected: the numbers taken at the commit, as before, with every fold
+-- waiting for the step in flight (a sixth of the time of a first sync of
+-- Bitcoin on its late blocks); folds that wait late, with the blocks
+-- kept in the tip layer meanwhile, which costs memory; and one run for
+-- each fold, which costs memory too and leaves the larger merges.
+--
 -- == Linked files
 --
 -- A new first sync links the files of the set of the generation before
@@ -125,6 +157,7 @@ module Haskoin.Indexer.Wallet.Seen.State
     -- * The manifest
     encodeState,
     decodeState,
+    checkState,
 
     -- * Folds and merges
     afterFold,
@@ -134,6 +167,12 @@ module Haskoin.Indexer.Wallet.Seen.State
     plan,
     afterStep,
     pileOf,
+
+    -- * A step and the folds beside it
+    reserve,
+    settle,
+    onlyFoldsSince,
+    outOfReach,
   )
 where
 
@@ -236,9 +275,10 @@ data SeenState = SeenState
     -- | the first number of the names of new files: see the head of the
     -- module
     lineage :: !Int,
-    -- | the number of the next run
+    -- | the number of the next run; a step planned and not committed has
+    -- taken its own already ('reserve'), so a number may go unused
     nextRun :: !Int,
-    -- | the second number of the name of the next file
+    -- | the second number of the name of the next file, as 'nextRun'
     nextFile :: !Int,
     -- | in the order of their numbers
     runs :: ![Run],
@@ -369,7 +409,9 @@ decodeState bytes = do
             bodyOf more runs (Just (Merging output partBits next numbers))
       line : _ -> Left ("the manifest of the seen set has a wrong line: " <> BC.unpack (BC.unwords line))
 
--- | The checks of 'decodeState' on a whole state.
+-- | The checks of 'decodeState' on a whole state: a state that they
+-- refuse is a folder that a start refuses, so the wallet store checks
+-- each state too before its manifest commits it.
 checkState :: SeenState -> Either String ()
 checkState state = do
   let numbers = map (.number) state.runs
@@ -551,8 +593,28 @@ pileOf state = length [run | run <- state.runs, run.number `notElem` busyRuns st
 -- as the output of the merge of several steps that the new state names,
 -- whose first parts were empty: without it, that merge could never go
 -- on, and 'decodeState' would refuse the manifest.
+--
+-- The step planned on the state and committed at once: 'reserve', then
+-- 'settle'.
 afterStep :: Step -> Maybe RunFile -> SeenState -> (SeenState, [FileName])
-afterStep step written state = (state {nextRun, nextFile = state.nextFile + 1, runs, merging}, dropped)
+afterStep step written = settle step written . reserve step
+
+-- | A state with the numbers of a step planned on it taken out of its
+-- counters: the file of the step takes 'nextFile', and its run, when the
+-- step starts a merge, 'nextRun'. The changes planned after it take later
+-- numbers, so that folds may commit before the step ('settle'). Nothing
+-- else changes.
+reserve :: Step -> SeenState -> SeenState
+reserve step state = state {nextFile = state.nextFile + 1, nextRun = if step.starts then state.nextRun + 1 else state.nextRun}
+
+-- | 'afterStep' of a step whose numbers a state holds reserved already
+-- ('reserve'), with the folds since its plan: the step's runs and merge
+-- as 'afterStep' makes them, its new run at its place in the order of
+-- the numbers, before the runs of those folds, and the counters as they
+-- are. The caller checks first that only folds came since the plan
+-- ('onlyFoldsSince'): the step names its inputs as the plan found them.
+settle :: Step -> Maybe RunFile -> SeenState -> (SeenState, [FileName])
+settle step written state = (state {runs, merging}, dropped)
   where
     inputNumbers = map (.number) step.inputs
     end = partHigh state.width step.part
@@ -562,9 +624,11 @@ afterStep step written state = (state {nextRun, nextFile = state.nextFile + 1, r
       | run.number `elem` inputNumbers = run {files = filter (not . goes) run.files}
       | run.number == step.output = run {files = run.files <> maybeToList written}
       | otherwise = run
-    -- A new run has the highest number: the runs stay in their order
+    -- The runs of the folds since the plan have higher numbers than a new
+    -- run of the step: it goes before them, so the runs stay in order
     newRun = [Run {number = step.output, tier = step.tier, files = maybeToList written} | step.starts]
-    everyRun = map changed state.runs <> newRun
+    (lower, higher) = span (\run -> run.number < step.output) (map changed state.runs)
+    everyRun = lower <> newRun <> higher
     inputsLeft = [run.number | run <- everyRun, run.number `elem` inputNumbers, not (null run.files)]
     -- The merge of several steps that runs after the step, if any
     merging
@@ -575,4 +639,44 @@ afterStep step written state = (state {nextRun, nextFile = state.nextFile + 1, r
       | otherwise = (\m -> m {next = m.next + 1, inputs = inputsLeft}) <$> state.merging
     writes run = Just run.number == fmap (.output) merging
     runs = filter (\run -> not (null run.files) || writes run) everyRun
-    nextRun = if step.starts then state.nextRun + 1 else state.nextRun
+
+-- | Whether a state is the state of the plan of a step, with its numbers
+-- reserved ('reserve'), after folds alone: the same width, lineage and
+-- merge of several steps; the runs of the plan first, as they were; after
+-- them only runs of tier 0 of one file of the whole range, with numbers
+-- and names that the counters gave since the plan; and counters not
+-- below those of the plan. Only then may the step commit on the state
+-- ('settle'): a step committed since, or a change of an input, would let
+-- the step name files or keys that are gone, and a run of a fold under
+-- the name of the step would be the name given twice.
+onlyFoldsSince :: SeenState -> SeenState -> Bool
+onlyFoldsSince planned current =
+  current.width == planned.width
+    && current.lineage == planned.lineage
+    && current.merging == planned.merging
+    && current.nextRun >= planned.nextRun
+    && current.nextFile >= planned.nextFile
+    && kept == planned.runs
+    && all folded added
+  where
+    (kept, added) = splitAt (length planned.runs) current.runs
+    givenNames = [nameAt planned.lineage n | n <- [planned.nextFile .. current.nextFile - 1]]
+    folded run =
+      run.tier == Fresh 0
+        && run.number >= planned.nextRun
+        && run.number < current.nextRun
+        && case run.files of
+          [file] -> file.part == wholeRange && file.name `elem` givenNames
+          _ -> False
+
+-- | Whether the file of a step that will never commit may be deleted
+-- beside a state of the same set, given the state of its plan with its
+-- numbers reserved ('reserve'): the state does not name the file, and
+-- its next name is past the file's, in the same lineage, so that no
+-- change from it gives that name again. A file that a state names, or
+-- may name, can hold the keys of a committed run.
+outOfReach :: SeenState -> Step -> SeenState -> Bool
+outOfReach planned step state =
+  state.lineage == planned.lineage
+    && state.nextFile >= planned.nextFile
+    && step.name `notElem` stateNames state

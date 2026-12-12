@@ -121,6 +121,8 @@ Read a file before any work on what its line names.
   type of this library imports the type with `(..)`.
 - Run every program on mainnet data in `systemd-run --user --scope -p
   MemoryMax=40G -p MemorySwapMax=0`: a leak outside it stops the session too.
+- Run the specs of new or mutated code in the same scope with `MemoryMax=12G`:
+  a failure that renders a large value took 47 GB (`claude-notes/tests.md`).
 - A haskoin-core hash has no exported constructor: `decode` its 32 bytes, or
   read hex (`Hash256` in the order of the hash, `TxHash` reversed).
 - `OverloadedStrings`, `DerivingVia`, `TypeFamilies` and `PatternSynonyms`

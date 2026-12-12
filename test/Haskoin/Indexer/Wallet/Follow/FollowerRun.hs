@@ -34,13 +34,15 @@ module Haskoin.Indexer.Wallet.Follow.FollowerRun
     mergingSettings,
     mergingChain,
     mergingRanges,
+    besideChain,
+    besideRanges,
     readsUpTo,
   )
 where
 
 import Control.Concurrent.MVar (newEmptyMVar, takeMVar, tryPutMVar)
-import Control.Monad (forM_, void)
-import Data.IORef (newIORef)
+import Control.Monad (forM_, unless, void)
+import Data.IORef (newIORef, readIORef, writeIORef)
 
 import Data.ByteString (ByteString)
 import Data.ByteString.Short (toShort)
@@ -147,6 +149,12 @@ data Schedule
     -- between two folds is connected with the whole file of a step that
     -- no state names
     Held
+  | -- | the worker writes a step as soon as it is given, and puts its
+    -- result once the next fold has committed beside it, or once the
+    -- thread of the steps waits for it, if that comes first: each step
+    -- in flight sees one fold, when one comes before the end of the
+    -- range, and is then taken at once
+    Beside
   deriving (Eq, Show)
 
 -- | The gate of a schedule, for one follower.
@@ -169,6 +177,22 @@ scheduled = \case
       AfterWrite -> void (tryPutMVar written ()) >> within "the thread of the steps to wait for the step in flight" (takeMVar waits)
       StepAwaited -> void (tryPutMVar waits ())
       _ -> pure ()
+  Beside -> do
+    folded <- newEmptyMVar
+    -- Whether a fold released the step in flight: the thread of the
+    -- steps then takes it, and must not release the next step
+    released <- newIORef False
+    pure $ \case
+      AfterWrite -> within "a fold beside the step in flight" (takeMVar folded)
+      FoldBeside ended -> do
+        writeIORef released True
+        void (tryPutMVar folded ())
+        within "the worker to put the result of the step in flight" ended
+      StepAwaited -> do
+        done <- readIORef released
+        unless done (void (tryPutMVar folded ()))
+        writeIORef released False
+      _ -> pure ()
 
 -- | The small settings, with a policy of the seen set that makes every
 -- kind of merge in a few blocks: a fold writes runs of 2 keys at most,
@@ -181,7 +205,12 @@ mergingSettings = (smallSettings (addressKinds btcRegTest)) {seenPolicy = Policy
 -- | Blocks 0 to 26, whose coinbase pays w0 at height 0, w1 at height 25,
 -- and a stranger x1, x2... at each other height.
 mergingChain :: [Made]
-mergingChain = chainPaying (map payee [0 .. 26 :: Int])
+mergingChain = take 27 besideChain
+
+-- | 'mergingChain' and blocks 27 to 29, which pay x27 to x29: long enough
+-- for a flush of the base whose last step commits beside a fold.
+besideChain :: [Made]
+besideChain = chainPaying (map payee [0 .. 29 :: Int])
   where
     payee 0 = "w0"
     payee 25 = "w1"
@@ -195,6 +224,15 @@ mergingChain = chainPaying (map payee [0 .. 26 :: Int])
 -- of the runs of tier 0, in the order of either schedule.
 mergingRanges :: [Int]
 mergingRanges = [5, 10, 26]
+
+-- | The node's best block as it moves while the follower reads
+-- 'besideChain' under the schedule 'Beside': up to height 5, then 29.
+-- Of the folds at blocks 5, 11 and 17 (of 6 blocks from 11, more than 10
+-- below 29), 20, 23, 26 and 29, those from block 17 on commit beside the
+-- step in flight: the first and the last step of a flush of the base, a
+-- merge of one step, then the first and a middle step of a flush.
+besideRanges :: [Int]
+besideRanges = [5, 29]
 
 -- | Reads the blocks of a chain above the follower's newest one in one
 -- range, up to the node's best block at a height ('readsTo').

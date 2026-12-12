@@ -19,10 +19,13 @@
 --
 -- Each scenario says what it plays in its name. One reads blocks in
 -- ranges, with merges of the seen set beside the steps, under each
--- schedule of "Haskoin.Indexer.Wallet.Follow.FollowerRun".
+-- schedule of "Haskoin.Indexer.Wallet.Follow.FollowerRun", and, under
+-- the schedules that keep a step in flight beside a fold, with a stop
+-- that comes from another thread, as a stop of the program does.
 module Haskoin.Indexer.Wallet.Follow.StopsSpec (spec) where
 
-import Control.Exception (Exception, throwIO, try)
+import Control.Concurrent (myThreadId, throwTo)
+import Control.Exception (Exception (..), SomeException, asyncExceptionFromException, asyncExceptionToException, throwIO, try)
 import Control.Monad (forM, forM_, unless, when)
 import Data.ByteString (ByteString)
 import Data.IORef (IORef, atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
@@ -54,7 +57,7 @@ import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash, txHash)
 import Test.Hspec
 
 spec :: Spec
-spec = forM_ [spendLeaves, spendLeavesFar, keyEntersLate, mergesRead Early, mergesRead Late, mergesRead Held] $ \scenario -> describe scenario.name $ do
+spec = forM_ ([spendLeaves, spendLeavesFar, keyEntersLate] <> [mergesRead schedule False | schedule <- [Early, Late, Held, Beside]] <> [mergesRead schedule True | schedule <- [Held, Beside]]) $ \scenario -> describe scenario.name $ do
   describe "a follower that never stops" $
     it "keeps every transaction that an answer showed in the answers, or among the left ids" $ do
       lost <- withFolderOf [] $ \folder -> do
@@ -124,7 +127,10 @@ data Scenario = Scenario
     -- not the keys that it holds, nor the answers.
     sameStore :: Bool,
     -- | how a start takes the node's mempool
-    starts :: [Start]
+    starts :: [Start],
+    -- | whether a stop at a write comes from another thread
+    -- ('FromAfar'), or is thrown at the point ('Stop')
+    fromAfar :: Bool
   }
 
 -- | The fields of a scenario whose follower reads each block alone, with
@@ -142,7 +148,8 @@ alone name steps blocks txs writes follow =
       settings = smallSettings kinds,
       gateOf = pure (\_ -> pure ()),
       sameStore = True,
-      starts = [WholeList, Comparison]
+      starts = [WholeList, Comparison],
+      fromAfar = False
     }
 
 -- | What the node does at a step, and its chain and mempool after it.
@@ -157,6 +164,22 @@ data Stop = Stop
   deriving (Show)
 
 instance Exception Stop
+
+-- | A stop of the follower from another thread, as a stop of the
+-- program: asynchronous.
+data FromAfar = FromAfar
+  deriving (Show)
+
+instance Exception FromAfar where
+  toException = asyncExceptionToException
+  fromException = asyncExceptionFromException
+
+-- | Whether an exception is a stop of the follower, of either kind.
+isStop :: SomeException -> Bool
+isStop e = case (fromException e, fromException e) of
+  (Just Stop, _) -> True
+  (_, Just FromAfar) -> True
+  _ -> False
 
 -- | When the follower stops.
 data Moment
@@ -219,14 +242,16 @@ stoppedAt scenario start moment lag = withFolderOf [] $ \folder -> do
   let point _ = do
         readIORef current >>= mapM_ (\played -> watch played.run shown)
         n <- atomicModifyIORef' count (\c -> (c + 1, c + 1))
-        when (AtWrite n == moment) (throwIO Stop)
+        -- A stop from afar comes to the thread of the steps, which runs
+        -- the point
+        when (AtWrite n == moment) (if scenario.fromAfar then myThreadId >>= (`throwTo` FromAfar) else throwIO Stop)
   played <- playedIn scenario folder point
   writeIORef current (Just played)
   done <- newIORef (0 :: Int)
   let stepped n = writeIORef done n >> when (AfterStep n == moment) (throwIO Stop)
   stopped <- try (forM_ (zip [1 ..] scenario.steps) (\(n, step) -> play played step >> watch played.run shown >> stepped n))
   closeFollower played.run.readers
-  either (\Stop -> pure ()) (\() -> expectationFailure ("no stop at " <> show moment)) stopped
+  either (\e -> unless (isStop e) (throwIO e)) (\() -> expectationFailure ("no stop at " <> show moment)) stopped
   -- The node is at its state after the step of the stop, or after so
   -- many steps more
   finished <- readIORef done
@@ -446,10 +471,10 @@ keyEntersLate =
 -- several steps run beside the steps, under a schedule. A start reads the
 -- node's blocks above the index in one range. The node's mempool stays
 -- empty: a start takes it one way only.
-mergesRead :: Schedule -> Scenario
-mergesRead schedule =
+mergesRead :: Schedule -> Bool -> Scenario
+mergesRead schedule fromAfar =
   Scenario
-    { name = "blocks read in ranges, with merges of the seen set beside the steps " <> scheduleName,
+    { name = "blocks read in ranges, with merges of the seen set beside the steps " <> scheduleName <> (if fromAfar then ", stopped from another thread" else ""),
       steps = [Step {act = \run -> readsUpTo run mergingChain best, chain = take (best + 1) mergingChain, mempool = []} | best <- mergingRanges],
       blocks = mergingChain,
       txs = [],
@@ -459,10 +484,12 @@ mergesRead schedule =
       settings = mergingSettings,
       gateOf = scheduled schedule,
       sameStore = False,
-      starts = [WholeList]
+      starts = [WholeList],
+      fromAfar
     }
   where
     scheduleName = case schedule of
       Early -> "taken as soon as they are given"
       Late -> "written only when the follower waits for them"
       Held -> "written as soon as they are given, and taken only when the follower waits for them"
+      Beside -> "written as soon as they are given, and taken after a fold beside them"

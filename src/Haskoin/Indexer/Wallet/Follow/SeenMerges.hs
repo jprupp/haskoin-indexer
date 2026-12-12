@@ -24,12 +24,19 @@
 --
 -- == The design
 --
--- One rule: __one change of the seen set at a time__. A change, a fold
--- or a step of a merge, is planned on the committed state, and committed
--- before the next one is planned. Only the write of the file of a step
--- runs outside the thread of the steps. A step and the first run of a
--- fold take the name of their file from the same number of the state, so
--- a fold that committed while a step was written would take its name.
+-- One rule: __one step at a time, and each name given once__. A step of a
+-- merge is planned on the state of the follower, and takes the name of
+-- its file and the number of its run out of the counters of that state
+-- at once ('Haskoin.Indexer.Wallet.Index.planMergeStep'); the state that
+-- holds them is given to the readers before the step goes to the worker
+-- ('Haskoin.Indexer.Wallet.Follow.Steps.planStep'). Folds commit while
+-- the step is written, under later names. The step then commits on the
+-- state of that moment, after a check that only folds came since its
+-- plan ('Haskoin.Indexer.Wallet.Index.commitWrittenStep'): the state
+-- that it makes is the one that the step, committed first, then the
+-- folds, would have made ("Haskoin.Indexer.Wallet.Seen.State", a step
+-- and the folds beside it). Only the write of the file of a step runs
+-- outside the thread of the steps.
 --
 -- So the thread of the steps keeps at most one step in flight, in a
 -- worker that lives for the read of one range ('withWorker'), and
@@ -38,13 +45,13 @@
 --
 -- 1. after a block, it commits the step in flight that has ended, and
 --    gives the next step that is due to the worker;
--- 2. before a fold, it waits for the step in flight and commits it;
---    after the fold, it gives the next step and does not wait;
+-- 2. a fold that is due runs beside the step in flight, which goes on;
+--    with no step in flight, the next step is given after the fold;
 -- 3. after a block, while the pile of the seen set
 --    ('Haskoin.Indexer.Wallet.Index.walletPile') is over its bound, it
---    runs the steps that are due in line: the merges then fall behind
---    the folds, and each run that a check of a key reads costs it a read
---    of 4 kB;
+--    waits for the step in flight, commits it, and runs the steps that
+--    are due in line: the merges then fall behind the folds, and each
+--    run that a check of a key reads costs it a read of 4 kB;
 -- 4. for the last block of a range, it gives no step to the worker:
 --    near the tip each block is a range of its own, and its merges run
 --    in line after it, as before the worker;
@@ -73,12 +80,9 @@
 --
 -- The commit is the one of a step run in line, on the wallet that the
 -- follower holds when it commits, never on the one that the step was
--- written from: that one is older than the blocks connected since. A
--- check before the commit says that no commit came between
--- ('Haskoin.Indexer.Wallet.Index.commitWrittenStep'); else it is a
--- defect, and the follower stops for good. The points of a write that the
--- specs stop at are told by the thread of the steps, when it commits: the
--- worker tells none.
+-- planned on: that one is older than the folds and the blocks since. The
+-- points of a write that the specs stop at are told by the thread of the
+-- steps, when it commits: the worker tells none.
 --
 -- The worker joins the thread of the steps on every way out of the range,
 -- whatever ends it: 'withAsync' cancels it and waits for it. Its result is
@@ -89,10 +93,18 @@
 -- open of a store deletes the files that its state does not name, such as
 -- the file of the step in flight.
 --
+-- The cost: a fold and the write of a step now overlap, so the heap can
+-- hold the memory of one step more at its peak, up to about 30 MB.
+--
 -- The rejected ways: every step due ended before the next fold, which
 -- hides almost nothing of a flush of the base, about 100 s on Bitcoin;
--- and folds that commit while a step is written, which need names
--- reserved outside the committed state, and a deeper tip layer.
+-- each fold waiting for the step in flight, the rule before this one,
+-- which made the folds wait for a sixth of the time of a first sync of
+-- Bitcoin on its late blocks; folds that wait late, with their blocks
+-- kept in the tip layer meanwhile, which costs memory; and the names
+-- reserved in the manifest on the drive, which would make a commit of
+-- its own for each plan: the reservation lives in the writer of the
+-- store alone.
 --
 -- == Failures
 --
@@ -101,10 +113,24 @@
 -- before the next fold, as when the steps ran in line. A write of a step
 -- that throws (a full drive, a read that fails) is thrown again in the
 -- thread of the steps, where the caller makes it a halt that lasts. A
--- stop while a step is written leaves a file that no state names: the
--- next write of the seen set takes its name again, and the next start
--- deletes it. The follower never deletes the file of a step: by the time
--- it would, another change may have taken the name.
+-- check before the commit that fails is a defect: the commit throws,
+-- and the follower stops for good.
+--
+-- The worker forgets the file of a step when the thread of the steps
+-- takes the result that the worker put, before the checks and the
+-- manifest of the commit: a step that was taken keeps its file, whatever
+-- comes after, since its manifest may be on the drive. A write that is
+-- refused or throws has deleted its own file already. A step whose result
+-- was never put or never taken (a worker that ended, or a range that ends
+-- by a failure or a stop while the step is in flight) never commits: once
+-- the worker has been joined, 'withWorker' deletes its
+-- file, if the state of the follower does not name it and is past its
+-- name, and the manifest on the drive does not name it
+-- ('Haskoin.Indexer.Wallet.Store.discardStep'). Else it deletes nothing
+-- and throws t'StepFileKept', which the follower makes a halt that lasts.
+-- A crash leaves the file to the next start, which deletes the files
+-- that no state names. The names of a step that never commits stay
+-- unused in the run of the program: the next plan takes later ones.
 module Haskoin.Indexer.Wallet.Follow.SeenMerges
   ( -- * The decision
     Moment (..),
@@ -115,6 +141,7 @@ module Haskoin.Indexer.Wallet.Follow.SeenMerges
     -- * The worker
     Worker,
     withWorker,
+    StepFileKept (..),
 
     -- * The calls of the follower
     afterBlock,
@@ -125,14 +152,14 @@ where
 
 import Control.Concurrent.Async (Async, pollSTM, waitCatchSTM, withAsync)
 import Control.Concurrent.STM (TMVar, atomically, isEmptyTMVar, newEmptyTMVarIO, orElse, putTMVar, readTMVar, takeTMVar)
-import Control.Exception (SomeException, displayException, throwIO)
-import Control.Monad (forever, void)
+import Control.Exception (Exception, SomeException, displayException, finally, throwIO)
+import Control.Monad (forever, void, when)
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.Maybe (isJust)
 import Haskoin.Indexer.Exceptions (trySync)
 import Haskoin.Indexer.Wallet.Follow.Steps
 import Haskoin.Indexer.Wallet.Index (WalletSettings (..), foldDue, walletMergeDue, walletPile, walletSettingsOf, walletStore)
-import Haskoin.Indexer.Wallet.Store (Store, WrittenStep, writeSeenStep)
+import Haskoin.Indexer.Wallet.Store (PlannedStep, WrittenStep, discardStep, writeSeenStep)
 
 -- | When the follower decides.
 data Moment
@@ -171,10 +198,12 @@ data Action
     Rest
   deriving (Eq, Show)
 
--- | The next action, by the rules of the head of the module.
+-- | The next action, by the rules of the head of the module. With a step
+-- in flight, no other step is given or run in line, and a fold runs
+-- beside it.
 decide :: Moment -> Facts -> Action
 decide moment facts
-  | facts.inFlight = if facts.ended || facts.foldIsDue || atEnd then TakeStep else Rest
+  | facts.inFlight = if facts.ended || atEnd || facts.overBound then TakeStep else if facts.foldIsDue then Fold else Rest
   | facts.foldIsDue = Fold
   | not facts.mergeIsDue || facts.refused = Rest
   | otherwise = case moment of
@@ -193,33 +222,61 @@ decide moment facts
 
 -- | The worker of the read of a range, and its step in flight.
 data Worker = Worker
-  { -- | the store whose next step the worker writes
-    requests :: !(TMVar Store),
+  { -- | the step that the worker writes next
+    requests :: !(TMVar PlannedStep),
     -- | the result of the step, or the exception of its write
-    results :: !(TMVar (Either SomeException (Either String (Maybe WrittenStep)))),
-    inFlight :: !(IORef Bool),
+    results :: !(TMVar (Either SomeException (Either String WrittenStep))),
+    -- | the step in flight: given, and its result not taken yet. Its
+    -- file, if written, is one that no manifest names
+    untaken :: !(IORef (Maybe PlannedStep)),
     thread :: !(Async ())
   }
 
+-- | The file of a step whose result was never taken, which 'withWorker'
+-- could not delete safely: why. A defect, which the follower makes a
+-- halt that lasts; the next start deletes the file if no state names it.
+newtype StepFileKept = StepFileKept String
+  deriving (Show)
+
+instance Exception StepFileKept
+
 -- | Runs an action, the read of a range, with a worker that writes the
 -- steps given to it, one at a time; the worker is cancelled and joined
--- when the action ends, whatever ends it.
+-- when the action ends, whatever ends it. Then the file of a step whose
+-- result was never taken, if any, is deleted when that is safe; else it
+-- throws t'StepFileKept' (see the failures in the head of the module).
 withWorker :: Context -> (Worker -> IO a) -> IO a
 withWorker context action = do
   requests <- newEmptyTMVarIO
   results <- newEmptyTMVarIO
-  inFlight <- newIORef False
-  withAsync (work context requests results) $ \thread -> action Worker {requests, results, inFlight, thread}
+  untaken <- newIORef Nothing
+  withAsync (work context requests results) (\thread -> action Worker {requests, results, untaken, thread})
+    `finally` discardUntaken context untaken
 
--- | The loop of the worker: a step written for each store given, between
+-- | Deletes the file of the step whose result was never taken, if any,
+-- by the checks of 'Haskoin.Indexer.Wallet.Store.discardStep' against the
+-- state of the follower. Runs once the worker has been joined: nothing
+-- writes the file any more.
+discardUntaken :: Context -> IORef (Maybe PlannedStep) -> IO ()
+discardUntaken context untaken =
+  readIORef untaken >>= mapM_ (\planned -> do
+    follower <- currentState context
+    discardStep (walletStore follower.wallet) planned >>= either (throwIO . StepFileKept) pure)
+
+-- | The loop of the worker: the file of each step given written, between
 -- the gates of the context.
-work :: Context -> TMVar Store -> TMVar (Either SomeException (Either String (Maybe WrittenStep))) -> IO ()
+work :: Context -> TMVar PlannedStep -> TMVar (Either SomeException (Either String WrittenStep)) -> IO ()
 work context requests results = forever $ do
-  store <- atomically (takeTMVar requests)
+  planned <- atomically (takeTMVar requests)
   context.gate BeforeWrite
-  result <- trySync (writeSeenStep store)
+  result <- trySync (writeSeenStep planned)
   context.gate AfterWrite
   atomically (putTMVar results result)
+
+-- | Waits until the step in flight has ended: its result is put, or the
+-- worker ended.
+awaitResult :: Worker -> IO ()
+awaitResult worker = atomically (void (readTMVar worker.results) `orElse` void (waitCatchSTM worker.thread))
 
 -- | The merges after a block of a range has been connected and given,
 -- given the height of the node's best block, the top of the range, and
@@ -236,7 +293,11 @@ afterBlock context worker best lastOfRange = go False
         Fold ->
           foldStep context best follower >>= \case
             Left why -> pure (Left why)
-            Right _ -> writeIORef context.mergeRefused False >> go True
+            Right _ -> do
+              writeIORef context.mergeRefused False
+              inFlight <- isJust <$> readIORef worker.untaken
+              when inFlight (context.gate (FoldBeside (awaitResult worker)))
+              go True
         StepInLine -> stepInLine context follower >> go folded
         GiveStep -> giveStep context worker follower >> go folded
         Rest -> pure (Right folded)
@@ -257,7 +318,7 @@ rangeEnds context worker level = do
 -- for the folds; none at the end of a range.
 factsOf :: Context -> Worker -> Maybe Int -> Follower -> IO Facts
 factsOf context worker best follower = do
-  inFlight <- readIORef worker.inFlight
+  inFlight <- isJust <$> readIORef worker.untaken
   -- A worker that died ended its step too: its exception is taken then
   ended <- atomically ((||) . not <$> isEmptyTMVar worker.results <*> (isJust <$> pollSTM worker.thread))
   refused <- readIORef context.mergeRefused
@@ -272,26 +333,37 @@ factsOf context worker best follower = do
         overBound = walletPile wallet > (walletSettingsOf wallet).pileBound
       }
 
--- | Gives the next step of the follower's wallet to the worker.
+-- | Plans the next step of the follower's wallet, gives the state that
+-- holds its names, and only then gives the step to the worker (see the
+-- design in the head of the module). With a step in flight it throws, a
+-- defect of 'decide': the worker takes one step at a time, so the thread
+-- of the steps would wait for ever to give it a second one.
 giveStep :: Context -> Worker -> Follower -> IO ()
 giveStep context worker follower = do
-  writeIORef worker.inFlight True
-  atomically (putTMVar worker.requests (walletStore follower.wallet))
-  context.gate (StepGiven (atomically (void (readTMVar worker.results) `orElse` void (waitCatchSTM worker.thread))))
+  inFlight <- isJust <$> readIORef worker.untaken
+  when inFlight (throwIO (userError "A step of a merge of the seen set was given to the worker while another is in flight."))
+  planStep context follower >>= mapM_ (\planned -> do
+    writeIORef worker.untaken (Just planned)
+    atomically (putTMVar worker.requests planned)
+    context.gate (StepGiven (awaitResult worker)))
 
 -- | Waits for the step in flight, and commits it on the follower's state
--- now. A write that threw throws again here; a worker that ended throws.
+-- now. The worker forgets the step as soon as its result is taken,
+-- before the commit: see the failures in the head of the module. A write
+-- that threw throws again here; a worker that ended throws, and leaves
+-- its step to the end of the range, as a step whose result never came.
 takeStep :: Context -> Worker -> IO ()
 takeStep context worker = do
   context.gate StepAwaited
   result <- atomically ((Right <$> takeTMVar worker.results) `orElse` (Left <$> waitCatchSTM worker.thread))
-  writeIORef worker.inFlight False
   case result of
     Left ended -> throwIO (userError ("The writer of the merges of the seen set ended: " <> either displayException (const "it returned.") ended))
-    Right (Left failure) -> throwIO failure
-    Right (Right (Left why)) -> refuse context why
-    Right (Right (Right Nothing)) -> pure ()
-    Right (Right (Right (Just written))) -> currentState context >>= \follower -> commitStep context follower written
+    Right outcome -> do
+      writeIORef worker.untaken Nothing
+      case outcome of
+        Left failure -> throwIO failure
+        Right (Left why) -> refuse context why
+        Right (Right written) -> currentState context >>= \follower -> commitStep context follower written
 
 -- | The next step that is due, written and committed in line.
 stepInLine :: Context -> Follower -> IO ()

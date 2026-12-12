@@ -12,6 +12,16 @@ of the kernels in C, and a spec that fails on CI alone.
   Node), `RegtestReads` gives it through the readers, `Hex` decodes hex,
   `Scan.ScriptFields` makes script fields of every kind and changes a byte.
 - Python that imports `generate.py` leaves a `__pycache__`: run it with `-B`.
+- A property over many generated cases: give hspec the first failure as a
+  short `Maybe String` (`StateSpec.firstFailure`), never a list of failing
+  values. A list of states with their fingerprints printed lines of 30 to
+  100 MB, and the spec binary grew to 47 GB, which killed the session.
+- Mutations, or any run that may fail big: the spec binary in `systemd-run
+  --user --scope -q -p MemoryMax=12G -p MemorySwapMax=0`, its output through
+  `head -c`, and the files put back by a `trap ... EXIT INT TERM`.
+- A stop of the program in a spec: `throwTo` an exception whose `toException`
+  is `asyncExceptionToException` (`GateStop`, `StopsSpec.FromAfar`). A plain
+  one thrown with `throwTo` is still synchronous to `trySync`.
 - `cbits/check/run.sh` runs the kernels under the address and
   undefined-behaviour sanitizers. A new kernel adds a `*_check.c` there.
 - The formats of `blk`, `rev` and `xor.dat` are checked against Bitcoin Core

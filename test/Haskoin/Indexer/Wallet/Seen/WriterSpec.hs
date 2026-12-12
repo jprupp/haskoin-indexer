@@ -4,7 +4,8 @@
 
 -- | The seen set on the drive, at every width: every key that a fold adds
 -- is seen after each fold, each step of a merge, a restart and a crash at
--- each point; a flush ends after its own steps when folds and merges of
+-- each point, also when a fold commits between the write of a step and
+-- its commit; a flush ends after its own steps when folds and merges of
 -- one step come between them; a snapshot reads its state while merges
 -- delete its files; linked files survive the merges and the deletions of
 -- the other folder; a check reads one block of each file at most; and
@@ -58,6 +59,8 @@ spec = do
       -- One run a fold: with two, the merges of one step that they make
       -- take every step, and no merge of several steps starts
       crashes testPolicy {foldKeys = 300} width 1 (fixedFolds 8 300)
+    it "sees the same after a crash at any point when each step is written before a fold and committed after it" $
+      crashesWith foldBeside testPolicy {foldKeys = 300} width (fixedFolds 8 300)
 
   -- A first sync far behind its node folds 432 blocks at a time, then 144
   describe "folds of 900 keys, then of 300, at 64 bits" $
@@ -141,6 +144,22 @@ spec = do
       map NE.head . NE.group . reverse <$> readIORef nexts `shouldReturn` [Nothing, Just 1, Just 2, Just 3, Nothing]
       [length run.files | run <- (writerState finished).runs, run.tier == Base] `shouldBe` [4]
       seenAll finished (concatMap (concatMap keysOf) (early <> beside)) `shouldReturn` True
+
+  describe "a step written before a fold and committed after it" $
+    it "leaves the state of the step committed before the fold, with the same names, and every key seen" $ withFolderOf [] $ \first -> withFolderOf [] $ \second -> do
+      -- A fold of 300 keys writes two runs of tier 0, whose merge of one
+      -- step the policy makes due at once
+      let (one, two) = (fixedFolds 1 300, drop 1 (fixedFolds 2 300))
+      inLine <- openNew width56 first >>= \w -> foldAllWith 0 w one ignore (const (pure ())) (const (pure ()))
+      merged <- writeStep inLine (\_ -> pure ()) >>= either fail pure >>= maybe (fail "no step is due") pure
+      afterInLine <- commitChange inLine merged >>= \w -> foldAllWith 0 w two ignore (const (pure ())) (const (pure ()))
+      planned <- openNew width56 second >>= \w -> foldAllWith 0 w one ignore (const (pure ())) (const (pure ()))
+      (step, reserved) <- maybe (fail "no step is due") pure (planStep planned)
+      written <- writePlanned planned step >>= either fail pure
+      folded <- foldAllWith 0 reserved two ignore (const (pure ())) (const (pure ()))
+      afterBeside <- either fail pure (settleChange folded step written) >>= commitChange folded
+      (writerState afterBeside).runs `shouldBe` (writerState afterInLine).runs
+      seenAll afterBeside (concatMap (concatMap keysOf) (one <> two)) `shouldReturn` True
 
   describe "a snapshot" $
     it "finds every key of its state after the merges delete its files" $ withFolderOf [] $ \folder -> do
@@ -302,6 +321,42 @@ foldAllWith cadence writer folds tell folded check = foldM one writer folds
       tell event
       applyChange w change (tell . At)
 
+-- | Folds blocks of keys, each fold followed by the plan and the write of
+-- the next step of a merge that is due, if any, which commits after the
+-- next fold, or after the last, as the follower of wallet mode runs the
+-- steps beside the folds; then a check after each change. The writer
+-- after the last change.
+foldBeside :: Writer -> [[ByteString]] -> (Event -> IO ()) -> (Writer -> IO ()) -> IO Writer
+foldBeside writer folds tell check = go writer Nothing folds
+  where
+    go w untaken [] = settled w untaken
+    go w untaken (blocks : rest) = do
+      change <- writeFold w (piecesOf blocks) (tell . At) >>= either fail pure
+      w' <- commit w change CommittedFold
+      check w'
+      w'' <- settled w' untaken
+      case planStep w'' of
+        Nothing -> go w'' Nothing rest
+        Just (step, reserved) -> do
+          written <- writePlanned w'' step >>= either fail pure
+          mapM_ (tell . At . FileWritten . (.name) . fst) written
+          go reserved (Just (step, written)) rest
+    settled w = \case
+      Nothing -> pure w
+      Just (step, written) -> do
+        w' <- either fail pure (settleChange w step written) >>= \change -> commit w change CommittedStep
+        check w'
+        pure w'
+    commit w change event = do
+      tell Written
+      commitAlone (writerFolder w) change.state
+      tell event
+      applyChange w change (tell . At)
+
+-- | Commits a change alone, and deletes the files that it drops.
+commitChange :: Writer -> Change -> IO Writer
+commitChange w change = commitAlone (writerFolder w) change.state >> applyChange w change (\_ -> pure ())
+
 -- | Plays a crash at each point of the folds, each fold followed by so
 -- many steps of merges at most, one run for each point: every key
 -- of the folds committed before it is seen once the set is opened again,
@@ -309,13 +364,18 @@ foldAllWith cadence writer folds tell folded check = foldM one writer folds
 -- folds go on, every key is seen. The folds must pass through a merge of
 -- several steps, whose crashes leave a merge half done.
 crashes :: Policy -> Width -> Int -> [[ByteString]] -> IO ()
-crashes policy width cadence folds = do
+crashes policy width cadence = crashesWith (\w folds tell check -> foldAllWith cadence w folds tell (const (pure ())) check) policy width
+
+-- | 'crashes', with the folds and the steps that a way of running them
+-- gives.
+crashesWith :: (Writer -> [[ByteString]] -> (Event -> IO ()) -> (Writer -> IO ()) -> IO Writer) -> Policy -> Width -> [[ByteString]] -> IO ()
+crashesWith run policy width folds = do
   (total, halfDone) <- withFolderOf [] $ \folder -> do
     count <- newIORef (0 :: Int)
     merging <- newIORef False
     writer <- openUnder policy width folder
     let sawMerge w = when (isJust (writerState w).merging) (writeIORef merging True)
-    _ <- foldAllWith cadence writer folds (const (modifyIORef' count (+ 1))) (const (pure ())) sawMerge
+    _ <- run writer folds (const (modifyIORef' count (+ 1))) sawMerge
     (,) <$> readIORef count <*> readIORef merging
   halfDone `shouldBe` True
   forM_ [1 .. total] $ \stopAt -> withFolderOf [] $ \folder -> do
@@ -327,7 +387,7 @@ crashes policy width cadence folds = do
           n <- readIORef count
           when (n == stopAt) (throwIO Stop)
     writer <- openUnder policy width folder
-    stopped <- try (foldAllWith cadence writer folds tell (const (pure ())) (const (pure ())))
+    stopped <- try (run writer folds tell (const (pure ())))
     either (\Stop -> pure ()) (const (expectationFailure ("no stop at point " <> show stopAt))) stopped
     done <- readIORef committed
     reopened <- openUnder policy width folder
@@ -335,7 +395,7 @@ crashes policy width cadence folds = do
     let atPoint = fmap (stopAt,)
     atPoint (seenAll reopened (concatMap (concatMap keysOf) (take done folds))) `shouldReturn` (stopAt, True)
     atPoint (onlyNamed folder (writerState reopened)) `shouldReturn` (stopAt, True)
-    finished <- foldAllWith cadence reopened (drop done folds) ignore (const (pure ())) (const (pure ()))
+    finished <- run reopened (drop done folds) ignore (const (pure ()))
     atPoint (seenAll finished (concatMap (concatMap keysOf) folds)) `shouldReturn` (stopAt, True)
     atPoint (onlyNamed folder (writerState finished)) `shouldReturn` (stopAt, True)
 

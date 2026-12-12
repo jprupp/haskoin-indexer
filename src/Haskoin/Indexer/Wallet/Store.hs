@@ -89,6 +89,19 @@
 -- value matches the drive any more, and a start opens what was
 -- committed.
 --
+-- == A step of a merge beside the folds
+--
+-- A step of a merge of the seen set is planned on a store
+-- ('planSeenStep'), written, in another thread if need be
+-- ('writeSeenStep'), and committed on the store of that moment
+-- ('commitSeenStep'), with the folds that committed meanwhile: the plan
+-- reserves the names of the step in the writer of the store, so that
+-- those folds take later ones. The reservation lives in the writer
+-- alone: the manifest of a store value is always the one on the drive,
+-- which the commit of the step checks. A step that never commits leaves
+-- a file that no manifest names: 'discardStep' deletes it once no
+-- manifest can, and a start deletes it otherwise.
+--
 -- == Readers
 --
 -- The answers read a store from several threads while the follower
@@ -162,9 +175,13 @@ module Haskoin.Indexer.Wallet.Store
 
     -- * Merges of the seen set
     mergeSeen,
+    PlannedStep,
+    plannedFile,
+    planSeenStep,
     WrittenStep,
     writeSeenStep,
     commitSeenStep,
+    discardStep,
     seenMergeDue,
     seenPile,
   )
@@ -182,7 +199,7 @@ import Data.ByteString.Unsafe (unsafeUseAsCStringLen)
 import Data.List (sort, sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (catMaybes, listToMaybe)
+import Data.Maybe (catMaybes, listToMaybe, maybeToList)
 import Data.Serialize (decode, encode, putWord32be, runPut)
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -198,7 +215,7 @@ import Haskoin.Indexer.Files.Address.Record (AddressData (..), Kind (..), Start 
 import Haskoin.Indexer.Files.Address.Record qualified as Address
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..), decodeEntry, encodeEntry)
 import Haskoin.Indexer.Files.Blocks qualified as Blocks
-import Haskoin.Indexer.Files.Manifest (fileNameText)
+import Haskoin.Indexer.Files.Manifest (FileName, fileNameText)
 import Haskoin.Indexer.Files.Sorted (Edit (..), FirstKeys, Seam (..), Span (..), blockOf, editPart, fileStart, fixedKeys, loadKeys, mergeFixed, partKeys, recordsBelow)
 import Haskoin.Indexer.Node.BlockFiles (File (..))
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), addressKeySize)
@@ -209,8 +226,8 @@ import Haskoin.Indexer.Wallet.Record (Record (..), RecordKind (..), numberBytes)
 import Haskoin.Indexer.Wallet.Record qualified as Record
 import Haskoin.Indexer.Wallet.Seen.Coder (Width)
 import Haskoin.Indexer.Wallet.Seen.Snapshot (Snapshot, closeSnapshot, openSnapshot)
-import Haskoin.Indexer.Wallet.Seen.State (Policy, Run (..), RunFile (..), SeenState (..), fileBytes, pileOf)
-import Haskoin.Indexer.Wallet.Seen.Writer (Change (..), SeenPoint (..), Writer, applyChange, openWriter, piecesOf, stepDue, writeFold, writeStep, writerState)
+import Haskoin.Indexer.Wallet.Seen.State (Policy, RunFile (..), SeenState (..), Step (..), checkState, fileBytes, outOfReach, pileOf, stateNames)
+import Haskoin.Indexer.Wallet.Seen.Writer (Change (..), Planned (..), SeenPoint (..), Writer, applyChange, openWriter, piecesOf, planStep, settleChange, stepDue, writeFold, writePlanned, writerState)
 import Haskoin.Indexer.Wallet.Store.Manifest
 import Haskoin.Indexer.Wallet.Tip (Funding (..), Spending (..))
 import Haskoin.Transaction.Common (TxHash)
@@ -895,10 +912,20 @@ folded first changes before
 -- commit before that the new one does not name.
 commitManifest :: Store -> StoreManifest -> (StorePoint -> IO ()) -> IO ()
 commitManifest store m' hook = do
-  writeDurably (storeManifestPath store.folder) (encodeStoreManifest m')
+  writeManifest store.folder m'
   hook Committed
   forM_ [name | name <- storeFiles store.manifest, name `notElem` storeFiles m'] $ \name ->
     removeIfThere (store.folder </> name) >> hook (Dropped name)
+
+-- | Writes the manifest of a generation by one rename, the commit of a
+-- fold, an undo or a step of a merge, once its seen set passes the
+-- checks of a start ('Haskoin.Indexer.Wallet.Seen.State.checkState'): a
+-- manifest that a start refuses is never written. Throws when the state
+-- does not pass, which is a defect, before anything is written.
+writeManifest :: FilePath -> StoreManifest -> IO ()
+writeManifest folder m = do
+  either (\why -> ioError (userError ("the wallet store would commit a seen set that a start refuses: " <> why))) pure (checkState m.seen)
+  writeDurably (storeManifestPath folder) (encodeStoreManifest m)
 
 -- | The store after a commit, with the first numbers of its blocks, its
 -- last line and the count of its undos: the new sorted files opened, a
@@ -976,7 +1003,7 @@ undoLastBlock store hook = case (reverse store.journal, store.lastEntry) of
         case lastEntry of
           Left why -> pure (Left why)
           Right line' -> do
-            writeDurably (storeManifestPath store.folder) (encodeStoreManifest m')
+            writeManifest store.folder m'
             hook Committed
             forM_ [name | name <- storeFiles m, name `notElem` storeFiles m'] $ \name -> removeIfThere (store.folder </> name) >> hook (Dropped name)
             Right <$> reopened store m' store.seen (VU.take m'.blocks store.firstTxs) line' (store.generation.undos + 1)
@@ -986,78 +1013,132 @@ undoLastBlock store hook = case (reverse store.journal, store.lastEntry) of
 -- due, and commits it: 'Nothing' when none is due. The store after it is
 -- a new generation, whose snapshot holds the merged runs: the runs that
 -- the merge deletes stay open for the readers of the store before. The
--- step written ('writeSeenStep') and its commit ('commitSeenStep') in
--- one call, in the thread of the caller.
+-- plan ('planSeenStep'), the write ('writeSeenStep') and the commit
+-- ('commitSeenStep') in one call, in the thread of the caller: the path
+-- of a step in another thread, with nothing between. Refused, it leaves
+-- the store given the current one, and no file.
 mergeSeen :: Store -> (StorePoint -> IO ()) -> IO (Either String (Maybe Store))
-mergeSeen store hook =
-  writeSeenStep store >>= \case
-    Left why -> pure (Left why)
-    Right Nothing -> pure (Right Nothing)
-    Right (Just written) -> Right . Just <$> commitSeenStep store written hook
+mergeSeen store hook = case planSeenStep store of
+  Nothing -> pure (Right Nothing)
+  Just (planned, reserved) ->
+    writeSeenStep planned >>= \case
+      Left why -> pure (Left why)
+      Right written -> Right . Just <$> commitSeenStep reserved written hook
 
--- | A step of a merge of the seen set, written and not committed: its
--- change, and the folder and the number of the commit of the store that
--- it was planned on, which 'commitSeenStep' checks.
-data WrittenStep = WrittenStep
+-- | A step of a merge of the seen set planned on a store
+-- ('planSeenStep'): the folder of the store, the writer of the plan,
+-- whose files and tables the step reads, and the step with the state of
+-- its plan.
+data PlannedStep = PlannedStep
   { folder :: !FilePath,
-    commit :: !Int,
-    change :: !Change
+    writer :: !Writer,
+    planned :: !Planned
   }
 
--- | Writes the next step of a merge of the seen set of a store that is
--- due, and does not commit it: 'Nothing' when none is due. Refused (its
--- inputs do not read as the state says) or thrown (a full drive, a read
--- that fails), it leaves no file. Safe in any thread: it reads only files
--- that the store's state names, and writes one file under a name that no
--- state names, as long as no change of the seen set is committed until
--- it returns. So it tells no point: the commit tells the point of its
--- file.
-writeSeenStep :: Store -> IO (Either String (Maybe WrittenStep))
-writeSeenStep store = fmap (fmap (WrittenStep store.folder store.manifest.commit)) <$> writeStep store.seen (\_ -> pure ())
+-- | The name of the file that a planned step writes.
+plannedFile :: PlannedStep -> FileName
+plannedFile step = step.planned.step.name
 
--- | Commits a written step on the current store, which must be the store
--- that it was planned on, or one that holds the same commit: the file of
--- the step and its point, the manifest of the generation by one rename,
--- the deletion of the files that the new state dropped, then the new
--- store. The manifest is that of the current store with the state of the
--- step, never that of a store from before.
+-- | A step of a merge of the seen set, written and not committed: the
+-- folder of the store that it was planned on, the step, and its file
+-- with the table of the file, if its part holds a fingerprint.
+data WrittenStep = WrittenStep
+  { folder :: !FilePath,
+    planned :: !Planned,
+    written :: !(Maybe (RunFile, ByteString))
+  }
+
+-- | The next step of a merge of the seen set of a store that is due, if
+-- any, and the store whose writer holds its numbers reserved
+-- ('Haskoin.Indexer.Wallet.Seen.Writer.planStep'): the caller goes on
+-- with that store, so that a fold commits beside the step under later
+-- names. The reservation lives in the writer alone: the manifest of the
+-- store stays the one on the drive, and the next commit writes the
+-- counters.
+planSeenStep :: Store -> Maybe (PlannedStep, Store)
+planSeenStep store = do
+  (planned, reserved) <- planStep store.seen
+  -- The manifest, a field of the store alone, names the type of the
+  -- update: the manifest of a store has a field seen too
+  pure (PlannedStep {folder = store.folder, writer = store.seen, planned}, store {manifest = store.manifest, seen = reserved})
+
+-- | Writes the file of a planned step, and does not commit it. Refused
+-- (its inputs do not read as the state says) or thrown (a full drive, a
+-- read that fails), it leaves no file. Safe in any thread while folds
+-- commit: it reads only files that the state of the plan names, which
+-- stay until the step commits, and writes one file under the name that
+-- the plan reserved. So it tells no point: the commit tells the point of
+-- its file.
+writeSeenStep :: PlannedStep -> IO (Either String WrittenStep)
+writeSeenStep step = fmap (WrittenStep step.folder step.planned) <$> writePlanned step.writer step.planned
+
+-- | Commits a written step on the current store, the store of its plan
+-- with the folds since then: the file of the step and its point, the
+-- manifest of the generation by one rename, the deletion of the files
+-- that the new state dropped, then the new store. The manifest is that
+-- of the current store with the state of the step settled on its seen
+-- set ('Haskoin.Indexer.Wallet.Seen.Writer.settleChange'), never that of
+-- a store from before.
 --
--- Before it commits, it checks that no commit came since the plan (the
--- same folder and the same number of commit), and that each file of the
--- step is on the drive with its size. A check that fails is a defect of
--- the caller: it throws, commits nothing, and deletes nothing. The file
--- of the step may then hold the run of a later fold under the same name,
--- which a deletion would lose; a file that no state names goes at the
--- next start ("Haskoin.Indexer.Wallet.Seen.Writer").
+-- Before it commits, it checks (@stepRefusal@) that the store is of the
+-- same folder, that its manifest is the one on the drive, that only
+-- folds came since the plan, and that each file of the step is on the
+-- drive with its size; the manifest checks the new state as a start
+-- does (@writeManifest@). A check that fails is a defect of the caller:
+-- it throws, commits nothing, and deletes nothing. The file of the step
+-- is left: no state names it, and the next start deletes it
+-- ("Haskoin.Indexer.Wallet.Seen.Writer").
 commitSeenStep :: Store -> WrittenStep -> (StorePoint -> IO ()) -> IO Store
 commitSeenStep store written hook = do
-  stepRefusal store written >>= mapM_ (\why -> ioError (userError ("a step of a merge of the seen set cannot be committed: " <> why)))
-  mapM_ (hook . SeenAt . FileWritten . fst) written.change.added
-  let m' = (store.manifest {commit = store.manifest.commit + 1, seen = written.change.state} :: StoreManifest)
-  writeDurably (storeManifestPath store.folder) (encodeStoreManifest m')
+  change <- stepRefusal store written >>= either (\why -> ioError (userError ("a step of a merge of the seen set cannot be committed: " <> why))) pure
+  mapM_ (hook . SeenAt . FileWritten . fst) change.added
+  let m' = (store.manifest {commit = store.manifest.commit + 1, seen = change.state} :: StoreManifest)
+  writeManifest store.folder m'
   hook Committed
-  seen <- applyChange store.seen written.change (hook . SeenAt)
+  seen <- applyChange store.seen change (hook . SeenAt)
   -- A new generation, whose snapshot holds the merged runs
   reopened store m' seen store.firstTxs store.lastEntry store.generation.undos
 
--- | Why a written step cannot be committed on a store, if it cannot: the
--- checks of 'commitSeenStep'.
-stepRefusal :: Store -> WrittenStep -> IO (Maybe String)
+-- | The change of a written step on a store, or why it cannot be
+-- committed there: the checks of 'commitSeenStep'.
+stepRefusal :: Store -> WrittenStep -> IO (Either String Change)
 stepRefusal store written
-  | written.folder /= store.folder = pure (Just ("it was written in " <> written.folder <> ", and the store is in " <> store.folder))
-  | written.commit /= store.manifest.commit = pure (Just ("it was planned at commit " <> show written.commit <> ", and the store is at commit " <> show store.manifest.commit))
-  | otherwise = listToMaybe . catMaybes <$> mapM wrongSize files
+  | written.folder /= store.folder = pure (Left ("it was written in " <> written.folder <> ", and the store is in " <> store.folder))
+  | otherwise = do
+      onDrive <- decodeStoreManifest <$> BS.readFile (storeManifestPath store.folder)
+      if onDrive /= Right store.manifest
+        then pure (Left "the store is not the one whose manifest is on the drive")
+        else case settleChange store.seen written.planned written.written of
+          Left why -> pure (Left why)
+          Right change -> maybe (Right change) Left . listToMaybe . catMaybes <$> mapM (wrongSize change.state.width) [file | (file, _) <- maybeToList written.written]
   where
-    state = written.change.state
-    files = [file | run <- state.runs, file <- run.files, file.name `elem` map fst written.change.added]
-    wrongSize file = do
+    wrongSize width file = do
       let path = store.folder </> fileNameText file.name
       there <- doesFileExist path
       size <- if there then Just . fromIntegral . fileSize <$> getFileStatus path else pure Nothing
       pure $
-        if size == Just (fileBytes state.width file)
+        if size == Just (fileBytes width file)
           then Nothing
-          else Just (path <> " is not on the drive with its " <> show (fileBytes state.width file) <> " bytes")
+          else Just (path <> " is not on the drive with its " <> show (fileBytes width file) <> " bytes")
+
+-- | Deletes the file of a planned step that will never commit, from the
+-- folder of a store that the step's plan or a later commit made, once
+-- no manifest can name it: the state of the store does not name it, its
+-- next name is past it ('Haskoin.Indexer.Wallet.Seen.State.outOfReach'),
+-- and the manifest on the drive does not name it. Refused when a check
+-- fails: the file is kept, since it may hold the keys of a committed
+-- run, and the next start deletes it if no state names it.
+discardStep :: Store -> PlannedStep -> IO (Either String ())
+discardStep store step
+  | step.folder /= store.folder = pure (Left ("the step was planned in " <> step.folder <> ", and the store is in " <> store.folder))
+  | not (outOfReach step.planned.reserved step.planned.step (writerState store.seen)) = pure (Left (name <> " may still be named by the seen set"))
+  | otherwise = do
+      onDrive <- decodeStoreManifest <$> BS.readFile (storeManifestPath store.folder)
+      case onDrive of
+        Right m | plannedFile step `notElem` stateNames m.seen -> Right <$> removeIfThere (store.folder </> name)
+        _ -> pure (Left (name <> " may be named by the manifest on the drive"))
+  where
+    name = fileNameText (plannedFile step)
 
 -- | Whether a step of a merge of the seen set of a store is due.
 seenMergeDue :: Store -> Bool

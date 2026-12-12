@@ -41,9 +41,16 @@ says why.
   drop rule of `afterStep` (`partLow < end`), its keep of `state.merging`
   after a merge of one step, the block of `placeOf` (`below - 2`), a
   deletion of the dropped files inside `writeStep`.
-- A fixture that reaches merges of every kind: model `plan` and the folds
-  in a script, and search policies and ranges (how `mergingSettings` and
-  `mergingRanges` of `FollowerRun` were found: fanIn 3, part 3 blocks).
+- A fixture that reaches merges of every kind, and the counts of
+  `SeenMergesSpec`: model `plan`, `reserve`, the folds, `decide` and the
+  schedules in a script, and search policies and ranges (fanIn 3, part 3
+  blocks). `Late` and `Held` merge otherwise: 14 commits, no merge of tier 1.
+- The writer may hold the numbers of a step in flight (`reserve`) that the
+  manifest lacks: tell what a commit made from the manifests on the drive
+  before and after it (`SeenMergesSpec.stepOf`), never from `writerState`.
+- The property of `settle` (`StateSpec.modelCases`) goes on with each step
+  committed alone: a fold beside every step flushes so often that no merge
+  ends early. Early ends need fanIn 3, flushShare 1, keys in a 64th.
 - The `writeStep` spec of `WriterSpec` (a flush with merges of one step
   between its steps) counts on folds of 50 keys being one block at 56
   bits, and on the order of `plan`: a change to either moves its steps.

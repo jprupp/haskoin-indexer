@@ -4,16 +4,25 @@
 
 -- | The state of the seen set: its manifest written out as text, the
 -- manifests that are refused, when runs merge, what a step of a merge
--- keeps and drops, and the pile of runs beside a merge.
+-- keeps and drops, the pile of runs beside a merge, and a step that
+-- commits after the folds planned after it.
 module Haskoin.Indexer.Wallet.Seen.StateSpec (spec) where
 
 import Data.ByteString (ByteString)
 import Data.ByteString.Char8 qualified as BC
-import Data.Maybe (fromJust)
-import Haskoin.Indexer.Files.Manifest (FileName, fileName)
+import Data.List (intercalate)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (fromJust, isJust, isNothing, listToMaybe, maybeToList)
+import Data.Set (Set)
+import Data.Set qualified as Set
+import Haskoin.Indexer.Files.Manifest (FileName, fileName, fileNameText)
 import Haskoin.Indexer.Wallet.Seen.Coder (Width, widthOfBits)
 import Haskoin.Indexer.Wallet.Seen.State
 import Test.Hspec
+import Test.QuickCheck (Gen, chooseInt, chooseInteger, frequency, vectorOf)
+import Test.QuickCheck.Gen (unGen)
+import Test.QuickCheck.Random (mkQCGen)
 
 spec :: Spec
 spec = do
@@ -147,6 +156,78 @@ spec = do
         `shouldBe` fourFresh {nextRun = 6, nextFile = 6, runs = take 3 fourFresh.runs <> [freshRun 4 [file "seen-0-4" wholeRange 10 1], freshRun 5 [file "seen-0-5" wholeRange 3 1]]}
     it "changes nothing after a fold of no key" $
       afterFold [] fourFresh `shouldBe` fourFresh
+
+  describe "reserve" $ do
+    it "takes the file of a step and the run of the merge that it starts, and changes nothing else" $
+      -- flushDue is at run 4 and file 5, which the first step of its flush takes
+      countersAfterReserve flushDue `shouldBe` (5, 6, True)
+    it "takes only the file of a step that goes on with a merge, and changes nothing else" $
+      -- After the first part, the flush is at run 5 and file 6: the second
+      -- part takes file 6, and the run of the flush is already 4
+      countersAfterReserve (afterFirst flushDue) `shouldBe` (5, 7, True)
+
+  describe "settle" $ do
+    it "commits the merge of four runs of tier 0 after a fold beside it: its run comes before the fold's, which took the next name" $
+      -- The plan takes run 4 and seen-0-4; the fold takes run 5 and seen-0-5
+      settle fourStep (Just (file "seen-0-4" wholeRange 400 4)) (afterFold [file "seen-0-5" wholeRange 10 1] reservedFour)
+        `shouldBe` ( fourFresh {nextRun = 6, nextFile = 6, runs = [Run {number = 4, tier = Fresh 1, files = [file "seen-0-4" wholeRange 400 4]}, freshRun 5 [file "seen-0-5" wholeRange 10 1]]},
+                     map named ["seen-0-0", "seen-0-1", "seen-0-2", "seen-0-3"]
+                   )
+    it "commits the first part of a flush after a fold beside it, and names the merge" $
+      -- The plan takes run 4 and seen-0-5; the fold takes run 5 and seen-0-6
+      settle (fromJust (plan policy flushDue)) (Just firstPart) (afterFold [file "seen-0-6" wholeRange 10 1] (flushDue {nextRun = 5, nextFile = 6}))
+        `shouldBe` ( flushDue
+                       { nextRun = 6,
+                         nextFile = 7,
+                         runs = flushDue.runs <> [baseRun 4 [firstPart], freshRun 5 [file "seen-0-6" wholeRange 10 1]],
+                         merging = Just Merging {output = 4, bits = 4, next = 1, inputs = [0, 1, 2, 3]}
+                       },
+                     []
+                   )
+    -- Each of these names the first step where it fails, in a few words
+    it "gives the state of the step committed first, then the folds, at every step of 100 trajectories" $
+      firstFailure commutes `shouldBe` Nothing
+    it "keeps every fingerprint of the state and of the folds, at every step of 100 trajectories" $
+      firstFailure keepsKeys `shouldBe` Nothing
+    it "makes states that a start takes, at every step of 100 trajectories" $
+      firstFailure startTakes `shouldBe` Nothing
+    it "meets every kind of step in the 100 trajectories" $
+      Set.fromList [kind | seed <- modelSeeds, one <- modelCases seed, kind <- kindsOf one] `shouldBe` Set.fromList [minBound .. maxBound]
+
+  describe "onlyFoldsSince" $ do
+    it "accepts the state of the plan" $
+      onlyFoldsSince reservedFour reservedFour `shouldBe` True
+    it "accepts a fold of no run" $
+      onlyFoldsSince reservedFour (afterFold [] reservedFour) `shouldBe` True
+    it "accepts a fold of two runs" $
+      onlyFoldsSince reservedFour (afterFold [file "seen-0-5" wholeRange 10 1, file "seen-0-6" wholeRange 3 1] reservedFour) `shouldBe` True
+    it "refuses a state where another step committed" $
+      -- The same merge planned again on the state of the plan, in seen-0-5
+      onlyFoldsSince reservedFour (fst (afterStep (fromJust (plan policy reservedFour)) (Just (file "seen-0-5" wholeRange 400 4)) reservedFour)) `shouldBe` False
+    it "refuses a state where a file of an input changed" $
+      onlyFoldsSince reservedFour reservedFour {runs = freshRun 0 [file "seen-0-0" wholeRange 99 1] : drop 1 reservedFour.runs} `shouldBe` False
+    it "refuses a run of tier 1 added since" $
+      onlyFoldsSince reservedFour reservedFour {nextRun = 6, nextFile = 6, runs = reservedFour.runs <> [Run {number = 5, tier = Fresh 1, files = [file "seen-0-5" wholeRange 10 1]}]} `shouldBe` False
+    it "refuses another lineage" $
+      onlyFoldsSince reservedFour reservedFour {lineage = 1} `shouldBe` False
+    it "refuses a changed merge of several steps" $
+      onlyFoldsSince reservedFlush reservedFlush {merging = Just Merging {output = 4, bits = 4, next = 2, inputs = [0, 1, 2, 3]}} `shouldBe` False
+    it "refuses a run of tier 0 in a file of the step's name" $
+      onlyFoldsSince reservedFour reservedFour {nextRun = 6, nextFile = 6, runs = reservedFour.runs <> [freshRun 5 [file "seen-0-4" wholeRange 10 1]]} `shouldBe` False
+
+  describe "outOfReach" $ do
+    it "holds for the file of a step that a state past its name does not name" $
+      outOfReach reservedFour fourStep (afterFold [file "seen-0-5" wholeRange 10 1] reservedFour) `shouldBe` True
+    it "fails for a state that names the file of the step" $
+      outOfReach reservedFour fourStep (fst (settle fourStep (Just (file "seen-0-4" wholeRange 400 4)) reservedFour)) `shouldBe` False
+    it "fails for a state from before the plan, whose next file is the step's" $
+      outOfReach reservedFour fourStep fourFresh `shouldBe` False
+    it "fails for a state of another lineage" $
+      outOfReach reservedFour fourStep reservedFour {lineage = 1, nextFile = 0, runs = []} `shouldBe` False
+
+  describe "checkState" $
+    it "takes a state whose counters passed a planned step, with a fold after it" $
+      checkState (afterFold [file "seen-0-5" wholeRange 10 1] reservedFour) `shouldBe` Right ()
 
   describe "pileOf" $ do
     it "counts every run when no merge of several steps runs" $
@@ -327,3 +408,201 @@ emptyFirstMerged =
 -- | Lines with one line in the place of another.
 replaced :: ByteString -> ByteString -> [ByteString] -> [ByteString]
 replaced old new = map (\line -> if line == old then new else line)
+
+-- | 'fourFresh' with the merge of its four runs planned: run 4 and the
+-- file seen-0-4 taken.
+reservedFour :: SeenState
+reservedFour = fourFresh {nextRun = 5, nextFile = 5}
+
+-- | The merge of the four runs of 'fourFresh'.
+fourStep :: Step
+fourStep = Step {output = 4, tier = Fresh 1, name = named "seen-0-4", inputs = fourFresh.runs, part = wholeRange, starts = True, ends = True}
+
+-- | The flush after its first part, with its second part planned: the
+-- file seen-0-6 taken.
+reservedFlush :: SeenState
+reservedFlush = (afterFirst flushDue) {nextFile = 7}
+
+-- | The counters of a state after 'reserve' of the step planned on it,
+-- and whether the rest of the state stayed as it was.
+countersAfterReserve :: SeenState -> (Int, Int, Bool)
+countersAfterReserve state = (reserved.nextRun, reserved.nextFile, reserved {nextRun = state.nextRun, nextFile = state.nextFile} == state)
+  where
+    reserved = reserve (fromJust (plan policy state)) state
+
+-- | A step of a trajectory of the model: the state, the step planned on
+-- it, the file that it writes, a fold that commits beside it, and the
+-- fingerprints of every file named so far.
+data Beside = Beside
+  { -- | the seed of the trajectory, and the number of the change in it,
+    -- from 1: where a failure is
+    seed :: Int,
+    change :: Int,
+    state :: SeenState,
+    step :: Step,
+    stepFile :: Maybe RunFile,
+    fold :: [RunFile],
+    keys :: Map FileName (Set Integer)
+  }
+
+-- | The kinds of step that the property must meet.
+data Kind
+  = OneStepAlone
+  | OneStepBesideAMerge
+  | FirstStep
+  | MiddleStep
+  | LastStep
+  | StepWithNoFile
+  | EarlyEnd
+  deriving (Eq, Ord, Show, Enum, Bounded)
+
+-- | The kinds of a step of the model.
+kindsOf :: Beside -> [Kind]
+kindsOf one =
+  [OneStepAlone | one.step.starts, one.step.ends, isNothing one.state.merging]
+    <> [OneStepBesideAMerge | one.step.starts, one.step.ends, isJust one.state.merging]
+    <> [FirstStep | one.step.starts, not one.step.ends]
+    <> [MiddleStep | not one.step.starts, not one.step.ends]
+    <> [LastStep | not one.step.starts, one.step.ends]
+    <> [StepWithNoFile | isNothing one.stepFile]
+    -- A merge of several steps that ends before its last part
+    <> [EarlyEnd | not one.step.ends, isNothing (fst (besideCommit one)).merging]
+
+-- | The step committed after its fold, on the state of its plan.
+besideCommit :: Beside -> (SeenState, [FileName])
+besideCommit one = settle one.step one.stepFile (afterFold one.fold (reserve one.step one.state))
+
+-- | Whether the step committed after its fold makes the state that the
+-- step committed first, then the fold, makes, and drops the same files;
+-- and whether the fold alone came after the plan. Else why not.
+commutes :: Beside -> Maybe String
+commutes one
+  | not (onlyFoldsSince reserved folded) = Just "the state after the fold is not one that only folds changed since the plan"
+  | beside /= first = Just ("committed after the fold: " <> outline beside <> "; committed first, then the fold: " <> outline first)
+  | otherwise = Nothing
+  where
+    reserved = reserve one.step one.state
+    folded = afterFold one.fold reserved
+    beside = besideCommit one
+    first = let (state, dropped) = afterStep one.step one.stepFile one.state in (afterFold one.fold state, dropped)
+
+-- | Whether the files that the commit names hold every fingerprint of
+-- the files of the state and of the fold. Else how many they miss.
+keepsKeys :: Beside -> Maybe String
+keepsKeys one
+  | Set.null missing = Nothing
+  | otherwise = Just (show (Set.size missing) <> " of " <> show (Set.size held) <> " fingerprints are in no file that the commit names")
+  where
+    held = keysOf (stateNames one.state <> map (.name) one.fold)
+    missing = held `Set.difference` keysOf (stateNames (fst (besideCommit one)))
+    keysOf names = Set.unions [Map.findWithDefault Set.empty name one.keys | name <- names]
+
+-- | Whether a start takes the state of the commit. Else why not.
+startTakes :: Beside -> Maybe String
+startTakes one = either (Just . ("a start refuses the commit: " <>)) (const Nothing) (checkState (fst (besideCommit one)))
+
+-- | The first step of the trajectories where a property fails, with where
+-- it is and why, or nothing. It stops at that step, and holds one
+-- trajectory at a time: a failure prints a line, never the fingerprints.
+firstFailure :: (Beside -> Maybe String) -> Maybe String
+firstFailure property = listToMaybe [whereIs one <> ": " <> why | seed <- modelSeeds, one <- modelCases seed, Just why <- [property one]]
+
+-- | Where a step of the model is, and what it is, in a few words.
+whereIs :: Beside -> String
+whereIs one =
+  "trajectory "
+    <> show one.seed
+    <> ", change "
+    <> show one.change
+    <> ", "
+    <> show (kindsOf one)
+    <> " to run "
+    <> show one.step.output
+    <> " in "
+    <> fileNameText one.step.name
+    <> ", planned on "
+    <> outline (one.state, [])
+    <> ", a fold of "
+    <> show (length one.fold)
+    <> " runs beside it"
+
+-- | A state and the files that its change drops, in a few words: the
+-- counters, each run with its files and their counts, and the merge.
+outline :: (SeenState, [FileName]) -> String
+outline (state, dropped) =
+  "next run "
+    <> show state.nextRun
+    <> ", next file "
+    <> show state.nextFile
+    <> ", runs ["
+    <> intercalate "; " [show run.number <> " " <> show run.tier <> ": " <> unwords [fileNameText one.name <> " (" <> show one.count <> ")" | one <- run.files] | run <- state.runs]
+    <> "], merging "
+    <> maybe "none" (\merge -> "to run " <> show merge.output <> " at part " <> show merge.next) state.merging
+    <> ", drops ["
+    <> unwords (map fileNameText dropped)
+    <> "]"
+
+-- | The seeds of the 100 trajectories: half with fingerprints all in the
+-- lowest 64th of the range, so that the high parts of merges are empty
+-- and some merges end early.
+modelSeeds :: [Int]
+modelSeeds = [1 .. 100]
+
+-- | The steps of the trajectory of 60 changes from the empty state of a
+-- seed. A function of the seed, so that no list of every step stays in
+-- memory across the specs.
+modelCases :: Int -> [Beside]
+modelCases seed = unGen (trajectory seed) (mkQCGen seed) 30
+
+-- | Parts of 4 blocks of 4,103 bytes at 56 bits, merges of 3 runs, and a
+-- flush once the other runs hold more bytes than the base: merges of
+-- tier 1 in several steps come between two flushes, which some ends early.
+modelPolicy :: Policy
+modelPolicy = Policy {fanIn = 3, flushShare = 1, partBytes = 4 * 4103, foldKeys = 1000}
+
+-- | The steps of a trajectory of folds and steps: each step planned, with
+-- a fold of 0 to 2 runs beside it. The trajectory goes on with the step
+-- committed alone, which the property makes the same: folds beside each
+-- step would flush the base so often that no merge ends early.
+trajectory :: Int -> Gen [Beside]
+trajectory seed = go (60 :: Int) (emptyState width56) Map.empty
+  where
+    go 0 _ _ = pure []
+    go n state keys = do
+      folding <- frequency [(2, pure True), (3, pure False)]
+      case plan modelPolicy state of
+        Just step | not folding -> do
+          let stepped = writtenBy keys step
+              keys' = namedKeys (maybeToList stepped) <> keys
+          fold <- chooseInt (0, 2) >>= foldOf (reserve step state)
+          let one = Beside {seed, change = 61 - n, state, step, stepFile = fst <$> stepped, fold = map fst fold, keys = namedKeys fold <> keys'}
+          (one :) <$> go (n - 1) (fst (afterStep step one.stepFile state)) keys'
+        _ -> do
+          fold <- chooseInt (1, 2) >>= foldOf state
+          go (n - 1) (afterFold (map fst fold) state) (namedKeys fold <> keys)
+    -- Runs of 20 to 250 fingerprints, named from the next file on
+    foldOf state runs = mapM (\i -> fileOf (nameAt state.lineage (state.nextFile + i)) wholeRange <$> fingerprints) [0 .. runs - 1]
+    fingerprints = do
+      count <- chooseInt (20, 250)
+      Set.fromList <$> vectorOf count (chooseInteger (0, top - 1))
+    top = if even seed then 2 ^ (56 :: Int) `div` 64 else 2 ^ (56 :: Int)
+
+-- | The file that a step writes from the fingerprints of its inputs in
+-- its part, if any, with them.
+writtenBy :: Map FileName (Set Integer) -> Step -> Maybe (RunFile, Set Integer)
+writtenBy keys step
+  | Set.null inPart = Nothing
+  | otherwise = Just (fileOf step.name step.part inPart)
+  where
+    low = partLow width56 step.part
+    high = partHigh width56 step.part
+    inPart = Set.unions [Set.filter (\key -> key >= low && key < high) (Map.findWithDefault Set.empty input.name keys) | run <- step.inputs, input <- run.files]
+
+-- | A file of the model of a part, with its fingerprints: 100 in a
+-- block.
+fileOf :: FileName -> Part -> Set Integer -> (RunFile, Set Integer)
+fileOf name part keys = (RunFile {name, part, count = Set.size keys, blocks = (Set.size keys + 99) `div` 100}, keys)
+
+-- | The fingerprints of files of the model, by their names.
+namedKeys :: [(RunFile, Set Integer)] -> Map FileName (Set Integer)
+namedKeys files = Map.fromList [(one.name, keys) | (one, keys) <- files]

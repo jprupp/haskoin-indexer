@@ -80,10 +80,11 @@
 -- The merges of the seen set that a fold made due commit each step alone,
 -- and may run between two blocks: 'mergeSeenStep' writes and commits one
 -- in the thread of the caller, and 'mergeSeenSteps' all that are due. A
--- step may also be written in another thread while the caller goes on
--- ('Haskoin.Indexer.Wallet.Store.writeSeenStep', on the store of the
--- wallet), and committed after by 'commitWrittenStep', which checks that
--- no commit came between: the follower of wallet mode does so while it
+-- step may also be planned ('planMergeStep'), written in another thread
+-- while the caller goes on and folds
+-- ('Haskoin.Indexer.Wallet.Store.writeSeenStep'), and committed after on
+-- the wallet of that moment by 'commitWrittenStep', which checks that
+-- only folds came between: the follower of wallet mode does so while it
 -- reads a range of blocks ("Haskoin.Indexer.Wallet.Follow.SeenMerges").
 --
 -- == Larger folds far behind the node
@@ -209,10 +210,13 @@
 --   next step that commits the store: 'foldTip', 'disconnectBlock',
 --   'mergeSeenStep', 'mergeSeenSteps' and 'commitWrittenStep'. Other
 --   steps commit nothing, and their wallets may
---   be given or not. Only the write of a step of a merge of the seen set
---   may run in another thread meanwhile
---   ('Haskoin.Indexer.Wallet.Store.writeSeenStep'): it commits nothing,
---   and writes a file that no state names. 'giveReaders' after an undo returns once no reader
+--   be given or not, but for 'planMergeStep': its wallet holds the names
+--   of the step, and is given before the step goes to another thread, so
+--   that the value of the follower is always one that was given. Only
+--   the write of a step of a merge of the seen set may run in another
+--   thread meanwhile ('Haskoin.Indexer.Wallet.Store.writeSeenStep'): it
+--   commits nothing, and writes a file that no state names, under a name
+--   that no other change takes. 'giveReaders' after an undo returns once no reader
 --   holds a value from before it: the next fold writes over the lines
 --   that those read.
 -- * __When a wallet stops being readable.__ Once a newer one was given,
@@ -272,6 +276,7 @@ module Haskoin.Indexer.Wallet.Index
     -- * The merges of the seen set
     mergeSeenStep,
     mergeSeenSteps,
+    planMergeStep,
     commitWrittenStep,
     walletMergeDue,
     walletPile,
@@ -961,11 +966,19 @@ mergeSeenSteps hooks wallet =
     Right Nothing -> pure (wallet, Nothing)
     Right (Just merged) -> mergeSeenSteps hooks merged
 
--- | Commits a step of a merge of the seen set that was written from the
--- store of a wallet of the same commit as this one, in another thread
--- maybe ('Haskoin.Indexer.Wallet.Store.writeSeenStep'): the wallet of
--- the commit, built on this wallet, never on the one that the step was
--- written from. Throws, and commits nothing, when a commit came since the
+-- | The next step of a merge of the seen set of a wallet that is due, if
+-- any, and the wallet whose store holds the names of the step reserved
+-- ('Haskoin.Indexer.Wallet.Store.planSeenStep'): the caller goes on with
+-- that wallet, and gives it to the readers before the step goes to
+-- another thread, so that the folds after the plan take later names.
+planMergeStep :: Wallet -> Maybe (PlannedStep, Wallet)
+planMergeStep wallet = (\(planned, store) -> (planned, wallet {store})) <$> planSeenStep wallet.store
+
+-- | Commits a step of a merge of the seen set that was planned on a
+-- wallet before this one ('planMergeStep'), and written in another
+-- thread maybe ('Haskoin.Indexer.Wallet.Store.writeSeenStep'): the
+-- wallet of the commit, built on this wallet, never on the one of the
+-- plan. Throws, and commits nothing, when more than folds came since the
 -- step was planned, or its file is not whole
 -- ('Haskoin.Indexer.Wallet.Store.commitSeenStep').
 commitWrittenStep :: Hooks -> Wallet -> WrittenStep -> IO Wallet

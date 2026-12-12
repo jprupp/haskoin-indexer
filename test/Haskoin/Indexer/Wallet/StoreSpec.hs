@@ -32,6 +32,8 @@ import Haskoin.Indexer.Wallet.Seen.Coder (defaultWidth)
 import Haskoin.Indexer.Wallet.Follow.FollowerRun (chainPaying)
 import Haskoin.Indexer.Wallet.MadeChain (Made (..))
 import Haskoin.Indexer.Wallet.Seen.Snapshot (seenAmong)
+import Haskoin.Indexer.Wallet.Seen.State (Run (..), RunFile (..), SeenState (..), Tier (..), wholeRange)
+import Haskoin.Indexer.Files.Manifest (fileName)
 import Haskoin.Indexer.Wallet.Store (WrittenStep, allRecords, entryAt, storeFolder, storeHeight, writeSeenStep)
 import Haskoin.Indexer.Wallet.Window (WindowSettings (..))
 import Haskoin.Indexer.RegtestAddresses (NodeAddress (..), nodeAddresses, scriptAs)
@@ -134,28 +136,65 @@ spec = do
       BS.writeFile (folder </> "carried-ids") (BS.replicate (8 + 31) 0)
       readCarried folder `shouldReturn` Left "carried-ids of the wallet is not whole"
 
-  -- The step is written after blocks 0 to 14 ('withWrittenStep'). Blocks
-  -- 15 to 17 then make a fold at block 17, commit 5, whose run takes the
-  -- next name of a file of the seen set: seen-0-4, the name of the step's
-  -- file
+  -- The step is planned after blocks 0 to 14, and takes run 4 and the
+  -- file seen-0-4 ('withWrittenStep'). Blocks 15 to 17 then make a fold
+  -- at block 17, commit 5, of blocks 12 to 14, whose run takes the next
+  -- names: run 5 and seen-0-5
   describe "a step of a merge of the seen set, written apart and committed after" $ do
-    it "is refused after a fold that committed since it was written, and the manifest stays the fold's" $ withWrittenStep $ \folder wallet written -> do
+    it "commits after a fold that committed since it was planned: the fold's 15 blocks, commit 6, and the merged run before the fold's" $ withWrittenStep $ \folder wallet written -> do
       folded <- foldM (stepUnmerged quietHooks noSource) wallet (map (.checked) (drop 15 madeBlocks))
-      refused <- try (commitWrittenStep quietHooks folded written)
+      committed <- commitWrittenStep quietHooks folded written
+      manifest <- decodeStoreManifest <$> BS.readFile (storeManifestPath folder)
+      closeWallet committed
+      -- The step merges the 4 × 3 keys of blocks 0 to 11, and the fold
+      -- holds the 3 keys of blocks 12 to 14: one block of each
+      fmap (\m -> (m.commit, m.blocks, m.seen)) manifest
+        `shouldBe` Right
+          ( 6,
+            15,
+            SeenState
+              { width = defaultWidth,
+                lineage = 0,
+                nextRun = 6,
+                nextFile = 6,
+                runs =
+                  [ Run {number = 4, tier = Fresh 1, files = [RunFile {name = fromJust (fileName "seen-0-4"), part = wholeRange, count = 12, blocks = 1}]},
+                    Run {number = 5, tier = Fresh 0, files = [RunFile {name = fromJust (fileName "seen-0-5"), part = wholeRange, count = 3, blocks = 1}]}
+                  ],
+                merging = Nothing
+              }
+          )
+    it "gives a wallet whose seen set holds the keys of the 15 folded blocks after a fold beside it" $ withWrittenStep $ \_ wallet written -> do
+      folded <- foldM (stepUnmerged quietHooks noSource) wallet (map (.checked) (drop 15 madeBlocks))
+      committed <- commitWrittenStep quietHooks folded written
+      -- Blocks 0 to 14 are folded, each paying x0 to x14
+      let keys = [keyOfName kinds ("x" <> show h) | h <- [0 .. 14 :: Int]]
+      seen <- seenAmong (walletSeen committed) keys
+      closeWallet committed
+      fmap sort seen `shouldBe` Right (sort keys)
+    it "is refused after another step committed since it was planned, and the manifest stays that step's" $ withWrittenStep $ \folder wallet written -> do
+      -- The same merge, planned again on the wallet of the plan, runs in
+      -- line under the next names: commit 5
+      merged <- mergeSeenStep quietHooks wallet >>= orFail >>= maybe (fail "no step of a merge is due") pure
+      refused <- try (commitWrittenStep quietHooks merged written)
+      manifest <- decodeStoreManifest <$> BS.readFile (storeManifestPath folder)
+      closeWallet merged
+      (either (\e -> show (e :: IOException)) (const "committed") refused, (.commit) <$> manifest)
+        `shouldBe` ("user error (a step of a merge of the seen set cannot be committed: the seen set changed since the step was planned, by more than folds)", Right 5)
+    it "is refused on a store whose manifest is not the one on the drive, and the manifest stays the fold's" $ withWrittenStep $ \folder wallet written -> do
+      folded <- foldM (stepUnmerged quietHooks noSource) wallet (map (.checked) (drop 15 madeBlocks))
+      -- The wallet of the plan, at commit 4, after the fold of commit 5
+      refused <- try (commitWrittenStep quietHooks wallet written)
       manifest <- decodeStoreManifest <$> BS.readFile (storeManifestPath folder)
       closeWallet folded
       (either (\e -> show (e :: IOException)) (const "committed") refused, (.commit) <$> manifest)
-        `shouldBe` ("user error (a step of a merge of the seen set cannot be committed: it was planned at commit 4, and the store is at commit 5)", Right 5)
-    it "leaves the run of that fold, in the file of the step's name: a start sees the keys of the 15 folded blocks" $ withWrittenStep $ \folder wallet written -> do
-      folded <- foldM (stepUnmerged quietHooks noSource) wallet (map (.checked) (drop 15 madeBlocks))
-      _ <- try @IOException (commitWrittenStep quietHooks folded written)
-      closeWallet folded
-      reopened <- openedWallet (smallSettings kinds) folder [namedChain kinds "w"] quietHooks
-      -- Blocks 0 to 14 are folded, each paying x0 to x14
-      let keys = [keyOfName kinds ("x" <> show h) | h <- [0 .. 14 :: Int]]
-      seen <- seenAmong (walletSeen reopened) keys
-      closeWallet reopened
-      fmap sort seen `shouldBe` Right (sort keys)
+        `shouldBe` ("user error (a step of a merge of the seen set cannot be committed: the store is not the one whose manifest is on the drive)", Right 5)
+    it "is refused on a store of another folder" $ withWrittenStep $ \folder wallet written -> withWrittenStep $ \otherFolder other _ -> do
+      refused <- try (commitWrittenStep quietHooks other written)
+      closeWallet other
+      closeWallet wallet
+      either (\e -> show (e :: IOException)) (const "committed") refused
+        `shouldBe` "user error (a step of a merge of the seen set cannot be committed: it was written in " <> folder <> ", and the store is in " <> otherFolder <> ")"
     it "is refused when its file is not on the drive with its bytes, and the manifest stays at the commit before" $ withWrittenStep $ \folder wallet written -> do
       cutFile (folder </> "seen-0-4") 0
       refused <- try (commitWrittenStep quietHooks wallet written)
@@ -165,6 +204,15 @@ spec = do
       -- first fingerprint of 8 bytes, 4,104
       (either (\e -> show (e :: IOException)) (const "committed") refused, (.commit) <$> manifest)
         `shouldBe` ("user error (a step of a merge of the seen set cannot be committed: " <> (folder </> "seen-0-4") <> " is not on the drive with its 4104 bytes)", Right 4)
+    it "lets an undo of a folded block commit a manifest that a start opens, with the seen set of the commit before the plan" $ withWrittenStep $ \folder wallet _ -> do
+      -- Blocks 14, 13 and 12 leave the tip layer, then block 11 leaves the
+      -- store: commit 5, 11 blocks
+      undone <- foldM (\w _ -> disconnectBlock quietHooks w >>= orFail) wallet [1 .. 4 :: Int]
+      closeWallet undone
+      reopened <- openedWallet (smallSettings kinds) folder [namedChain kinds "w"] quietHooks
+      closeWallet reopened
+      manifest <- decodeStoreManifest <$> BS.readFile (storeManifestPath folder)
+      fmap (\m -> (m.commit, m.blocks, m.seen.nextRun, m.seen.nextFile, length m.seen.runs)) manifest `shouldBe` Right (5, 11, 4, 4, 4)
   where
     kinds = addressKinds btcRegTest
 
@@ -179,15 +227,17 @@ noSource _ = pure (Left "no read again")
 -- | A wallet of the small settings in a new folder that read blocks 0 to
 -- 14 with no merge: folds at blocks 5, 8, 11 and 14, commits 1 to 4, made
 -- four runs of tier 0 of the seen set, whose merge of one step the
--- default policy makes due. Then that step written apart, in seen-0-4,
--- and not committed.
+-- default policy makes due. Then that step planned, which takes run 4
+-- and the file seen-0-4, and written apart, not committed; the action
+-- gets the wallet of the plan, which holds those names.
 withWrittenStep :: (FilePath -> Wallet -> WrittenStep -> IO ()) -> IO ()
 withWrittenStep action = withFolderOf [] $ \folder -> do
   let kinds = addressKinds btcRegTest
   opened <- openedWallet (smallSettings kinds) folder [namedChain kinds "w"] quietHooks
   wallet <- foldM (stepUnmerged quietHooks noSource) opened (map (.checked) (take 15 madeBlocks))
-  written <- writeSeenStep (walletStore wallet) >>= orFail >>= maybe (fail "no step of a merge is due after four folds") pure
-  action folder wallet written
+  (planned, reserved) <- maybe (fail "no step of a merge is due after four folds") pure (planMergeStep wallet)
+  written <- writeSeenStep planned >>= orFail
+  action folder reserved written
 
 -- | Two ids of transactions: the coinbase of block 0 of Bitcoin, and of
 -- block 1.
