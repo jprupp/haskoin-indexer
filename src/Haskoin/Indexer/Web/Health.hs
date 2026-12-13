@@ -79,16 +79,16 @@
 -- @service@ itself, and leaves every other check to the encoder of
 -- haskoin-core. The reason is the time of the check @service@. That
 -- encoder writes it with @formatTime@ of the library @time@, which reads
--- its format at each call: 2.9 µs and 22.9 kB allocated, of the 7.9 µs
+-- its format at each call: 2.9 µs and 22.9 kB allocated, of the 7.7 µs
 -- and 60.9 kB that a report took to make and to write, in an answer that
 -- a monitor may ask many times a second. 'isoSeconds' writes the same
 -- text from the calendar of the same library ('toGregorian') in 0.4 µs
--- and 5.7 kB, and a report now takes 3.6 µs and 44.5 kB (release build,
--- one core, in the process, 2026-12-13).
+-- and 5.7 kB, and a report now takes 3.5 µs and 44.5 kB (release build,
+-- one core, in the process, quiet machine, 2026-12-13).
 --
 -- Two other ways were measured. Calendar arithmetic written here took
--- 0.2 µs, and the report 3.5 µs: too little a gain for a second calendar
--- to keep right. The encoder of aeson for a time took 0.5 µs, and needs
+-- 0.2 µs in place of 0.4: too little a gain for a second calendar to
+-- keep right. The encoder of aeson for a time took 0.5 µs, and needs
 -- the time as a date and a time of day first.
 --
 -- The cost is two layouts written twice, here and in haskoin-core. The

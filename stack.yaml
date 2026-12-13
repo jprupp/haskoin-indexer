@@ -33,11 +33,21 @@ extra-deps:
     commit: a48276c34a756c407033685fddf6e9e5395f4b8f
   # warpy-server 0.1.0, whose middleware Warpy.Compression compresses the
   # answers with zstd or gzip by the rules of Haskoin Store, is not on
-  # Hackage yet: this commit, the one that haskoin-store pins, stands in for
-  # it. Its Hackage release (warpy-server-0.1.0) must replace it before this
-  # package is released.
-  - git: https://github.com/jprupp/warpy-server.git
-    commit: b8ecab1ccf80ff9f6f09134130bd103f9ac6928a
+  # Hackage yet. This copy is commit b8ecab1ccf80ff9f6f09134130bd103f9ac6928a
+  # of https://github.com/jprupp/warpy-server, the one that haskoin-store
+  # pins, with five changes of that middleware which change no rule and no
+  # byte of an answer. At that commit, each compressed answer took 132 kB
+  # (zstd) or 64 kB (gzip) of pinned buffers in GHC's heap and a new
+  # compressor: with 4 clients of another machine that asked /health with a
+  # coding, the server held 176 MB with gzip and 210 MB with zstd, against
+  # 118 MB plain, and gave 92,000 and 77,000 answers a second. The copy
+  # sizes the buffers for the body and keeps a compressor for each
+  # capability: 118 MB with both codings, 139,000 and 153,000 answers a
+  # second. vendor/README.md says what differs and when to delete the
+  # folder: when warpy-server has these changes, its commit goes back here,
+  # and its Hackage release (warpy-server-0.1.0) must replace it before
+  # this package is released. The path has no "./", as the one of recv below.
+  - vendor/warpy-server-0.1.0
   # Warp keeps the timeout of each connection in time-manager. In 0.3.2, the
   # version of the snapshot, every pause, resume and tickle edits GHC's one
   # timer queue, four times a request: past as many clients as cores, the

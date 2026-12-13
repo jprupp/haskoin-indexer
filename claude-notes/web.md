@@ -18,9 +18,9 @@ comparison of `store_compare.py`: `compare.md`.
   made by `wireTest` of its `IntegrationSpec`. `test/data/store-wire/` keeps
   the lines of the served routes; to refresh, filter the store's files by
   path again and keep the header (`Web.StoreWireSpec` says what `*` is).
-- Compression: the header of `Warpy.Compression` (warpy-server) has the
-  rules, its `CompressionSpec.hs` and the store's `askEncoded` the cases.
-  The store's `autohead` runs outside it: a HEAD gets the headers of a GET.
+- Compression: the header of `Warpy.Compression` has the rules (the copy
+  linked: `vendor/README.md`), its `CompressionSpec.hs` and the store's
+  `askEncoded` the cases. `autohead` runs outside it: HEAD has GET's headers.
 - A built Haskoin Store 3.0.0 is in the pod images of haskoin-store
   (`--entrypoint /bin/haskoin-store`, `compare.md`): it compresses for the
   loopback too. Store 2.0.0, of the timings below, is in

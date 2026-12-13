@@ -52,3 +52,21 @@ release build is the one to time (`## Build and test` of `CLAUDE.md`).
   and N requests, less a life with none, over N (within 2 bytes at
   100,000). Run each case on both builds in turn: a block that the node
   gets between the two sides changes the answers, and `/health` to 503.
+- Resident memory that rises under a load with the same live data: read
+  `(N MiB lost due to fragmentation)` of `+RTS -s`. A pinned buffer of
+  3 kB or more taken for each answer (`allocaBytes`, a builder's buffer)
+  causes it; `+RTS -F1.2` as a probe brings the memory back if it is that.
+- System time that rises when a C library takes and frees 128 kB or more
+  for each answer: glibc trims its arena and faults the pages in again
+  (minor faults: field 10 of `/proc/PID/stat`). Probe:
+  `MALLOC_TRIM_THRESHOLD_=134217728`, which makes blocks over 128 kB worse.
+- The table of `ab.py` marks only the rows that have a noise figure: read
+  the rows `resident MiB` yourself. A server lives through the workloads
+  of a series: its memory under one is what the one before left.
+- A copy of a release tree built with another `stack.yaml` keeps the old
+  program beside the new one under `.stack-work/install/`: delete the old
+  folder, or a glob of the path takes either.
+- With 1 client, 2 to 4 % of the answers take 0.2 ms in place of 0.05:
+  they come at the rhythm of the minor collections. `+RTS -qg` tells the
+  start of the parallel collector from another wait. Which requests meet
+  them changes with the build, both ways: compare means, not 99th centiles.

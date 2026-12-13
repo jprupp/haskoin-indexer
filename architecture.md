@@ -2016,16 +2016,16 @@ The indexer writes the object of the report and the check `service`
 itself (`Web.Health.reportEncoding`), and leaves every other check to
 the encoder of haskoin-core. That encoder writes the time of the check
 `service` with `formatTime` of the library `time`, which reads its
-format at each call: 2.9 µs and 22.9 kB allocated, of the 7.9 µs and
+format at each call: 2.9 µs and 22.9 kB allocated, of the 7.7 µs and
 60.9 kB of a report made and written. The indexer writes the same text
 from the calendar of that library (`toGregorian`) in 0.4 µs, and a
-report takes 3.6 µs and 44.5 kB. A whole answer of the application,
-called in the process with no server, took 6.1 µs and 65.2 kB before
-haskoin-core 4.0.0, when the time was a number, 8.7 µs and 67.0 kB with
-the encoder of haskoin-core, and takes 3.9 µs and 49.1 kB (release
-build, one core, 2026-12-13). Calendar arithmetic of the indexer's own
-took 0.2 µs in place of 0.4, too little for a second calendar to keep
-right. The specs compare the two encoders on the reports of every stage
+report takes 3.5 µs and 44.5 kB. A whole answer of the application,
+called in the process with no server, took 5.8 µs and 65.2 kB before
+haskoin-core 4.0.0, when the time was a number, 8.3 µs and 67.0 kB with
+the encoder of haskoin-core, and takes 3.8 µs and 49.1 kB (release
+build, one core, quiet machine, 2026-12-13). Calendar arithmetic of the
+indexer's own took 0.2 µs in place of 0.4, too little for a second
+calendar to keep right. The specs compare the two encoders on the reports of every stage
 of the node at 2,011 times, across leap days, ends of years, centuries
 that are no leap years and the year 10000, and pin whole answers as
 literals: a field that haskoin-core adds fails them.
@@ -4828,10 +4828,13 @@ compresses with the middleware `Warpy.Compression` of the package
 warpy-server: zstd for a client whose `Accept-Encoding` weighs zstd as
 much as gzip or more, else gzip, each at level 1, for every answer of
 JSON of 860 bytes or more, as a stream, and `Vary: Accept-Encoding` on
-every answer of JSON. The indexer runs the same middleware, at the commit
-that the store pins (`Haskoin.Indexer.Web.Compress`): the rules and the
-bytes are the store's by construction, with no copy of them to keep in
-step. What stays the indexer's own:
+every answer of JSON. The indexer runs the same middleware
+(`Haskoin.Indexer.Web.Compress`): the rules and the bytes are the
+store's by construction, with no copy of the rules to keep in step. Its
+source is the commit that the store pins, with five changes of its
+buffers and compressors that touch no rule and no byte ("The buffers and
+the compressors of the middleware", below). What stays the indexer's
+own:
 
 - A client on the loopback gets every answer plain, headers and all,
   and never reaches the middleware: its path is the one of before.
@@ -4895,6 +4898,140 @@ transactions went through the middleware to a client that took each
 piece at once, with a major collection every 8 pieces: the largest live
 data stood 22.2 MiB above the idle program, the plain answer alone, in
 gzip and in zstd as plain. The plain answer is in memory once.
+
+**The buffers and the compressors of the middleware, since 2026-12-13.**
+The build of `stack.yaml` links a copy of warpy-server in
+`vendor/warpy-server-0.1.0`: the commit that the store pins, with five
+changes of `Warpy.Compression`. A check of the indexer against the build
+before the middleware (4b4f7f5) found two costs under a load from
+another machine that asks a coding, on testnet4 inside 4 cores.
+
+The first cost was memory. With 4 clients that asked `/health`, the
+server held 176 to 194 MB with gzip and 207 to 216 MB with zstd, against
+117 MB for the same load without a coding and 119 MB before the
+middleware. It was a plateau, the same from 5 s to 60 s and with 16
+clients, and the live data was the same 44 MB: the memory was free
+blocks of GHC's heap that could not be used again, which the runtime
+reports as lost to fragmentation (43 to 45 MiB with gzip, 120 to 135
+with zstd, none without a coding). The middleware took large pinned
+buffers for each compressed answer, however short: 132 kB for the output
+of zstd, the size that zstd asks for a stream of any length; 32 kB for
+the output of zlib, in streaming-commons; and 32 kB for the end of the
+body, which is run into a buffer of 860 bytes, to know whether it is
+short, and then into buffers of 32 kB. The small objects that survive a
+minor collection land between such buffers, and the freed buffers do not
+join again until a major collection. More major collections (`+RTS
+-F1.2`) brought the memory back to 124 and 112 MB, which proves it; a
+larger nursery (`-A16m`) made it worse, and the arenas of malloc had no
+part (`MALLOC_ARENA_MAX=1`). With gzip, 30 MB more were dead compressors
+of zlib, 270 kB each, which streaming-commons frees by a finalizer:
+under the collector that does not move, which runs finalizers late, the
+server reached 2.2 GB.
+
+The second cost was time. The report of `/health` is 1,093 bytes in the
+format of Haskoin Store 3, above the 860 bytes of the store's rule, so a
+client of another machine that asks a coding gets it compressed, where
+it got the 978 bytes of before plain. The coder alone takes 7.3 µs with
+gzip and 4.2 µs with zstd for that body, on one core. An answer took 16
+to 31 µs more than a plain one: the large buffers force a minor
+collection for every 4 MiB of them (0.040 collections an answer with
+zstd, against 0.003), zstd prepares 1.4 MB of tables for each new
+compressor, and the 270 kB of a compressor of zlib, once freed, pass the
+128 kB at which glibc gives the top of its heap back to the system, so
+that the next answer faults the pages in again: 6.6 page faults and
+15 µs of system time an answer, against 0.005 and 3.6 µs with that
+threshold raised (`MALLOC_TRIM_THRESHOLD_`, as a probe).
+
+The five changes, which `vendor/README.md` lists, are each a patch for
+the maintainers of warpy-server:
+
+- **a.** The room for the output of zstd is the most that the body can
+  compress to, when its length is known: 1,160 bytes for `/health`.
+- **b.** One compressor of zstd is kept for each capability of the
+  runtime, and started again for the next answer (`ZSTD_initCStream`).
+- **c.** The compressor of gzip is called through the low level of
+  streaming-commons, with a room sized for the body, and no finalizer.
+- **d.** The buffers of a body double from 860 bytes to 32 kB.
+- **e.** One compressor of gzip is kept for each capability, started
+  again with `deflateReset`.
+
+One life of the server for each, 4 clients of another address that ask
+`/health` for 20 s: answers a second, resident anonymous memory, and the
+MiB lost to fragmentation.
+
+| warpy-server | gzip | zstd |
+|---|---|---|
+| None: the build before the middleware, which sent this body plain | 166,699; 119 MB; 1 | 176,385; 117 MB; 1 |
+| The commit that the store pins | 92,919; 176 MB; 43 | 76,730; 210 MB; 130 |
+| With a | 92,502; 176 MB; 44 | 86,597; 163 MB; 46 |
+| With a, c and d | 79,357; 118 MB; 1 | 120,135; 119 MB; 0 |
+| With a, b, c and d | 79,649; 118 MB; 1 | 153,670; 118 MB; 0 |
+| With the five, as linked | 139,040; 118 MB; 1 | 153,473; 118 MB; 0 |
+
+Changes a, c and d bring the memory back to that of the build before the
+middleware. Change c alone made gzip slower, since each answer then
+frees its compressor at once, where the finalizers freed them in
+batches; change e removes that cost, and b and e give 28 % and 75 % more
+answers a second. With the transactions of an address, answers of 1 to
+12 kB, the server held 167 MB with gzip and 184 MB with zstd, and holds
+140 and 142 MB, against 139 MB before the middleware.
+
+In turn A B B A, 10 s a point, from another address, the build before
+the middleware against the build with the five changes (answers a
+second):
+
+| Workload | Clients | gzip: before, now | zstd: before (plain, it knew no zstd), now |
+|---|---|---|---|
+| `/health` | 4 | 167,838 (plain); 138,334 | 175,526; 153,356 |
+| `/health` | 16 | 258,776 (plain); 193,269 | 287,366; 221,876 |
+| 100 transactions | 4 | 792; 1,069 | 1,332; 1,468 |
+| 100 balances | 4 | 2,527; 3,171 | 2,794; 3,282 |
+| 100 balances | 16 | 2,404; 3,028 | 2,593; 3,091 |
+| Transactions of an address | 4 | 20,899; 24,715 | 33,806; 29,717 |
+| Transactions of an address | 16 | 22,472; 24,250 | 33,082; 29,366 |
+| A page of 200,000 transactions | 1 | 6.20; 6.30 | 21.5; 13.6 |
+| Largest resident memory, the page apart | | 157 to 161 MiB; 156 to 161 MiB | 137 to 160 MiB; 139 to 165 MiB |
+
+With gzip, which haskoin-wallet asks, the memory is that of the build
+before, and every workload is faster but `/health`, whose body that
+build sent plain. Against the commit that the store pins, the five
+changes give `/health` 34 and 37 % more answers a second with gzip
+(102,871 to 137,814 with 4 clients, 142,045 to 194,329 with 16) and 58
+and 84 % more with zstd (96,796 to 152,984, 120,371 to 220,975), and
+leave the other workloads inside the noise (-1.2 to +2.5 %), with 155
+to 162 MiB in place of 212 to 218 with gzip, and 140 to 165 in place of
+231 to 247 with zstd. The page of 200,000 transactions held 355 to 390
+MiB with gzip in each build, run by run.
+
+What is left is the coder itself. A compressed `/health` is 659 bytes
+on the wire with gzip and 669 with zstd, headers included, in place of
+1,278, one packet either way, and costs 18 to 25 % of the answers a
+second of the plain one (13 to 23 % with zstd). The rule of the store is
+kept, so that the two servers answer alike: a `/health` left plain would
+give 221,000 and 431,000 answers a second with 4 and 16 clients, and
+would differ from the store on the wire. With zstd, the transactions of
+an address and the page cost 11 to 37 % more than plain on this machine,
+where the bytes travel for nothing: zstd is what the client asked, for a
+link where the bytes cost.
+
+No change touches a rule of the middleware or a byte of an answer: 84
+answers from 126 bytes to 9.5 MB, asked with gzip and with zstd from
+another address, were the same bytes on the wire before and after, but
+the two of `/health`, which hold the time. The tests of warpy-server
+pass at each change, with specs for the kept compressors: an answer
+after one that failed in the middle of its stream decodes to its own
+body, and 64 answers compressed in turns on 4 capabilities each decode
+to their own. The kept compressors hold 1.4 MB (zstd) and 270 kB (gzip)
+for each capability that has compressed an answer.
+
+Three other ways were set aside. `-F1.2` in the runtime options of the
+program brings the memory back too, but it makes two to three times more
+major collections for every load, and each copies the tip layer and the
+mempool. A coder of the indexer's own for a short body would write the
+rules of the store a second time. And a higher trim threshold of malloc
+(`mallopt`) would change how the whole program gives memory back, the
+first build included. The copy goes when warpy-server has the changes
+(`vendor/README.md` says how).
 
 **Compression with gzip, from 2026-12-05 to 2026-12-12.** `hw` asks every question
 with `Accept-Encoding: gzip`. The indexer then compressed an answer of
@@ -5161,7 +5298,7 @@ app/           the program
   Progress       the lines of the first build
 cbits/         the kernels in C: SHA-256, CRC-32C, scanner, router, sort, join, ids, mark; the room on a drive, reads past the cache and from it only, the start of the node
 bench/         tools of the developers: the scans, the steps of the build and the answers, measured
-vendor/        packages of Hackage with a fix that no release has yet, linked by stack.yaml: recv
+vendor/        packages with a fix that no release has yet, linked by stack.yaml: recv, warpy-server
 ```
 
 Pure code and input/output are apart. The formats, the block summary, the
