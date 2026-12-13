@@ -58,7 +58,7 @@
 --   that came before a start while the node is behind.
 -- * __The course of the follower__, for the checks of @\/health@
 --   (@courseOf@): the count of its pending entries, which the answers
---   lack until they join the layer ('Haskoin.Indexer.Wallet.Follow.Pool').
+--   lack until they join the layer ("Haskoin.Indexer.Wallet.Follow.Pool").
 --   While the stage is
 --   'Haskoin.Indexer.Wallet.Follow.Course.Syncing', the read of the
 --   node's chain by height: the newest height of the wallet, and the

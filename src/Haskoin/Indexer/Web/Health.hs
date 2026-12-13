@@ -78,7 +78,7 @@
 -- while the answers lack one of its unconfirmed transactions takes it for
 -- one that the network forgot. So every state in which the indexer
 -- answers and its answers may lack a transaction of the node's mempool
--- either fails a check or says @restoring@ ('mempoolHealth'):
+-- either fails a check or says @restoring@ (the check @mempool@):
 --
 -- * The indexer does not hear the node's notifications (@dirty@): the
 --   check of the node fails (@zmq@).
@@ -91,8 +91,8 @@
 --   until they join.
 -- * Wallet mode leaves the node's mempool out while the node is behind
 --   the index, or stands on a chain that the node may have left while
---   the node disagrees with itself (t'Course'): @restoring@ until it
---   follows the node again.
+--   the node disagrees with itself, as the t'Course' of the mode says:
+--   @restoring@ until it follows the node again.
 --
 -- Haskoin Store 3 says @restoring@ only from a reorganisation to the end
 -- of the next whole read of the node's mempool. The indexer needs no such
