@@ -3,7 +3,8 @@
 
 -- | What the indexer does when nobody reads its log, the standard error
 -- where it writes what happens while it serves: with the program of this
--- build and the @bitcoind@ of the @PATH@ on regtest, pending without one.
+-- build and the @bitcoind@ of the specs on regtest
+-- ('Haskoin.Indexer.Programs.withBitcoind').
 -- The standard error is a pipe whose reader has ended, or a full pipe
 -- that nobody reads.
 module Haskoin.Indexer.LogSpec (spec) where

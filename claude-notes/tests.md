@@ -11,6 +11,10 @@ of the kernels in C, and a spec that fails on CI alone.
   `RegtestData` loads the regtest data (`…From cashRegtest`: of Bitcoin Cash
   Node), `RegtestReads` gives it through the readers, `Hex` decodes hex,
   `Scan.ScriptFields` makes script fields of every kind and changes a byte.
+- A real `bitcoind`: `withBitcoind` of `Programs` (`TestBitcoind`): the
+  `PATH`'s, else one downloaded once into `~/.cache/haskoin-indexer-tests`.
+  Without one: a failure if `CI=true`, else pending. Prove the download:
+  the spec binary with no `~/.local/bin` in `PATH` and a scratch `XDG_CACHE_HOME`.
 - Python that imports `generate.py` leaves a `__pycache__`: run it with `-B`.
 - A property over many generated cases: give hspec the first failure as a
   short `Maybe String` (`StateSpec.firstFailure`), never a list of failing

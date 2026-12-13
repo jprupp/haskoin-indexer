@@ -527,6 +527,8 @@ test-suite spec
       Haskoin.Indexer.Settled.TxsSpec
       Haskoin.Indexer.StopSpec
       Haskoin.Indexer.StoreValues
+      Haskoin.Indexer.TestBitcoind
+      Haskoin.Indexer.TestBitcoindSpec
       Haskoin.Indexer.TokensSpec
       Haskoin.Indexer.Wallet.AccountSpec
       Haskoin.Indexer.Wallet.AddedSpec

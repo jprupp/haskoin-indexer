@@ -50,11 +50,12 @@ import Haskoin.Indexer.Managed.Nodes (LinkedNode (..), withLinkedNode)
 import Haskoin.Indexer.Managed.Sync (readiness)
 import Haskoin.Indexer.Node.Rpc (Rpc, call)
 import Haskoin.Indexer.RegtestData (withFolderOf)
+import Haskoin.Indexer.TestBitcoind (WithoutNode (..), testBitcoind, withoutNode)
 import Haskoin.Network.Constants (btcRegTest)
 import Network.HTTP.Client (HttpException, defaultManagerSettings, httpLbs, newManager, parseRequest, responseBody)
 import Network.Socket qualified as Socket
-import System.Directory (canonicalizePath, doesFileExist, findExecutable, listDirectory)
-import System.Environment (getEnvironment, getExecutablePath)
+import System.Directory (canonicalizePath, doesFileExist, listDirectory)
+import System.Environment (getEnvironment, getExecutablePath, lookupEnv)
 import System.FilePath (takeDirectory, (</>))
 import System.IO (Handle, IOMode (..), hClose, hGetLine, openFile, readFile', withFile)
 import System.Posix.IO (FdOption (..), closeFd, createPipe, fdToHandle, setFdOption)
@@ -145,13 +146,22 @@ freePort = bracket (Socket.socket Socket.AF_INET Socket.Stream Socket.defaultPro
   Socket.bind sock (Socket.SockAddrInet 0 (Socket.tupleToHostAddress (127, 0, 0, 1)))
   fromIntegral <$> Socket.socketPort sock
 
--- | Runs a case with the @bitcoind@ of the @PATH@: pending when the
--- machine has none.
-withBitcoind :: (FilePath -> IO ()) -> IO ()
-withBitcoind action = findExecutable "bitcoind" >>= maybe (pendingWith "the machine has no bitcoind on its PATH") action
+-- | Runs a case with the @bitcoind@ of Bitcoin Core of the specs
+-- ('testBitcoind'): that of the @PATH@, else one that the tests
+-- downloaded. Without one, the case fails on CI and is pending elsewhere,
+-- with the reason ('withoutNode').
+withBitcoind :: (HasCallStack) => (FilePath -> IO a) -> IO a
+withBitcoind action = testBitcoind >>= either endWithout action
+  where
+    -- Both calls of hspec throw, and so end the case: the 'fail' after
+    -- them only gives the action its type
+    endWithout reason =
+      lookupEnv "CI" >>= \ci -> case withoutNode ci reason of
+        FailCase message -> expectationFailure message >> fail message
+        PendCase message -> pendingWith message >> fail message
 
 -- | Runs a case beside a regtest node that the case runs, as a user runs
--- a node of Bitcoin Core: the @bitcoind@ of the @PATH@ ('withBitcoind'),
+-- a node of Bitcoin Core: the @bitcoind@ of the specs ('withBitcoind'),
 -- in a folder, with the ports and the ZeroMQ channel that the indexer
 -- gives its own node. The node stops after the case.
 withUserNode :: FilePath -> (LinkedNode -> IO ()) -> IO ()

@@ -3122,9 +3122,8 @@ the place of `bitcoind`, which runs until SIGTERM
 the test with a small archive that GNU tar wrote. Another script answers
 `--version` as Bitcoin Core does, with a write in its data folder
 (`fake-version.sh`): the tests show that the indexer asks in a folder of
-its own, for the line of each program, and deletes that folder. One case runs the
-`bitcoind` of the `PATH` on regtest, and is pending on a machine without
-one.
+its own, for the line of each program, and deletes that folder. One case runs a
+real `bitcoind` on regtest, which the specs get as "Tests" says.
 
 The start in C is checked on real children, in C under the sanitizers
 (`cbits/check/spawn_check.c`) and from Haskell (`Managed.SpawnSpec`):
@@ -5647,6 +5646,24 @@ others, 1,717,153.95351267 BTC, have no address.
   numbers that share a read and the refusal of a number past the chain,
   and `FollowSpec` the ids of numbers on both sides of the last settled
   block, through the tip layer.
+- **The node of the specs**: the specs of wallet mode, of the log, of a
+  node of the user's and of the node that the indexer runs need a real
+  `bitcoind` of Bitcoin Core on regtest (`withBitcoind` of `Programs`).
+  They take the one of the `PATH`, so a developer's node keeps working;
+  else the one that an earlier run of the tests downloaded into
+  `$XDG_CACHE_HOME/haskoin-indexer-tests` (or
+  `~/.cache/haskoin-indexer-tests`); else they download it there, with
+  the code and the table of releases of the product (`findNode` and
+  `downloadNode` of `Embedded`): the same release, the same SHA-256, and
+  a program kept only once whole. A program of the cache that does not
+  answer `--version` as Bitcoin Core is downloaded again. The specs run
+  in 8 processes at once: a lock file of the cache makes one download,
+  and the others wait, then take its program. A case that gets no node
+  fails when `CI` is `true`, as GitHub sets it, and is pending elsewhere,
+  with the reason: CI can no longer skip these specs in silence. Not a
+  node in a container: the indexer starts, confines and reads the files
+  of its own node, and a container would test a setup that no user runs.
+  Not Nix: CI and many machines have none.
 
 ### The trial on testnet4
 

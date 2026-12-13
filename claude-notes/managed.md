@@ -9,8 +9,8 @@ tried are in `architecture.md`, "The node that the indexer runs".
 
 - The start, the watch and the stop run with `test/data/managed/
   fake-node.sh` in the place of `bitcoind`: `withNode` of
-  `Managed/NodeSpec`. One case needs a `bitcoind` on the `PATH`, and is
-  pending without one.
+  `Managed/NodeSpec`. A case on a real node gets it from `withBitcoind`
+  of `Programs` (`claude-notes/tests.md`).
 - A spec that runs the program itself: `withProgram`, `startIndexer`,
   `stopNodeIn` and `terminate` of `Programs` (a dead child may be reaped
   already, and `signalProcess` then throws). With `fake-node.sh` as

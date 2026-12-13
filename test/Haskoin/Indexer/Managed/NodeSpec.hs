@@ -19,10 +19,10 @@ import Haskoin.Indexer.Managed.Spawn (Call (Restrict), ConfineFailure (..), How 
 import Haskoin.Indexer.Managed.Sync (readiness)
 import Haskoin.Indexer.Node.Rpc (RpcAddress (..), call, newRpc)
 import Haskoin.Indexer.Options (cookiePath)
-import Haskoin.Indexer.Programs (eventually, lifeOnly, runsNode, tellInto)
+import Haskoin.Indexer.Programs (eventually, lifeOnly, runsNode, tellInto, withBitcoind)
 import Haskoin.Indexer.RegtestData (withFolderOf)
 import Haskoin.Network.Constants (btc, btcRegTest, btcTest4)
-import System.Directory (canonicalizePath, createDirectoryIfMissing, doesDirectoryExist, doesFileExist, findExecutable)
+import System.Directory (canonicalizePath, createDirectoryIfMissing, doesDirectoryExist, doesFileExist)
 import System.FilePath ((</>))
 import System.Posix.Signals (sigKILL, signalProcess)
 import Test.Hspec
@@ -164,9 +164,8 @@ runSpec = describe "the node of the indexer" $ do
 
 bitcoindSpec :: Spec
 bitcoindSpec = describe "a bitcoind that the indexer runs" $
-  it "keeps a regtest chain in its folder, and answers the RPC on the port of the indexer with the cookie of that folder" $ do
-    program <- maybe (pendingWith "the machine has no bitcoind on its PATH" >> pure "") pure =<< findExecutable "bitcoind"
-    withFolderOf [] $ \scratch -> do
+  it "keeps a regtest chain in its folder, and answers the RPC on the port of the indexer with the cookie of that folder" $
+    withBitcoind $ \program -> withFolderOf [] $ \scratch -> do
       folder <- canonicalizePath scratch
       let settings ports = NodeSettings {binary = program, folder, network = btcRegTest, ports}
           rpcOf ports = newRpc RpcAddress {host = "127.0.0.1", port = ports.rpc, user = Nothing} (cookiePath btcRegTest folder)

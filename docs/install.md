@@ -92,9 +92,14 @@ with this build only.
 
 `stack test` needs nothing more. Some tests run the indexer beside a
 regtest node of Bitcoin Core, with the `bitcoind` of the `PATH`. Without
-one, `stack test` skips them and reports them as pending, with the reason.
-So do the tests that need the command `flock`, and those of a kernel in C
-that needs an instruction which the processor does not have.
+one, the tests download the release of Bitcoin Core that the indexer
+downloads, once, into `~/.cache/haskoin-indexer-tests` (or
+`$XDG_CACHE_HOME/haskoin-indexer-tests`), and use it at each later run.
+When they cannot download it, such as with no network, `stack test`
+skips them and reports them as pending, with the reason; with `CI=true`
+in the environment, as on GitHub, they fail instead. The tests that need
+the command `flock` are pending without it, and so are those of a kernel
+in C that needs an instruction which the processor does not have.
 
 ## Put `haskoin-indexer` on your `PATH`
 

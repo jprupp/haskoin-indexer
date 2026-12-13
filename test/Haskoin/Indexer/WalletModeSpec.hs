@@ -4,8 +4,8 @@
 -- | The program in wallet mode, with the program of this build: its
 -- question before the first sync, a refusal, the question of a node
 -- folder that holds the blocks of a whole index, and a first sync on the
--- regtest node that it runs, with the @bitcoind@ of the @PATH@ (pending
--- without one), answered through HTTP, with a transaction that it
+-- regtest node that it runs, with the @bitcoind@ of the specs
+-- ('Haskoin.Indexer.Programs.withBitcoind'), answered through HTTP, with a transaction that it
 -- publishes, then stopped by a signal; a new first sync; an
 -- account added at a later start, and one left out.
 --
@@ -550,7 +550,7 @@ startWallet program scratch bitcoind word more = do
   pure Wallet {process = started.process, port, node = scratch </> "index" </> "node", errors = started.errors, output = started.output}
 
 -- | The arguments of every start of the cases: regtest, the folders of
--- the scratch folder, the bitcoind of the PATH, and the port.
+-- the scratch folder, the bitcoind of the specs, and the port.
 arguments :: FilePath -> FilePath -> Int -> [String]
 arguments scratch bitcoind port = ["--net", "btcreg", "--dir", scratch </> "index", "--bitcoind", bitcoind, "--port", show port]
 

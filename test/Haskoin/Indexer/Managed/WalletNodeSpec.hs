@@ -29,7 +29,7 @@ import Haskoin.Indexer.Managed.Sync (readiness)
 import Haskoin.Indexer.ModeFiles (firstWalletIndex)
 import Haskoin.Indexer.Node.Rpc (Rpc, RpcAddress (..), call, newRpc)
 import Haskoin.Indexer.Options (cookiePath)
-import Haskoin.Indexer.Programs (argumentsOf, eventually, fakeNode, freePort, lifeOnly, runsNode, tellInto, terminate)
+import Haskoin.Indexer.Programs (argumentsOf, eventually, fakeNode, freePort, lifeOnly, runsNode, tellInto, terminate, withBitcoind)
 import Haskoin.Indexer.RegtestData (withFolderOf)
 import Haskoin.Indexer.Wallet.Mode.File (ModeFile (..))
 import Haskoin.Indexer.Wallet.Mode.Folder (currentMode, newModeWriter)
@@ -38,7 +38,7 @@ import Haskoin.Indexer.Wallet.Node.Claim (PruneRight (..))
 import Haskoin.Indexer.Wallet.Node.Kind (NodeBlocks (..), Pruning (..))
 import Haskoin.Indexer.Wallet.Node.Prune (Reach (..))
 import Haskoin.Network.Constants (btcRegTest, btcTest4)
-import System.Directory (canonicalizePath, createDirectoryIfMissing, doesFileExist, findExecutable)
+import System.Directory (canonicalizePath, createDirectoryIfMissing, doesFileExist)
 import System.Environment (getEnvironment, getExecutablePath, lookupEnv)
 import System.FilePath ((</>))
 import System.IO (IOMode (..), readFile', withFile)
@@ -246,9 +246,8 @@ bitcoindSpec = describe "a bitcoind that wallet mode runs" $ do
     -- Runs an action beside a bitcoind of regtest that wallet mode runs,
     -- given the scratch folder, the node's RPC and its ports
     withRegtestNode :: (FilePath -> Rpc -> Ports -> IO a) -> IO (Either StartFailure a)
-    withRegtestNode action = do
-      program <- maybe (pendingWith "the machine has no bitcoind on its PATH" >> pure "") pure =<< findExecutable "bitcoind"
-      withFolderOf [] $ \scratch -> do
+    withRegtestNode action =
+      withBitcoind $ \program -> withFolderOf [] $ \scratch -> do
         folder <- canonicalizePath scratch
         ownIndex <- newIndexId
         Right cleared <- checkNodeFolder ownIndex btcRegTest (folder </> "node")
