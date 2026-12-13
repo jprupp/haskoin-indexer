@@ -44,3 +44,11 @@ release build is the one to time (`## Build and test` of `CLAUDE.md`).
   420 bytes more (of a middleware) took 2 % of `/health`. A middleware
   written with two arguments, returning a function, allocated 280 bytes
   more than with three (`Web.Compress.compressed`).
+- One answer with no server and no network: a throwaway that calls
+  `Web.Application.application` with a `defaultRequest` and a `Source` of
+  made values, and reads `getAllocationCounter` and the clock around
+  200,000 calls, pinned to one core: the same bytes run after run.
+- Bytes allocated an answer of the running program: a life with `+RTS -s`
+  and N requests, less a life with none, over N (within 2 bytes at
+  100,000). Run each case on both builds in turn: a block that the node
+  gets between the two sides changes the answers, and `/health` to 503.

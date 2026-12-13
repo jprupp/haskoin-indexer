@@ -23,6 +23,7 @@ module Haskoin.Indexer.WebSpec (spec) where
 import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar)
 import Control.Monad (void)
 import Data.Aeson (Value (..), decode, eitherDecode, encode)
+import Data.Aeson.Encoding (encodingToLazyByteString)
 import Data.ByteString.Lazy qualified as L
 import Data.Text qualified as T
 import Haskoin.Indexer.RegtestIndex
@@ -31,7 +32,7 @@ import Haskoin.Indexer.Settled.Index (Failure (..), IndexFile (..))
 import Haskoin.Indexer.Follow.Node (BlocksFrom (..), NodeState (..), NodeWay (..), RunBy (..), Stage (..))
 import Haskoin.Indexer.Node.Rpc (NodeFacts (..))
 import Haskoin.Indexer.Web.Answers (Answers (..), NodeAnswers (..), Publication (..), lastBlockAtOrBefore, layerAnswers)
-import Haskoin.Indexer.Web.Health (Course (..), HealthLimits (..), Moment (..), Tips (..), blockTimeoutOf, defaultHealthLimits, followChecks, healthOf, onCourse)
+import Haskoin.Indexer.Web.Health (Course (..), HealthLimits (..), Moment (..), Tips (..), blockTimeoutOf, defaultHealthLimits, followChecks, healthOf, isoSeconds, onCourse, reportEncoding, reportOf, serviceCheckOf)
 import Haskoin.Indexer.Web.Limits (WebLimits (..), defaultLimits)
 import Haskoin.Indexer.WebCalls
 import Haskoin.Network.Constants (bch, bchRegTest, btcRegTest)
@@ -453,7 +454,43 @@ healthSpec = describe "health" $ do
         `shouldBe` "The sequence notifications of the node cannot be heard: tcp://127.0.0.1:28332: the node closed the connection. The indexer tries again, asks the node for its new blocks every 5 seconds meanwhile, and its mempool is not kept up to date."
     it "names the node's block files in no text, whatever the stage" $ \_ ->
       [check.text | stage <- everyStage, check <- followChecks (viaRest following {stage}) onCourse tips, "block files" `T.isInfixOf` check.text] `shouldBe` []
+  describe "the time of a report, which the indexer writes itself" $ do
+    it "writes the second 0 as the first second of 1970" $ \_ ->
+      isoSeconds 0 `shouldBe` "1970-01-01T00:00:00Z"
+    it "writes the hour, the minute and the second of the last second of a day" $ \_ ->
+      -- 86,400 seconds a day, less 1
+      isoSeconds 86399 `shouldBe` "1970-01-01T23:59:59Z"
+    it "gives a leap year its 29 February: 2000, of a century that 400 divides, and 2024" $ \_ ->
+      map isoSeconds [951782400, 1709251199] `shouldBe` ["2000-02-29T00:00:00Z", "2024-02-29T23:59:59Z"]
+    it "passes from the last second of 2026 to the first second of 2027" $ \_ ->
+      map isoSeconds [1798761599, 1798761600] `shouldBe` ["2026-12-31T23:59:59Z", "2027-01-01T00:00:00Z"]
+    it "gives 2100, a century that 400 does not divide, no 29 February" $ \_ ->
+      map isoSeconds [4107542399, 4107542400] `shouldBe` ["2100-02-28T23:59:59Z", "2100-03-01T00:00:00Z"]
+    it "writes a year past 9999 with all its digits, as haskoin-core does" $ \_ ->
+      map isoSeconds [253402300799, 253402300800] `shouldBe` ["9999-12-31T23:59:59Z", "10000-01-01T00:00:00Z"]
+    it "writes the largest time that a report can hold" $ \_ ->
+      -- 2^64 - 1 seconds
+      isoSeconds 18446744073709551615 `shouldBe` "584554051223-11-09T07:00:15Z"
+  describe "the bytes of the report, against the encoder of haskoin-core" $ do
+    it "writes the bytes of haskoin-core for the report of every stage of the whole index, at each time" $ \_ ->
+      [(stage, now) | stage <- everyStage, now <- manyTimes, differs (healthOf (seen following {stage}) {now} tips)] `shouldBe` []
+    it "writes the bytes of haskoin-core for the checks that wallet mode adds, in every stage, at each time" $ \_ ->
+      [ (stage, now)
+      | stage <- everyStage,
+        course <- [onCourse {reading = Just (14, 20)}, onCourse {stopped = Just "The node at http://127.0.0.1:18443 is of another chain."}, onCourse {poolLeftOut = True}],
+        now <- manyTimes,
+        let moment = (viaRest following {stage}) {now},
+        differs (reportOf (serviceCheckOf moment : followChecks moment course tips))
+      ]
+        `shouldBe` []
   where
+    -- Whether the indexer and haskoin-core write a report in other bytes
+    differs report = encodingToLazyByteString (reportEncoding report) /= encode report
+    -- The times of the specs above, then 2,000 times 7,919,471 seconds
+    -- apart, about 92 days, from the moment of the reports: 500 years,
+    -- with every month, 2100, 2200 and 2300, which are no leap years, and
+    -- 2400, which is one
+    manyTimes = [0, 86399, 951782400, 1709251199, 1798761599, 1798761600, 4107542399, 4107542400, 253402300799, 253402300800, 18446744073709551615] <> take 2000 [1750150000, 1758069471 ..]
     -- The moment of the reports, 2025-06-17 08:46:40 UTC, with a state of
     -- the node: of an indexer of the whole index, on regtest unless a
     -- network is given, and of wallet mode

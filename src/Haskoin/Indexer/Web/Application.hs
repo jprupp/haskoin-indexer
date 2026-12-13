@@ -97,6 +97,7 @@ import Haskoin.Indexer.Answers (Limits (..))
 import Haskoin.Indexer.Settled.Index (Failure (..), describeFailure)
 import Haskoin.Indexer.Web.Answers (Answers (..), Publication (..), Source (..), sourceHealth, withAnswers)
 import Haskoin.Indexer.Web.Gate (Gate, inTurn, weightOf)
+import Haskoin.Indexer.Web.Health (reportEncoding)
 import Haskoin.Indexer.Web.Json (balancesJson, blockJson, blocksJson, rawTxsJson, transactionsJson, txRefsJson, unspentsJson)
 import Haskoin.Indexer.Web.Limits (WebLimits (..), formBytes)
 import Haskoin.Indexer.Web.Routes (Paging (..), Question (..), askedOf, isForm, isPublish, question)
@@ -229,8 +230,8 @@ busyResponse :: Response
 busyResponse = errorResponse (ServerBusy (Just 1))
 
 -- | The answer of @\/health@, as Haskoin Store 3 (@getHealth@ of
--- @Haskoin.Store.Api.Health@): the report in the JSON of haskoin-core,
--- with 200 when no check fails and 503 when one does, so that a load
+-- @Haskoin.Store.Api.Health@): the report in the JSON of haskoin-core
+-- ('reportEncoding'), with 200 when no check fails and 503 when one does, so that a load
 -- balancer reads the status and a person the body; with a 503, the time
 -- to ask again; and on every answer @Cache-Control: no-store@, since a
 -- report that a cache kept would tell of the indexer as it was.
@@ -239,7 +240,7 @@ healthResponse report
   | report.ok = jsonResponse status200 [noStore] body
   | otherwise = jsonResponse status503 [noStore, ("Retry-After", "5")] body
   where
-    body = encodingToLazyByteString (toEncoding report)
+    body = encodingToLazyByteString (reportEncoding report)
     noStore = ("Cache-Control", "no-store")
 
 -- | A response in JSON.

@@ -25,8 +25,9 @@
 --
 -- == The answer
 --
--- The answer is that type, written by the encoder of haskoin-core, so
--- that its JSON is the one of Haskoin Store. Each state of the indexer is
+-- The answer is that type, in the JSON of the encoder of haskoin-core,
+-- which is the one of Haskoin Store ('reportEncoding', and "The bytes of
+-- the answer" below). Each state of the indexer is
 -- said with the check and the data that Haskoin Store uses for the same
 -- state, and the indexer leaves out the checks of what it does not have:
 -- it has no database, no fleet and no price service, and a reader must
@@ -72,6 +73,33 @@
 -- ('Haskoin.Indexer.Follow.Node.describeStage'), which says what to
 -- change in the node's settings when the indexer cannot hear it.
 --
+-- == The bytes of the answer
+--
+-- 'reportEncoding' writes the object of the report and the check
+-- @service@ itself, and leaves every other check to the encoder of
+-- haskoin-core. The reason is the time of the check @service@. That
+-- encoder writes it with @formatTime@ of the library @time@, which reads
+-- its format at each call: 2.9 µs and 22.9 kB allocated, of the 7.9 µs
+-- and 60.9 kB that a report took to make and to write, in an answer that
+-- a monitor may ask many times a second. 'isoSeconds' writes the same
+-- text from the calendar of the same library ('toGregorian') in 0.4 µs
+-- and 5.7 kB, and a report now takes 3.6 µs and 44.5 kB (release build,
+-- one core, in the process, 2026-12-13).
+--
+-- Two other ways were measured. Calendar arithmetic written here took
+-- 0.2 µs, and the report 3.5 µs: too little a gain for a second calendar
+-- to keep right. The encoder of aeson for a time took 0.5 µs, and needs
+-- the time as a date and a time of day first.
+--
+-- The cost is two layouts written twice, here and in haskoin-core. The
+-- specs hold these bytes to the library's: they compare 'reportEncoding'
+-- with @toEncoding@ of haskoin-core on the reports of every stage of the
+-- node, with and without what wallet mode adds, at 2,011 times that
+-- cross leap days, ends of years, centuries that are no leap years and
+-- the year 10000, and they pin whole answers of the route as literals.
+-- A field that haskoin-core adds to the report or to the check @service@
+-- fails them.
+--
 -- == The limit of the age of the best block
 --
 -- It is the one of the option @--block-timeout@ when the user gives one,
@@ -111,19 +139,26 @@ module Haskoin.Indexer.Web.Health
     serviceCheckOf,
     followChecks,
     answers,
+
+    -- * The JSON of a report
+    reportEncoding,
+    isoSeconds,
   )
 where
 
+import Data.Aeson (toEncoding, (.=))
+import Data.Aeson.Encoding (Encoding, list, pair, pairs)
 import Data.Int (Int64)
 import Data.Maybe (isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Time.Calendar (Day (ModifiedJulianDay), toGregorian)
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHeight)
 import Haskoin.Indexer.Follow.Node (BlocksFrom (..), NodeState (..), Stage (..), describeStage, inFirstDownload, pendingTxs)
 import Haskoin.Indexer.Node.Rpc (NodeFacts (..))
 import Haskoin.Network.Data (ChainFamily (..), Network (..))
-import Haskoin.Store.Data (BlocksHealth (..), Check (..), CheckStatus (..), Detail (..), Health (..), MempoolHealth (..), NodeHealth (..), ServiceHealth (..), blocksCheck, blocksLag, healthText, mempoolCheck, nodeCheck)
+import Haskoin.Store.Data (BlocksHealth (..), Check (..), CheckStatus (..), Detail (..), Health (..), MempoolHealth (..), NodeHealth (..), ServiceHealth (..), blocksCheck, blocksLag, checkType, healthText, mempoolCheck, nodeCheck)
 
 -- | The bounds of the checks that the options of the program set.
 data HealthLimits = HealthLimits
@@ -390,6 +425,41 @@ mempoolText moment course mempool =
       <> ["No transaction or block came for " <> seconds mempool.age <> ", more than the " <> seconds mempool.maxAge <> " allowed." | mempool.age > mempool.maxAge]
       <> [shown mempool.pending <> " transactions are still to read, more than the " <> shown mempool.maxPending <> " allowed." | mempool.pending > mempool.maxPending]
       <> [shown mempool.held <> " of its transactions spend outputs that the indexer does not have, and are left out." | mempool.held > 0]
+
+-- | The JSON of a report: the bytes of @toEncoding@ of haskoin-core, in
+-- less than half its time, since 'isoSeconds' writes the time of the
+-- check @service@. See the head of the module for the measure and for
+-- what holds the bytes the same.
+reportEncoding :: Health -> Encoding
+reportEncoding report = pairs ("ok" .= report.ok <> "degraded" .= report.degraded <> "text" .= report.text <> pair "checks" (list checkEncoding report.checks))
+
+-- | The JSON of a check: the check @service@ with its time written here,
+-- and any other check as haskoin-core writes it.
+checkEncoding :: Check -> Encoding
+checkEncoding check = case check.detail of
+  ServiceDetail service ->
+    pairs $
+      "type" .= checkType check.detail
+        <> "ok" .= check.ok
+        <> "degraded" .= check.degraded
+        <> "text" .= check.text
+        <> pair "data" (pairs ("version" .= service.version <> "net" .= service.net <> "time" .= isoSeconds service.time))
+  _ -> toEncoding check
+
+-- | Seconds since 1970 as an ISO 8601 time in UTC, to the second, such
+-- as @2026-12-13T00:00:00Z@: the text that haskoin-core writes for the
+-- time of a report (its @isoTime@), without @formatTime@. The date is the
+-- one of the calendar of the library @time@; a year past 9999 is written
+-- with all its digits. The seconds have no sign and no fraction, so
+-- there is no time before 1970 and no part of a second to write.
+isoSeconds :: Word64 -> Text
+isoSeconds time = T.pack (padded 4 year <> "-" <> padded 2 month <> "-" <> padded 2 day <> "T" <> padded 2 (inDay `div` 3600) <> ":" <> padded 2 (inDay `mod` 3600 `div` 60) <> ":" <> padded 2 (inDay `mod` 60) <> "Z")
+  where
+    (days, inDay) = time `divMod` 86400
+    -- 1970-01-01 is the day 40587 of the Modified Julian calendar
+    (year, month, day) = toGregorian (ModifiedJulianDay (40587 + fromIntegral days))
+    padded :: (Show a) => Int -> a -> String
+    padded width number = let digits = show number in replicate (width - length digits) '0' <> digits
 
 -- | A number in a text.
 shown :: (Show a) => a -> Text

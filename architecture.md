@@ -1995,8 +1995,8 @@ haskoin-store keeps it and marks it deleted. `hw` treats both the same:
 transaction that the store reports deleted or does not return.
 
 **Health.** `/health` answers in the format of Haskoin Store 3, the
-type `Health` of `Haskoin.Store.Data` in haskoin-core 4.0.0, written by
-its encoder: a list of checks, each with a type, a state (passing,
+type `Health` of `Haskoin.Store.Data` in haskoin-core 4.0.0, in the
+bytes of its encoder: a list of checks, each with a type, a state (passing,
 degraded, failing), a text for people and data for programs. The status
 is 200 when no check fails, and 503 with `Retry-After: 5` when one
 does; every answer has `Cache-Control: no-store`. haskoin-wallet reads
@@ -2011,6 +2011,24 @@ each check is the one that haskoin-core judges from its data
 (`nodeCheck`, `blocksCheck`, `mempoolCheck`). The texts are the
 indexer's own, since those of haskoin-core name Haskoin Store, its
 database and its fleet.
+
+The indexer writes the object of the report and the check `service`
+itself (`Web.Health.reportEncoding`), and leaves every other check to
+the encoder of haskoin-core. That encoder writes the time of the check
+`service` with `formatTime` of the library `time`, which reads its
+format at each call: 2.9 µs and 22.9 kB allocated, of the 7.9 µs and
+60.9 kB of a report made and written. The indexer writes the same text
+from the calendar of that library (`toGregorian`) in 0.4 µs, and a
+report takes 3.6 µs and 44.5 kB. A whole answer of the application,
+called in the process with no server, took 6.1 µs and 65.2 kB before
+haskoin-core 4.0.0, when the time was a number, 8.7 µs and 67.0 kB with
+the encoder of haskoin-core, and takes 3.9 µs and 49.1 kB (release
+build, one core, 2026-12-13). Calendar arithmetic of the indexer's own
+took 0.2 µs in place of 0.4, too little for a second calendar to keep
+right. The specs compare the two encoders on the reports of every stage
+of the node at 2,011 times, across leap days, ends of years, centuries
+that are no leap years and the year 10000, and pin whole answers as
+literals: a field that haskoin-core adds fails them.
 
 - `service`: the version, the network, the time.
 - `node`: `rpc`, the node answered the last time that the indexer asked

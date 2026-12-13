@@ -109,9 +109,9 @@ comparison of `store_compare.py`: `compare.md`.
 - A property of `JsonSpec` whose values hold lists of lists made with
   `listOf` took 134 s: `fewOf` of `StoreValues` bounds each list to 6.
 - `/health` is `Health` of haskoin-core's `Haskoin.Store.Data`: build each
-  check with its judge (`nodeCheck`, `blocksCheck`, `mempoolCheck`) and put
-  the indexer's text on it (`worded`). The texts of the library name the
-  store, and its `healthText` is wrong 1 to 3 blocks behind: `reportOf`.
+  check with its judge (`nodeCheck`, `blocksCheck`, `mempoolCheck`), its text
+  with `worded`; its `healthText` is wrong 1 to 3 blocks behind: `reportOf`.
+  Its `toEncoding` pays 3 µs of `formatTime` a report: `reportEncoding`.
 - What a mode adds to `/health` is a `Course` for `followChecks`, or a
   check of its own type (`OtherDetail`): its data is a `Value`, so aeson
   sorts its keys. A spec pins the bytes: `encode` the report or a check.
