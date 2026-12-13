@@ -100,6 +100,10 @@ data Failure
   | -- | Accounts that the run cannot read: the refusal of each, a line
     -- each.
     AccountsRefused ![Text]
+  | -- | A run of a caller that goes on was given less than one core: the
+    -- count given ("Haskoin.Indexer.Embedded"). The program never fails
+    -- so: its option @--cores@ refuses such a count.
+    TooFewCores !Int
   | -- | The follower of the wallet index ended on a failure that lasts,
     -- with its sentence, which the log has told already.
     WalletStopped !String
@@ -138,6 +142,7 @@ describeFailure = \case
   NoWalletIndex folder -> "The folder " <> folder <> " holds no wallet index: set one up there first."
   WalletIndexThere folder -> "The folder " <> folder <> " holds a wallet index already: it is set up."
   AccountsRefused refusals -> intercalate "\n" (map Text.unpack refusals)
+  TooFewCores count -> "A run of the indexer needs 1 core or more: " <> show count <> " was given."
   WalletStopped why -> describeEnded (EndedFor why)
   ChainNotFollowed line -> line
   Other sentence -> sentence

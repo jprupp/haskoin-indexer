@@ -11,7 +11,8 @@ The user documentation is `docs/library.md`; the design is in
 - Embedded fills `Run.Settings` (`runSettings`) and gives `canAsk = False,
   yes = True`: each question then goes where the program goes with
   `--yes` and no terminal. Its log therefore names the program's options
-  (`--yes`, `--descriptors`, `--bitcoind`): a known wording, not a bug.
+  (`--yes`, `--descriptors`, `--bitcoind`): kept on purpose.
+  Only the remedy of a new first sync takes `advice` (`addText`).
 - `givingBack` of `Run` puts back the capabilities, the umask and the
   locks (`Locks` of `Run.Node`, `keepLock`); `untilStopped True` puts the
   signal handlers back (`catchSignals` returns the restore). The program
@@ -19,6 +20,16 @@ The user documentation is `docs/library.md`; the design is in
 - A lock that a run takes for its whole life goes through `keepLock`; one
   that the code releases itself (the `--temp` folder of `Run.Whole.build`)
   through `holdLock`: a lock in both would be closed twice.
+- `untilStopped` runs masked, the mode in `restore`; its end `quiet`s the
+  slot and `disarm`s the `Interrupt`. A signal's `throwTo` waits while a
+  failed run stops its node masked, and landed in the caller in place of
+  the failure. No spec drives it: fake-node never answers, so no failure
+  comes after the node starts.
+- `keepLock` takes and keeps a lock under `uninterruptibleMask_`, and
+  warns after; `withFollower` (Run.Wallet) closes the wallet on a failed
+  share or a signal before Warp.
+- Two calls at once in one process are documented, not refused: a flag
+  would turn the spec "refuses at once a second run" into another failure.
 - Accounts: `setUpWalletIndex` passes `Just accounts`, so `[]` is refused
   (`NoAccount`); `runWalletIndex` passes `Nothing` for `[]` (none to add).
   A first version passed `Nothing` to both and set up an index of no account.
@@ -32,6 +43,17 @@ The user documentation is `docs/library.md`; the design is in
 - The bind comes after `prepareNode` (locks, questions, room, download)
   and before `settle` and the node: earlier, the specs of `FolderLockSpec`
   would meet "Cannot serve" before the refusal that they expect.
+
+## Signals put back
+
+- GHC installs SIGINT as `STG_SIG_RST` with a `Dynamic` of `IO ()`:
+  `installHandler` returns `Catch io` for it, and lost the reset.
+  `catchSignals` asks `sigaction` (`cbits/haskoin_indexer_signal.c`) and
+  puts it back as `CatchOnce`.
+- A handler installed by `installHandler` itself comes back as given
+  (`CatchOnce` stays `CatchOnce`): a spec of GHC's case must install as
+  GHC does (`withRuntimeInterrupt`: `setHandler` + `stg_sig_install` -5).
+  The spec process's SIGINT is no longer GHC's by the time it runs.
 
 ## Tests (`EmbeddedSpec`)
 

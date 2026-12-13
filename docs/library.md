@@ -106,7 +106,8 @@ other chain of its account in another descriptor of the same list.
 
 `runWalletIndex` also takes `RunOptions`: `newSync`, true at the one
 start that begins a new first sync, and `cores`, the cores that answer
-and follow (4 by default, as the program).
+and follow (4 by default, as the program). A `cores` below 1 fails the
+run at once with `TooFewCores`, before anything starts.
 
 ## What the calls never do
 
@@ -125,7 +126,9 @@ the run, and puts each back before it returns, whatever the end:
 
 - the handlers of SIGTERM and SIGINT: its own, which stop the run. The
   caller installs none, and no other thread of the caller may expect
-  those signals during the run;
+  those signals during the run. The handlers put back are the ones that
+  the run found, as they were: GHC's own handler of SIGINT stays one that
+  lets a second Ctrl-C end a process that no longer answers;
 - the mask of the files that the process makes: 077, so that the files of
   the index are the user's alone;
 - the count of capabilities of the runtime: its `cores`. A caller that
@@ -136,6 +139,13 @@ the run, and puts each back before it returns, whatever the end:
 
 `setUpWalletIndex` changes the mask and the locks the same way, and
 puts them back too.
+
+So a process makes one of these two calls at a time: two at once would
+each put back what the other set, and leave the process without its own
+handlers, mask or count. The other calls change nothing of the process.
+
+A run that fails returns its failure, even when SIGTERM or SIGINT comes
+while it stops its node after the failure.
 
 ## The port, before the node
 
@@ -166,6 +176,7 @@ starting it again.
 | `NoWalletIndex folder` | `runWalletIndex` on a folder that is not set up | no |
 | `WalletIndexThere folder` | `setUpWalletIndex` on a folder set up already | no |
 | `AccountsRefused lines` | The accounts given: no account of the network, or an account with one chain only, with a line for each | no |
+| `TooFewCores count` | `runWalletIndex` with a `cores` below 1 | no |
 | `WalletStopped sentence` | The follower of the index stopped on a failure that lasts: blocks that the node deleted before the index read them, or a fork below the folds; the sentence says what to do, in the words of `newSyncAdvice` | yes |
 | `Other sentence` | Any other failure, with its sentence | no |
 

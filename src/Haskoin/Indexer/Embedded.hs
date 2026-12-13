@@ -44,6 +44,14 @@
 --   ('describeFailure').
 -- * __Lines through the caller.__ Every line of the indexer goes to the
 --   function @log@ of the settings, one whole line at a time.
+-- * __One call at a time in a process.__ 'setUpWalletIndex' and
+--   'runWalletIndex' change what the whole process shares (the mask of
+--   files, the capabilities of the runtime, and for a run the handlers
+--   of SIGINT and SIGTERM), and put back at their return what they found
+--   at their start. Two of these calls at once in one process would put
+--   back each other's values, and leave the process without its own: a
+--   process runs one of them at a time, as hw runs one index in each.
+--   The other calls change nothing that the process shares.
 --
 -- A wallet index of the caller: the indexer follows the accounts that the
 -- caller gives, on a node that it runs and prunes, of the program
@@ -193,11 +201,11 @@ data RunOptions = RunOptions
     -- chain again for every account, as @--new-sync@ of the program:
     -- after the user asked for it.
     newSync :: !Bool,
-    -- | The cores that answer questions and follow the node, at most
-    -- those of the machine. The run sets the capabilities of the runtime
-    -- of the whole process to that many, and puts the count before back
-    -- when it returns: the caller sets the count that it wants after the
-    -- run, not before it.
+    -- | The cores that answer questions and follow the node, 1 or more
+    -- ('TooFewCores'), at most those of the machine. The run sets the
+    -- capabilities of the runtime of the whole process to that many, and
+    -- puts the count before back when it returns: the caller sets the
+    -- count that it wants after the run, not before it.
     cores :: !Int
   }
 
@@ -357,6 +365,9 @@ parseDescriptor network = first refusalText . Descriptor.parseDescriptor network
 -- 'NodeFolderOfAnother' when the node folder holds the blocks of a node
 -- of another; 'TooLittleRoom'; and those of the program of the node
 -- given ('Other').
+--
+-- It runs alone in the process: see "one call at a time" in the head of
+-- the module.
 setUpWalletIndex :: Settings -> [Descriptor] -> IO (Either Failure ())
 setUpWalletIndex settings accounts = caught (Run.setUpWalletIndex (runSettings settings defaultRunOptions (Just accounts)) (tellOf settings.log) noQuestions)
 
@@ -382,17 +393,22 @@ setUpWalletIndex settings accounts = caught (Run.setUpWalletIndex (runSettings s
 --   given stays.
 -- * __The process.__ The mask of files of the process is 077 while it
 --   runs, and the capabilities of the runtime are its 'cores'; both are
---   put back before it returns.
+--   put back before it returns. It runs alone in the process: see "one
+--   call at a time" in the head of the module.
 --
--- It stops its node in order before it returns, whatever the end.
--- Failures: 'NoWalletIndex' for a folder that 'setUpWalletIndex' did not
--- set up; 'WalletStopped', which 'needsPerson', when the follower ended
--- on a failure that comes again at each start; and those of a start of
--- the program.
+-- It stops its node in order before it returns, whatever the end, and
+-- returns the failure that ended it, even when a signal comes while its
+-- node stops. Failures: 'TooFewCores' at once, before anything starts,
+-- for 'cores' below 1; 'NoWalletIndex' for a folder that
+-- 'setUpWalletIndex' did not set up; 'WalletStopped', which
+-- 'needsPerson', when the follower ended on a failure that comes again
+-- at each start; and those of a start of the program.
 runWalletIndex :: Settings -> RunOptions -> [Descriptor] -> IO (Either Failure ())
-runWalletIndex settings options accounts =
-  -- No account given: none to add
-  caught (Run.runWalletIndex (runSettings settings options (if null accounts then Nothing else Just accounts)) (tellOf settings.log) noQuestions)
+runWalletIndex settings options accounts
+  | options.cores < 1 = pure (Left (TooFewCores options.cores))
+  | otherwise =
+      -- No account given: none to add
+      caught (Run.runWalletIndex (runSettings settings options (if null accounts then Nothing else Just accounts)) (tellOf settings.log) noQuestions)
 
 -- | The settings of a run of the program, for a wallet index of a caller,
 -- with the accounts given, if any.

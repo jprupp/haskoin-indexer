@@ -12,6 +12,7 @@ module Haskoin.Indexer.EmbeddedSpec (spec) where
 import Control.Concurrent.Async (poll, wait, withAsync)
 import Control.Exception (bracket, finally)
 import Data.ByteString (ByteString)
+import Data.Dynamic (toDyn)
 import Data.ByteString qualified as BS
 import Data.Either (isRight)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
@@ -19,15 +20,21 @@ import Data.List (isInfixOf)
 import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Foreign.C.Types (CInt (..))
+import Foreign.Ptr (Ptr, nullPtr)
+import GHC.Conc.Signal (setHandler)
 import Haskoin.Address (addrToText, scriptToAddressBS)
 import Haskoin.Indexer.Embedded
 import Haskoin.Indexer.FolderLock (lockFolder, releaseFolder)
 import Haskoin.Indexer.Hex (hex)
+import Haskoin.Indexer.Managed.Nodes (SystemAction (..), systemAction)
 import Haskoin.Indexer.Programs (eventually, fakeNode, freePort, nodesOn, stopNodeIn, tellInto)
 import Haskoin.Indexer.RegtestData (withFolderOf)
 import Haskoin.Indexer.Wallet.Derive (chainScript)
 import Haskoin.Indexer.Wallet.Descriptor (Branch (..), Chain (..), Descriptor (..), accountLabel)
 import Haskoin.Indexer.Wallet.Follow.Course (blocksGoneEnd, deepForkLine)
+import Haskoin.Indexer.Wallet.Kept (readKept)
+import Haskoin.Indexer.Wallet.Mode.Question (AddFacts (..), Node (..), QuestionFacts (..), addText)
 import Haskoin.Indexer.Wallet.Node.Kind (KindRefusal (..), describeKindRefusal)
 import Haskoin.Indexer.Wallet.TestKeys (chainOf, testPkhKey)
 import Haskoin.Indexer.Wallet.Web.Published (refusedLine, refusedWarning)
@@ -42,7 +49,8 @@ import System.IO.Error (catchIOError)
 import System.Posix.Files (setFileCreationMask)
 import System.Posix.IO (closeFd, createPipe, dup, dupTo, stdInput)
 import System.Posix.IO.ByteString (fdRead, fdWrite)
-import System.Posix.Signals (Handler (..), installHandler, raiseSignal, sigTERM)
+import System.Posix.Signals (Handler (..), installHandler, raiseSignal, sigINT, sigTERM)
+import System.Timeout (timeout)
 import Test.Hspec
 
 spec :: Spec
@@ -146,6 +154,8 @@ adviceSpec = describe "the sentences that name the remedy of a new first sync" $
     namesAdvice (maybe "" Text.unpack (refusedLine hwAdvice 1 ["mzaddress"]))
   it "name the caller's words in the warning of the check wallet of /health" $
     namesAdvice (Text.unpack (refusedWarning hwAdvice 2))
+  it "name the caller's words in the lines of the log of an added account that blocks paid before the index followed it" $
+    namesAdvice (addText hwAdvice AddFacts {followed = ["pkh 0d434833/44'/1'/0'"], added = [("wpkh 0d434833/84'/1'/0'", True)], sync = Just QuestionFacts {accounts = ["pkh 0d434833/44'/1'/0'", "wpkh 0d434833/84'/1'/0'"], node = IndexersNode, chain = 1000}, running = False})
   it "name the caller's words in the answer of a route that refuses an address" $ do
     -- The first receiving address of the account of 'account'
     let address = either error id (scriptToAddressBS btcRegTest (hex "76a914e4a8e4161606ee0ad6ac5cf3a7490d4bc4e733ba88ac"))
@@ -228,13 +238,33 @@ runSpec = describe "runWalletIndex" $ do
       -- The first signal went to the run, this one to the caller's handler
       raiseSignal sigTERM
       eventually 5 ((== 1) <$> readIORef caught)
-  it "adds an account that the index does not follow, and says so in the log" $
+  it "puts GHC's own handler of SIGINT back before it returns: one that the system resets as it runs it, so that a second Ctrl-C ends the process" $
+    withCase $ \c -> withOwnHandler $ \_ -> withRuntimeInterrupt $ do
+      setUp c
+      atStart <- systemAction sigINT
+      _ <- whileRunning c (\ended -> raiseSignal sigTERM >> ended)
+      (atStart,) <$> systemAction sigINT `shouldReturn` (Just HandlerOnce, Just HandlerOnce)
+  it "adds an account that the index does not follow to the accounts of the index" $
     withCase $ \c -> withOwnHandler $ \_ -> do
       setUp c
-      let wpkh = parsedLine btcRegTest "wpkh([0d434833/84h/1h/0h]tpubDD7F3M2NNQsKm86zYcfCD8QeTCkYdn92knMsh6AVmro1qkSxbUwrK2QU3p2yysteUPBvFFfxZQQ3zZ8QgkxNC5pntKHL88RW9T8PdVbz53E/<0;1>/*)"
-      _ <- whileRunningWith c [account, wpkh] (\ended -> raiseSignal sigTERM >> ended)
+      _ <- whileRunningWith c [account, otherAccount] (\ended -> raiseSignal sigTERM >> ended)
+      -- The accounts of the first generation of the index
+      kept <- readKept btcRegTest (c.settings.folders.index </> "wallet-1")
+      map accountLabel <$> kept `shouldBe` Right ["pkh [0d434833/44h/1h/0h]", "wpkh [0d434833/84h/1h/0h]"]
+  it "says in the log that it adds an account that the index does not follow" $
+    withCase $ \c -> withOwnHandler $ \_ -> do
+      setUp c
+      _ <- whileRunningWith c [account, otherAccount] (\ended -> raiseSignal sigTERM >> ended)
       lines' <- c.logged
-      any ("wpkh [0d434833/84h/1h/0h]" `Text.isInfixOf`) lines' `shouldBe` True
+      -- The line of an add, and of nothing else
+      "The option --yes says yes: the accounts are added." `elem` lines' `shouldBe` True
+  it "refuses a count of cores below 1 at once, before its node starts" $
+    withCase $ \c -> do
+      setUp c
+      -- A run that went on would wait for the fake node until the timeout
+      result <- timeout 10000000 (runWalletIndex c.settings RunOptions {newSync = False, cores = 0} [])
+      started <- doesFileExist (c.settings.folders.node </> "indexer-node")
+      (result, started) `shouldBe` (Just (Left (TooFewCores 0)), False)
 
 -- | What a case gets: the settings of a wallet index of regtest in a
 -- new scratch folder, with fake-node.sh as the program of its node and
@@ -265,6 +295,10 @@ withProgram program settings = Settings {network = settings.network, folders = s
 -- | The account of the wallet of hw on the test networks, @m/44'/1'/0'@.
 account :: Descriptor
 account = parsedLine btcRegTest ("pkh([0d434833/44h/1h/0h]" <> testPkhKey <> "/<0;1>/*)")
+
+-- | A second account of the same wallet, @m/84'/1'/0'@.
+otherAccount :: Descriptor
+otherAccount = parsedLine btcRegTest "wpkh([0d434833/84h/1h/0h]tpubDD7F3M2NNQsKm86zYcfCD8QeTCkYdn92knMsh6AVmro1qkSxbUwrK2QU3p2yysteUPBvFFfxZQQ3zZ8QgkxNC5pntKHL88RW9T8PdVbz53E/<0;1>/*)"
 
 -- | A descriptor of the test, read by the call under test.
 parsedLine :: Network -> Text -> Descriptor
@@ -310,6 +344,24 @@ withOwnHandler action = do
   caught <- newIORef 0
   let count = atomicModifyIORef' caught (\n -> (n + 1, ()))
   bracket (installHandler sigTERM (Catch count) Nothing) (\previous -> installHandler sigTERM previous Nothing) (\_ -> action caught)
+
+-- | Runs an action with SIGINT caught as GHC's runtime catches it at the
+-- start of a program (@install_interrupt_handler@ of ghc-internal): a
+-- handler of type @IO ()@, which the system resets to the default action
+-- as it runs it (@STG_SIG_RST@). The specs may have changed the handler
+-- of this process before; the one before is put back after.
+withRuntimeInterrupt :: IO a -> IO a
+withRuntimeInterrupt action =
+  bracket (installHandler sigINT Default Nothing) (\previous -> installHandler sigINT previous Nothing) $ \_ -> do
+    let ignored = pure () :: IO ()
+    _ <- setHandler sigINT (Just (const ignored, toDyn ignored))
+    -- STG_SIG_RST of rts/Signals.h
+    _ <- stgSigInstall sigINT (-5) nullPtr
+    action
+
+-- | The call of GHC's runtime that sets what the system does at a signal.
+foreign import ccall unsafe "stg_sig_install"
+  stgSigInstall :: CInt -> CInt -> Ptr () -> IO CInt
 
 -- | Runs an action beside a socket that listens on a port of the
 -- loopback, as a server of the machine.

@@ -57,11 +57,12 @@ module Haskoin.Indexer.Run.Node
   )
 where
 
-import Control.Monad (forM, unless, when, (>=>))
+import Control.Exception (uninterruptibleMask_)
+import Control.Monad (forM, unless, void, when, (>=>))
 import Data.IORef (IORef, atomicModifyIORef', newIORef)
 import Data.Maybe (fromMaybe, isJust)
 import Haskoin.Indexer.Build.Drive (freeBytes)
-import Haskoin.Indexer.FolderLock (Guarded (..), Locked, aloneOf, describeAlone, lockFolder, releaseFolder)
+import Haskoin.Indexer.FolderLock (Guarded (..), LockRefusal, Locked, aloneOf, describeAlone, lockFolder, releaseFolder)
 import Haskoin.Indexer.Managed.Answer (saysYes, saysYesOrNothing)
 import Haskoin.Indexer.Managed.Choice (Facts (..), FirstStart (..), Sign, cannotAsk, filesSign, programSign, question, refusal, startOrAsk)
 import Haskoin.Indexer.Managed.Confine (System (..))
@@ -92,10 +93,15 @@ import System.Timeout (timeout)
 -- ends the run with the reason ("Haskoin.Indexer.FolderLock"). The
 -- caller is warned when the lock is in one place only.
 holdLock :: Tell -> FilePath -> Guarded -> FilePath -> IO Locked
-holdLock tell programs guarded folder =
-  lockFolder (programs </> "locks") guarded folder >>= \case
-    Left why -> failWith tell (FolderLocked guarded folder why)
-    Right locked -> locked <$ mapM_ (tell.warned . describeAlone folder) (aloneOf locked)
+holdLock tell programs guarded folder = lockFolder (programs </> "locks") guarded folder >>= lockedOrFail tell guarded folder
+
+-- | The lock taken on a folder, once the caller is warned that it is in
+-- one place only, or the end of the run with the reason why it was not
+-- taken.
+lockedOrFail :: Tell -> Guarded -> FilePath -> Either LockRefusal Locked -> IO Locked
+lockedOrFail tell guarded folder = \case
+  Left why -> failWith tell (FolderLocked guarded folder why)
+  Right locked -> locked <$ mapM_ (tell.warned . describeAlone folder) (aloneOf locked)
 
 -- | The locks of folders that a run keeps until its end: see the head of
 -- the module.
@@ -106,11 +112,17 @@ newLocks :: IO Locks
 newLocks = Locks <$> newIORef []
 
 -- | Locks a folder as 'holdLock' does, and keeps its lock in the locks of
--- the run.
+-- the run. The lock is kept in the step that takes it, which no
+-- asynchronous exception cuts, such as the stop of a signal: else a lock
+-- taken and not kept would stay held until the process ends. The step
+-- does not wait (the system's lock is tried, not waited for), and the
+-- lines of the caller come after it.
 keepLock :: Locks -> Tell -> FilePath -> Guarded -> FilePath -> IO ()
 keepLock (Locks kept) tell programs guarded folder = do
-  locked <- holdLock tell programs guarded folder
-  atomicModifyIORef' kept (\others -> (locked : others, ()))
+  taken <- uninterruptibleMask_ $ do
+    taken <- lockFolder (programs </> "locks") guarded folder
+    taken <$ mapM_ (\locked -> atomicModifyIORef' kept (\others -> (locked : others, ()))) taken
+  void (lockedOrFail tell guarded folder taken)
 
 -- | Releases every lock kept, the last one taken first, and forgets
 -- them: a second release releases nothing.

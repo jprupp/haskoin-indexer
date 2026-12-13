@@ -46,6 +46,14 @@
 -- one finds a run that stops already, which waits for its node
 -- ("Haskoin.Indexer.Managed.Nodes"). The run then says @Stopped.@ and
 -- returns.
+--
+-- A run that fails ends on its failure, even when a signal comes while
+-- its node stops: the stop of a signal before the server is a throw to
+-- the thread of the run, which waits while the run stops its node with
+-- exceptions masked, and would land after the failure, in its place.
+-- The end of the run takes it. A run whose caller goes
+-- on puts back the handlers of the signals that it found, on every way
+-- out, GHC's own handler of SIGINT included.
 module Haskoin.Indexer.Run
   ( runIndexer,
     setUpWalletIndex,
@@ -53,11 +61,12 @@ module Haskoin.Indexer.Run
   )
 where
 
-import Control.Concurrent (getNumCapabilities, myThreadId, setNumCapabilities, throwTo)
-import Control.Exception (AsyncException (..), bracket, finally, throwIO, try)
-import Control.Monad (void)
+import Control.Concurrent (MVar, getNumCapabilities, myThreadId, newEmptyMVar, putMVar, setNumCapabilities, takeMVar, throwTo)
+import Control.Exception (AsyncException (..), SomeException, bracket, catch, finally, fromException, mask, throwIO, try, uninterruptibleMask_)
+import Control.Monad (unless, void, when)
+import Data.IORef (IORef, atomicModifyIORef', newIORef)
 import Haskoin.Indexer.FolderLock (Guarded (..))
-import Haskoin.Indexer.Managed.Nodes (catchSignals, newSignals)
+import Haskoin.Indexer.Managed.Nodes (catchSignals, newSignals, quiet)
 import Haskoin.Indexer.Managed.Nodes qualified as Nodes
 import Haskoin.Indexer.Run.Caller (Questions, Tell (..))
 import Haskoin.Indexer.Run.Failure (Failure (..), failWith)
@@ -127,23 +136,70 @@ startIn settings tell locks = do
 -- handlers of the signals that the process had before, the locks of the
 -- run and how it starts. The program keeps the run's handlers: its
 -- process ends after the run.
+--
+-- Its own code runs with asynchronous exceptions masked, and the mode
+-- does not: a signal that comes while the handlers are installed waits
+-- for the mode, and every end of the mode reaches the end of the run.
+-- There, the signals are quieted, and a stop that a signal started
+-- before is waited for, as an t'Interrupt' does: a run that failed returns its
+-- failure, whatever signal came while its node stopped, and its handlers
+-- are put back on every way out.
 untilStopped :: Bool -> Settings -> Tell -> Questions -> Locks -> Maybe WalletStart -> IO ()
-untilStopped putsBack settings tell questions locks mode = do
+untilStopped putsBack settings tell questions locks mode = mask $ \restore -> do
   -- A signal stops the start where it is, and the server when it serves.
   -- What it does changes once the server runs.
   thread <- myThreadId
-  signals <- newSignals (tell.said "Stopping." >> throwTo thread UserInterrupt)
-  putBack <- catchSignals signals
+  interrupt <- newInterrupt
+  signals <- newSignals (interruptWith interrupt (tell.said "Stopping." >> throwTo thread UserInterrupt))
+  -- Not cut in two by a signal: each handler installed is put back
+  putBack <- uninterruptibleMask_ (catchSignals signals)
   let held = Held {onSignal = Nodes.onSignal signals, locks}
-      running = do
-        stopped <- try $ case mode of
-          Nothing -> runWholeIndex settings tell questions held
-          Just start -> runWalletMode settings tell questions start held
+  stopped <- try . restore $ case mode of
+    Nothing -> runWholeIndex settings tell questions held
+    Just start -> runWalletMode settings tell questions start held
+  let ending = do
+        quiet signals
+        disarm interrupt
         case stopped of
-          Left UserInterrupt -> tell.said "Stopped."
-          Left other -> throwIO other
-          Right () -> tell.said "Stopped."
-  if putsBack then running `finally` putBack else running
+          Left other | fromException other /= Just UserInterrupt -> throwIO (other :: SomeException)
+          _ -> tell.said "Stopped."
+  if putsBack then ending `finally` putBack else ending
+
+-- | The stop of a run before it serves: the throw of
+-- 'UserInterrupt' to the thread of the run, at the first signal, which
+-- the end of the run disarms. A throw to a thread that masks exceptions
+-- waits until it unmasks them, and its thrower with it: a signal while a
+-- failed run stops its node would land after the run, in the caller, in
+-- the place of the failure. So the end of the run either disarms the
+-- throw before it starts, or waits until it lands, and takes it.
+data Interrupt = Interrupt
+  { -- | whether no throw started yet, and none may start once it is
+    -- 'False'
+    armed :: !(IORef Bool),
+    -- | filled once a throw that started is over
+    thrown :: !(MVar ())
+  }
+
+-- | An interrupt armed.
+newInterrupt :: IO Interrupt
+newInterrupt = Interrupt <$> newIORef True <*> newEmptyMVar
+
+-- | Runs a throw, unless the run ended or a throw started before.
+interruptWith :: Interrupt -> IO () -> IO ()
+interruptWith interrupt throw = do
+  go <- atomicModifyIORef' interrupt.armed (False,)
+  when go (throw `finally` putMVar interrupt.thrown ())
+
+-- | Disarms the interrupt at the end of a run, with exceptions masked:
+-- after it, no throw lands. A throw that started is waited for, and its
+-- 'UserInterrupt' taken, which the wait lets land; any other exception
+-- goes on.
+disarm :: Interrupt -> IO ()
+disarm interrupt = do
+  armed <- atomicModifyIORef' interrupt.armed (False,)
+  unless armed waitThrown
+  where
+    waitThrown = takeMVar interrupt.thrown `catch` \e -> if e == UserInterrupt then waitThrown else throwIO e
 
 -- | Runs an action for a caller that goes on, given the locks that the
 -- action keeps: the locks, the mask of the files of the process and the

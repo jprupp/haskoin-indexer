@@ -32,6 +32,7 @@ extra-source-files:
     cbits/haskoin_indexer_scan.h
     cbits/haskoin_indexer_seen.h
     cbits/haskoin_indexer_sha256.h
+    cbits/haskoin_indexer_signal.h
     cbits/haskoin_indexer_sort.h
     cbits/haskoin_indexer_spawn.h
     cbits/haskoin_indexer_spend.h
@@ -310,6 +311,7 @@ library
       cbits/haskoin_indexer_route.c
       cbits/haskoin_indexer_scan.c
       cbits/haskoin_indexer_seen.c
+      cbits/haskoin_indexer_signal.c
       cbits/haskoin_indexer_sha256.c
       cbits/haskoin_indexer_sort.c
       cbits/haskoin_indexer_spawn.c

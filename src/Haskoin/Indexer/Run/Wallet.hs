@@ -111,7 +111,7 @@ where
 import Control.Concurrent (setNumCapabilities, threadDelay)
 import Control.Concurrent.Async (waitCatch, withAsync)
 import Control.Concurrent.STM (atomically, check, newTVarIO, readTVar, writeTVar)
-import Control.Exception (IOException, bracket, finally, throwIO, try)
+import Control.Exception (IOException, bracket, finally, mask, onException, throwIO, try)
 import Control.Monad (forM_, unless, void, when)
 import Data.List (isPrefixOf)
 import Data.Maybe (isJust, maybeToList)
@@ -153,7 +153,7 @@ import Haskoin.Indexer.Wallet.Descriptor (Descriptor, accountLabel)
 import Haskoin.Indexer.Wallet.Descriptor.Refusal (inputRefusalText)
 import Haskoin.Indexer.Wallet.Follow (Ended (..), Follower (..), NodeAccess (..), closeFollower, describeEnded, followSettings, followWallet, followerSource, shareWallet)
 import Haskoin.Indexer.Wallet.Follow.Course (Stage (..), SyncWait (..), WaitReason (..), caughtUpLine, describeStage, nodeDownloads, progressSeconds, readingLine, syncWaitLine)
-import Haskoin.Indexer.Wallet.Index (newestHeight, openWallet, peekReaders, quietHooks, walletSettings)
+import Haskoin.Indexer.Wallet.Index (Wallet, closeWallet, newestHeight, openWallet, peekReaders, quietHooks, walletSettings)
 import Haskoin.Indexer.Wallet.Index qualified as Index
 import Haskoin.Indexer.Wallet.Input (givenAccounts, inputAccounts, readSource)
 import Haskoin.Indexer.Wallet.Kept (Given (..), chainSettings, followedAlready, givenAgain, leftOut, readKept, writeKept)
@@ -462,8 +462,8 @@ nodeFolder :: FilePath -> String -> Word64 -> Question
 nodeFolder folder owner size = Question (nodeFolderQuestion folder owner size) (nodeFolderText folder owner size) noNodeFolder (NodeFolderOfAnother folder owner size) Nothing
 
 -- | The question of accounts that a later start adds.
-adding :: AddFacts -> Question
-adding facts = Question (addQuestion facts) (addText facts) noAdd (Other cannotAskAdd) (Just agreedAdd)
+adding :: String -> AddFacts -> Question
+adding advice facts = Question (addQuestion advice facts) (addText advice facts) noAdd (Other cannotAskAdd) (Just agreedAdd)
 
 -- | Asks a question of wallet mode, and ends the run on any answer but a
 -- yes. With @--yes@, for a question that it may answer, or when no person
@@ -536,8 +536,8 @@ addAccounts settings tell questions mode accounts facts = do
   let added = AddFacts {followed = labels accounts.followed, added = zip (labels accounts.added) paid, sync, running}
       (question, onYes, notAsked) = case sync of
         Just node
-          | addSyncRunning added -> ((adding added) {cannot = Other cannotAskAddRunning, agreedLine = Nothing}, (,every accounts) <$> switchGeneration settings tell mode (every accounts) node, cannotAskAddRunning)
-        _ -> (adding added, (mode, every accounts) <$ writeKept network generation (every accounts), cannotAskAdd)
+          | addSyncRunning added -> ((adding settings.advice added) {cannot = Other cannotAskAddRunning, agreedLine = Nothing}, (,every accounts) <$> switchGeneration settings tell mode (every accounts) node, cannotAskAddRunning)
+        _ -> (adding settings.advice added, (mode, every accounts) <$ writeKept network generation (every accounts), cannotAskAdd)
   yes <- answered tell questions question
   if yes then onYes else (mode, accounts.followed) <$ tell.logged notAsked
 
@@ -614,39 +614,54 @@ follow settings tell writer accounts linking socket onSignal = do
   cores <- (`serverCoresOn` settings) <$> getNumProcessors
   setNumCapabilities cores
   tell.said ("Opening the wallet index of " <> show (length accounts) <> (if length accounts == 1 then " account" else " accounts") <> " in " <> index <> ".")
-  wallet <- openWallet (walletSettings kinds) (seenWidth mode.width) generation (chainSettings network accounts) quietHooks >>= either (\why -> failWith tell (Other ("Cannot open the wallet index in " <> generation <> ": " <> why <> "."))) pure
-  readers <- shareWallet network wallet >>= either (\why -> failWith tell (Other ("Cannot read the wallet index in " <> generation <> ": " <> why <> "."))) pure
-  node <- newNode network linking.rpc linking.version linking.runBy FromRest
-  gate <- newGate (turnsOn cores)
-  stop <- newTVarIO False
-  routes <- newConnection defaultSettings host port
-  let serving =
-        Serving
-          { network,
-            node = nodeAnswers HealthLimits {blockTimeout = settings.blockTimeout, txTimeout = settings.txTimeout} (showVersion Paths.version) node,
-            readBlock = Range.readBlock routes kinds,
-            nodeFacts = (\state -> state.facts) <$> readNodeState node,
-            advice = settings.advice
-          }
-  source <- followerSource serving readers
-  claimHold <- newClaimHold linking.locks
-  let access = NodeAccess {node, restHost = host, restPort = port, modeWriter = writer, claimPlace = linking.claimPlace, claimHold}
-      app = compressed (application tell.logged defaultLimits gate source)
-      ready = do
-        tell.said ("Serving the wallet index on " <> walletHost <> ":" <> show settings.port <> " with " <> show cores <> " cores.")
-        tell.said ("It follows the node through its RPC at " <> linking.described <> ", its REST interface and its ZeroMQ notifications.")
-      following = withAsync (tellCourse network tell settings.advice node readers) $ \_ ->
-        trySync (followWallet (followSettings kinds limits.budget limits.ceiling settings.advice) access readers tell.logged (readTVar stop >>= check)) >>= \case
-          Right StoppedBySignal -> pure Nothing
-          -- Written in the log by the follower
-          Right (EndedFor why) -> pure (Just (WalletStopped why))
-          Left failure -> do
-            let why = "Cannot follow the chain: " <> show failure
-            Just (WalletStopped why) <$ trySync (tell.logged (describeEnded (EndedFor why)))
-      halt running = atomically (writeTVar stop True) >> void (waitCatch running)
-  served <- serveBeside tell Listen {socket, host = walletHost, port = settings.port, ready} onSignal Work {run = following, halt} app `finally` (closeFollower readers >> closeConnection routes)
-  -- The line of the failure is in the log already
-  mapM_ (throwIO . RunFailed) served
+  withFollower tell network generation (openWallet (walletSettings kinds) (seenWidth mode.width) generation (chainSettings network accounts) quietHooks) $ \readers -> do
+    node <- newNode network linking.rpc linking.version linking.runBy FromRest
+    gate <- newGate (turnsOn cores)
+    stop <- newTVarIO False
+    bracket (newConnection defaultSettings host port) closeConnection $ \routes -> do
+      let serving =
+            Serving
+              { network,
+                node = nodeAnswers HealthLimits {blockTimeout = settings.blockTimeout, txTimeout = settings.txTimeout} (showVersion Paths.version) node,
+                readBlock = Range.readBlock routes kinds,
+                nodeFacts = (\state -> state.facts) <$> readNodeState node,
+                advice = settings.advice
+              }
+      source <- followerSource serving readers
+      claimHold <- newClaimHold linking.locks
+      let access = NodeAccess {node, restHost = host, restPort = port, modeWriter = writer, claimPlace = linking.claimPlace, claimHold}
+          app = compressed (application tell.logged defaultLimits gate source)
+          ready = do
+            tell.said ("Serving the wallet index on " <> walletHost <> ":" <> show settings.port <> " with " <> show cores <> " cores.")
+            tell.said ("It follows the node through its RPC at " <> linking.described <> ", its REST interface and its ZeroMQ notifications.")
+          following = withAsync (tellCourse network tell settings.advice node readers) $ \_ ->
+            trySync (followWallet (followSettings kinds limits.budget limits.ceiling settings.advice) access readers tell.logged (readTVar stop >>= check)) >>= \case
+              Right StoppedBySignal -> pure Nothing
+              -- Written in the log by the follower
+              Right (EndedFor why) -> pure (Just (WalletStopped why))
+              Left failure -> do
+                let why = "Cannot follow the chain: " <> show failure
+                Just (WalletStopped why) <$ trySync (tell.logged (describeEnded (EndedFor why)))
+          halt running = atomically (writeTVar stop True) >> void (waitCatch running)
+      served <- serveBeside tell Listen {socket, host = walletHost, port = settings.port, ready} onSignal Work {run = following, halt} app
+      -- The line of the failure is in the log already
+      mapM_ (throwIO . RunFailed) served
+
+-- | Opens the wallet index, given the open, and runs an action on its
+-- readers: the files of the index are closed after the action, however
+-- it ends, and when the index cannot be shared. The open runs with
+-- asynchronous exceptions masked, as the start of a bracket: a stop by a
+-- signal then lands before the open, or once its files are in the hands
+-- of the close.
+withFollower :: Tell -> Network -> FilePath -> IO (Either String Wallet) -> (Index.Readers Follower -> IO a) -> IO a
+withFollower tell network generation open action = mask $ \restore -> do
+  -- A failure of the open closes what it opened
+  wallet <- open >>= either (cannot "open") pure
+  readers <- (shareWallet network wallet >>= either (cannot "read") pure) `onException` closeWallet wallet
+  restore (action readers) `finally` closeFollower readers
+  where
+    cannot :: String -> String -> IO a
+    cannot verb why = failWith tell (Other ("Cannot " <> verb <> " the wallet index in " <> generation <> ": " <> why <> "."))
 
 -- | Says how the wallet index follows the node, for the whole run. On
 -- the standard output, as the progress of the first build: how far the

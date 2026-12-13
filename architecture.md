@@ -5465,7 +5465,10 @@ chain", "A join of base and recent"). Nor is `haskoin_indexer_spawn.c`,
 the start of the node, which must run between a fork and an exec, and
 confines the node there ("The node that the indexer runs", "The start,
 in C", "The confinement"). Its check under the sanitizers runs real
-children.
+children. Nor is `haskoin_indexer_signal.c`, which asks the system the
+action of a signal (`sigaction`), so that a run for a program that
+embeds the indexer puts GHC's handler of SIGINT back as the runtime
+installed it ("The program in wallet mode").
 
 The encoding of the address records in step 4 is Haskell, as rule 2 asks.
 It was measured: 13 to 18% of the time of the threads of step 4, once it
@@ -8605,7 +8608,23 @@ locks of the folders, kept in the `Locks` of the run and released at its
 end; the handlers of SIGINT and SIGTERM that the process had, which
 `catchSignals` returns; the mask of files, which wallet mode sets to 077;
 and the count of capabilities, which a run sets to its cores. The
-program keeps them until its process ends, as before. The accounts come
+program keeps them until its process ends, as before. Each is given back
+on every way out, an asynchronous exception included: the lock of a
+folder is kept in the step that takes it, under a mask; the handlers are
+installed under a mask, and the run's own code runs masked, with the
+mode in `restore`. GHC's runtime installs its handler of SIGINT as one
+that the system resets as it runs it (a second Ctrl-C ends the
+process); `installHandler` tells it as a handler of every signal, so
+`catchSignals` asks the system (`sigaction`, in C) and puts it back as
+`CatchOnce`. The stop of a signal before the server is a throw to the
+run's thread; while a failed run stops its node with exceptions masked,
+that throw waits, and would land after the run in the place of its
+failure. So the end of the run disarms it, or waits for it and takes it
+(`Interrupt` of `Run`): the caller gets the failure. These calls change
+what the whole process shares, and a process makes one at a time.
+Rejected: a refusal of a second call at once, by a flag of the process:
+it would also refuse a second run on the folder of a running one, which
+the lock refuses with the reason that a caller words. The accounts come
 from the caller as descriptors (`FromCaller`), which the run merges into
 accounts as it merges the lines of a file (`givenAccounts`). Rejected:
 the mode of each file given at its write, in the place of the mask: it

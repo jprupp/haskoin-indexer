@@ -6,6 +6,7 @@ module Haskoin.Indexer.Wallet.Mode.QuestionSpec (spec) where
 import Data.List (isInfixOf)
 import Data.Word (Word64)
 import Haskoin.Indexer.Wallet.Mode.Question
+import Haskoin.Indexer.Wallet.Node.Kind (programAdvice)
 import Test.Hspec
 
 spec :: Spec
@@ -88,7 +89,7 @@ newSyncSpec = describe "the question before a new first sync" $ do
 addSpec :: Spec
 addSpec = describe "the question of accounts that a later start adds" $ do
   it "lists the accounts followed and those added, says of each added one whether the index read blocks that paid it, that hw cannot sync a portfolio that holds a refused one, and the way out with its cost on the node of the indexer" $
-    addQuestion AddFacts {followed = take 1 twoAccounts, added = [("tr 0d434833/86'/0'/0'", False), ("pkh 0d434833/44'/0'/0'", True)], sync = Just QuestionFacts {accounts = twoAccounts, node = IndexersNode, chain = chainBytes}, running = False}
+    addQuestion programAdvice AddFacts {followed = take 1 twoAccounts, added = [("tr 0d434833/86'/0'/0'", False), ("pkh 0d434833/44'/0'/0'", True)], sync = Just QuestionFacts {accounts = twoAccounts, node = IndexersNode, chain = chainBytes}, running = False}
       `shouldBe` "The index follows this account:\n\
                  \  wpkh 0d434833/84'/0'/0'\n\
                  \--descriptors adds these 2 accounts:\n\
@@ -98,7 +99,7 @@ addSpec = describe "the question of accounts that a later start adds" $ do
                  \A new first sync makes them exact: start the indexer again with --new-sync. The node of the indexer deletes its blocks, and needs the whole chain downloaded again: about 812 GB, and as long as the first sync.\n\
                  \Add these 2 accounts? [y/N] "
   it "says the cost of the way out on a node of the user's that keeps its blocks: a read of the chain from it" $
-    addText AddFacts {followed = take 1 twoAccounts, added = [("pkh 0d434833/44'/0'/0'", True)], sync = Just QuestionFacts {accounts = twoAccounts, node = KeptNode 50 80, chain = chainBytes}, running = False}
+    addText programAdvice AddFacts {followed = take 1 twoAccounts, added = [("pkh 0d434833/44'/0'/0'", True)], sync = Just QuestionFacts {accounts = twoAccounts, node = KeptNode 50 80, chain = chainBytes}, running = False}
       `shouldBe` "The index follows this account:\n\
                  \  wpkh 0d434833/84'/0'/0'\n\
                  \--descriptors adds this account:\n\
@@ -106,7 +107,7 @@ addSpec = describe "the question of accounts that a later start adds" $ do
                  \Until a new first sync, hw cannot sync a portfolio that holds an account whose addresses are refused: it says that its network is not synced. The accounts that the index follows already are answered as before.\n\
                  \A new first sync makes them exact: start the indexer again with --new-sync. The indexer reads the whole chain again from your node: about 812 GB, about 50 to 80 minutes.\n"
   it "tells, on a node of the user's with prune=1, to start the node again with -reindex for the way out" $
-    addText AddFacts {followed = take 1 twoAccounts, added = [("pkh 0d434833/44'/0'/0'", True)], sync = Just QuestionFacts {accounts = twoAccounts, node = PrunedNode "/data/bitcoin" 9876543210, chain = chainBytes}, running = False}
+    addText programAdvice AddFacts {followed = take 1 twoAccounts, added = [("pkh 0d434833/44'/0'/0'", True)], sync = Just QuestionFacts {accounts = twoAccounts, node = PrunedNode "/data/bitcoin" 9876543210, chain = chainBytes}, running = False}
       `shouldBe` "The index follows this account:\n\
                  \  wpkh 0d434833/84'/0'/0'\n\
                  \--descriptors adds this account:\n\
@@ -114,14 +115,14 @@ addSpec = describe "the question of accounts that a later start adds" $ do
                  \Until a new first sync, hw cannot sync a portfolio that holds an account whose addresses are refused: it says that its network is not synced. The accounts that the index follows already are answered as before.\n\
                  \A new first sync makes them exact: start the indexer again with --new-sync. The node in /data/bitcoin has deleted old blocks: start it again with -reindex once the indexer runs. It needs the whole chain downloaded again: about 812 GB, and as long as the first sync.\n"
   it "says nothing of refused addresses when the index lacks none of the history of the accounts added" $
-    addText AddFacts {followed = twoAccounts, added = [("pkh 0d434833/44'/0'/0'", False)], sync = Nothing, running = False}
+    addText programAdvice AddFacts {followed = twoAccounts, added = [("pkh 0d434833/44'/0'/0'", False)], sync = Nothing, running = False}
       `shouldBe` "The index follows these 2 accounts:\n\
                  \  wpkh 0d434833/84'/0'/0'\n\
                  \  tr 0d434833/86'/0'/0'\n\
                  \--descriptors adds this account:\n\
                  \  pkh 0d434833/44'/0'/0': the index lacks none of its history, and answers it whole at once.\n"
   it "asks, while a new first sync runs, to start it again with every account when an added account has a past, and says what it costs on the node of the indexer" $
-    addQuestion AddFacts {followed = take 1 twoAccounts, added = [("pkh 0d434833/44'/0'/0'", True)], sync = Just QuestionFacts {accounts = twoAccounts, node = IndexersNode, chain = chainBytes}, running = True}
+    addQuestion programAdvice AddFacts {followed = take 1 twoAccounts, added = [("pkh 0d434833/44'/0'/0'", True)], sync = Just QuestionFacts {accounts = twoAccounts, node = IndexersNode, chain = chainBytes}, running = True}
       `shouldBe` "The index follows this account:\n\
                  \  wpkh 0d434833/84'/0'/0'\n\
                  \--descriptors adds this account:\n\
@@ -130,7 +131,7 @@ addSpec = describe "the question of accounts that a later start adds" $ do
                  \Until it ends, hw cannot sync this wallet: the indexer answers as during its first sync.\n\
                  \Add this account, and start the new first sync again? [y/N] "
   it "says, while a new first sync runs, that it reads the whole history of an added account without a past, and does not start it again" $
-    addQuestion AddFacts {followed = take 1 twoAccounts, added = [("pkh 0d434833/44'/0'/0'", False)], sync = Nothing, running = True}
+    addQuestion programAdvice AddFacts {followed = take 1 twoAccounts, added = [("pkh 0d434833/44'/0'/0'", False)], sync = Nothing, running = True}
       `shouldBe` "The index follows this account:\n\
                  \  wpkh 0d434833/84'/0'/0'\n\
                  \--descriptors adds this account:\n\

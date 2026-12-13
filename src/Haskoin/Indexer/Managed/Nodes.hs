@@ -77,17 +77,21 @@ module Haskoin.Indexer.Managed.Nodes
     catchSignals,
     onSignal,
     signalled,
+    quiet,
+    SystemAction (..),
+    systemAction,
   )
 where
 
 import Control.Monad (join, (<=<))
-import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef, writeIORef)
+import Data.IORef (IORef, atomicModifyIORef', atomicWriteIORef, newIORef, readIORef, writeIORef)
 import Data.Maybe (fromMaybe)
 import Haskoin.Indexer.Managed.Command (NodeSettings (..), Ports (..))
 import Haskoin.Indexer.Managed.Node (ManagedNode, Readiness, StartFailure, nodePorts)
 import Haskoin.Indexer.Node.Rpc (Rpc, RpcAddress (..), newRpc)
 import Haskoin.Indexer.Options (cookiePath)
-import System.Posix.Signals (Handler (..), installHandler, sigINT, sigTERM)
+import Foreign.C.Types (CInt (..))
+import System.Posix.Signals (Handler (..), Signal, installHandler, sigINT, sigTERM)
 
 -- | A node of the indexer whose RPC answers.
 data LinkedNode = LinkedNode
@@ -139,12 +143,62 @@ newSignals first = Slot <$> newIORef (Just first)
 
 -- | Has SIGINT and SIGTERM run 'signalled' from now on, in the place of
 -- their default action, which ends the process at once. The action that
--- puts their handlers before back: a run whose caller goes on after it
--- gives it the handlers that it had ("Haskoin.Indexer.Run").
+-- puts their handlers before back as they were: a run whose caller goes
+-- on after it gives it the handlers that it had ("Haskoin.Indexer.Run").
+--
+-- As they were, GHC's handler of SIGINT included: its runtime installs
+-- it as a handler that the system resets to the default action as it
+-- runs it, so that a second Ctrl-C ends a program that no longer
+-- answers. 'installHandler' tells it as a handler of every signal
+-- ('Catch'), and would put it back so; only the system tells the
+-- difference ('systemAction'), and it is put back as 'CatchOnce', which
+-- installs it as the runtime did. A signal must not come while it
+-- installs: the caller masks it ("Haskoin.Indexer.Run").
 catchSignals :: Signals -> IO (IO ())
 catchSignals signals = do
-  before <- mapM (\signal -> (signal,) <$> installHandler signal (Catch (signalled signals)) Nothing) [sigINT, sigTERM]
+  before <- mapM catchOne [sigINT, sigTERM]
   pure (mapM_ (\(signal, handler) -> installHandler signal handler Nothing) before)
+  where
+    catchOne signal = do
+      action <- systemAction signal
+      told <- installHandler signal (Catch (signalled signals)) Nothing
+      pure (signal, asItWas action told)
+
+-- | The handler that puts a signal back as it was, given what the system
+-- did at the signal and the handler that 'installHandler' told: a
+-- handler that the system resets runs once, and one that ran once
+-- already left the default action.
+asItWas :: Maybe SystemAction -> Handler -> Handler
+asItWas action told = case (action, told) of
+  (Just DefaultAction, _) -> Default
+  (Just HandlerOnce, Catch run) -> CatchOnce run
+  (Just HandlerOnce, CatchInfo run) -> CatchInfoOnce run
+  _ -> told
+
+-- | What the system does at a signal, as far as a handler put back
+-- needs it (@cbits\/haskoin_indexer_signal.h@).
+data SystemAction
+  = -- | the default action of the signal
+    DefaultAction
+  | -- | a handler that the system resets to the default as it runs it
+    HandlerOnce
+  | -- | any other: a handler of every signal, or none
+    OtherAction
+  deriving (Eq, Show)
+
+-- | What the system does at a signal now; 'Nothing' when it cannot say.
+-- It changes nothing.
+systemAction :: Signal -> IO (Maybe SystemAction)
+systemAction signal =
+  c_signalAction signal >>= \case
+    0 -> pure (Just DefaultAction)
+    1 -> pure (Just HandlerOnce)
+    2 -> pure (Just OtherAction)
+    _ -> pure Nothing
+
+-- | @haskoin_indexer_signal_action@ of @cbits\/haskoin_indexer_signal.h@.
+foreign import ccall unsafe "haskoin_indexer_signal_action"
+  c_signalAction :: CInt -> IO CInt
 
 -- | Sets what the first signal does, unless a signal came already.
 onSignal :: Signals -> IO () -> IO ()
@@ -155,3 +209,9 @@ onSignal (Slot slot) action = atomicModifyIORef' slot (\set -> (action <$ set, (
 -- one step.
 signalled :: Signals -> IO ()
 signalled (Slot slot) = join (atomicModifyIORef' slot (\set -> (Nothing, fromMaybe (pure ()) set)))
+
+-- | Empties the slot without running its action: a signal from now on
+-- does nothing, as after a first one. For the end of a run, whose
+-- handlers stay until they are put back.
+quiet :: Signals -> IO ()
+quiet (Slot slot) = atomicWriteIORef slot Nothing
