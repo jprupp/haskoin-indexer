@@ -109,8 +109,8 @@ Read a file before any work on what its line names.
 - What `hw` asks: the record `Store` of
   `../haskoin-wallet/src/Haskoin/Wallet/Store.hs`. `webStore` there gives the
   request of haskoin-store for each question.
-- The routes and their parameters are in `Haskoin/Store/WebCommon.hs` of
-  `../haskoin-core` (haskoin-store-data before 4.0.0), and the JSON of each
+- In `../haskoin-core`: the routes in `Haskoin/Store/Api/*.hs`, the
+  parameters (`Param`) in `Haskoin/Store/WebCommon.hs`, and the JSON of each
   answer and of `/health` in `Haskoin/Store/Data.hs`.
 - How Haskoin Store 3 fills its `/health`: `Web/Health.hs`, `NodeHealth.hs`
   and `Web/State.hs` of `../haskoin-store/src/Haskoin/Store`.

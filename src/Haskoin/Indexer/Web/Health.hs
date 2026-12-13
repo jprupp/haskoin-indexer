@@ -189,7 +189,8 @@ import Haskoin.Block.Common (BlockHeight)
 import Haskoin.Indexer.Follow.Node (BlocksFrom (..), NodeState (..), Stage (..), describeStage, inFirstDownload, pendingTxs)
 import Haskoin.Indexer.Node.Rpc (NodeFacts (..))
 import Haskoin.Network.Data (ChainFamily (..), Network (..))
-import Haskoin.Store.Data (BlocksHealth (..), Check (..), CheckStatus (..), Detail (..), Health (..), MempoolHealth (..), NodeHealth (..), ServiceHealth (..), blocksCheck, blocksLag, checkType, healthText, mempoolCheck, nodeCheck)
+import Haskoin.Store.Data (BlocksHealth (..), Check (..), CheckStatus (..), Detail (..), Health (..), MempoolHealth (..), NodeHealth (..), ServiceHealth (..), blocksCheck, blocksLag, checkType, mempoolCheck, nodeCheck)
+import Haskoin.Store.Data qualified as Store (healthOf)
 
 -- | The bounds of the checks that the options of the program set.
 data HealthLimits = HealthLimits
@@ -304,7 +305,9 @@ healthOf moment tips = reportOf (serviceCheckOf moment : followChecks moment onC
 -- that the server has every block up to the node's best header, which is
 -- false while the index is 1 to 3 blocks below it.
 reportOf :: [Check] -> Health
-reportOf checks = Health {text = if all passes checks then T.unwords ("Healthy." : said) else healthText checks, checks}
+reportOf checks
+  | all passes checks = Health {text = T.unwords ("Healthy." : said), checks}
+  | otherwise = Store.healthOf checks
   where
     passes check = check.status == Passing
     said = [check.text | check <- checks, told check.detail]

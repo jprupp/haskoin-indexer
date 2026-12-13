@@ -18,9 +18,10 @@ extra-deps:
   # haskoin-core 4.0.0 needs secp256k1-haskell 3.1.2 or later, which has no
   # dependency on base16 and is not on Hackage yet: taken by commit until its
   # release, which must replace this entry by the Hackage version
-  # (secp256k1-haskell-3.1.2)
+  # (secp256k1-haskell-3.1.2). This commit is the one that haskoin-core and
+  # haskoin-store pin.
   - git: https://github.com/jprupp/secp256k1-haskell.git
-    commit: 4a8910257e40e1b371964a7c82ce0c4e7bfe8da4
+    commit: 86f03dbf5494f6be22ba083a9ee38788076dace3
   # haskoin-core 4.0.0, which holds the types of the chain and, since the
   # package haskoin-store-data went into it, the JSON of the answers of
   # Haskoin Store, is not on Hackage yet: this commit, the one that
@@ -28,7 +29,7 @@ extra-deps:
   # on Hackage, and put here in place of the commit, before this package is
   # released.
   - git: https://github.com/jprupp/haskoin-core.git
-    commit: eb8c45040a53c6c190d9bcae2ba460766ff9281f
+    commit: a5176e154524e8936cac33d4d2b3731e33ff42f6
   # warpy 0.1.0, which haskoin-core describes the endpoints of Haskoin Store
   # with, is not on Hackage yet: this commit, the one that warpy-server
   # below pins, stands in for it. Its Hackage release (warpy-0.1.0) must

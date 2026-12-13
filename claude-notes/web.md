@@ -111,7 +111,8 @@ comparison of `store_compare.py`: `compare.md`.
   `listOf` took 134 s: `fewOf` of `StoreValues` bounds each list to 6.
 - `/health` is `Health` of haskoin-core's `Haskoin.Store.Data`: build each
   check with its judge (`nodeCheck`, `blocksCheck`, `mempoolCheck`), its text
-  with `worded`; its `healthText` is wrong 1 to 3 blocks behind: `reportOf`.
+  with `worded`; its sentence when all pass (`healthOf`) is wrong 1 to 3
+  blocks behind: `reportOf`.
   Its `toEncoding` pays 3 µs of `formatTime` a report: `reportEncoding`.
 - What a mode adds to `/health` is a `Course` for `followChecks`, or a
   check of its own type (`OtherDetail`): its data is a `Value`, so aeson
