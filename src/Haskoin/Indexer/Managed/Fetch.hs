@@ -49,7 +49,7 @@
 -- signatures of the release at run time: it would need the keys of the
 -- signers and a program for OpenPGP. The hashes in its source are
 -- compared with the signed lists once, by whoever wants to, as the
--- README says.
+-- file @docs\/node-downloads.md@ says.
 module Haskoin.Indexer.Managed.Fetch
   ( -- * Where the program is
     findGiven,

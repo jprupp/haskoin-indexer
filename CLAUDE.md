@@ -117,6 +117,12 @@ Read a file before any work on what its line names.
   not on Hackage yet. `../haskoin-core` is its master: read the sources in
   use with `git -C ../haskoin-core show COMMIT:PATH`.
 
+### The user documentation
+
+- `README.md` holds only the install and a first start. Each topic is a
+  file of `docs/`, listed at the end of `README.md`. A reference to a
+  section is a Markdown link to its file and anchor, never a quoted title.
+
 ### Traps
 
 - haskoin-core records have no field selectors: a module that reads

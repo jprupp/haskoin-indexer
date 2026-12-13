@@ -14,6 +14,7 @@ license-file: LICENSE
 tested-with: GHC == 9.12.4
 extra-doc-files:
   - README.md
+  - docs/*.md
   - CHANGELOG.md
   - architecture.md
 # The headers of the kernels in C, which a build from the source archive needs

@@ -46,7 +46,7 @@ tried are in `architecture.md`, "The node that the indexer runs".
   (`Managed/WalletNodeSpec`).
 - A new release of either program: the table of `Managed.Release`, with
   the size of each archive, the literals of `Managed/ReleaseSpec` and
-  `Managed/FetchSpec`, and the hashes of its README section, of the
+  `Managed/FetchSpec`, and the hashes of `docs/node-downloads.md`, of the
   archives and of the programs (`tar -xzOf ARCHIVE DIR/bin/bitcoind |
   sha256sum`). The release of Bitcoin Cash Node is `checked` plus `.0`.
 

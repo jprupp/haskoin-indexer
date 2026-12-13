@@ -2555,10 +2555,8 @@ networks of Bitcoin, and of Bitcoin Cash Node on those of Bitcoin Cash.
 `--node DIR` names a node that the user runs instead. One design serves
 both programs: what differs between them is data, in `Networks` (the
 arguments of the chain, the room) and in `Release` (the archives). This
-section says why, how, and what was tried. The README says what the user
-sees: "The node that the indexer runs", "The Bitcoin Core that the
-indexer downloads" and "The Bitcoin Cash Node that the indexer
-downloads".
+section says why, how, and what was tried. The user documentation says what the user
+sees: `docs/managed-node.md` and `docs/node-downloads.md`.
 
 ### The problem
 
@@ -2906,7 +2904,7 @@ differ, and the files of the other chain are no sign. On mainnet and on
 regtest, Bitcoin Cash Node writes the bytes of Bitcoin Core, and the
 sign holds for both chains: the question then names both networks, and
 `--node` with the wrong folder is refused later, by the check of the
-block of the split ("The version" of the README). Telling them apart at
+block of the split ("The version" of `docs/own-node.md`). Telling them apart at
 the question would read the files up to block 478,559, most of the
 chain of mainnet, for one sentence.
 
@@ -2965,7 +2963,7 @@ package for one file of one archive.
   Bitcoin Core. A hash in the source proves as much: the hash is what
   review reads.
 - **A check of the signatures in the indexer.** It needs OpenPGP and a
-  choice of trusted keys inside the indexer. The README gives the steps
+  choice of trusted keys inside the indexer. `docs/node-downloads.md` gives the steps
   to check the hashes against the signed lists of each release, once.
 - **A program told by its path or its name.** Both programs are
   `bitcoind`; only `--version` says which one runs.
@@ -8755,7 +8753,7 @@ stop, its ports and its folder; a node of the user's with `prune=1`
 serves one index only), two indexes on the drive at once, and a switch
 that a crash may stop at each point, each with its recovery. A user who
 needs answers during the sync runs a second indexer by hand, in another
-folder, and points `hw` at it once it has synced (README, "Answers
+folder, and points `hw` at it once it has synced (`docs/wallet-mode.md`, "Answers
 during a new first sync"). A check of the room before the switch: the
 new generation starts with links and empty files, and the old one is
 deleted before the node starts, so the drive holds at most the old index
@@ -9302,7 +9300,7 @@ seconds in less than two hours.
    release. To support a new release: run the checks of
    `test/data/regtest/README.md` on a node of that release, then change
    the checked release of `bitcoinCore` in `Haskoin.Indexer.Networks` and
-   the README together, with the archives of the release and their
+   the README and `docs/own-node.md` together, with the archives of the release and their
    SHA-256 in `Haskoin.Indexer.Managed.Release`, which the indexer
    downloads. Bitcoin Cash Node is checked against 29.2 in the
    same way (`test/data/bch-regtest/README.md`, `bitcoinCashNode`), and a
@@ -9627,7 +9625,7 @@ seconds in less than two hours.
    ones, which can change later.** One program, `haskoin-indexer`, with
    `--net`, `--node`, `--dir`, `--temp`, `--host`, `--port`,
    `--build-memory`, `--build-cores`, `--cores`, `--node-rpc`,
-   `--block-timeout` and `--tx-timeout`; the README lists them with their
+   `--block-timeout` and `--tx-timeout`; `docs/options.md` lists them with their
    defaults. The node needs `zmqpubsequence` in its `bitcoin.conf`, and the
    indexer reads its cookie file: no option names the channel, which the
    node gives by RPC. The first start builds the index and says how far
@@ -9675,7 +9673,7 @@ seconds in less than two hours.
    stops it when it stops. It takes the `bitcoind` of the machine, or
    asks, downloads Bitcoin Core 32.1, or Bitcoin Cash Node 29.2.0 on
    Bitcoin Cash (since 2026-12-07), and checks the SHA-256 that its
-   source holds; the README gives the steps to check that hash against
+   source holds; `docs/node-downloads.md` gives the steps to check that hash against
    the signatures of the release. When a node of the network has its files
    in `~/.bitcoin`, or the `PATH` has a `bitcoind`, and no option chose,
    it asks before it starts a second one. `--node DIR` keeps the way of
@@ -9705,4 +9703,4 @@ seconds in less than two hours.
     lasting cost of a second node to pilot, two indexes on the drive,
     and a switch with a recovery at each point ("A new first sync in
     place", "Rejected"). A user who needs answers during the sync runs a
-    second indexer by hand (README, "Answers during a new first sync").
+    second indexer by hand (`docs/wallet-mode.md`, "Answers during a new first sync").

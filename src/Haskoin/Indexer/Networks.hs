@@ -172,8 +172,8 @@ data Release = Release
   deriving (Eq, Show)
 
 -- | Bitcoin Core, checked against 32.1: @test\/data\/regtest@. The
--- README names this release at its head, in its requirements and in its
--- section on the configuration of Bitcoin Core: change it there too,
+-- README names this release at its head, and @docs\/own-node.md@ in the
+-- configuration of Bitcoin Core: change it there too,
 -- and the archives that the indexer downloads
 -- ("Haskoin.Indexer.Managed.Release"), after the checks of
 -- @test\/data\/regtest\/README.md@ on a node of the new release.
@@ -191,7 +191,7 @@ bitcoinCore =
 -- | Bitcoin Cash Node, checked against 29.2: @test\/data\/bch-regtest@.
 -- Its version number has two more digits than the one of Bitcoin Core,
 -- for a fourth number that its releases leave at 0
--- (@clientversion.h@ of 29.2.0). A new release changes the README and
+-- (@clientversion.h@ of 29.2.0). A new release changes the README, @docs\/bitcoin-cash.md@ and
 -- the archives that the indexer downloads
 -- ("Haskoin.Indexer.Managed.Release") with it, as for Bitcoin Core.
 bitcoinCashNode :: Client

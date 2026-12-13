@@ -84,6 +84,15 @@ extra-source-files:
     test/data/mempool/make_txs.py
 extra-doc-files:
     README.md
+    docs/bitcoin-cash.md
+    docs/managed-node.md
+    docs/messages.md
+    docs/node-downloads.md
+    docs/options.md
+    docs/own-node.md
+    docs/routes.md
+    docs/running.md
+    docs/wallet-mode.md
     CHANGELOG.md
     architecture.md
 

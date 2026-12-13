@@ -36,8 +36,7 @@
 -- ("Haskoin.Indexer.Managed.Fetch"). So the source of the indexer decides
 -- which program runs, as it would with the program in the repository,
 -- and anyone can compare the hashes here with the signed lists: the
--- README says how, in "The Bitcoin Core that the indexer downloads" and
--- "The Bitcoin Cash Node that the indexer downloads".
+-- file @docs\/node-downloads.md@ says how.
 --
 -- Each program has a folder of its own in the folder of the indexer,
 -- named after the program and the release, as its t'Download' says: a
