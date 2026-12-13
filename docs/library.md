@@ -1,0 +1,178 @@
+# Using the indexer as a library
+
+A program can run a wallet index of its own, with the node that the
+indexer runs, without the program `haskoin-indexer`: haskoin-wallet (`hw`)
+does so, so that its user installs `hw` only. The module
+`Haskoin.Indexer.Embedded` is the whole interface for that. It runs what
+the program runs in wallet mode, with the same files and the same
+answers, but it asks no question, reads no standard input, writes its
+lines through the caller, and returns a typed failure in the place of an
+exit code. Its Haddock documents each call: what it does, what it never
+does, and its failures.
+
+Use the program instead for a whole index, or for wallet mode beside a
+node that you run: the interface runs a wallet index with a node of its
+own only.
+
+## The build
+
+The library is not on Hackage. A program pins it by commit in its
+`stack.yaml`, with the packages that this repository pins, under the
+resolver of this repository (`nightly-2026-10-28`):
+
+```yaml
+resolver: nightly-2026-10-28
+extra-deps:
+  - git: https://github.com/jprupp/haskoin-indexer.git
+    commit: COMMIT
+    subdirs:
+      - .
+      - vendor/warpy-server-0.1.0
+      - vendor/recv-0.1.2
+  - git: https://github.com/jprupp/haskoin-core.git
+    commit: eb8c45040a53c6c190d9bcae2ba460766ff9281f
+  - git: https://github.com/jprupp/warpy.git
+    commit: a48276c34a756c407033685fddf6e9e5395f4b8f
+  - git: https://github.com/jprupp/secp256k1-haskell.git
+    commit: 4a8910257e40e1b371964a7c82ce0c4e7bfe8da4
+  - time-manager-0.4.2
+```
+
+- `COMMIT` is the full hash of 40 characters of the commit of this
+  repository: Stack refuses a short one for a git dependency.
+- `subdirs` takes the package and the two copies of `vendor/`
+  ([vendor/README.md](../vendor/README.md) says why each one is there).
+  Without them, the build takes recv and warpy-server of Hackage, and
+  the server loses what the copies give it.
+- `time-manager-0.4.2`: the version of the timeouts of Warp that the
+  indexer is measured with.
+- The library needs the C libraries `secp256k1` and `zlib`
+  ([Install](install.md)).
+- The program links with `-threaded`: the start of the node runs in a
+  bound thread (`forkOS`), which the non-threaded runtime refuses.
+
+## GHC and runtime options
+
+This repository's `stack.yaml` builds every package with `-O2`
+(`ghc-options: "$everything": -O2`), and the measures of `architecture.md`
+are of that build. A program that embeds the indexer gives the same, for
+its own packages and for the packages of the indexer.
+
+The program `haskoin-indexer` runs with `-N` (every core) and a time slice
+of 1 ms (`-C0.001`, in `package.yaml`). A run of the interface sets the
+count of capabilities itself, to its `cores`, for the time of the run.
+The effect of the time slice and of the other options under the runtime of
+a program that embeds the indexer is measured later: this section will
+give those measures.
+
+## The order of the calls
+
+1. `supportedNetwork` and `indexState`: whether the network is one of the
+   indexer, and what the folder of the index holds (`NotSetUp`,
+   `WalletIndex`, `WholeIndex`, `OtherFormat`, `Damaged`).
+2. `roomNeeded` and `checkRoom`: the room of the first sync, and whether
+   the drives have it.
+3. `findNode`: the `bitcoind` that a start would use, on the `PATH` or in
+   the folder of the programs. When it finds none, the caller asks its
+   user, then calls `downloadNode`, which downloads the release that the
+   indexer knows, checks its SHA-256, keeps the program in the folder of
+   the programs, and tells the progress through a callback.
+4. `setUpWalletIndex`, after the user's yes to the first sync: the folder
+   becomes a wallet index of the accounts given, and the call returns. It
+   starts no node and takes no port. Called again after a failure, it
+   finishes the set-up.
+5. `runWalletIndex`, at each start of the caller's service: it adds the
+   accounts given that the index does not follow, starts the node,
+   follows the chain and serves on `127.0.0.1`, until SIGTERM or SIGINT.
+
+The accounts are output descriptors, which the caller reads with
+`parseDescriptor`: the form that `hw portfolios -v` shows,
+`pkh([bc560f95/44h/0h/0h]xpub.../<0;1>/*)#vq597j87`, `wpkh(...)` and
+`sh(wpkh(...))`. A descriptor of one chain (`/0/*` or `/1/*`) needs the
+other chain of its account in another descriptor of the same list.
+
+## The settings
+
+| Field | What it is |
+|---|---|
+| `network` | One of `btc`, `bch`, `btctest4`, `bchtest4`, `btcreg`, `bchreg` |
+| `folders.index` | The folder of the index |
+| `folders.node` | The data folder of the node, which no other node uses |
+| `folders.programs` | Where `downloadNode` keeps the programs, one folder for each release, and where the indexer keeps the locks that a folder cannot hold. One folder may serve every network |
+| `port` | The port of the server, on `127.0.0.1` |
+| `nodeProgram` | The `bitcoind` that `findNode` or `downloadNode` gave |
+| `log` | Takes each line of the indexer, one whole line at a time, from any thread |
+| `newSyncAdvice` | The words that tell the user how to start a new first sync, in every sentence that names that remedy: the log, the failures, the check `wallet` of `/health`, and the answer of a route that refuses an address |
+
+`runWalletIndex` also takes `RunOptions`: `newSync`, true at the one
+start that begins a new first sync, and `cores`, the cores that answer
+and follow (4 by default, as the program).
+
+## What the calls never do
+
+- They never read the standard input, and never ask a question.
+- They read and write in the three folders of the settings only, and in
+  a new folder of the folder of the programs, deleted after, where they
+  ask a `bitcoind` its version. They never look at the home folder, at
+  `~/.bitcoin` or at `~/.haskoin-indexer`.
+- They never end the process, and never write on its standard output or
+  standard error.
+
+## What a run changes in the process
+
+`runWalletIndex` changes four things of the whole process for the time of
+the run, and puts each back before it returns, whatever the end:
+
+- the handlers of SIGTERM and SIGINT: its own, which stop the run. The
+  caller installs none, and no other thread of the caller may expect
+  those signals during the run;
+- the mask of the files that the process makes: 077, so that the files of
+  the index are the user's alone;
+- the count of capabilities of the runtime: its `cores`. A caller that
+  wants another count sets it after the run;
+- the locks of the folder of the index and of the node folder, which a
+  second run, in this process or another, finds held: it fails at once
+  with `FolderLocked`.
+
+`setUpWalletIndex` changes the mask and the locks the same way, and
+puts them back too.
+
+## The port, before the node
+
+A run takes its port before it starts its node: a port where a server
+listens fails the run in a second, with `CannotServe` and the port, and
+no node is started. The socket listens once the server runs; a client
+that connects before is refused, as by a port where nothing listens.
+
+## Failures
+
+Each call returns `Either Failure`. `describeFailure` gives the sentence
+of the indexer for a failure, as the program writes it; a caller may
+write its own from the data of the constructor. `needsPerson` is true for
+the failures that come again at each start until a person acts: a caller
+gives them an exit code of their own, so that its service manager stops
+starting it again.
+
+| Failure | When | `needsPerson` |
+|---|---|---|
+| `CannotServe host port inUse why` | The port cannot be used; `inUse` when another socket listens there | no |
+| `TooLittleRoom short` | A drive lacks room for the first sync: which folder, what for, the bytes free and needed | no |
+| `NoNodeProgram download why` | No archive of the release for this machine (`NoArchiveFor`) | no |
+| `CannotRunProgram path` | `nodeProgram` is no program that the user can run | no |
+| `DownloadFailed download why` | The download kept no program: no archive at the address, another SHA-256, no `bitcoind` in it, or a write that failed | no |
+| `FolderLocked guarded folder why` | Another run holds the folder of the index or of the node | no |
+| `ModeRefused folder why` | The folder holds a whole index, both kinds, a wallet index of another network, or one of another format (`DamagedModeFile (OtherFormatVersion v)`) | no |
+| `NodeFolderOfAnother folder owner bytes` | The node folder holds the blocks of a node of another index | no |
+| `NoWalletIndex folder` | `runWalletIndex` on a folder that is not set up | no |
+| `WalletIndexThere folder` | `setUpWalletIndex` on a folder set up already | no |
+| `AccountsRefused lines` | The accounts given: no account of the network, or an account with one chain only, with a line for each | no |
+| `WalletStopped sentence` | The follower of the index stopped on a failure that lasts: blocks that the node deleted before the index read them, or a fork below the folds; the sentence says what to do, in the words of `newSyncAdvice` | yes |
+| `Other sentence` | Any other failure, with its sentence | no |
+
+## The node
+
+The node is the one of [The node that the indexer runs](managed-node.md),
+pruned as in [Wallet mode](wallet-mode.md), with its files in
+`folders.node`. Its ports are in the file `indexer-node` of that folder
+([The file indexer-node](managed-node.md#the-file-indexer-node)), which a
+test on regtest reads to call the node's RPC and mine.

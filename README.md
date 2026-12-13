@@ -200,6 +200,8 @@ A client that asks for gzip got 60,000 and 33,000.
   of `/health`, and the limits of a request.
 - [Messages](docs/messages.md): each line that the program prints, and
   what it means.
+- [Using the indexer as a library](docs/library.md): the interface of a
+  program that runs a wallet index of its own, as hw does.
 - [architecture.md](architecture.md): the design, for contributors.
 - [CHANGELOG.md](CHANGELOG.md): the changes of each version.
 

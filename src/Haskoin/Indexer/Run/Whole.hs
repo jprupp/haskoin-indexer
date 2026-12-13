@@ -18,6 +18,8 @@
 -- the node has the chain when the index is still to build
 -- ("Haskoin.Indexer.Managed.Sync"), and goes on as with a node that the
 -- user runs. It stops the node last, after the server and the follower.
+-- It takes the port of its server before it starts the node, or before
+-- the build with a node of the user's ("Haskoin.Indexer.Run.Serve").
 --
 -- __Following.__ After the build, the follower of the chain opens the
 -- index and makes its tip layer from the node's files, with every core
@@ -95,9 +97,9 @@ import Haskoin.Indexer.Node.Version (NodeVersion)
 import Haskoin.Indexer.Options (blocksPath, buildCoresOn, cookiePath, serverCoresOn)
 import Haskoin.Indexer.Run.Caller (Questions, Tell (..))
 import Haskoin.Indexer.Run.Failure (Failure (..), RunFailed (..), failWith)
-import Haskoin.Indexer.Run.Node (Preparation (..), holdLock, prepareNode, startVersion, tellNode)
+import Haskoin.Indexer.Run.Node (Held (..), Preparation (..), holdLock, prepareNode, startVersion, tellNode)
 import Haskoin.Indexer.Run.Progress (eventLine, progressLine)
-import Haskoin.Indexer.Run.Serve (Listen (..), Work (..), serveBeside)
+import Haskoin.Indexer.Run.Serve (Listen (..), Work (..), serveBeside, withPort)
 import Haskoin.Indexer.Run.Settings (Folders (..), Settings (..))
 import Haskoin.Indexer.Settled.Confirmed (Confirmed (..))
 import Haskoin.Indexer.Settled.Index (Index (..), describeOpenFailure)
@@ -109,40 +111,51 @@ import Haskoin.Indexer.Web.Gate (newGate, turnsOn)
 import Haskoin.Indexer.Web.Health (HealthLimits (..))
 import Haskoin.Indexer.Web.Limits (defaultLimits)
 import Haskoin.Network.Data (Network (..))
+import Network.Socket (Socket)
 import Paths_haskoin_indexer (version)
 import System.Directory (createDirectoryIfMissing, doesFileExist)
 
 -- | Builds the whole index if it is not there, then serves it, beside the
--- node of the settings, given what sets the action of a signal. Returns
--- when a signal stopped the server.
-runWholeIndex :: Settings -> Tell -> Questions -> (IO () -> IO ()) -> IO ()
-runWholeIndex settings tell questions onSignal = case settings.choice of
+-- node of the settings, given what the run holds. Returns when a signal
+-- stopped the server. The port of the server is taken before the node
+-- starts, or before the build with a node of the user's
+-- ("Haskoin.Indexer.Run.Serve").
+runWholeIndex :: Settings -> Tell -> Questions -> Held -> IO ()
+runWholeIndex settings tell questions held = case settings.choice of
   TheirNode folder -> do
     rpcAddress <- either (failWith tell . Other) pure settings.nodeRpc
     rpc <- newRpc rpcAddress (cookiePath settings.network folder)
-    run settings tell folder rpc rpcAddress RunByUser onSignal
-  OwnNode -> ownNode settings tell questions onSignal
+    withPort tell settings.host settings.port $ \socket ->
+      run settings tell folder rpc rpcAddress RunByUser (Serving socket held.onSignal)
+  OwnNode -> ownNode settings tell questions held
+
+-- | What the server of a run is given: its socket, bound already, and
+-- what sets the action of a signal.
+data Serving = Serving
+  { socket :: !Socket,
+    onSignal :: IO () -> IO ()
+  }
 
 -- | Builds the index if it is not there, then serves it, beside a node
 -- that runs: the data folder of the node, its RPC, where the RPC is and
 -- who runs the node. Returns when a signal stopped the server.
-run :: Settings -> Tell -> FilePath -> Rpc -> RpcAddress -> RunBy -> (IO () -> IO ()) -> IO ()
-run settings tell folder rpc rpcAddress runBy onSignal = do
+run :: Settings -> Tell -> FilePath -> Rpc -> RpcAddress -> RunBy -> Serving -> IO ()
+run settings tell folder rpc rpcAddress runBy serving = do
   let node = blocksPath settings.network folder
       described = describeRpcAddress rpcAddress
   started <- startVersion tell settings.network described rpc
   build settings tell node
-  serve settings tell node (Linking rpc described started runBy) onSignal
+  serve settings tell node (Linking rpc described started runBy) serving
 
 -- | Runs a node of the indexer, and the indexer beside it: see the head
 -- of the module.
-ownNode :: Settings -> Tell -> Questions -> (IO () -> IO ()) -> IO ()
-ownNode settings tell questions onSignal = do
+ownNode :: Settings -> Tell -> Questions -> Held -> IO ()
+ownNode settings tell questions held = do
   let network = settings.network
       index = settings.folders.index
-  (folder, program, ()) <- prepareNode settings tell questions Preparation {short = \folder -> shortage network folder index, first = \_ -> pure ()}
+  (folder, program, ()) <- prepareNode settings tell questions held.locks Preparation {short = \folder -> shortage network folder index, first = \_ -> pure ()}
   let nodeSettings ports = NodeSettings {binary = program, folder, network, ports}
-  ran <- withLinkedNode readiness nodeSettings (withManagedNode (tellNode tell) folder) $ \node -> do
+  ran <- withPort tell settings.host settings.port $ \socket -> withLinkedNode readiness nodeSettings (withManagedNode (tellNode tell) folder) $ \node -> do
     built <- doesFileExist (manifestPath index)
     unless built $ do
       -- The first line of the wait says what the wait is
@@ -154,7 +167,7 @@ ownNode settings tell questions onSignal = do
       -- The node stops before the run ends, as on any failure here
       (waited, state) <- maybe (failWith tell (Other expiredAtFirstStart)) pure =<< awaitChain network node.rpc waiting
       when waited (tell.said ("The node has the chain: blocks 0 to " <> show state.blocks <> "."))
-    run settings tell folder node.rpc (Rpc.rpcAddress node.rpc) RunByIndexer onSignal
+    run settings tell folder node.rpc (Rpc.rpcAddress node.rpc) RunByIndexer (Serving socket held.onSignal)
   either (failWith tell . Other . describeStartFailure) pure ran
 
 -- | Builds the index when it has no manifest, and tidies the temporary
@@ -211,9 +224,9 @@ data Linking = Linking
 
 -- | Starts the follower of the index, and serves its answers until a
 -- signal, or until the follower stops, given the node's folder of blocks,
--- the RPC of the node and what sets the action of a signal.
-serve :: Settings -> Tell -> FilePath -> Linking -> (IO () -> IO ()) -> IO ()
-serve settings tell node linking onSignal = do
+-- the RPC of the node and what its server is given.
+serve :: Settings -> Tell -> FilePath -> Linking -> Serving -> IO ()
+serve settings tell node linking serving = do
   let index = settings.folders.index
   folder <- openBlocksFolder settings.network node
   tell.said "Opening the index and reading the node's newer blocks."
@@ -225,7 +238,7 @@ serve settings tell node linking onSignal = do
     mapM_ (failWith tell . Other . describeMismatch node) mismatch
     cores <- (`serverCoresOn` settings) <$> getNumProcessors
     setNumCapabilities cores
-    serveFollower settings tell cores linking follower onSignal
+    serveFollower settings tell cores linking follower serving
   case served of
     Left (IndexRefused failure) -> failWith tell (Other ("Cannot open the index: " <> describeOpenFailure failure))
     Left failure -> failWith tell (Other (followFailure (describeFollowFailure failure)))
@@ -236,8 +249,8 @@ serve settings tell node linking onSignal = do
 -- | Serves the answers of a follower with so many cores, and keeps the
 -- follower up to date with the node, until a signal or a failure that
 -- stops the follower: the line of that failure, when one stopped it.
-serveFollower :: Settings -> Tell -> Int -> Linking -> Follower -> (IO () -> IO ()) -> IO (Maybe Failure)
-serveFollower settings tell cores linking follower onSignal = do
+serveFollower :: Settings -> Tell -> Int -> Linking -> Follower -> Serving -> IO (Maybe Failure)
+serveFollower settings tell cores linking follower serving = do
   node <- newNode settings.network linking.rpc linking.version linking.runBy FromBlockFiles
   gate <- newGate (turnsOn cores)
   best <- withLayers follower (\layers -> pure (confirmed layers).best)
@@ -257,7 +270,7 @@ serveFollower settings tell cores linking follower onSignal = do
         -- the server open
         _ <- trySync (tell.logged why)
         pure (Just (ChainNotFollowed why))
-  serveBeside tell Listen {host = settings.host, port = settings.port, ready} onSignal Work {run = following, halt = \_ -> pure ()} app
+  serveBeside tell Listen {socket = serving.socket, host = settings.host, port = settings.port, ready} serving.onSignal Work {run = following, halt = \_ -> pure ()} app
 
 -- | The line of a failure of the follower, from its sentence.
 followFailure :: String -> String

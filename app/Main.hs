@@ -31,7 +31,7 @@ import Haskoin.Indexer.Options (Options (..), descriptorsSource, readOptions, rp
 import Haskoin.Indexer.Run (runIndexer)
 import Haskoin.Indexer.Run.Caller (Questions (..), Tell (..))
 import Haskoin.Indexer.Run.Failure (RunFailed)
-import Haskoin.Indexer.Run.Settings (Folders (..), Settings (..))
+import Haskoin.Indexer.Run.Settings (AccountsFrom (..), Folders (..), Settings (..))
 import Haskoin.Indexer.Wallet.Mode.Start (askedOf)
 import Haskoin.Indexer.Wallet.Node.Kind (programAdvice)
 import Haskoin.Network.Data (Network (..))
@@ -83,7 +83,7 @@ settingsOf options home choice =
       blockTimeout = options.blockTimeout,
       txTimeout = options.txTimeout,
       asked = askedOf options,
-      descriptors = descriptorsSource <$> options.descriptors,
+      descriptors = FromInput . descriptorsSource <$> options.descriptors,
       newSync = options.newSync,
       advice = programAdvice
     }

@@ -79,7 +79,7 @@ It prints these on its standard error, and ends with the exit code 1:
 | `Cannot open the index: The node's files do not hold the last settled block at its place, in file N at byte B: WHY. The index was built from the files of another node or of another network, or the node was reindexed after the build. Give the folder of this node's index with --dir, or a new folder, where the indexer builds one.` | `--dir` names the index of another node, or of another network, such as an index of `btcreg` given to a start with `--net bchreg`; or the node was reindexed ([A reindex of the node](own-node.md#a-reindex-of-the-node)). The indexer does not change the index |
 | `The index in DIR is not one of the network NET: its first block is another.` | The index was built for another network |
 | `Cannot follow the chain: WHY` | The follower cannot go on, at the start or while it serves; the server stops first |
-| `Cannot serve on ADDRESS:PORT: WHY.` | The address or the port cannot be used |
+| `Cannot serve on ADDRESS:PORT: WHY.` | The address or the port cannot be used. A port where a server listens ends the start before the node starts, or before the build with `--node` |
 
 It writes these lines on its standard error, at its start and while it
 serves, but goes on:

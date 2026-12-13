@@ -104,6 +104,7 @@
 module Haskoin.Indexer.Run.Wallet
   ( WalletStart (..),
     runWalletMode,
+    setUpWalletMode,
   )
 where
 
@@ -143,9 +144,9 @@ import Haskoin.Indexer.Node.Version (NodeVersion)
 import Haskoin.Indexer.Options (blocksPath, cookiePath, serverCoresOn)
 import Haskoin.Indexer.Run.Caller (Questions (..), Tell (..), askedAnswer)
 import Haskoin.Indexer.Run.Failure (Failure (..), RunFailed (..), failWith)
-import Haskoin.Indexer.Run.Node (Preparation (..), prepareNode, startVersion, tellNode)
-import Haskoin.Indexer.Run.Serve (Listen (..), Work (..), serveBeside)
-import Haskoin.Indexer.Run.Settings (Folders (..), Settings (..))
+import Haskoin.Indexer.Run.Node (Held (..), Locks, Preparation (..), prepareNode, startVersion, tellNode)
+import Haskoin.Indexer.Run.Serve (Listen (..), Work (..), serveBeside, withPort)
+import Haskoin.Indexer.Run.Settings (AccountsFrom (..), Folders (..), Settings (..))
 import Haskoin.Indexer.Scan.AddressKey (AddressKey)
 import Haskoin.Indexer.Wallet.Added (addedPast)
 import Haskoin.Indexer.Wallet.Descriptor (Descriptor, accountLabel)
@@ -154,7 +155,7 @@ import Haskoin.Indexer.Wallet.Follow (Ended (..), Follower (..), NodeAccess (..)
 import Haskoin.Indexer.Wallet.Follow.Course (Stage (..), SyncWait (..), WaitReason (..), caughtUpLine, describeStage, nodeDownloads, progressSeconds, readingLine, syncWaitLine)
 import Haskoin.Indexer.Wallet.Index (newestHeight, openWallet, peekReaders, quietHooks, walletSettings)
 import Haskoin.Indexer.Wallet.Index qualified as Index
-import Haskoin.Indexer.Wallet.Input (Source, inputAccounts, readSource)
+import Haskoin.Indexer.Wallet.Input (givenAccounts, inputAccounts, readSource)
 import Haskoin.Indexer.Wallet.Kept (Given (..), chainSettings, followedAlready, givenAgain, leftOut, readKept, writeKept)
 import Haskoin.Indexer.Wallet.Mode.File (ModeFile (..), Reindex (..), Width, firstGeneration, generationFolder, newModeFile, nextGeneration, reindexArguments, seenWidth)
 import Haskoin.Indexer.Wallet.Mode.Folder (ModeWriter, changeMode, currentMode, hardLinksWork, newModeWriter, removeUnnamed, writeModeFile)
@@ -175,6 +176,7 @@ import Haskoin.Indexer.Web.Gate (newGate, turnsOn)
 import Haskoin.Indexer.Web.Health (HealthLimits (..))
 import Haskoin.Indexer.Web.Limits (defaultLimits)
 import Haskoin.Network.Data (Network (..))
+import Network.Socket (Socket)
 import Paths_haskoin_indexer qualified as Paths
 import System.Directory (createDirectoryIfMissing, doesDirectoryExist, listDirectory, removeDirectoryRecursive)
 import System.FilePath ((</>))
@@ -189,19 +191,40 @@ data WalletStart
     LaterStart !ModeFile
 
 -- | Runs wallet mode beside the node of the settings, given how the start
--- begins and what sets the action of a signal. Returns when a signal
--- stopped the server.
-runWalletMode :: Settings -> Tell -> Questions -> WalletStart -> (IO () -> IO ()) -> IO ()
-runWalletMode settings tell questions start onSignal = do
-  let index = settings.folders.index
-  -- The files of the index give every address of the wallet: they are
-  -- its owner's alone, as hw keeps ~/.hw
-  _ <- setFileCreationMask 0o077
-  setFileMode index 0o700
+-- begins and what the run holds. Returns when a signal stopped the
+-- server. The port of the server is taken before anything is written in
+-- the folder of the index and before the node starts, once every
+-- question but those of a later start is answered
+-- ("Haskoin.Indexer.Run.Serve").
+runWalletMode :: Settings -> Tell -> Questions -> WalletStart -> Held -> IO ()
+runWalletMode settings tell questions start held = do
+  privateFiles settings.folders.index
   accounts <- accountsOf settings tell start
   case settings.choice of
-    TheirNode folder -> theirNode settings tell questions start accounts folder onSignal
-    OwnNode -> ownNode settings tell questions start accounts onSignal
+    TheirNode folder -> theirNode settings tell questions start accounts folder held
+    OwnNode -> ownNode settings tell questions start accounts held
+
+-- | The first start of wallet mode with the node that the indexer runs,
+-- as 'runWalletMode' makes it, given the width of the fingerprints of
+-- the index and the locks of the run, up to the files that it writes
+-- in the folder of the index, then a return: no node is started, and no
+-- port taken. The next start of the index is a later start, which runs
+-- the node from its first block. A start that stopped before the mode
+-- file leaves no wallet index, and this one done again writes it.
+setUpWalletMode :: Settings -> Tell -> Questions -> Width -> Locks -> IO ()
+setUpWalletMode settings tell questions width locks = do
+  let start = FirstStart width
+  privateFiles settings.folders.index
+  accounts <- accountsOf settings tell start
+  (identity, _) <- preparedNode settings tell questions start accounts locks
+  void (settle settings tell questions start accounts identity (pure (ownFacts settings accounts)))
+
+-- | Makes the files that the process makes from now on, and the folder of
+-- the index, its user's alone: the files of the index give every address
+-- of the wallet, as hw keeps ~\/.hw. A run whose caller goes on after it
+-- puts the mask of the files of the process back ("Haskoin.Indexer.Run").
+privateFiles :: FilePath -> IO ()
+privateFiles index = setFileCreationMask 0o077 >> setFileMode index 0o700
 
 -- | The accounts of a start: those that the index follows, and those of
 -- @--descriptors@ that a later start would add. At the first start,
@@ -240,19 +263,21 @@ accountsOf settings tell = \case
   where
     index = settings.folders.index
 
--- | The accounts of the file of @--descriptors@, or of the standard
--- input; or the run ends with a line for each refusal.
-readGiven :: Tell -> Network -> Source -> IO [Descriptor]
-readGiven tell network source = do
-  read' <- readSource source
-  case either (Left . pure) (inputAccounts network) read' of
+-- | The accounts of the file of @--descriptors@, of the standard input,
+-- or of the caller; or the run ends with a line for each refusal.
+readGiven :: Tell -> Network -> AccountsFrom -> IO [Descriptor]
+readGiven tell network from = do
+  read' <- case from of
+    FromInput source -> either (Left . pure) (inputAccounts network) <$> readSource source
+    FromCaller given -> pure (givenAccounts network given)
+  case read' of
     Right accounts -> pure accounts
     Left refusals -> failWith tell (AccountsRefused (map inputRefusalText refusals))
 
 -- | Wallet mode beside a node that the user runs: see the head of the
 -- module.
-theirNode :: Settings -> Tell -> Questions -> WalletStart -> Accounts -> FilePath -> (IO () -> IO ()) -> IO ()
-theirNode settings tell questions start accounts folder onSignal = do
+theirNode :: Settings -> Tell -> Questions -> WalletStart -> Accounts -> FilePath -> Held -> IO ()
+theirNode settings tell questions start accounts folder held = do
   let network = settings.network
       index = settings.folders.index
       refuse :: String -> IO a
@@ -286,9 +311,10 @@ theirNode settings tell questions start accounts folder onSignal = do
       -- writes: the follower would refuse the node after it
       | settings.newSync || not (null accounts.added) -> claimBeforeQuestion tell network rpc address place
       | otherwise -> pure ()
-  (mode, followed) <- settle settings tell questions start accounts identity (factsWith True)
-  writer <- newModeWriter index mode
-  follow settings tell writer followed Linking {rpc, address, described, version, runBy = RunByUser, claimPlace = Just place, locks = settings.folders.programs </> "locks"} onSignal
+  withPort tell walletHost settings.port $ \socket -> do
+    (mode, followed) <- settle settings tell questions start accounts identity (factsWith True)
+    writer <- newModeWriter index mode
+    follow settings tell writer followed Linking {rpc, address, described, version, runBy = RunByUser, claimPlace = Just place, locks = settings.folders.programs </> "locks"} socket held.onSignal
 
 -- | The refusal of a node of the user's that deletes its blocks on
 -- request, before a question of a later start: the follower claims such
@@ -344,27 +370,43 @@ usersNode tell advice newSync rpc address folder = do
   pure (node, blocks.size)
 
 -- | Wallet mode beside the node that it runs: see the head of the module.
-ownNode :: Settings -> Tell -> Questions -> WalletStart -> Accounts -> (IO () -> IO ()) -> IO ()
-ownNode settings tell questions start accounts onSignal = do
+ownNode :: Settings -> Tell -> Questions -> WalletStart -> Accounts -> Held -> IO ()
+ownNode settings tell questions start accounts held = do
+  let network = settings.network
+      index = settings.folders.index
+  (identity, (folder, program, cleared)) <- preparedNode settings tell questions start accounts held.locks
+  withPort tell walletHost settings.port $ \socket -> do
+    (mode, followed) <- settle settings tell questions start accounts identity (pure (ownFacts settings accounts))
+    writer <- newModeWriter index mode
+    let nodeSettings ports = NodeSettings {binary = program, folder, network, ports}
+        -- Asked at each start of the node, its starts again included
+        reindexing = (\now -> reindexArguments now.reindex) <$> currentMode writer
+    when (mode.reindex == Just ReindexWanted) (tell.said "The node of the indexer starts with -reindex: it deletes its blocks, and downloads the whole chain again.")
+    ran <- withLinkedNode readiness nodeSettings (withWalletNode (tellNode tell) cleared reindexing) $ \linked -> do
+      -- It answers: no start from now on gives it -reindex again
+      _ <- changeMode writer (\now -> pure (now.reindex == Just ReindexWanted)) (\now -> now {reindex = Just ReindexStarted})
+      let address = Rpc.rpcAddress linked.rpc
+          described = describeRpcAddress address
+      version <- checkedVersion tell network address linked.rpc
+      follow settings tell writer followed Linking {rpc = linked.rpc, address, described, version, runBy = RunByIndexer, claimPlace = Nothing, locks = settings.folders.programs </> "locks"} socket held.onSignal
+    either (failWith tell . Other . describeStartFailure) pure ran
+
+-- | The id of the index, and the data folder of the node that the
+-- indexer runs, its program and what clears the folder, once each
+-- question of the node is answered, the room checked and the folder
+-- locked ('prepareNode').
+preparedNode :: Settings -> Tell -> Questions -> WalletStart -> Accounts -> Locks -> IO (IndexId, (FilePath, FilePath, Cleared))
+preparedNode settings tell questions start accounts locks = do
   let network = settings.network
       index = settings.folders.index
   identity <- indexIdFor tell index start
   let first folder = checkNodeFolder identity network folder >>= nodeQuestion settings tell questions start accounts
-  (folder, program, cleared) <- prepareNode settings tell questions Preparation {short = \folder -> walletShortage network folder index, first}
-  (mode, followed) <- settle settings tell questions start accounts identity (pure QuestionFacts {accounts = labels (every accounts), node = IndexersNode, chain = (factsOf network).walletNode.chain})
-  writer <- newModeWriter index mode
-  let nodeSettings ports = NodeSettings {binary = program, folder, network, ports}
-      -- Asked at each start of the node, its starts again included
-      reindexing = (\now -> reindexArguments now.reindex) <$> currentMode writer
-  when (mode.reindex == Just ReindexWanted) (tell.said "The node of the indexer starts with -reindex: it deletes its blocks, and downloads the whole chain again.")
-  ran <- withLinkedNode readiness nodeSettings (withWalletNode (tellNode tell) cleared reindexing) $ \linked -> do
-    -- It answers: no start from now on gives it -reindex again
-    _ <- changeMode writer (\now -> pure (now.reindex == Just ReindexWanted)) (\now -> now {reindex = Just ReindexStarted})
-    let address = Rpc.rpcAddress linked.rpc
-        described = describeRpcAddress address
-    version <- checkedVersion tell network address linked.rpc
-    follow settings tell writer followed Linking {rpc = linked.rpc, address, described, version, runBy = RunByIndexer, claimPlace = Nothing, locks = settings.folders.programs </> "locks"} onSignal
-  either (failWith tell . Other . describeStartFailure) pure ran
+  (identity,) <$> prepareNode settings tell questions locks Preparation {short = \folder -> walletShortage network folder index, first}
+
+-- | What the question of a new first sync, or of an account added with a
+-- past, says of the node that the indexer runs.
+ownFacts :: Settings -> Accounts -> QuestionFacts
+ownFacts settings accounts = QuestionFacts {accounts = labels (every accounts), node = IndexersNode, chain = (factsOf settings.network).walletNode.chain}
 
 -- | The question of a start with the node that the indexer runs, given
 -- what its folder holds: at the first start, the question before the
@@ -556,10 +598,11 @@ data Linking = Linking
   }
 
 -- | Opens the wallet index of the mode file, follows the node and serves
--- the answers, until a signal or a failure of the follower that lasts:
--- see the head of the module.
-follow :: Settings -> Tell -> ModeWriter -> [Descriptor] -> Linking -> (IO () -> IO ()) -> IO ()
-follow settings tell writer accounts linking onSignal = do
+-- the answers on a socket bound already, given what sets the action of a
+-- signal, until a signal or a failure of the follower that lasts: see the
+-- head of the module.
+follow :: Settings -> Tell -> ModeWriter -> [Descriptor] -> Linking -> Socket -> (IO () -> IO ()) -> IO ()
+follow settings tell writer accounts linking socket onSignal = do
   mode <- currentMode writer
   let network = settings.network
       index = settings.folders.index
@@ -601,7 +644,7 @@ follow settings tell writer accounts linking onSignal = do
             let why = "Cannot follow the chain: " <> show failure
             Just (WalletStopped why) <$ trySync (tell.logged (describeEnded (EndedFor why)))
       halt running = atomically (writeTVar stop True) >> void (waitCatch running)
-  served <- serveBeside tell Listen {host = walletHost, port = settings.port, ready} onSignal Work {run = following, halt} app `finally` (closeFollower readers >> closeConnection routes)
+  served <- serveBeside tell Listen {socket, host = walletHost, port = settings.port, ready} onSignal Work {run = following, halt} app `finally` (closeFollower readers >> closeConnection routes)
   -- The line of the failure is in the log already
   mapM_ (throwIO . RunFailed) served
 

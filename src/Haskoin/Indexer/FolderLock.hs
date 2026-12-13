@@ -131,9 +131,12 @@
 -- several network filesystems lock on the local machine only and say
 -- that the lock was taken, and the home folders of two machines are two.
 --
--- __Who takes it.__ The program only. The library, its benchmarks and the
--- tests use folders of their own, and a lock there would add a file to
--- the folders whose bytes the tests compare. The file @lock@ is not a
+-- __Who takes it.__ The run of the indexer ("Haskoin.Indexer.Run"): the
+-- program's, which holds the locks until its process ends, and the run
+-- of a program that embeds the indexer, which releases them before it
+-- returns. The rest of the library, its benchmarks and the tests use
+-- folders of their own, and a lock there would add a file to the folders
+-- whose bytes the tests compare. The file @lock@ is not a
 -- file of the index: no manifest names it, and no step of the index lists
 -- or deletes it.
 module Haskoin.Indexer.FolderLock

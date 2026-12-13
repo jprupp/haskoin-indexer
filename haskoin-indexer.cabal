@@ -81,11 +81,13 @@ extra-source-files:
     test/data/bch-notify/steps.jsonl
     test/data/wallet/README.md
     test/data/wallet/hw-export.jsonl
+    test/data/wallet/hw-descriptors.txt
     test/data/mempool/make_txs.py
 extra-doc-files:
     README.md
     docs/bitcoin-cash.md
     docs/install.md
+    docs/library.md
     docs/managed-node.md
     docs/messages.md
     docs/node-downloads.md
@@ -129,6 +131,7 @@ library
       Haskoin.Indexer.Build.UnspentBits
       Haskoin.Indexer.Build.UnspentMark
       Haskoin.Indexer.CacheFirst
+      Haskoin.Indexer.Embedded
       Haskoin.Indexer.Exceptions
       Haskoin.Indexer.FasterBlocks
       Haskoin.Indexer.Files.Address.Build
@@ -331,6 +334,7 @@ library
     , process >=1.6.26.1 && <1.7
     , secp256k1-haskell >=3.1.2 && <3.2
     , stm >=2.5.3.1 && <2.6
+    , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
     , time ==1.14.*
     , time-manager >=0.4.2 && <0.5
@@ -371,6 +375,7 @@ executable haskoin-indexer
     , process >=1.6.26.1 && <1.7
     , secp256k1-haskell >=3.1.2 && <3.2
     , stm >=2.5.3.1 && <2.6
+    , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
     , time ==1.14.*
     , time-manager >=0.4.2 && <0.5
@@ -419,6 +424,7 @@ test-suite spec
       Haskoin.Indexer.CacheFirstSpec
       Haskoin.Indexer.CommandLine
       Haskoin.Indexer.CountedFile
+      Haskoin.Indexer.EmbeddedSpec
       Haskoin.Indexer.ExceptionsSpec
       Haskoin.Indexer.FasterBlocksSpec
       Haskoin.Indexer.Files.Address.BuildSpec
@@ -607,6 +613,7 @@ test-suite spec
     , process >=1.6.26.1 && <1.7
     , secp256k1-haskell >=3.1.2 && <3.2
     , stm >=2.5.3.1 && <2.6
+    , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
     , time ==1.14.*
     , time-manager >=0.4.2 && <0.5
@@ -649,6 +656,7 @@ benchmark answers
     , process >=1.6.26.1 && <1.7
     , secp256k1-haskell >=3.1.2 && <3.2
     , stm >=2.5.3.1 && <2.6
+    , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
     , time ==1.14.*
     , time-manager >=0.4.2 && <0.5
@@ -689,6 +697,7 @@ benchmark first-build
     , process >=1.6.26.1 && <1.7
     , secp256k1-haskell >=3.1.2 && <3.2
     , stm >=2.5.3.1 && <2.6
+    , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
     , time ==1.14.*
     , time-manager >=0.4.2 && <0.5
@@ -729,6 +738,7 @@ benchmark follow
     , process >=1.6.26.1 && <1.7
     , secp256k1-haskell >=3.1.2 && <3.2
     , stm >=2.5.3.1 && <2.6
+    , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
     , time ==1.14.*
     , time-manager >=0.4.2 && <0.5
@@ -769,6 +779,7 @@ benchmark scan-chain
     , process >=1.6.26.1 && <1.7
     , secp256k1-haskell >=3.1.2 && <3.2
     , stm >=2.5.3.1 && <2.6
+    , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
     , time ==1.14.*
     , time-manager >=0.4.2 && <0.5
@@ -809,6 +820,7 @@ benchmark seen-set
     , process >=1.6.26.1 && <1.7
     , secp256k1-haskell >=3.1.2 && <3.2
     , stm >=2.5.3.1 && <2.6
+    , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
     , time ==1.14.*
     , time-manager >=0.4.2 && <0.5
@@ -852,6 +864,7 @@ benchmark wallet-index
     , process >=1.6.26.1 && <1.7
     , secp256k1-haskell >=3.1.2 && <3.2
     , stm >=2.5.3.1 && <2.6
+    , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
     , time ==1.14.*
     , time-manager >=0.4.2 && <0.5

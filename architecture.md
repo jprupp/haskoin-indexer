@@ -2489,7 +2489,9 @@ a step before it writes it again.
 ### The design
 
 - **What is locked, and for how long.** The folder of the index, at once,
-  before anything reads it, for the life of the process. The data folder
+  before anything reads it, for the life of the process (for the time of
+  the call, in a program that embeds the indexer: "The program in wallet
+  mode"). The data folder
   of the node that the indexer runs, for the life of the process, with
   the file `indexer-lock` beside `indexer-node`: before any question or
   download when the folder is there, else after the questions of a first
@@ -5311,13 +5313,14 @@ src/Haskoin/Indexer/
       Prune      pure: the height to which the indexer prunes a node, and the node's answers
       Ceiling    pure: when the indexer turns the network of a node off, and on again
       Calls      input/output: the calls of the RPC that these decide, and the flag of the mode file
-  Run           a run of the indexer, as the program runs it: the lock, the mode of a start, the signals
+  Embedded      the interface of a program that embeds the indexer, as hw: its calls, settings and failures
+  Run           a run of the indexer: the lock, the mode of a start, the signals, and what a caller that goes on gets back
   Run/          what the program did, for its terminal or for a program that embeds the indexer
     Settings     what a run uses, the folders that it reads and writes among them, in place of the options
     Caller       where the lines of a run go, and who answers its questions
     Failure      why a run ended: typed failures, their sentences, the exception that carries them
-    Node         the locks of the folders, the node that it runs up to its start, the version of a node
-    Serve        the server beside the work that keeps its answers up to date, and their stop
+    Node         the locks of the folders that a run keeps, the node that it runs up to its start, the version of a node
+    Serve        the port taken before the node, the server beside the work that keeps its answers up to date, and their stop
     Whole        the whole index: the first build with its progress, the follower
     Wallet       wallet mode: its accounts, its questions, the follower of the wallet index
     Progress     pure: the lines of the first build
@@ -8587,6 +8590,40 @@ new first sync are a setting (`advice`), which every sentence that
 names the remedy takes: the program gives `start the indexer again with
 --new-sync`. Rejected: a copy of the run for the embedded case, which
 would drift from the program that the specs run.
+
+**The interface of a program that embeds the indexer.**
+`Haskoin.Indexer.Embedded` is the one module that such a program imports
+([Using the indexer as a library](docs/library.md)). It makes the
+settings of a run of wallet mode with a node of its own, answers no
+question (`canAsk` false, `yes` true), and turns the exception of a
+failure into a returned `Failure`. Two entries of `Run` serve it, beside
+the program's `runIndexer`: `setUpWalletIndex`, the first start of a
+wallet index up to the writes of `settle`, which starts no node and
+takes no port, and `runWalletIndex`, a later start only. Each gives the
+process back what the run took, since the caller goes on after it: the
+locks of the folders, kept in the `Locks` of the run and released at its
+end; the handlers of SIGINT and SIGTERM that the process had, which
+`catchSignals` returns; the mask of files, which wallet mode sets to 077;
+and the count of capabilities, which a run sets to its cores. The
+program keeps them until its process ends, as before. The accounts come
+from the caller as descriptors (`FromCaller`), which the run merges into
+accounts as it merges the lines of a file (`givenAccounts`). Rejected:
+the mode of each file given at its write, in the place of the mask: it
+would change every writer of the index for one caller, and the mask is
+put back at the return anyway.
+
+**The port before the node.** Both modes bind the socket of the server
+before the node starts, and before the build with a node of the user's
+(`withPort` of `Run.Serve`), with `SO_REUSEADDR` as Warp binds, and
+listen only when the server runs (`Warp.runSettingsSocket`). A port
+where a server listens fails the start in a second, where it failed
+once the node had started: minutes, then minutes more for the node's
+stop. Until the server runs, a client is refused at once, not left
+waiting for hours in a queue of a socket that listens. On Linux, a
+second socket binds a port where another is bound but does not listen,
+when both set `SO_REUSEADDR`: two runs that start on one port both bind,
+and the later to listen fails there, as before; the specs that run
+programs side by side on the default port stay apart.
 
 **The options.** `--wallet` asks for wallet mode at the first start of
 an index, with the accounts in the file of `--descriptors FILE`, or on

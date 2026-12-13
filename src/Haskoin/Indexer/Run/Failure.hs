@@ -72,6 +72,9 @@ data Failure
   | -- | No program @bitcoind@ for the node of the indexer, and none
     -- downloaded: the release that the indexer downloads, and why.
     NoNodeProgram !Download !NoProgram
+  | -- | The program @bitcoind@ that the caller names (@--bitcoind@) is no
+    -- program that this user can run: the path.
+    CannotRunProgram !FilePath
   | -- | The download of the program of the node kept no program.
     DownloadFailed !Download !FetchFailure
   | -- | A folder is locked by another process, or cannot be locked: its
@@ -86,6 +89,14 @@ data Failure
     -- another, whose use only a person at a terminal may agree to: the
     -- folder, who the other is, and the bytes of its block files.
     NodeFolderOfAnother !FilePath !String !Word64
+  | -- | A later start of a wallet index for a caller that goes on, on a
+    -- folder that holds none, or one that a first start did not finish:
+    -- the folder ("Haskoin.Indexer.Run"). The program never fails so: its
+    -- start without an index is a first start.
+    NoWalletIndex !FilePath
+  | -- | The set-up of a wallet index on a folder that holds one already:
+    -- the folder ("Haskoin.Indexer.Run").
+    WalletIndexThere !FilePath
   | -- | Accounts that the run cannot read: the refusal of each, a line
     -- each.
     AccountsRefused ![Text]
@@ -97,6 +108,7 @@ data Failure
     ChainNotFollowed !String
   | -- | Any other failure, with its sentence.
     Other !String
+  deriving (Eq, Show)
 
 -- | Why there is no program for the node of the indexer.
 data NoProgram
@@ -118,10 +130,13 @@ describeFailure = \case
     NoArchiveFor machine -> noArchive download machine
     DownloadNotAsked -> cannotAskDownload download
     DownloadRefused -> downloadRefused download
+  CannotRunProgram path -> "The option --bitcoind names no program that this user can run: " <> path <> "."
   DownloadFailed download why -> describeFetchFailure download why
   FolderLocked guarded folder why -> describeLockRefusal guarded folder why
   ModeRefused folder why -> describeRefusal folder why
   NodeFolderOfAnother folder owner size -> cannotAskNodeFolder folder owner size
+  NoWalletIndex folder -> "The folder " <> folder <> " holds no wallet index: set one up there first."
+  WalletIndexThere folder -> "The folder " <> folder <> " holds a wallet index already: it is set up."
   AccountsRefused refusals -> intercalate "\n" (map Text.unpack refusals)
   WalletStopped why -> describeEnded (EndedFor why)
   ChainNotFollowed line -> line

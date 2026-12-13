@@ -68,6 +68,7 @@ module Haskoin.Indexer.Managed.Fetch
     FetchFailure (..),
     describeFetchFailure,
     fetchBitcoind,
+    fetchBitcoindWith,
   )
 where
 
@@ -215,7 +216,13 @@ describeFetchFailure download = \case
 -- module. The action is called with the count of bytes of the archive
 -- once it is downloaded.
 fetchBitcoind :: Manager -> Archive -> FilePath -> (Int -> IO ()) -> IO (Either FetchFailure ())
-fetchBitcoind manager archive kept downloaded = do
+fetchBitcoind manager archive kept = fetchBitcoindWith manager archive kept (\_ -> pure ())
+
+-- | 'fetchBitcoind', given also what to do with the count of bytes
+-- received so far, after each piece of the archive: the progress that a
+-- program that embeds the indexer shows its user.
+fetchBitcoindWith :: Manager -> Archive -> FilePath -> (Int -> IO ()) -> (Int -> IO ()) -> IO (Either FetchFailure ())
+fetchBitcoindWith manager archive kept received downloaded = do
   let folder = takeDirectory kept
       file = folder </> archive.name <> ".part"
       program = kept <> ".part"
@@ -246,7 +253,9 @@ fetchBitcoind manager archive kept downloaded = do
       | otherwise = withBinaryFile file WriteMode $ \handle ->
           let go !size = do
                 chunk <- brRead (responseBody response)
-                if BS.null chunk then pure (Right size) else BS.hPut handle chunk >> go (size + BS.length chunk)
+                if BS.null chunk
+                  then pure (Right size)
+                  else BS.hPut handle chunk >> received (size + BS.length chunk) >> go (size + BS.length chunk)
            in go 0
     -- The program out of the archive, under its own name once whole
     keep file program = do

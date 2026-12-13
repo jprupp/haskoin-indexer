@@ -433,8 +433,24 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   ends on a typed failure. The words that tell the user how to start a new
   first sync are a setting, in every sentence of the log, of `/health` and
   of a refused address; the program keeps `--new-sync` in them.
+- `Haskoin.Indexer.Embedded`, the interface of a program that runs a
+  wallet index of its own, as hw: `supportedNetwork`, `indexState`,
+  `roomNeeded`, `checkRoom`, `findNode`, `downloadNode` (with its
+  progress), `parseDescriptor`, `setUpWalletIndex`, which writes the first
+  start of a wallet index and returns with no node and no port, and
+  `runWalletIndex`, a later start that adds the accounts given, serves
+  until SIGTERM or SIGINT, and puts back the signal handlers, the locks,
+  the mask of files and the capabilities that it took. Each returns a
+  typed failure; `needsPerson` marks those that come again at each start.
+  The format of the folders does not change ([Using the indexer as a
+  library](docs/library.md)).
 
 ### Changed
 - The build of `stack.yaml` uses the resolver of haskoin-core
   (`nightly-2026-10-28`), so that haskoin-wallet can link the indexer in a
   build of its own, which has one resolver.
+- The indexer takes the port of its server before it starts its node, in
+  both modes, or before the build with a node of yours: a port where a
+  server listens fails the start in a second, with `Cannot serve on
+  ADDRESS:PORT: Address already in use.`, and no node is started. The
+  port listens once the server runs.

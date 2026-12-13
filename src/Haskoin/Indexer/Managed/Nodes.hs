@@ -138,9 +138,13 @@ newSignals :: IO () -> IO Signals
 newSignals first = Slot <$> newIORef (Just first)
 
 -- | Has SIGINT and SIGTERM run 'signalled' from now on, in the place of
--- their default action, which ends the process at once.
-catchSignals :: Signals -> IO ()
-catchSignals signals = mapM_ (\signal -> installHandler signal (Catch (signalled signals)) Nothing) [sigINT, sigTERM]
+-- their default action, which ends the process at once. The action that
+-- puts their handlers before back: a run whose caller goes on after it
+-- gives it the handlers that it had ("Haskoin.Indexer.Run").
+catchSignals :: Signals -> IO (IO ())
+catchSignals signals = do
+  before <- mapM (\signal -> (signal,) <$> installHandler signal (Catch (signalled signals)) Nothing) [sigINT, sigTERM]
+  pure (mapM_ (\(signal, handler) -> installHandler signal handler Nothing) before)
 
 -- | Sets what the first signal does, unless a signal came already.
 onSignal :: Signals -> IO () -> IO ()

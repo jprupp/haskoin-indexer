@@ -22,12 +22,14 @@
 module Haskoin.Indexer.Run.Settings
   ( Settings (..),
     Folders (..),
+    AccountsFrom (..),
   )
 where
 
 import Data.Word (Word64)
 import Haskoin.Indexer.Managed.Choice (NodeChoice)
 import Haskoin.Indexer.Node.Rpc (RpcAddress)
+import Haskoin.Indexer.Wallet.Descriptor (Descriptor)
 import Haskoin.Indexer.Wallet.Input (Source)
 import Haskoin.Indexer.Wallet.Mode.Start (Asked)
 import Haskoin.Network.Data (Network)
@@ -92,7 +94,7 @@ data Settings = Settings
     -- ("Haskoin.Indexer.Wallet.Mode.Start")
     asked :: !Asked,
     -- | where the accounts of wallet mode come from, if given
-    descriptors :: !(Maybe Source),
+    descriptors :: !(Maybe AccountsFrom),
     -- | whether a new first sync of a wallet index starts in its folder
     newSync :: !Bool,
     -- | The words that tell the user how to start a new first sync, in
@@ -102,3 +104,13 @@ data Settings = Settings
     -- gives 'Haskoin.Indexer.Wallet.Node.Kind.programAdvice'.
     advice :: !String
   }
+
+-- | Where the accounts of wallet mode come from.
+data AccountsFrom
+  = -- | an input that the run reads: a file, or the standard input
+    -- (@--descriptors@ of the program)
+    FromInput !Source
+  | -- | descriptors that the caller read itself, for the network of the
+    -- settings: a program that embeds the indexer gives them, and the run
+    -- reads no input
+    FromCaller ![Descriptor]

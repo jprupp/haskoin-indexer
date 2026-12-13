@@ -82,14 +82,18 @@ the same for both programs, except where it names one.
    its `--version` says. A release other than the one that the indexer
    is checked against gets the warning of [The version](own-node.md#the-version) when the node
    starts.
-4. **It starts the node**, and waits until its RPC answers.
-5. **It waits for the chain**, when it has no index yet: the node
+4. **It takes the port of its server**, which listens only once the
+   indexer serves: a port where a server listens ends the start with
+   `Cannot serve on 127.0.0.1:3000: Address already in use.`, before the
+   node starts.
+5. **It starts the node**, and waits until its RPC answers.
+6. **It waits for the chain**, when it has no index yet: the node
    downloads and checks every block, for hours on mainnet, and days on a
    slow machine or line. The indexer prints a line for each hundredth of
    the chain. A stop keeps what the node has, and the next start goes on
    from there. With an index, the indexer serves at once, while the node
    catches up with the blocks that it missed.
-6. **It builds the index, and serves**, as with a node that you run:
+7. **It builds the index, and serves**, as with a node that you run:
    [Run](running.md).
 
 A first start on testnet4, from nothing, with a program that the option
@@ -125,10 +129,47 @@ Cash Node, with three files of the indexer:
 
 | File | What it holds |
 |---|---|
-| `indexer-node` | The process of the node and its two ports, in three lines: `pid 4242`, `rpc 40797`, `sequence 47611`. The third is the port of the notifications, with that name on both chains. In wallet mode, two more lines: `mode wallet`, and `index` with the id of the index ([What the folder of a wallet index holds](wallet-mode.md#what-the-folder-of-a-wallet-index-holds)) |
+| `indexer-node` | The process of the node and its two ports ([The file indexer-node](#the-file-indexer-node)) |
 | `indexer-bitcoind.err` | What the node wrote on its standard error at its last start: why it did not start |
 | `indexer-lock` | Nothing: the indexer that runs the node holds a lock on it, so that a second indexer does not take the node ([One indexer on a folder](running.md#one-indexer-on-a-folder)) |
 | `debug.log`, or `testnet4/debug.log`, `regtest/debug.log` | The log of the node |
+
+### The file indexer-node
+
+The indexer writes `indexer-node` as soon as the node runs, before the
+node answers its RPC, and writes it again at each start of the node. A
+program that reads it, such as a test that mines on the node of the
+indexer, can rely on this format:
+
+- Each line is a name, one space and a value, and ends with a newline.
+- The first three lines, in this order: `pid` and the number of the
+  process of the node, `rpc` and the port of its RPC on `127.0.0.1`, and
+  `sequence` and the port of its notifications on `127.0.0.1`. The name
+  `sequence` is the same on Bitcoin Cash Node, whose notifications are
+  others.
+- In wallet mode, two more lines: `mode wallet`, and `index` with the id
+  of the index ([What the folder of a wallet index holds](wallet-mode.md#what-the-folder-of-a-wallet-index-holds)).
+  A whole index writes the first three lines only.
+
+```text
+pid 4242
+rpc 40797
+sequence 47611
+mode wallet
+index 1f2e3d4c5b6a79881f2e3d4c5b6a7988
+```
+
+The file is replaced whole, never written in place: a reader finds the
+old file or the new one. It stays after the node stops, so its `pid`
+may name a process that has ended. The RPC takes the cookie of the node,
+`.cookie` in the folder of the network (`regtest/.cookie`,
+`testnet4/.cookie`), or in the folder itself on mainnet. For example,
+the port of the RPC of the node of an index in `index`:
+
+```console
+$ awk '/^rpc /{print $2}' index/node/indexer-node
+40797
+```
 
 ## Its settings
 

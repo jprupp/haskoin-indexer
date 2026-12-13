@@ -111,6 +111,7 @@ module Haskoin.Indexer.Wallet.Web.Published
     refusedKeys,
     newlyRefused,
     refusedLine,
+    refusedWarning,
   )
 where
 

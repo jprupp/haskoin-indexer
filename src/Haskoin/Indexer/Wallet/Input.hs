@@ -55,6 +55,7 @@ module Haskoin.Indexer.Wallet.Input
 
     -- * Its accounts
     inputAccounts,
+    givenAccounts,
   )
 where
 
@@ -134,9 +135,7 @@ inputAccounts :: Network -> ByteString -> Either [InputRefusal] [Descriptor]
 inputAccounts network input = do
   text <- either (const (Left [NotUtf8])) Right (decodeUtf8' input)
   case partitionEithers (zipWith lineDescriptor [1 ..] (Text.lines (withoutMark text))) of
-    ([], found) -> case accounts (catMaybes found) of
-      Right [] -> Left [NoAccount network.name]
-      result -> result
+    ([], found) -> accountsOf network (catMaybes found)
     (refused, _) -> Left refused
   where
     lineDescriptor number raw = case Text.uncons line of
@@ -148,3 +147,16 @@ inputAccounts network input = do
         line = Text.strip raw
     numbered number = either (Left . OnLine number) (Right . fmap (number,))
     withoutMark text = fromMaybe text (Text.stripPrefix "\xfeff" text)
+
+-- | The accounts of descriptors that a program that embeds the indexer
+-- read itself, for the network of the index, as 'inputAccounts' makes
+-- them of the lines of an input: each descriptor counts as a line, by
+-- its place in the list from 1.
+givenAccounts :: Network -> [Descriptor] -> Either [InputRefusal] [Descriptor]
+givenAccounts network = accountsOf network . zip [1 ..]
+
+-- | The accounts of numbered descriptors, or why there are none.
+accountsOf :: Network -> [(Int, Descriptor)] -> Either [InputRefusal] [Descriptor]
+accountsOf network numbered = case accounts numbered of
+  Right [] -> Left [NoAccount network.name]
+  result -> result

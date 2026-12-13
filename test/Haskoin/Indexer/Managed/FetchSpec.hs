@@ -95,6 +95,10 @@ downloadSpec = describe "the download of Bitcoin Core" $ do
       listDirectory folder `shouldReturn` ["bitcoind"]
       -- The archive has 268 bytes
       sizes `shouldBe` [268]
+  it "tells the bytes received so far after each piece, up to the whole archive" $
+    fetchedWith "release.tar.gz" releaseHash "bitcoin-32.1/bin/bitcoind" $ \_ _ _ received -> do
+      -- The archive has 268 bytes
+      (last received, received == sort received) `shouldBe` (268, True)
   it "keeps nothing of an archive with another SHA-256, and gives both" $
     fetched "release.tar.gz" (replicate 64 '0') "bitcoin-32.1/bin/bitcoind" $ \folder result _ -> do
       result `shouldSatisfy` \case
@@ -130,14 +134,22 @@ releaseHash = "3ea372244aca96c4287149fb70f737f6eb658f473668dd2944f63327e5e9ba10"
 -- a path of bitcoind, into a new folder: the folder, the result, and the
 -- sizes that the download gave.
 fetched :: FilePath -> String -> FilePath -> (FilePath -> Either FetchFailure () -> [Int] -> IO ()) -> IO ()
-fetched file sha256 bitcoind check =
+fetched file sha256 bitcoind check = fetchedWith file sha256 bitcoind (\folder result sizes _ -> check folder result sizes)
+
+-- | 'fetched', with the counts of bytes received that the download told
+-- after each piece, in their order.
+fetchedWith :: FilePath -> String -> FilePath -> (FilePath -> Either FetchFailure () -> [Int] -> [Int] -> IO ()) -> IO ()
+fetchedWith file sha256 bitcoind check =
   testWithApplication (pure server) $ \port -> withFolderOf [] $ \folder -> do
     manager <- newManager defaultManagerSettings
     sizes <- newIORef []
+    received <- newIORef []
     -- The download does not read the size
     let archive = Archive {name = file, url = "http://127.0.0.1:" <> show port <> "/" <> file, sha256, size = 0, bitcoind}
-    result <- fetchBitcoind manager archive (folder </> "bitcoind") (\size -> modifyIORef sizes (size :))
-    check folder result =<< readIORef sizes
+    result <- fetchBitcoindWith manager archive (folder </> "bitcoind") (\count -> modifyIORef received (count :)) (\size -> modifyIORef sizes (size :))
+    given <- readIORef sizes
+    told <- reverse <$> readIORef received
+    check folder result given told
   where
     server request respond = case pathInfo request of
       [name] | name `elem` ["release.tar.gz", "release.tar"] -> respond . responseLBS status200 [] =<< L.readFile ("test/data/managed" </> T.unpack name)

@@ -53,6 +53,7 @@ extra-source-files:
   # The export of a wallet of hw: test/data/wallet/README.md
   - test/data/wallet/README.md
   - test/data/wallet/*.jsonl
+  - test/data/wallet/*.txt
   # The generator of the unconfirmed transactions of the tests
   - test/data/mempool/make_txs.py
 language: GHC2024
@@ -102,6 +103,9 @@ dependencies:
   # The memory that the tasks of a step of the first build share, and the
   # turn of each bucket of step 4 to write
   - stm ^>= 2.5.3.1
+  # The socket of the server, bound before the node starts and given to
+  # Warp once the server runs: bound as Warp binds its own
+  - streaming-commons ^>= 0.2.3.1
   # The hash of a block as hex, in the manifest of the index
   - text ^>= 2.1.4
   # The time of the system, to tell a file of the node that changed just

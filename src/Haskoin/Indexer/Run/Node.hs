@@ -35,19 +35,33 @@
 -- a node of its own beside the user's, is asked only when the settings
 -- name the user's default folder of nodes: a program that embeds the
 -- indexer gives none, and never gets that question.
+--
+-- __The locks of a run.__ A run keeps the locks of the folder of the
+-- index and of the data folder of its node in its t'Locks'. The program
+-- holds them until its process ends, as the locks of its process; a run
+-- whose caller goes on after it releases them before it returns
+-- ("Haskoin.Indexer.Run"), so that a later run of the same process takes
+-- the folders again.
 module Haskoin.Indexer.Run.Node
   ( holdLock,
+    Locks,
+    newLocks,
+    keepLock,
+    releaseLocks,
+    Held (..),
     Preparation (..),
     prepareNode,
+    roomShort,
     tellNode,
     startVersion,
   )
 where
 
 import Control.Monad (forM, unless, when, (>=>))
+import Data.IORef (IORef, atomicModifyIORef', newIORef)
 import Data.Maybe (fromMaybe, isJust)
 import Haskoin.Indexer.Build.Drive (freeBytes)
-import Haskoin.Indexer.FolderLock (Guarded (..), Locked, aloneOf, describeAlone, lockFolder)
+import Haskoin.Indexer.FolderLock (Guarded (..), Locked, aloneOf, describeAlone, lockFolder, releaseFolder)
 import Haskoin.Indexer.Managed.Answer (saysYes, saysYesOrNothing)
 import Haskoin.Indexer.Managed.Choice (Facts (..), FirstStart (..), Sign, cannotAsk, filesSign, programSign, question, refusal, startOrAsk)
 import Haskoin.Indexer.Managed.Confine (System (..))
@@ -83,6 +97,34 @@ holdLock tell programs guarded folder =
     Left why -> failWith tell (FolderLocked guarded folder why)
     Right locked -> locked <$ mapM_ (tell.warned . describeAlone folder) (aloneOf locked)
 
+-- | The locks of folders that a run keeps until its end: see the head of
+-- the module.
+newtype Locks = Locks (IORef [Locked])
+
+-- | No lock kept yet.
+newLocks :: IO Locks
+newLocks = Locks <$> newIORef []
+
+-- | Locks a folder as 'holdLock' does, and keeps its lock in the locks of
+-- the run.
+keepLock :: Locks -> Tell -> FilePath -> Guarded -> FilePath -> IO ()
+keepLock (Locks kept) tell programs guarded folder = do
+  locked <- holdLock tell programs guarded folder
+  atomicModifyIORef' kept (\others -> (locked : others, ()))
+
+-- | Releases every lock kept, the last one taken first, and forgets
+-- them: a second release releases nothing.
+releaseLocks :: Locks -> IO ()
+releaseLocks (Locks kept) = atomicModifyIORef' kept ([],) >>= mapM_ releaseFolder
+
+-- | What a run holds while it runs, which its modes are given: what sets
+-- the action of a signal ("Haskoin.Indexer.Managed.Nodes"), and the
+-- locks that it keeps.
+data Held = Held
+  { onSignal :: IO () -> IO (),
+    locks :: !Locks
+  }
+
 -- | What a mode adds to 'prepareNode'.
 data Preparation a = Preparation
   { -- | The drive that lacks room for a first start of the node, given
@@ -97,8 +139,8 @@ data Preparation a = Preparation
 -- @bitcoind@ that runs it, once each question is answered, the room
 -- checked and the folder locked, with what the mode did first: see the
 -- head of the module.
-prepareNode :: Settings -> Tell -> Questions -> Preparation a -> IO (FilePath, FilePath, a)
-prepareNode settings tell questions preparation = do
+prepareNode :: Settings -> Tell -> Questions -> Locks -> Preparation a -> IO (FilePath, FilePath, a)
+prepareNode settings tell questions locks preparation = do
   let index = settings.folders.index
       programs = settings.folders.programs
   -- One spelling of the path, from the root, with no link: bitcoind
@@ -110,7 +152,7 @@ prepareNode settings tell questions preparation = do
       kept = ownBitcoind programs download
   -- What each bitcoind is, before a question: one of the other chain is
   -- no sign of a node of the network, and does not run
-  given <- forM settings.bitcoind $ findGiven programs >=> either (\path -> failWith tell (Other ("The option --bitcoind names no program that this user can run: " <> path <> "."))) pure
+  given <- forM settings.bitcoind $ findGiven programs >=> either (failWith tell . CannotRunProgram) pure
   onPath <- if isJust given then pure Nothing else findOnPath programs
   downloaded <- if isJust given then pure Nothing else findDownloaded programs kept
   (passed, chosen) <- either (failWith tell . Other) pure (choose network given onPath downloaded)
@@ -126,7 +168,7 @@ prepareNode settings tell questions preparation = do
   -- before a question or a download. One that is not there is locked
   -- after the questions, which ask whether it is there, so that a start
   -- that stops at one leaves no folder behind
-  early <- if facts.started then Just <$> holdLock tell programs NodeFolder folder else pure Nothing
+  when facts.started (keepLock locks tell programs NodeFolder folder)
   firstDone <- preparation.first folder
   case startOrAsk (isJust settings.folders.node || isJust settings.bitcoind) facts of
     Start -> pure ()
@@ -135,15 +177,22 @@ prepareNode settings tell questions preparation = do
       answer <- askedAnswer questions (question network sign folder)
       unless (saysYes answer) (failWith tell (Other (refusal sign)))
   -- Before anything is downloaded
-  fresh <- not <$> hasBlockFiles (blocksPath network folder)
-  when fresh $ do
-    drives <- drivesOf folder index
-    mapM_ (failWith tell . TooLittleRoom) (preparation.short folder drives)
+  mapM_ (failWith tell . TooLittleRoom) =<< roomShort network folder index preparation.short
   mapM_ tell.said passed
   path <- bitcoindFor tell questions programs network download kept chosen
   -- Before the node is found or started
-  _ <- maybe (holdLock tell programs NodeFolder folder) pure early
+  unless facts.started (keepLock locks tell programs NodeFolder folder)
   pure (folder, path, firstDone)
+
+-- | The drive that lacks room for the first start of a node, given the
+-- network, the data folder of the node, the folder of the index and the
+-- rule of the mode (the field @short@ of a t'Preparation'): none when
+-- the folder of the node holds block files of the network already, as a
+-- node that started before.
+roomShort :: Network -> FilePath -> FilePath -> (FilePath -> Drives -> Maybe Short) -> IO (Maybe Short)
+roomShort network folder index short = do
+  fresh <- not <$> hasBlockFiles (blocksPath network folder)
+  if fresh then short folder <$> drivesOf folder index else pure Nothing
 
 -- | Tells the line of an event of the node: said for what a start and a
 -- stop do, warned for a node that the system does not let the indexer
