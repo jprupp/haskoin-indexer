@@ -25,8 +25,8 @@ feature.
   covers. Delete a file, and its line, when nothing is left in it.
 - **What to leave out.** What one `grep` or the module names show. The story
   of a task. What matters to one task only. The maintainer's decisions and
-  preferences, which go to memory. What the rules, the README or a module
-  header already say: point to it instead. When a note covers what a memory
+  preferences, which go to memory. What the rules, the user documentation
+  or a module header already say: point to it instead. When a note covers what a memory
   says about the repository, trim that memory to what is left.
 - **Only what was checked.** An entry states what this session saw in the
   code or in a run. Never a guess.

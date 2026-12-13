@@ -46,13 +46,17 @@ and their index) and the working notes, and keeps them without asking:
 A change is not finished until the documentation it affects is updated, in
 the same change. Check each of these:
 
-- `README.md`: search it for every command, option, route and message the
-  change touches, and update each section concerned. A new section also goes
-  in the table of contents. In the `console` blocks, each command must still
-  run and each output must be what the new build prints, word for word:
-  check it against the test that pins it, or against a run of the new
-  indexer on a regtest node, with its files in a scratch folder. Version
-  numbers name the version in `package.yaml`, even before it is released.
+- `README.md` and the files of `docs/`: search them for every command,
+  option, route and message the change touches, and update each section
+  concerned. `README.md` holds only the requirements, the install and a
+  first start; each topic has a file of `docs/`, which the list at the end
+  of `README.md` names. A new file goes in that list. A reference to a
+  section is a Markdown link to its file and anchor. In the `console`
+  blocks, each command must still run and each output must be what the
+  new build prints, word for word: check it against the test that pins it,
+  or against a run of the new indexer on a regtest node, with its files in
+  a scratch folder. Version numbers name the version in `package.yaml`,
+  even before it is released.
 - `architecture.md`: update the section concerned when a change touches a
   file format, a step of the first build, how the indexer follows the chain,
   or an answer that differs from haskoin-store. When a measurement replaces
@@ -65,7 +69,8 @@ the same change. Check each of these:
 Documentation explains the purpose of the code, not only its behaviour: what
 problem a module, type or function solves, why it is designed this way, the
 trade-offs and the alternatives it rejects, when to use it and when not. New
-README material goes in the section where a reader would look for it.
+user documentation goes in the file and section where a reader would look
+for it.
 
 If a change needs no documentation update, say so in your report, with the
 reason.
@@ -116,12 +121,6 @@ Read a file before any work on what its line names.
 - Stack builds haskoin-core 4.0.0 at the commit of `stack.yaml`, which is
   not on Hackage yet. `../haskoin-core` is its master: read the sources in
   use with `git -C ../haskoin-core show COMMIT:PATH`.
-
-### The user documentation
-
-- `README.md` holds only the install and a first start. Each topic is a
-  file of `docs/`, listed at the end of `README.md`. A reference to a
-  section is a Markdown link to its file and anchor, never a quoted title.
 
 ### Traps
 
