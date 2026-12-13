@@ -30,6 +30,13 @@ its node deletes each block once the indexer has read it.
   the index, with 113 GB at the peak. Testnet4 of Bitcoin takes 15 GB for
   the node, and 1.6 GB for the index:
   [Room on the drive](docs/managed-node.md#room-on-the-drive).
+- Memory. 8 GB is enough for the indexer, with the whole index of
+  mainnet: the first build
+  of Bitcoin took 12 minutes inside 4 cores and 8 GB. By default the
+  first build uses half of the memory available (`--build-memory`). Once
+  it serves mainnet of Bitcoin, the indexer holds 1 to 2.5 GB, and about
+  3 GB while it joins its files, about every 3 months. Wallet mode holds
+  less than 1 GB. The node takes memory of its own besides.
 - The C library `libsecp256k1`, 0.4.0 or later, and [Stack] to build the
   program: [Install](#install).
 - No node to install or to set up, by default. To use a node that you run,
@@ -120,6 +127,57 @@ goes on from where it stopped.
 
 With no option, the indexer runs on mainnet of Bitcoin. `--net bch` gives
 mainnet of Bitcoin Cash, and `--help` lists the options.
+
+## Performance
+
+These figures were measured on mainnet in December 2026, with the
+release build, on a machine with a drive of flash. A slower drive or
+fewer cores make the first build longer.
+[`architecture.md`](architecture.md) gives each measure and how it was
+taken.
+
+**The first build.** It starts once the node has the chain.
+
+| Index | Time | Machine |
+|---|---|---|
+| Whole index, Bitcoin | about 8 minutes | 24 cores |
+| Whole index, Bitcoin | about 12 minutes | 4 cores and 8 GB |
+| Whole index, Bitcoin Cash | a little over 2 minutes | 24 cores |
+| Wallet mode, Bitcoin, 3 accounts, from a node that has the chain | 23 minutes, on about 2 cores | 24 cores |
+
+With a node that the indexer runs, the first start waits for the node's
+download of the chain, which takes much longer. In wallet mode, the
+index reads each block while the node downloads it.
+
+**A start.** The first start of the server reads the node's newest blocks
+in 8 to 30 seconds. A later start takes 0.8 to 1.8 seconds. The indexer
+then reads the node's whole mempool: 32,000 transactions in 2 seconds.
+
+**The answers.** The time of each request, through HTTP, from the start of
+the request to the end of its answer. The server ran inside 4 cores and
+8 GB, with its files in the cache of the system:
+
+| Route | Request | Time |
+|---|---|---|
+| `GET /block/best` | | 0.5 ms |
+| `GET /block/latest` | 100 blocks | 2 ms |
+| `GET /block/heights` | 100 blocks | 1.3 ms |
+| `GET /transactions/block/HASH` | A block of 4,400 to 7,700 transactions | 80 to 110 ms |
+| `GET /transactions/raw` | 100 transactions | 3.3 ms |
+| `GET /transactions` | One transaction, in full | 0.6 ms |
+| `GET /transactions` | 100 transactions, in full | 17 ms |
+| `GET /address/balances` | 5,000 addresses, 100 a request | 55 ms in all |
+| `GET /address/unspent` | 5,000 addresses, 100 a request | 47 ms in all |
+| `GET /address/ADDRESS/transactions` | The newest 100 transactions | 1 to 4 ms |
+| `GET /address/ADDRESS/transactions` | 200,000 transactions | 1.1 s |
+| `GET /address/unspent` | 200,000 outputs of one address | 1.6 to 2 s |
+
+The questions that haskoin-wallet asks at a sync of a wallet of 5,000
+addresses take about a second in all. When the system must read the
+files from the drive, a small request takes 1 to 2 ms more. With 4
+clients, the server gave 113,000 answers of `/health` a second, and
+55,000 lists of the newest 100 transactions of an address, on testnet4.
+A client that asks for gzip got 60,000 and 33,000.
 
 ## Documentation
 
