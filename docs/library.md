@@ -29,7 +29,7 @@ extra-deps:
       - .
       - vendor/recv-0.1.2
   - git: https://github.com/jprupp/haskoin-core.git
-    commit: a5176e154524e8936cac33d4d2b3731e33ff42f6
+    commit: 8ecc31fe5b45d66af2793cbfaf92f75d3dd1ea27
   - git: https://github.com/jprupp/warpy.git
     commit: ecf9999aa5687b0750b343c04104128814e901d2
   - git: https://github.com/jprupp/warpy-server.git

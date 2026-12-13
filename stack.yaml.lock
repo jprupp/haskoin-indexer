@@ -16,15 +16,15 @@ packages:
     commit: 86f03dbf5494f6be22ba083a9ee38788076dace3
     git: https://github.com/jprupp/secp256k1-haskell.git
 - completed:
-    commit: a5176e154524e8936cac33d4d2b3731e33ff42f6
+    commit: 8ecc31fe5b45d66af2793cbfaf92f75d3dd1ea27
     git: https://github.com/jprupp/haskoin-core.git
     name: haskoin-core
     pantry-tree:
-      sha256: 6921f3a733546e1018fab4e231958d0528bd593c91e4f8c2a94c25ad05fad913
+      sha256: 12791e1b6212e7e2bb2b24c6c404ef88b264bd966cbef0784006af98e349941c
       size: 18046
     version: 4.0.0
   original:
-    commit: a5176e154524e8936cac33d4d2b3731e33ff42f6
+    commit: 8ecc31fe5b45d66af2793cbfaf92f75d3dd1ea27
     git: https://github.com/jprupp/haskoin-core.git
 - completed:
     commit: ecf9999aa5687b0750b343c04104128814e901d2

@@ -5554,8 +5554,8 @@ shows that it limits the build.
   "Decisions for you", decision 4, gives the result. testbed runs the
   node, and Valkey and the store in containers, for as long as the trial
   runs. The store is haskoin-store 3.0.0 of the flake of haskoin-store
-  at commit 154efffb, on haskoin-core a5176e1 as the indexer, which Nix
-  builds; `--store-image` runs the store of an image instead. Both servers follow
+  at commit 154efffb, on haskoin-core a5176e1, the source of the
+  indexer's 8ecc31fe, which Nix builds; `--store-image` runs the store of an image instead. Both servers follow
   the chain while it grows, and the indexer folds once. Three stages of
   unconfirmed transactions follow, with `/health` and `POST
   /transactions`. With `--chain bch`, the same runs on a regtest node of
@@ -9723,7 +9723,7 @@ seconds in less than two hours.
    comparison and the known causes of `store_compare.py`, which made the
    runs above. By default it runs the store of the flake of haskoin-store
    at commit 154efffb: haskoin-store 3.0.0 on haskoin-core a5176e1, the
-   commit that the indexer pins, where the images of the runs above held
+   source of the commit that the indexer pins, where the images of the runs above held
    the rehearsal of 3.0.0 of 2026-12-11. One change of the requests: the
    grid of limits, offsets and starts takes four addresses spread evenly
    over the sorted addresses, where the script drew four at random with a

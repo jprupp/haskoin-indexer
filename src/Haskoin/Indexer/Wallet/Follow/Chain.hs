@@ -656,12 +656,11 @@ keptFileLasts action =
 -- | The sentence of a halt that lasts for the file of a step of a merge
 -- of the seen set that was kept, given why: a check of
 -- 'Haskoin.Indexer.Wallet.Store.discardStep', or the failure of the
--- delete, as the system says it. A proposal.
+-- delete, as the system says it.
 keptFileLine :: String -> String
 keptFileLine why = "The wallet index kept the file of a step of a merge of the seen set that never committed, since it could not delete it safely: " <> why <> ". The index stops; its next start deletes the file if the manifest does not name it."
 
 -- | A halt that lasts, for a write of the wallet index that failed: why.
--- A proposal: the sentence.
 lastingWrite :: String -> IO a
 lastingWrite why = throwIO (Lasting ("A write of the wallet index failed: " <> why <> " The index stops; its next start goes on from its files."))
 
