@@ -4734,10 +4734,12 @@ reach 0.3 GiB in an hour, and 2.7 GiB at 10,000, unless a major
 collection came first.
 
 **The receive buffers in GHC's heap, since 2026-12-05.** The build of
-`stack.yaml` links a copy of recv 0.1.3, the version of the snapshot, in
-`vendor/recv-0.1.3`. It differs from the release in one function: it
-takes each block with `mallocPlainForeignPtrBytes`, pinned in GHC's
-heap, where the collector counts its 16 KiB. A block that dies before a
+`stack.yaml` links a copy of recv, the version of the snapshot, in
+`vendor/` (0.1.3 until 2026-12-13, then 0.1.2, with the resolver of
+haskoin-core; the measures below are of 0.1.3, with network 3.2.12.0).
+It differs from the release in one function: it takes each block with
+`mallocPlainForeignPtrBytes`, pinned in GHC's heap, where the collector
+counts its 16 KiB. A block that dies before a
 minor collection goes with it, with no finalizer to run. The blocks that
 reach the old generation fill it, and the major collection comes when
 they have doubled it: 247 and 252 times in a run of 5 minutes of

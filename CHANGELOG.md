@@ -420,3 +420,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   switches from the times of the chain that it follows, also after a
   reorganisation around it. Every block before the switch, and every
   block of Bitcoin, is answered as before.
+
+### Changed
+- The build of `stack.yaml` uses the resolver of haskoin-core
+  (`nightly-2026-10-28`), so that haskoin-wallet can link the indexer in a
+  build of its own, which has one resolver.

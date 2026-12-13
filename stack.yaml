@@ -1,5 +1,9 @@
-# The resolver is the one of haskoin-store
-resolver: nightly-2026-11-07
+# The resolver is the one of haskoin-core, at the commit pinned below. hw
+# links this package as a library, and one build has one resolver: hw
+# follows haskoin-core, so this package follows it too. When the pin of
+# haskoin-core moves to a commit with another resolver, this line moves with
+# it, and so does vendor/recv-* if recv changes version.
+resolver: nightly-2026-10-28
 ghc-options:
   "$everything": -O2
 nix:
@@ -62,9 +66,10 @@ extra-deps:
   # malloc, outside GHC's heap: a dead block waits for a major collection,
   # which a load of small requests brings too seldom. Under /health with 16
   # clients, the server grew from 150 to 2,899 MiB in 5 minutes, and its
-  # answers a second fell by a fifth. This copy of recv 0.1.3, the version
+  # answers a second fell by a fifth. This copy of recv 0.1.2, the version
   # of the snapshot, takes the blocks in GHC's heap, where the collector
-  # counts them: the server stays at 152 MiB, with 300,000 answers a second.
+  # counts them: the server stays at 152 MiB, with 300,000 answers a second
+  # (measured with the same change on recv 0.1.3).
   # vendor/README.md says what differs and when to delete the folder. The
   # path has no "./": check-stack-paths of the CI rejects one that starts so.
-  - vendor/recv-0.1.3
+  - vendor/recv-0.1.2

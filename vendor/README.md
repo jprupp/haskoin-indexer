@@ -16,12 +16,16 @@ Leave the code of a folder as its authors wrote it, so that its diff
 against the release stays the fix alone: a formatter run over the
 repository must skip this folder.
 
-## recv-0.1.3
+## recv-0.1.2
 
 recv is the package that Warp reads each connection with. Its source is
 in `recv/` of <https://github.com/yesodweb/wai>, under the BSD 3-clause
-license (`recv-0.1.3/LICENSE`). 0.1.3 is the version of the snapshot of
-`stack.yaml`, and was the latest release on 2026-12-05.
+license (`recv-0.1.2/LICENSE`). 0.1.2 is the version of the snapshot of
+`stack.yaml`. The change was first made on 0.1.3, the version of the
+earlier snapshot, and made again on 0.1.2 on 2026-12-13, when the
+resolver moved to the one of haskoin-core: 0.1.3 needs network 3.2.10 or
+later, and that snapshot has 3.2.9.0. 0.1.3 adds `receiveWith` only,
+which neither Warp 3.4.17 nor the indexer calls.
 
 **What differs.** One function, `mallocBS` of
 `Network/Socket/BufferPool/Buffer.hs`, which takes the blocks of 16 KiB
@@ -31,8 +35,8 @@ it takes the block with `mallocPlainForeignPtrBytes`, pinned in GHC's
 heap, with no finalizer. To see the difference:
 
 ```console
-$ stack unpack recv-0.1.3 --to /tmp/pristine
-$ diff -ru /tmp/pristine/recv-0.1.3 vendor/recv-0.1.3
+$ stack unpack recv-0.1.2 --to /tmp/pristine
+$ diff -ru /tmp/pristine/recv-0.1.2 vendor/recv-0.1.2
 ```
 
 **Why.** The collector does not count the bytes of a block from `malloc`.
@@ -55,7 +59,7 @@ this copy.
 
 **When to delete it.** When a release of recv has the fix:
 
-1. delete `vendor/recv-0.1.3` and its line in `extra-deps` of
+1. delete `vendor/recv-0.1.2` and its line in `extra-deps` of
    `stack.yaml`;
 2. require that release in `package.yaml`, as `recv >= VERSION`, so that
    a build from Hackage gets it too;
