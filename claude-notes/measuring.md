@@ -6,7 +6,8 @@ release build is the one to time (`## Build and test` of `CLAUDE.md`).
 
 - For a timing, compile a throwaway program apart: `stack exec -- ghc -O2
   -optc-O2 -threaded -XGHC2024 -isrc -Icbits -outputdir DIR prog.hs cbits/*.c`;
-  `app/Main.hs` needs a stub `Paths_haskoin_indexer` (`version`). A release tree:
+  a module that imports `Paths_haskoin_indexer` (`Options`, `Run.Whole`,
+  `Run.Wallet`) needs a stub of it (`version`). A release tree:
   `-package haskoin-indexer`, and for `vector` `-package-id` (`ghc-pkg field vector id`).
 - A timer of a pure function: GHC shares a call with the same arguments
   across the loop (0.011 µs a block, or 0). Give the timed action the

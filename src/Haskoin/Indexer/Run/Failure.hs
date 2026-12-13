@@ -1,0 +1,159 @@
+{-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE NoFieldSelectors #-}
+{-# LANGUAGE OverloadedRecordDot #-}
+
+-- |
+-- Module      : Haskoin.Indexer.Run.Failure
+-- Copyright   : (c) Haskoin Developers
+-- License     : MIT
+-- Stability   : experimental
+-- Portability : POSIX
+--
+-- Why a run of the indexer ended before a stop was asked: a t'Failure'.
+--
+-- == The problem
+--
+-- The program ended on a failure with its sentence on the standard error
+-- and the code 1, from wherever the failure was found. A program that
+-- embeds the indexer must not end, and must tell its user in its own
+-- words what to do: it needs to know which failure it is, with its data
+-- (a port, a folder, the room of a drive), not only a sentence.
+--
+-- == The design
+--
+-- A run that fails tells the sentence of the failure through
+-- 'Haskoin.Indexer.Run.Caller.warned', where it is found, as the program
+-- wrote it, then throws t'RunFailed', with 'failWith'. The exception is
+-- synchronous, as the 'System.Exit.ExitFailure' that the program threw
+-- before: every @catch@, @try@ and 'Haskoin.Indexer.Exceptions.trySync'
+-- in between treats it as it treated that one, and the node stops on the
+-- way out as it did. The program catches it at the top and ends with the
+-- code 1; a program that embeds the indexer catches it and has the
+-- failure.
+--
+-- The failures that a program that embeds the indexer may word itself
+-- have a constructor with their data; 'describeFailure' gives the
+-- sentence of the indexer, word for word what the program writes. The
+-- others are 'Other', with that sentence alone. 'needsPerson' marks those
+-- that come again at each start until a person acts.
+module Haskoin.Indexer.Run.Failure
+  ( Failure (..),
+    NoProgram (..),
+    describeFailure,
+    needsPerson,
+    RunFailed (..),
+    failWith,
+  )
+where
+
+import Control.Exception (Exception, throwIO)
+import Data.List (intercalate)
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Word (Word64)
+import Haskoin.Indexer.FolderLock (Guarded, LockRefusal, describeLockRefusal)
+import Haskoin.Indexer.Managed.Fetch (FetchFailure, cannotAskDownload, describeFetchFailure, downloadRefused, noArchive)
+import Haskoin.Indexer.Managed.Release (Download)
+import Haskoin.Indexer.Managed.Room (Short (..))
+import Haskoin.Indexer.Run.Caller (Tell (..))
+import Haskoin.Indexer.Wallet.Follow (Ended (..), describeEnded)
+import Haskoin.Indexer.Wallet.Mode.Question (cannotAskNodeFolder)
+import Haskoin.Indexer.Wallet.Mode.Start (Refusal, describeRefusal)
+
+-- | Why a run ended before a stop was asked.
+data Failure
+  = -- | The server cannot listen: the host, the port, whether another
+    -- socket holds the port (@EADDRINUSE@), and the description of the
+    -- system.
+    CannotServe !String !Int !Bool !String
+  | -- | A drive has too little room for the first start of a node or of an
+    -- index.
+    TooLittleRoom !Short
+  | -- | No program @bitcoind@ for the node of the indexer, and none
+    -- downloaded: the release that the indexer downloads, and why.
+    NoNodeProgram !Download !NoProgram
+  | -- | The download of the program of the node kept no program.
+    DownloadFailed !Download !FetchFailure
+  | -- | A folder is locked by another process, or cannot be locked: its
+    -- kind (the index, the node, the temporary files), the folder, and
+    -- why.
+    FolderLocked !Guarded !FilePath !LockRefusal
+  | -- | The folder of the index refuses the start: it holds an index of
+    -- another mode, or of another format, or the start asks for
+    -- what its mode does not take. The folder, and why.
+    ModeRefused !FilePath !Refusal
+  | -- | The data folder of the node of wallet mode holds the blocks of
+    -- another, whose use only a person at a terminal may agree to: the
+    -- folder, who the other is, and the bytes of its block files.
+    NodeFolderOfAnother !FilePath !String !Word64
+  | -- | Accounts that the run cannot read: the refusal of each, a line
+    -- each.
+    AccountsRefused ![Text]
+  | -- | The follower of the wallet index ended on a failure that lasts,
+    -- with its sentence, which the log has told already.
+    WalletStopped !String
+  | -- | The follower of the whole index ended on a failure, with its line,
+    -- which the log has told already.
+    ChainNotFollowed !String
+  | -- | Any other failure, with its sentence.
+    Other !String
+
+-- | Why there is no program for the node of the indexer.
+data NoProgram
+  = -- | the release has no archive for this machine, named as the
+    -- system names its architecture
+    NoArchiveFor !String
+  | -- | no person can answer the question before the download
+    DownloadNotAsked
+  | -- | the person said no to the download
+    DownloadRefused
+  deriving (Eq, Show)
+
+-- | The sentence of a failure, as the program writes it.
+describeFailure :: Failure -> String
+describeFailure = \case
+  CannotServe host port _ why -> "Cannot serve on " <> host <> ":" <> show port <> ": " <> why <> "."
+  TooLittleRoom short -> short.sentence
+  NoNodeProgram download why -> case why of
+    NoArchiveFor machine -> noArchive download machine
+    DownloadNotAsked -> cannotAskDownload download
+    DownloadRefused -> downloadRefused download
+  DownloadFailed download why -> describeFetchFailure download why
+  FolderLocked guarded folder why -> describeLockRefusal guarded folder why
+  ModeRefused folder why -> describeRefusal folder why
+  NodeFolderOfAnother folder owner size -> cannotAskNodeFolder folder owner size
+  AccountsRefused refusals -> intercalate "\n" (map Text.unpack refusals)
+  WalletStopped why -> describeEnded (EndedFor why)
+  ChainNotFollowed line -> line
+  Other sentence -> sentence
+
+-- | Whether a failure comes again at each start until a person acts: the
+-- end of the follower of the wallet index, whose sentence starts with
+-- @The wallet index stopped.@ and says what to do.
+needsPerson :: Failure -> Bool
+needsPerson = \case
+  WalletStopped _ -> True
+  _ -> False
+
+-- | The exception that ends a run on a failure: see the head of the
+-- module.
+newtype RunFailed = RunFailed Failure
+
+instance Show RunFailed where
+  show (RunFailed failure) = describeFailure failure
+
+instance Exception RunFailed
+
+-- | Ends a run on a failure: tells its lines where the program wrote them,
+-- then throws t'RunFailed'.
+failWith :: Tell -> Failure -> IO a
+failWith tell failure = mapM_ tell.warned (toldLines failure) >> throwIO (RunFailed failure)
+
+-- | The lines that a run tells of its failure: none for an end of a
+-- follower, which the log has told, and a line for each refused account.
+toldLines :: Failure -> [String]
+toldLines = \case
+  WalletStopped _ -> []
+  ChainNotFollowed _ -> []
+  AccountsRefused refusals -> map Text.unpack refusals
+  failure -> [describeFailure failure]

@@ -21,7 +21,7 @@ import Haskoin.Indexer.Wallet.Follow.Steps (Context (..), Follower (..), current
 import Haskoin.Indexer.Wallet.Index (walletStore)
 import Haskoin.Indexer.Wallet.MadeChain (Made (..))
 import Haskoin.Indexer.Wallet.Store (storeHeight)
-import Haskoin.Indexer.Wallet.Node.Kind (NodeBlocks (..), NodeKind (..), Pruning (..), SyncNode (..), blocksOf)
+import Haskoin.Indexer.Wallet.Node.Kind (NodeBlocks (..), NodeKind (..), Pruning (..), SyncNode (..), blocksOf, programAdvice)
 import Haskoin.Indexer.Wallet.Node.Network (nodeChainOf)
 import Haskoin.Indexer.Wallet.Store.Small (Carried (..))
 import Haskoin.Network.Constants (btc, btcRegTest, btcTest4)
@@ -95,7 +95,7 @@ spec = do
         `shouldBe` Just "3 blocks left the index's chain, at heights 118 to 120: the node's best block is now 0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206, at height 121."
   describe "blocksGoneEnd" $
     it "says that the index needs a new first sync, the option that starts one, and what it costs on a node of the user's with prune=1" $
-      blocksGoneEnd (Just UsersPrunedNode) "The node deleted the block at height 392: not available (pruned data)."
+      blocksGoneEnd programAdvice (Just UsersPrunedNode) "The node deleted the block at height 392: not available (pruned data)."
         `shouldBe` "The node deleted the block at height 392: not available (pruned data). The index has not read it, and needs a new first sync: start the indexer again with --new-sync: then start your node again with -reindex, which downloads the whole chain again, and the index waits for it."
   describe "restarted" $ do
     -- An answer takes 0.01 s but where said otherwise. In the cases of a
@@ -173,7 +173,7 @@ spec = do
         `shouldBe` "The node has deleted its blocks below height 2002, and the new first sync reads every block: start the node again with -reindex, which downloads them again. The index waits for it."
   describe "the end of the follower" $ do
     it "says that the wallet index stopped, then why, and what a new first sync costs on a node of the user's that keeps its blocks" $
-      describeEnded (EndedFor (deepForkLine (Just UsersKeptNode) 1037))
+      describeEnded (EndedFor (deepForkLine programAdvice (Just UsersKeptNode) 1037))
         `shouldBe` "The wallet index stopped. The node's chain parts from the index's above height 1037, below the folds that the index can undo. The index needs a new first sync: start the indexer again with --new-sync: the index reads the whole chain again from your node."
     it "after a signal says that the wallet index stopped" $
       describeEnded StoppedBySignal `shouldBe` "The wallet index stopped."
@@ -263,7 +263,7 @@ spec = do
       let answer = fromJust (decode said)
       chain <- nodeChainOf (String genesis) answer
       blocks <- blocksOf answer
-      nodeAtStart network "http://127.0.0.1:18443" (Just 2000) True chain blocks
+      nodeAtStart programAdvice network "http://127.0.0.1:18443" (Just 2000) True chain blocks
     -- The same answers, to a new first sync that has read no block, given
     -- who runs the node
     goneAt :: RunBy -> Network -> Text -> ByteString -> Either String (Maybe Int)

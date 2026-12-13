@@ -60,8 +60,8 @@ the same for both programs, except where it names one.
    node: [Room on the drive](#room-on-the-drive).
 3. **It finds `bitcoind`**: the program of `--bitcoind PATH`, or the
    `bitcoind` of the `PATH`, or the one that it downloaded before. It
-   runs `bitcoind --version` on each, in a temporary data folder that it
-   deletes after, to learn which program it is. It never runs the
+   runs `bitcoind --version` on each, in a temporary data folder of
+   `~/.haskoin-indexer` that it deletes after, to learn which program it is. It never runs the
    program of the other chain: a `bitcoind` of Bitcoin Core on a network
    of Bitcoin Cash, or the reverse. When `--bitcoind` names one, the
    indexer ends ([Messages](messages.md)). When the `PATH` has one, the indexer says

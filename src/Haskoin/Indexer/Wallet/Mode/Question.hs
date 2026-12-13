@@ -120,7 +120,7 @@ where
 
 import Data.Word (Word64)
 import Haskoin.Indexer.Options (newSyncOption)
-import Haskoin.Indexer.Wallet.Node.Kind (newSyncAdvice)
+import Haskoin.Indexer.Wallet.Node.Kind (newSyncAdvice, programAdvice)
 
 -- | The node that wallet mode reads.
 data Node
@@ -295,7 +295,7 @@ addText facts =
       | facts.running = "  " <> label <> ": blocks that the index read paid this account, and the new first sync that runs cannot tell whether it has read them already."
       | otherwise = "  " <> label <> ": the index read blocks that paid this account before it followed it, and refuses the addresses that they paid until a new first sync."
     -- The command, and its cost on this node when the start knows it
-    way = "A new first sync makes them exact: " <> maybe (newSyncAdvice Nothing <> ".") (\sync -> "start the indexer again with " <> newSyncOption <> ". " <> newSyncCost sync) facts.sync
+    way = "A new first sync makes them exact: " <> maybe (newSyncAdvice programAdvice Nothing <> ".") (\sync -> "start the indexer again with " <> newSyncOption <> ". " <> newSyncCost sync) facts.sync
 
 -- | What the indexer says after an answer to 'addQuestion' that is not a
 -- yes.

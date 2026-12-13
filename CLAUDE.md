@@ -86,7 +86,7 @@ Read a file before any work on what its line names.
 - `claude-notes/answers.md`: the answers, `Settled`, benchmark `answers`.
 - `claude-notes/tip.md`: the tip layer, folds, base and recent joined, `Layers`, `Follow`, benchmark `follow`.
 - `claude-notes/faster-blocks.md`: the one-minute blocks of Bitcoin Cash, the subsidy of a block, `FasterBlocks`, `switched`.
-- `claude-notes/web.md`: routes, `Web`, the gate, compression, `app/`, timing and load against haskoin-store.
+- `claude-notes/web.md`: routes, `Web`, the gate, compression, `app/` and `Run`, timing and load against haskoin-store.
 - `claude-notes/compare.md`: `store_compare.py`, `hw_trial.py` and their runs.
 - `claude-notes/hw.md`: a trial of `hw` against the indexer.
 - `claude-notes/managed.md`: the node the indexer runs, `Managed`, node downloads, a start with no `--node`, a spec that runs the program.
@@ -168,5 +168,7 @@ Read a file before any work on what its line names.
   and the scan kernel calls it in C. Its other hashes are `crypton`'s.
 - A worktree made for an agent starts from `origin/master` as last fetched,
   not from local `master`: the agent runs `git merge --ff-only COMMIT` first.
+- A `haskell-dev build` while `haskell-dev test` runs replaces the program
+  that the specs start: `posix_spawnp: permission denied`. Wait for its end.
 - A timing or a measure of speed: `claude-notes/measuring.md`. A spec, its
   data, a kernel check, or a failure on CI alone: `claude-notes/tests.md`.

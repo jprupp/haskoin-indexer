@@ -3,21 +3,16 @@
 {-# LANGUAGE OverloadedRecordDot #-}
 
 -- | The program of the indexer: one command, which runs the whole index
--- ("WholeIndex"), or wallet mode ("WalletMode"), by what the folder of
--- the index holds and what the start asks.
+-- or wallet mode ("Haskoin.Indexer.Run").
 --
--- The program does the input and the output only: the options
--- ("Haskoin.Indexer.Options"), its lines ("Lines", "Progress"), the
--- signals, the node ("NodeStart"), the server ("Serve") and the threads.
--- The rest is the library.
---
--- __The start.__ Before anything else uses the folder of the index, the
--- program locks it ("Haskoin.Indexer.FolderLock"), then reads the mode of
--- the index from it ("Haskoin.Indexer.Wallet.Mode.Start"): before any
--- question, and before a node is chosen or started, since the node of
--- the whole index keeps every block, and the node of wallet mode deletes
--- them. A start that asks for another mode than the folder holds is
--- refused with its reason.
+-- The program is the terminal of the run, which is in the library: it
+-- reads its options ("Haskoin.Indexer.Options") and makes the settings of
+-- the run from them, with the folders of the user's home folder
+-- (@~\/.haskoin-indexer@, @~\/.bitcoin@); it writes the lines of the run
+-- on its standard output and standard error ("Lines"); it asks the
+-- questions of the run at its terminal; and it ends with the code 1 on a
+-- failure, whose sentence the run has told, and with the code 0 when a
+-- signal stopped it, in both modes.
 --
 -- __The time slice.__ The program is linked with a time slice of 1 ms
 -- (@-C0.001@ in @package.yaml@), in place of GHC's 20 ms. A thread runs
@@ -27,34 +22,24 @@
 -- requests to about a third, for an idle server that wakes more often
 -- ("Why the runtime keeps its default options, all but the slice" of
 -- @architecture.md@). @+RTS -C0.02 -RTS@ gives GHC's slice back.
---
--- __Stopping.__ SIGINT and SIGTERM stop the program, which says so at
--- once. Before the server runs, they stop it where it is, its node
--- included. Once it serves, they stop the server, then what runs beside
--- it, then the node ("Serve"). Only the first signal counts: a second
--- one finds a program that stops already, which waits for its node
--- ("Haskoin.Indexer.Managed.Nodes"). A stop by a signal ends with the
--- code 0, and a failure with the code 1, in both modes.
 module Main (main) where
 
-import Control.Concurrent (myThreadId, throwTo)
-import Control.Exception (AsyncException (..), throwIO, try)
+import Control.Exception (handle)
 import Data.Maybe (fromMaybe)
-import Haskoin.Indexer.FolderLock (Guarded (..))
-import Haskoin.Indexer.Managed.Choice (nodeChoice)
-import Haskoin.Indexer.Managed.Nodes (catchSignals, newSignals)
-import Haskoin.Indexer.Managed.Nodes qualified as Nodes
-import Haskoin.Indexer.Options (Options (..), readOptions)
-import Haskoin.Indexer.Wallet.Mode.Folder (readHolds)
-import Haskoin.Indexer.Wallet.Mode.Start (Start (..), askedOf, describeRefusal, startOf)
+import Haskoin.Indexer.Managed.Choice (NodeChoice, nodeChoice)
+import Haskoin.Indexer.Options (Options (..), descriptorsSource, readOptions, rpcAddressOf)
+import Haskoin.Indexer.Run (runIndexer)
+import Haskoin.Indexer.Run.Caller (Questions (..), Tell (..))
+import Haskoin.Indexer.Run.Failure (RunFailed)
+import Haskoin.Indexer.Run.Settings (Folders (..), Settings (..))
+import Haskoin.Indexer.Wallet.Mode.Start (askedOf)
+import Haskoin.Indexer.Wallet.Node.Kind (programAdvice)
 import Haskoin.Network.Data (Network (..))
-import Lines (failWith, newLog, say, stoppingThen)
-import NodeStart (holdLock, indexerHome)
+import Lines (askLine, failWith, logLine, newLog, say, warn)
 import System.Directory (getHomeDirectory)
+import System.Exit (exitFailure)
 import System.FilePath ((</>))
-import System.IO (BufferMode (..), hSetBuffering, stderr, stdout)
-import WalletMode (WalletStart (..), runWalletMode)
-import WholeIndex (runWholeIndex)
+import System.IO (BufferMode (..), hIsTerminalDevice, hSetBuffering, stderr, stdin, stdout)
 
 main :: IO ()
 main = do
@@ -66,29 +51,44 @@ main = do
   options <- readOptions
   home <- getHomeDirectory
   choice <- either failWith pure (nodeChoice options)
-  let index = fromMaybe (indexerHome home </> options.network.name) options.index
-  -- Before anything else uses the folder. The lock lasts until the
-  -- process ends: nothing closes its descriptors.
-  _ <- holdLock home IndexFolder index
-  -- Before the node is chosen: the node of the whole index keeps every
-  -- block
-  holds <- readHolds index
-  mode <- case startOf holds (askedOf options) of
-    Refused why -> failWith (describeRefusal index why)
-    WholeIndex -> pure Nothing
-    FirstWalletStart width -> pure (Just (FirstStart width))
-    WalletStart file -> pure (Just (LaterStart file))
   logs <- newLog
-  -- A signal stops the start where it is, and the server when it serves.
-  -- What it does changes once the server runs.
-  thread <- myThreadId
-  signals <- newSignals (stoppingThen (throwTo thread UserInterrupt))
-  catchSignals signals
-  let onSignal = Nodes.onSignal signals
-  stopped <- try $ case mode of
-    Nothing -> runWholeIndex options logs home index choice onSignal
-    Just start -> runWalletMode options logs home index choice start onSignal
-  case stopped of
-    Left UserInterrupt -> say "Stopped."
-    Left other -> throwIO other
-    Right () -> say "Stopped."
+  let tell = Tell {said = say, warned = warn, logged = logLine logs}
+      questions = Questions {canAsk = hIsTerminalDevice stdin, yes = options.yes, ask = askLine}
+  -- The run has told the sentence of its failure
+  handle (\(_ :: RunFailed) -> exitFailure) $
+    runIndexer (settingsOf options home choice) tell questions
+
+-- | The settings of a run, from the options, the home folder and the node
+-- that the options choose.
+settingsOf :: Options -> FilePath -> NodeChoice -> Settings
+settingsOf options home choice =
+  Settings
+    { network = options.network,
+      folders =
+        Folders
+          { index = fromMaybe (programs </> options.network.name) options.index,
+            node = options.nodeData,
+            programs,
+            usersNode = Just (home </> ".bitcoin")
+          },
+      choice,
+      nodeRpc = rpcAddressOf options,
+      bitcoind = options.bitcoind,
+      temporary = options.temporary,
+      host = options.host,
+      port = options.port,
+      buildMemory = options.buildMemory,
+      buildCores = options.buildCores,
+      cores = options.cores,
+      blockTimeout = options.blockTimeout,
+      txTimeout = options.txTimeout,
+      asked = askedOf options,
+      descriptors = descriptorsSource <$> options.descriptors,
+      newSync = options.newSync,
+      advice = programAdvice
+    }
+  where
+    -- The folder of the indexer in the home folder: the default folders of
+    -- the indexes, the program bitcoind that the indexer downloads, and the
+    -- locks of "Haskoin.Indexer.FolderLock"
+    programs = home </> ".haskoin-indexer"

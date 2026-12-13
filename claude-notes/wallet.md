@@ -63,7 +63,7 @@ The start of a node in C: `managed.md`.
 
 - `--yes` answers the questions of wallet mode, not `Run a node of its
   own?` of `Managed.Choice`, nor the question of a node folder of another
-  (`nodeQuestion` of `app/WalletMode.hs`): run the start in a pseudo-terminal
+  (`nodeQuestion` of `Haskoin.Indexer.Run.Wallet`): run the start in a pseudo-terminal
   (Python `pty`) and answer each `[y/N] `, or give `--bitcoind`. Then put
   the documentation's paths and ports in place of the run's.
 - A node folder of another without a node: `indexer-node` of a whole index

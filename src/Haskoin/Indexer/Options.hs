@@ -60,6 +60,7 @@ import Data.Char (isDigit)
 import Data.List (intercalate)
 import Data.Version (showVersion)
 import Data.Word (Word64)
+import GHC.Records (HasField)
 import Haskoin.Indexer.Node.Rpc (RpcAddress, parseRpcAddress)
 import Haskoin.Indexer.Networks (NetworkFacts (..), factsOf, knownNetworks, networkNamed)
 import Haskoin.Indexer.Wallet.Input (Source (..))
@@ -193,13 +194,16 @@ parser =
 
 -- | The cores that the first build and the start of the server compute
 -- on, on a machine of so many cores: those of @--build-cores@, at most
--- those of the machine, or all of them.
-buildCoresOn :: Int -> Options -> Int
+-- those of the machine, or all of them. Of the options, or of the
+-- settings of a run ("Haskoin.Indexer.Run.Settings"), which have the
+-- same field.
+buildCoresOn :: (HasField "buildCores" r (Maybe Int)) => Int -> r -> Int
 buildCoresOn machine options = maybe machine (min machine) options.buildCores
 
 -- | The cores that answer questions once the server listens, on a machine
--- of so many cores: those of @--cores@, at most those of the machine.
-serverCoresOn :: Int -> Options -> Int
+-- of so many cores: those of @--cores@, at most those of the machine. Of
+-- the options, or of the settings of a run.
+serverCoresOn :: (HasField "cores" r Int) => Int -> r -> Int
 serverCoresOn machine options = min machine options.cores
 
 -- | The folder of the block files of a node of a network, from its data

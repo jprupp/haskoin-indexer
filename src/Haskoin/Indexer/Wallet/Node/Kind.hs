@@ -77,6 +77,7 @@ module Haskoin.Indexer.Wallet.Node.Kind
 
     -- * What a new first sync costs
     SyncNode (..),
+    programAdvice,
     newSyncAdvice,
 
     -- * A node loaded from a snapshot
@@ -188,19 +189,27 @@ data SyncNode
     UsersPrunedNode
   deriving (Eq, Show)
 
+-- | The words of the program that tell the user how to start a new
+-- first sync: its option, which starts one in the folder of the index
+-- ("Haskoin.Indexer.Wallet.NewSync"). Every sentence that names the
+-- remedy takes these words from its caller, so that a program that
+-- embeds the indexer, whose user cannot type the option, gives its own
+-- ('newSyncAdvice').
+programAdvice :: String
+programAdvice = "start the indexer again with " <> newSyncOption
+
 -- | What the user does when the index needs a new first sync, at the
--- end of the sentences that say so: the option that starts one in the
--- folder of the index ("Haskoin.Indexer.Wallet.NewSync"), and what it
+-- end of the sentences that say so: the words that start one, as the
+-- caller gives them ('programAdvice' for the program), and what it
 -- costs on the node of the index. A sentence that does not know the
 -- node ('Nothing'), such as the refusal of an address, says the cost on
 -- each kind, so that the user needs no other place to decide. A
 -- proposal.
-newSyncAdvice :: Maybe SyncNode -> String
-newSyncAdvice = \case
+newSyncAdvice :: String -> Maybe SyncNode -> String
+newSyncAdvice start = \case
   Just node -> start <> ": " <> cost node
   Nothing -> start <> ". " <> capitalised (on OwnNode) <> "; " <> on UsersKeptNode <> "; " <> on UsersPrunedNode
   where
-    start = "start the indexer again with " <> newSyncOption
     cost = \case
       OwnNode -> "the node of the indexer downloads the whole chain again"
       UsersKeptNode -> "the index reads the whole chain again from your node"
@@ -213,9 +222,10 @@ newSyncAdvice = \case
       c : rest -> toUpper c : rest
       [] -> []
 
--- | The sentence of a refusal. A proposal.
-describeKindRefusal :: KindRefusal -> String
-describeKindRefusal = \case
+-- | The sentence of a refusal, given the words that start a new first
+-- sync ('newSyncAdvice'). A proposal.
+describeKindRefusal :: String -> KindRefusal -> String
+describeKindRefusal advice = \case
   PrunesByItself ->
     "The node deletes its old blocks by itself (prune=550 or more): wallet mode needs prune=1, or no pruning. A node that prunes by itself deletes blocks that the indexer has not read yet."
   NoRest ->
@@ -223,7 +233,7 @@ describeKindRefusal = \case
   FirstBlocksGone lowest ->
     "The node has deleted its blocks below height " <> show lowest <> ", and the first sync of wallet mode reads every block: start the node with -reindex, which downloads them again, or give another node."
   UnreadBlocksGone lowest folded ->
-    "The node has deleted its blocks below height " <> show lowest <> ", but the index has read the blocks up to height " <> show folded <> " only: the blocks between are lost to it. The index needs a new first sync: " <> newSyncAdvice Nothing <> "."
+    "The node has deleted its blocks below height " <> show lowest <> ", but the index has read the blocks up to height " <> show folded <> " only: the blocks between are lost to it. The index needs a new first sync: " <> newSyncAdvice advice Nothing <> "."
   InBackground ->
     "The node started from a snapshot of the unspent outputs (loadtxoutset), and still validates the chain below the snapshot in the background: it does not hold those blocks yet, which wallet mode reads. Start the indexer again when the node has validated its whole chain (getchainstates then gives one chainstate, validated), or give another node."
 

@@ -56,16 +56,16 @@ kindSpec = describe "wallet mode" $ do
 sentencesSpec :: Spec
 sentencesSpec = describe "the refusals of a node" $ do
   it "say why a node that prunes by itself cannot serve" $
-    describeKindRefusal PrunesByItself
+    describeKindRefusal programAdvice PrunesByItself
       `shouldBe` "The node deletes its old blocks by itself (prune=550 or more): wallet mode needs prune=1, or no pruning. A node that prunes by itself deletes blocks that the indexer has not read yet."
   it "say how to turn REST on" $
-    describeKindRefusal NoRest
+    describeKindRefusal programAdvice NoRest
       `shouldBe` "The node does not answer REST, through which wallet mode reads the blocks: set rest=1 in its bitcoin.conf, and start it again."
   it "say which blocks a first sync lacks, and the ways out" $
-    describeKindRefusal (FirstBlocksGone 3121)
+    describeKindRefusal programAdvice (FirstBlocksGone 3121)
       `shouldBe` "The node has deleted its blocks below height 3121, and the first sync of wallet mode reads every block: start the node with -reindex, which downloads them again, or give another node."
   it "say which blocks an index lacks after its first sync, and the way out that this version has" $
-    describeKindRefusal (UnreadBlocksGone 2002 2000)
+    describeKindRefusal programAdvice (UnreadBlocksGone 2002 2000)
       `shouldBe` "The node has deleted its blocks below height 2002, but the index has read the blocks up to height 2000 only: the blocks between are lost to it. The index needs a new first sync: start the indexer again with --new-sync. On the node that the indexer runs, the node of the indexer downloads the whole chain again; on a node of yours that keeps its blocks, the index reads the whole chain again from your node; on a node of yours with prune=1, start that node again with -reindex, which downloads the whole chain again, and the index waits for it."
 
 -- What the user does when the index needs a new first sync, and what it
@@ -73,16 +73,16 @@ sentencesSpec = describe "the refusals of a node" $ do
 adviceSpec :: Spec
 adviceSpec = describe "the advice of a new first sync" $ do
   it "says that the node that the indexer runs downloads the whole chain again" $
-    newSyncAdvice (Just OwnNode)
+    newSyncAdvice programAdvice (Just OwnNode)
       `shouldBe` "start the indexer again with --new-sync: the node of the indexer downloads the whole chain again"
   it "says that the index reads the whole chain again from a node of the user's that keeps its blocks" $
-    newSyncAdvice (Just UsersKeptNode)
+    newSyncAdvice programAdvice (Just UsersKeptNode)
       `shouldBe` "start the indexer again with --new-sync: the index reads the whole chain again from your node"
   it "says that the user starts a node with prune=1 again with -reindex, and that the index waits" $
-    newSyncAdvice (Just UsersPrunedNode)
+    newSyncAdvice programAdvice (Just UsersPrunedNode)
       `shouldBe` "start the indexer again with --new-sync: then start your node again with -reindex, which downloads the whole chain again, and the index waits for it"
   it "says the cost on each kind of node when the sentence does not know the node" $
-    newSyncAdvice Nothing
+    newSyncAdvice programAdvice Nothing
       `shouldBe` "start the indexer again with --new-sync. On the node that the indexer runs, the node of the indexer downloads the whole chain again; on a node of yours that keeps its blocks, the index reads the whole chain again from your node; on a node of yours with prune=1, start that node again with -reindex, which downloads the whole chain again, and the index waits for it"
 
 -- The answers of Bitcoin Core 32.1 on testnet4, loaded from a snapshot
@@ -100,7 +100,7 @@ snapshotSpec = describe "a node loaded from a snapshot" $ do
   it "stays a failure when the call fails otherwise" $
     validationOf (Left Unauthorised) `shouldBe` Left Unauthorised
   it "says why the node is refused, and what to do" $
-    describeKindRefusal InBackground
+    describeKindRefusal programAdvice InBackground
       `shouldBe` "The node started from a snapshot of the unspent outputs (loadtxoutset), and still validates the chain below the snapshot in the background: it does not hold those blocks yet, which wallet mode reads. Start the indexer again when the node has validated its whole chain (getchainstates then gives one chainstate, validated), or give another node."
   where
     answer = fromJust . decode

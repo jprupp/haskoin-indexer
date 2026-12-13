@@ -161,9 +161,9 @@ walletAnswers serving handed lately published =
       blockTransactions = runLookup . synced . blockTransactionsOf serving published,
       transactions = runLookup . synced . transactionsOf network lately published,
       rawTransactions = runLookup . synced . rawOf lately published,
-      balances = runLookup . synced . balancesOf network published,
-      addressTxs = \address -> runLookup . synced . addressTxsOf network published address,
-      unspents = \addresses -> runLookup . synced . unspentsOf network published addresses,
+      balances = runLookup . synced . balancesOf serving published,
+      addressTxs = \address -> runLookup . synced . addressTxsOf serving published address,
+      unspents = \addresses -> runLookup . synced . unspentsOf serving published addresses,
       startOf = runLookup . synced . startOf published,
       health = walletHealth serving published,
       publish = publishOf serving handed published
@@ -283,16 +283,16 @@ unanswered :: Published -> TxHash -> Bool
 unanswered published txid = Set.member txid (walletLeft published.wallet) || published.heldBack txid
 
 -- | Refuses a question when one of its addresses is refused.
-checkAddresses :: Network -> Published -> [Address] -> Lookup ()
-checkAddresses network published addresses = do
+checkAddresses :: Serving -> Published -> [Address] -> Lookup ()
+checkAddresses serving published addresses = do
   standings <- fromStore (standingsOf published.wallet published.mempool addresses)
-  mapM_ refuse (addressRefusal network (zip addresses standings))
+  mapM_ refuse (addressRefusal serving.advice serving.network (zip addresses standings))
 
 -- | The balance of each address, in their order, with the mempool over
 -- it.
-balancesOf :: Network -> Published -> [Address] -> Lookup [Balance]
-balancesOf network published addresses = do
-  checkAddresses network published addresses
+balancesOf :: Serving -> Published -> [Address] -> Lookup [Balance]
+balancesOf serving published addresses = do
+  checkAddresses serving published addresses
   forM addresses $ \address ->
     withMempool (keyOf address >>= poolOf published) <$> fromStore (addressBalance published.wallet address)
 
@@ -341,9 +341,9 @@ fromOf published limits = case limits.start of
 
 -- | The transactions of an address, newest first, as the whole index
 -- lists them: those of the mempool, then those of the records.
-addressTxsOf :: Network -> Published -> Address -> Limits -> Lookup [TxRef]
-addressTxsOf network published address limits = do
-  checkAddresses network published [address]
+addressTxsOf :: Serving -> Published -> Address -> Limits -> Lookup [TxRef]
+addressTxsOf serving published address limits = do
+  checkAddresses serving published [address]
   start <- fromOf published limits
   case (,) <$> keyOf address <*> start of
     Nothing -> pure []
@@ -358,9 +358,9 @@ addressTxsOf network published address limits = do
 -- haskoin-store, then cut by the offset and the limit: those that the
 -- mempool pays, then those of the records that the mempool does not
 -- spend.
-unspentsOf :: Network -> Published -> [Address] -> Limits -> Lookup [Unspent]
-unspentsOf network published addresses limits = do
-  checkAddresses network published addresses
+unspentsOf :: Serving -> Published -> [Address] -> Limits -> Lookup [Unspent]
+unspentsOf serving published addresses limits = do
+  checkAddresses serving published addresses
   start <- fromOf published limits
   case start of
     Nothing -> pure []
@@ -369,7 +369,7 @@ unspentsOf network published addresses limits = do
           pools = catMaybes [poolOf published key | (key, _) <- keyed]
           pooled = sortBy unspentOrder (concatMap (pooledUnspents published.mempool mempoolStart) pools)
           spentHere = Set.fromList (concatMap chainSpentByMempool pools)
-      ofChain <- concat <$> forM keyed (\(_, address) -> fromStore (unspentFrom network published.wallet address chainPage.from))
+      ofChain <- concat <$> forM keyed (\(_, address) -> fromStore (unspentFrom serving.network published.wallet address chainPage.from))
       let chain = sortBy unspentOrder [output | output <- ofChain, Set.notMember output.outpoint spentHere]
           offset = fromIntegral limits.offset
           shown = take (limitOf limits) (drop offset pooled)

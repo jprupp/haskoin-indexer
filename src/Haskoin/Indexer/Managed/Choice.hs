@@ -70,6 +70,7 @@ module Haskoin.Indexer.Managed.Choice
     filesSign,
     programSign,
     firstStart,
+    startOrAsk,
     question,
     refusal,
     cannotAsk,
@@ -161,16 +162,21 @@ programSign network found = case otherChain network found.identity of
   Nothing -> Just (Program found.path (programName found.identity))
   Just _ -> Nothing
 
--- | Whether the indexer starts a node of its own at once, or asks: see
--- the head of the module. Of the two signs, the files come first: the
--- question then names the folder to give.
+-- | Whether the indexer starts a node of its own at once, or asks, given
+-- the options: 'startOrAsk', where @--node-data@ or @--bitcoind@ says
+-- that the user wants one.
 firstStart :: Options -> Facts -> FirstStart
-firstStart options facts = case facts.files <|> facts.program of
+firstStart options = startOrAsk (any (/= Nothing) [options.nodeData, options.bitcoind])
+
+-- | Whether the indexer starts a node of its own at once, or asks, given
+-- whether the user said that they want one: see the head of the module.
+-- Of the two signs, the files come first: the question then names the
+-- folder to give.
+startOrAsk :: Bool -> Facts -> FirstStart
+startOrAsk wanted facts = case facts.files <|> facts.program of
   Just sign
     | not (facts.started || wanted) -> if facts.terminal then Ask sign else CannotAsk sign
   _ -> Start
-  where
-    wanted = any (/= Nothing) [options.nodeData, options.bitcoind]
 
 -- | The question, given the network, the sign and the data folder of the
 -- node of the indexer. The answer is read on the same line.

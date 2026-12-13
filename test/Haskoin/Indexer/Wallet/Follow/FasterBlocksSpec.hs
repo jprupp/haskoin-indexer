@@ -40,6 +40,7 @@ import Haskoin.Indexer.Wallet.Rest.Range (ReadFailure (..))
 import Haskoin.Indexer.Wallet.Store (storeHeight)
 import Haskoin.Indexer.Wallet.WalletRun (smallSettings)
 import Haskoin.Indexer.Wallet.Web.Published (Serving (..))
+import Haskoin.Indexer.Wallet.Node.Kind (programAdvice)
 import Haskoin.Indexer.Web.Answers (noNode)
 import Haskoin.Indexer.Web.Health (defaultHealthLimits)
 import Haskoin.Indexer.Web.Limits (defaultLimits)
@@ -140,5 +141,6 @@ subsidies run target = do
         { network,
           node = noNode defaultHealthLimits network "0.1.0",
           readBlock = \_ -> pure (Left (Failed (Rest.NotFound "not asked"))),
-          nodeFacts = pure Nothing
+          nodeFacts = pure Nothing,
+          advice = programAdvice
         }

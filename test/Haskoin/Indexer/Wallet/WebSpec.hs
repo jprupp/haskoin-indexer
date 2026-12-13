@@ -44,6 +44,7 @@ import Haskoin.Indexer.Wallet.Tip (TipBlock (..))
 import Haskoin.Indexer.Wallet.View (walletSwitch)
 import Haskoin.Indexer.Wallet.Web.Answers (fixedWalletSource)
 import Haskoin.Indexer.Wallet.Web.Published (Published (..), Serving (..))
+import Haskoin.Indexer.Wallet.Node.Kind (programAdvice)
 import Haskoin.Indexer.Web.Answers (noNode)
 import Haskoin.Indexer.Web.Health (defaultHealthLimits, onCourse)
 import Haskoin.Indexer.Web.Json (blockJson, blocksJson, transactionsJson)
@@ -125,7 +126,8 @@ withState fixture wanted pooledAt action = do
                 { network = fixture.network,
                   node = noNode defaultHealthLimits fixture.network "0.1.0",
                   readBlock = \hash -> pure (if Map.member hash rest.spent then Right (checkedOf rest hash) else Left (Failed (Rest.NotFound "not available (pruned data)"))),
-                  nodeFacts = pure Nothing
+                  nodeFacts = pure Nothing,
+                  advice = programAdvice
                 }
         -- Where the wallet's chain switched to one-minute blocks, as the
         -- follower searches it for a wallet just opened

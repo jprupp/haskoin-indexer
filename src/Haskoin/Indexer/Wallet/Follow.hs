@@ -194,14 +194,19 @@ data FollowSettings = FollowSettings
     beforeWake :: IO (),
     -- | the action at each point of a write of the wallet index: nothing;
     -- a test stops there to play a crash
-    point :: Point -> IO ()
+    point :: Point -> IO (),
+    -- | the words that tell the user how to start a new first sync, in the
+    -- sentences of the ends that need one
+    -- ('Haskoin.Indexer.Wallet.Node.Kind.newSyncAdvice')
+    advice :: !String
   }
 
 -- | The settings of the follower, for the kinds of address, the budget
--- and the ceiling of a network.
-followSettings :: AddressKinds -> Word64 -> Word64 -> FollowSettings
-followSettings kinds budget top =
-  FollowSettings {connections = 6, kinds, budget, ceiling = top, retrySeconds = 60, behindSeconds = 1, lookSeconds = 5, beforeWake = pure (), point = \_ -> pure ()}
+-- and the ceiling of a network, and the words that start a new first
+-- sync.
+followSettings :: AddressKinds -> Word64 -> Word64 -> String -> FollowSettings
+followSettings kinds budget top advice =
+  FollowSettings {connections = 6, kinds, budget, ceiling = top, retrySeconds = 60, behindSeconds = 1, lookSeconds = 5, beforeWake = pure (), point = \_ -> pure (), advice}
 
 -- | How the follower reaches its node.
 data NodeAccess = NodeAccess
@@ -280,7 +285,7 @@ run settings access readers logLine asker connections = do
             give context start {stage = Syncing}
             stageOf <- newIORef Syncing
             link <- newIORef (newNodeLink (On checked.since) checked.uptime)
-            syncFirst settings again Env {context, indexNetwork = nodeNetwork access.node, connections, kinds = settings.kinds, rpc = nodeRpc access.node, nodeKind = checked.kind, pruneRight = checked.right, budget = settings.budget, ceiling = settings.ceiling, modeWriter = access.modeWriter, stageOf, link}
+            syncFirst settings again Env {context, indexNetwork = nodeNetwork access.node, connections, kinds = settings.kinds, rpc = nodeRpc access.node, nodeKind = checked.kind, pruneRight = checked.right, budget = settings.budget, ceiling = settings.ceiling, modeWriter = access.modeWriter, stageOf, link, advice = settings.advice}
   why <-
     -- The node's peers and best header for @\/health@ until the follower
     -- follows the node's messages, also while the look at the start
@@ -378,7 +383,7 @@ startLook settings context runBy claimPlace network rpc asker wallet = do
   let height = storeHeight (walletStore wallet)
       folded = if height >= 0 then Just (fromIntegral height) else Nothing
       described = describeRpcAddress (rpcAddress rpc)
-      decided chain node answers = nodeAtStart network described folded answers chain node
+      decided chain node answers = nodeAtStart settings.advice network described folded answers chain node
   case (uptime, facts, rest) of
     (Left why, _, _) -> again why
     (_, Left failure, _) -> again (describeRpcFailure (rpcAddress rpc) failure)

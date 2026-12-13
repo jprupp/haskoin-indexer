@@ -295,10 +295,11 @@ leftLine fork newest best height
     heights = if count == 1 then "at height " <> show newest else "at heights " <> show (fork + 1) <> " to " <> show newest
 
 -- | The end of the follower when the node deleted a block that the index
--- has not read, given the node, when the follower knows it, and the
+-- has not read, given the words that start a new first sync
+-- ('newSyncAdvice'), the node, when the follower knows it, and the
 -- sentence of the reading on it. A proposal.
-blocksGoneEnd :: Maybe SyncNode -> String -> String
-blocksGoneEnd node deleted = deleted <> " The index has not read it, and needs a new first sync: " <> newSyncAdvice node <> "."
+blocksGoneEnd :: String -> Maybe SyncNode -> String -> String
+blocksGoneEnd advice node deleted = deleted <> " The index has not read it, and needs a new first sync: " <> newSyncAdvice advice node <> "."
 
 -- | The node's uptime at a look: its whole seconds since it started,
 -- and when the indexer asked and when the answer came, on its monotonic
@@ -372,14 +373,15 @@ afterLook looks best = case looks of
   Heard -> Heard
 
 -- | What the follower does with the node at its start, and again after
--- a restart of the node, given the network of the index, how the node is
--- named, the folded height, whether the node's REST answers, and what
+-- a restart of the node, given the words that start a new first sync
+-- ('newSyncAdvice'), the network of the index, how the node is named, the
+-- folded height, whether the node's REST answers, and what
 -- the node says of its chain and of its blocks: the node's kind, or the
 -- sentence that refuses it, the one of the start of the program. A node
 -- of another network is refused whatever its kind.
-nodeAtStart :: Network -> String -> Maybe BlockHeight -> Bool -> NodeChain -> NodeBlocks -> Either String NodeKind
-nodeAtStart network node folded rest chain blocks =
-  maybe (first describeKindRefusal (kindOf folded rest blocks)) Left (chainRefusal network node chain)
+nodeAtStart :: String -> Network -> String -> Maybe BlockHeight -> Bool -> NodeChain -> NodeBlocks -> Either String NodeKind
+nodeAtStart advice network node folded rest chain blocks =
+  maybe (first (describeKindRefusal advice) (kindOf folded rest blocks)) Left (chainRefusal network node chain)
 
 -- | The lowest height of the blocks of a pruned node of the user's that
 -- lacks the first blocks of a new first sync, which the follower waits
@@ -500,11 +502,12 @@ syncWaitLine told now wait = case told of
   _ -> (Just (wait.why, now), Just (describeSyncWait wait))
 
 -- | Why the follower ends when the node's chain parts from the index's
--- below what it can undo ('undoable'), given the node, when the follower
--- knows it, and the height of the last block of both. A start with
--- @--new-sync@ reads the node's chain again.
-deepForkLine :: Maybe SyncNode -> Int -> String
-deepForkLine node fork = "The node's chain parts from the index's above height " <> show fork <> ", below the folds that the index can undo. The index needs a new first sync: " <> newSyncAdvice node <> "."
+-- below what it can undo ('undoable'), given the words that start a new
+-- first sync ('newSyncAdvice'), the node, when the follower knows it, and
+-- the height of the last block of both. A new first sync reads the
+-- node's chain again.
+deepForkLine :: String -> Maybe SyncNode -> Int -> String
+deepForkLine advice node fork = "The node's chain parts from the index's above height " <> show fork <> ", below the folds that the index can undo. The index needs a new first sync: " <> newSyncAdvice advice node <> "."
 
 -- | The line of the log at the end of a new first sync, given the height
 -- of the newest block of the index.

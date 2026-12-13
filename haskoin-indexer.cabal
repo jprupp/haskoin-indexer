@@ -201,6 +201,15 @@ library
       Haskoin.Indexer.Node.Version
       Haskoin.Indexer.Node.Zmq
       Haskoin.Indexer.Options
+      Haskoin.Indexer.Run
+      Haskoin.Indexer.Run.Caller
+      Haskoin.Indexer.Run.Failure
+      Haskoin.Indexer.Run.Node
+      Haskoin.Indexer.Run.Progress
+      Haskoin.Indexer.Run.Serve
+      Haskoin.Indexer.Run.Settings
+      Haskoin.Indexer.Run.Wallet
+      Haskoin.Indexer.Run.Whole
       Haskoin.Indexer.Scan.AddressKey
       Haskoin.Indexer.Scan.BuildRecord
       Haskoin.Indexer.Scan.Chain
@@ -338,11 +347,6 @@ executable haskoin-indexer
   main-is: Main.hs
   other-modules:
       Lines
-      NodeStart
-      Progress
-      Serve
-      WalletMode
-      WholeIndex
       Paths_haskoin_indexer
   hs-source-dirs:
       app

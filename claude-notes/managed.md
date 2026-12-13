@@ -1,7 +1,7 @@
 # The node that the indexer runs
 
 What to know before work on the modules of `Haskoin.Indexer.Managed`, on
-`prepareNode` of `app/NodeStart.hs`, on the download of Bitcoin Core or of Bitcoin
+`prepareNode` of `Haskoin.Indexer.Run.Node`, on the download of Bitcoin Core or of Bitcoin
 Cash Node, or on a trial of a start with no `--node`. The design, what was rejected and what was
 tried are in `architecture.md`, "The node that the indexer runs".
 
@@ -99,8 +99,8 @@ tried are in `architecture.md`, "The node that the indexer runs".
 - A write to a standard output whose reader has ended throws: GHC
   ignores SIGPIPE. Its top handler then ends the program with the code 0
   and no message (GHC issue 2699); the thread of a signal writes the error.
-  So every line of `Main` goes through `say`, `warn` or `logLine`, never
-  `putStrLn`, and a callback given to the library writes through them.
+  So every line of a run goes through `Run.Caller.Tell`, which the program
+  fills with `say`, `warn` and `logLine` of `app/Lines.hs`; never `putStrLn`.
 - A line that `timeout` gives up on a full pipe: on regtest, a line of the
   log was lost, lines of a stop came out later; the exit waited for the reader.
 - A node's `SigIgn` of 0x1000 is SIGPIPE, which `bitcoind` ignores

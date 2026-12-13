@@ -2,10 +2,23 @@
 {-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 
--- | Wallet mode: the program follows the accounts of one wallet only, on
--- a node that it prunes as it reads, or on a node that the user runs,
--- and answers the routes that hw asks about them
+-- |
+-- Module      : Haskoin.Indexer.Run.Wallet
+-- Copyright   : (c) Haskoin Developers
+-- License     : MIT
+-- Stability   : experimental
+-- Portability : POSIX
+--
+-- Wallet mode: a run follows the accounts of one wallet only, on a node
+-- that it prunes as it reads, or on a node that the user runs, and
+-- answers the routes that hw asks about them
 -- ("Haskoin.Indexer.Wallet.Follow").
+--
+-- Its questions go to the caller ("Haskoin.Indexer.Run.Caller"), which
+-- says whether a person can answer, and whether the questions that may
+-- be answered in advance are (@--yes@): a caller with no person to ask
+-- and a yes in advance goes on where the program goes on with @--yes@
+-- and no terminal.
 --
 -- __The start.__ "Haskoin.Indexer.Wallet.Mode.Start" has decided the mode
 -- from the folder of the index, after its lock. The first start then
@@ -42,7 +55,7 @@
 -- ('Haskoin.Indexer.Wallet.Mode.Question.addSyncRunning'). On a
 -- node of the user's that deletes its blocks on request, a node that
 -- another index claimed, or that cannot be claimed, is refused before
--- either question, as at the first start ('claimBeforeQuestion'): the
+-- either question, as at the first start (@claimBeforeQuestion@): the
 -- follower would refuse it after a yes that had written already.
 --
 -- __A new first sync.__ With @--new-sync@, a later
@@ -58,37 +71,37 @@
 -- the chain once more. The id of the index stays: the node is still the
 -- index's own.
 --
--- __The node.__ The node that the indexer runs ("NodeStart") is pruned,
+-- __The node.__ The node that the indexer runs ("Haskoin.Indexer.Run.Node") is pruned,
 -- confined, and stopped when the indexer ends, whatever the end
 -- ("Haskoin.Indexer.Managed.Node.withWalletNode"). Its folder may hold
 -- the blocks of another, as the node of a whole index: the question then
 -- says that wallet mode deletes them, and only a yes at a terminal, never
--- @--yes@, lets the node run there ('nodeQuestion'). A node of the user's
+-- @--yes@, lets the node run there (@nodeQuestion@). A node of the user's
 -- (@--node@) must answer REST, and prune by hand or keep its blocks
 -- ("Haskoin.Indexer.Wallet.Node.Kind"); the first start refuses any other
 -- before its question. Every start refuses a node of the user's that
 -- was loaded from a snapshot and still validates the chain below it.
 -- Every start, with either node, first refuses a node of another network
--- than @--net@ ('checkedVersion'), before any other question to the node
+-- than @--net@ (@checkedVersion@), before any other question to the node
 -- and any call that changes it; with a node of the user's, also before
--- the question and the files that 'settle' writes. The node that the
+-- the question and the files that @settle@ writes. The node that the
 -- indexer runs starts after them, since its folder notes the id of the
 -- index, with the chain of @--net@: its check runs once it answers. That
 -- check asks a node that answers; a data folder that holds only the
 -- blocks of another network is refused before, by its files
--- ("NodeStart").
+-- ("Haskoin.Indexer.Run.Node").
 --
 -- __Cores.__ The wallet index derives the addresses of its first window,
 -- reads blocks and answers on @--cores@ capabilities, 4 by default,
 -- from its open on: wallet mode builds nothing on every core.
 --
--- __Stopping.__ As for the whole index ("Serve"), the server stops
+-- __Stopping.__ As for the whole index ("Haskoin.Indexer.Run.Serve"), the server stops
 -- first; then the follower, told to stop, ends where it is and turns the
 -- network of the node on again if it turned it off; then its files are
 -- closed, after the last answer; and the node stops last. A failure of
 -- the follower that lasts closes the server, and the program ends with
 -- the code 1, its node stopped.
-module WalletMode
+module Haskoin.Indexer.Run.Wallet
   ( WalletStart (..),
     runWalletMode,
   )
@@ -97,7 +110,7 @@ where
 import Control.Concurrent (setNumCapabilities, threadDelay)
 import Control.Concurrent.Async (waitCatch, withAsync)
 import Control.Concurrent.STM (atomically, check, newTVarIO, readTVar, writeTVar)
-import Control.Exception (IOException, bracket, finally, try)
+import Control.Exception (IOException, bracket, finally, throwIO, try)
 import Control.Monad (forM_, unless, void, when)
 import Data.List (isPrefixOf)
 import Data.Maybe (isJust, maybeToList)
@@ -110,6 +123,8 @@ import GHC.Clock (getMonotonicTime)
 import GHC.Conc (getNumProcessors)
 import Haskoin.Indexer.Build.Drive (freeBytes)
 import Haskoin.Indexer.Exceptions (trySync)
+import Haskoin.Indexer.Follow.Node (BlocksFrom (..), NodeState (..), RunBy (..), newNode, readNodeState)
+import Haskoin.Indexer.Follow.Node qualified as Follow
 import Haskoin.Indexer.Kernel.ScanRecords (addressKinds)
 import Haskoin.Indexer.Managed.Answer (saysYes)
 import Haskoin.Indexer.Managed.Choice (NodeChoice (..))
@@ -117,7 +132,7 @@ import Haskoin.Indexer.Managed.Command (NodeSettings (..))
 import Haskoin.Indexer.Managed.IndexId (IndexId, keptIndexId, newIndexId, writeIndexId)
 import Haskoin.Indexer.Managed.Node (Cleared, OthersFolder (..), agreed, checkNodeFolder, describeOtherOwner, describeStartFailure, withWalletNode)
 import Haskoin.Indexer.Managed.Nodes (LinkedNode (..), withLinkedNode)
-import Haskoin.Indexer.Managed.Room (walletIndexShortOf, walletShortOf)
+import Haskoin.Indexer.Managed.Room (walletIndexShortage, walletShortage)
 import Haskoin.Indexer.Managed.Sync (readiness)
 import Haskoin.Indexer.Networks (NetworkFacts (..), WalletNode (..), factsOf)
 import Haskoin.Indexer.Node.Rest (chainInfo, restIsOff)
@@ -125,25 +140,28 @@ import Haskoin.Indexer.Node.Rest.Client (closeConnection, defaultSettings, descr
 import Haskoin.Indexer.Node.Rpc (NodeFacts (..), Rpc, RpcAddress (..), describeRpcAddress, describeRpcFailure, newRpc)
 import Haskoin.Indexer.Node.Rpc qualified as Rpc
 import Haskoin.Indexer.Node.Version (NodeVersion)
-import Haskoin.Indexer.Options (Options (..), blocksPath, cookiePath, descriptorsSource, rpcAddressOf, serverCoresOn)
-import Haskoin.Indexer.Follow.Node (BlocksFrom (..), NodeState (..), RunBy (..), newNode, readNodeState)
-import Haskoin.Indexer.Follow.Node qualified as Follow
+import Haskoin.Indexer.Options (blocksPath, cookiePath, serverCoresOn)
+import Haskoin.Indexer.Run.Caller (Questions (..), Tell (..), askedAnswer)
+import Haskoin.Indexer.Run.Failure (Failure (..), RunFailed (..), failWith)
+import Haskoin.Indexer.Run.Node (Preparation (..), prepareNode, startVersion, tellNode)
+import Haskoin.Indexer.Run.Serve (Listen (..), Work (..), serveBeside)
+import Haskoin.Indexer.Run.Settings (Folders (..), Settings (..))
 import Haskoin.Indexer.Scan.AddressKey (AddressKey)
+import Haskoin.Indexer.Wallet.Added (addedPast)
 import Haskoin.Indexer.Wallet.Descriptor (Descriptor, accountLabel)
 import Haskoin.Indexer.Wallet.Descriptor.Refusal (inputRefusalText)
 import Haskoin.Indexer.Wallet.Follow (Ended (..), Follower (..), NodeAccess (..), closeFollower, describeEnded, followSettings, followWallet, followerSource, shareWallet)
 import Haskoin.Indexer.Wallet.Follow.Course (Stage (..), SyncWait (..), WaitReason (..), caughtUpLine, describeStage, nodeDownloads, progressSeconds, readingLine, syncWaitLine)
 import Haskoin.Indexer.Wallet.Index (newestHeight, openWallet, peekReaders, quietHooks, walletSettings)
 import Haskoin.Indexer.Wallet.Index qualified as Index
-import Haskoin.Indexer.Wallet.Input (inputAccounts, readSource)
-import Haskoin.Indexer.Wallet.Added (addedPast)
+import Haskoin.Indexer.Wallet.Input (Source, inputAccounts, readSource)
 import Haskoin.Indexer.Wallet.Kept (Given (..), chainSettings, followedAlready, givenAgain, leftOut, readKept, writeKept)
 import Haskoin.Indexer.Wallet.Mode.File (ModeFile (..), Reindex (..), Width, firstGeneration, generationFolder, newModeFile, nextGeneration, reindexArguments, seenWidth)
 import Haskoin.Indexer.Wallet.Mode.Folder (ModeWriter, changeMode, currentMode, hardLinksWork, newModeWriter, removeUnnamed, writeModeFile)
-import Haskoin.Indexer.Wallet.NewSync (newGeneration, startFailed)
 import Haskoin.Indexer.Wallet.Mode.Question
 import Haskoin.Indexer.Wallet.Mode.Question qualified as Question
-import Haskoin.Indexer.Wallet.Mode.Start (Refusal (..), describeRefusal, walletHost)
+import Haskoin.Indexer.Wallet.Mode.Start (Refusal (..), walletHost)
+import Haskoin.Indexer.Wallet.NewSync (newGeneration, startFailed)
 import Haskoin.Indexer.Wallet.Node.Calls (chainValidation, claimRefusalNow, networkRefusal, nodeBlocks, nodeFacts, othersClaim)
 import Haskoin.Indexer.Wallet.Node.Claim (ClaimPlace (..), newClaimHold)
 import Haskoin.Indexer.Wallet.Node.Kind (KindRefusal (..), NodeBlocks (..), NodeKind (..), Pruning (..), Validation (..), describeKindRefusal, kindOf)
@@ -157,14 +175,9 @@ import Haskoin.Indexer.Web.Gate (newGate, turnsOn)
 import Haskoin.Indexer.Web.Health (HealthLimits (..))
 import Haskoin.Indexer.Web.Limits (defaultLimits)
 import Haskoin.Network.Data (Network (..))
-import Lines (Log, ask, failWith, logLine, say, warn)
-import NodeStart (Preparation (..), indexerHome, prepareNode, startVersion, tellNode)
 import Paths_haskoin_indexer qualified as Paths
-import Serve (Listen (..), Work (..), serveBeside)
 import System.Directory (createDirectoryIfMissing, doesDirectoryExist, listDirectory, removeDirectoryRecursive)
-import System.Exit (exitFailure)
 import System.FilePath ((</>))
-import System.IO (hIsTerminalDevice, stdin)
 import System.Posix.Files (fileSize, getFileStatus, setFileCreationMask, setFileMode)
 
 -- | How a start of wallet mode begins.
@@ -175,19 +188,20 @@ data WalletStart
   | -- | a later start, with the mode file of the index
     LaterStart !ModeFile
 
--- | Runs wallet mode beside the node of the choice, given the home
--- folder, the folder of the index and what sets the action of a signal.
--- Returns when a signal stopped the server.
-runWalletMode :: Options -> Log -> FilePath -> FilePath -> NodeChoice -> WalletStart -> (IO () -> IO ()) -> IO ()
-runWalletMode options logs home index choice start onSignal = do
+-- | Runs wallet mode beside the node of the settings, given how the start
+-- begins and what sets the action of a signal. Returns when a signal
+-- stopped the server.
+runWalletMode :: Settings -> Tell -> Questions -> WalletStart -> (IO () -> IO ()) -> IO ()
+runWalletMode settings tell questions start onSignal = do
+  let index = settings.folders.index
   -- The files of the index give every address of the wallet: they are
   -- its owner's alone, as hw keeps ~/.hw
   _ <- setFileCreationMask 0o077
   setFileMode index 0o700
-  accounts <- accountsOf options index start
-  case choice of
-    TheirNode folder -> theirNode options logs home index start accounts folder onSignal
-    OwnNode -> ownNode options logs home index start accounts onSignal
+  accounts <- accountsOf settings tell start
+  case settings.choice of
+    TheirNode folder -> theirNode settings tell questions start accounts folder onSignal
+    OwnNode -> ownNode settings tell questions start accounts onSignal
 
 -- | The accounts of a start: those that the index follows, and those of
 -- @--descriptors@ that a later start would add. At the first start,
@@ -205,71 +219,76 @@ every accounts = accounts.followed <> accounts.added
 -- @--descriptors@, after the test of hard links; at a later start, those
 -- that the index keeps, and those of @--descriptors@ that it does not
 -- keep.
-accountsOf :: Options -> FilePath -> WalletStart -> IO Accounts
-accountsOf options index = \case
+accountsOf :: Settings -> Tell -> WalletStart -> IO Accounts
+accountsOf settings tell = \case
   FirstStart _ -> do
     -- The start refuses a first start without the option
-    given <- maybe (pure []) (readGiven options.network) options.descriptors
-    hardLinksWork index >>= either (failWith . describeRefusal index . NoHardLinks) pure
+    given <- maybe (pure []) (readGiven tell settings.network) settings.descriptors
+    hardLinksWork index >>= either (failWith tell . ModeRefused index . NoHardLinks) pure
     pure Accounts {followed = given, added = []}
   LaterStart mode -> do
     removed <- removeUnnamed index mode
-    forM_ removed (\name -> say ("Deleted " <> (index </> name) <> ", a folder of the wallet index that it no longer uses."))
-    kept <- readKept options.network (index </> generationFolder mode.live) >>= either (\why -> failWith ("The folder " <> index <> " holds a wallet index, and " <> why)) pure
-    given <- mapM (readGiven options.network) options.descriptors
+    forM_ removed (\name -> tell.said ("Deleted " <> (index </> name) <> ", a folder of the wallet index that it no longer uses."))
+    kept <- readKept settings.network (index </> generationFolder mode.live) >>= either (\why -> failWith tell (Other ("The folder " <> index <> " holds a wallet index, and " <> why))) pure
+    given <- mapM (readGiven tell settings.network) settings.descriptors
     let new = maybe [] (\again -> (givenAgain kept again).new) given
         left = maybe [] (leftOut kept) given
     -- An account left out stays: see "Haskoin.Indexer.Wallet.Kept"
-    unless (null left) (mapM_ say (lines (leftOutText (labels left))))
-    when (isJust given && null new && null left) (say followedAlready)
+    unless (null left) (mapM_ tell.said (lines (leftOutText (labels left))))
+    when (isJust given && null new && null left) (tell.said followedAlready)
     pure Accounts {followed = kept, added = new}
+  where
+    index = settings.folders.index
 
 -- | The accounts of the file of @--descriptors@, or of the standard
--- input; or the program ends with a line for each refusal.
-readGiven :: Network -> FilePath -> IO [Descriptor]
-readGiven network path = do
-  read' <- readSource (descriptorsSource path)
+-- input; or the run ends with a line for each refusal.
+readGiven :: Tell -> Network -> Source -> IO [Descriptor]
+readGiven tell network source = do
+  read' <- readSource source
   case either (Left . pure) (inputAccounts network) read' of
     Right accounts -> pure accounts
-    Left refusals -> mapM_ (warn . Text.unpack . inputRefusalText) refusals >> exitFailure
+    Left refusals -> failWith tell (AccountsRefused (map inputRefusalText refusals))
 
 -- | Wallet mode beside a node that the user runs: see the head of the
 -- module.
-theirNode :: Options -> Log -> FilePath -> FilePath -> WalletStart -> Accounts -> FilePath -> (IO () -> IO ()) -> IO ()
-theirNode options logs home index start accounts folder onSignal = do
-  let network = options.network
-  address <- either failWith pure (rpcAddressOf options)
+theirNode :: Settings -> Tell -> Questions -> WalletStart -> Accounts -> FilePath -> (IO () -> IO ()) -> IO ()
+theirNode settings tell questions start accounts folder onSignal = do
+  let network = settings.network
+      index = settings.folders.index
+      refuse :: String -> IO a
+      refuse = failWith tell . Other
+  address <- either refuse pure settings.nodeRpc
   rpc <- newRpc address (cookiePath network folder)
   let described = describeRpcAddress address
-  version <- checkedVersion network address rpc
+  version <- checkedVersion tell network address rpc
   -- At every start: a node loaded from a snapshot lacks the blocks below it
   chainValidation rpc >>= \case
-    Left failure -> failWith (describeRpcFailure address failure)
-    Right NotValidated -> failWith (describeKindRefusal InBackground)
+    Left failure -> refuse (describeRpcFailure address failure)
+    Right NotValidated -> refuse (describeKindRefusal settings.advice InBackground)
     Right Validated -> pure ()
-  identity <- indexIdFor index start
+  identity <- indexIdFor tell index start
   let place = ClaimPlace {folder, index = identity}
-      factsWith newSync = (\(node, size) -> QuestionFacts {accounts = labels (every accounts), node, chain = max size (factsOf network).walletNode.chain}) <$> usersNode newSync rpc address folder
+      factsWith newSync = (\(node, size) -> QuestionFacts {accounts = labels (every accounts), node, chain = max size (factsOf network).walletNode.chain}) <$> usersNode tell settings.advice newSync rpc address folder
   case start of
     FirstStart _ -> do
       -- Another index's claim says why its node lacks blocks
-      othersClaim network rpc place >>= mapM_ failWith
+      othersClaim network rpc place >>= mapM_ refuse
       facts <- factsWith False
       -- Before the question: a node that prunes on request serves one index
       case facts.node of
-        PrunedNode {} -> claimRefusalNow network rpc place >>= mapM_ failWith
+        PrunedNode {} -> claimRefusalNow network rpc place >>= mapM_ refuse
         _ -> pure ()
-      askWallet options logs (firstSync facts)
+      askWallet tell questions (firstSync facts)
       free <- freeBytes index
-      mapM_ failWith (walletIndexShortOf network index free)
+      mapM_ (failWith tell . TooLittleRoom) (walletIndexShortage network index free)
     LaterStart _
       -- Before the question of an add or of a new first sync, whose yes
       -- writes: the follower would refuse the node after it
-      | options.newSync || not (null accounts.added) -> claimBeforeQuestion network rpc address place
+      | settings.newSync || not (null accounts.added) -> claimBeforeQuestion tell network rpc address place
       | otherwise -> pure ()
-  (mode, followed) <- settle options logs index start accounts identity (factsWith True)
+  (mode, followed) <- settle settings tell questions start accounts identity (factsWith True)
   writer <- newModeWriter index mode
-  follow options logs index writer followed Linking {rpc, address, described, version, runBy = RunByUser, claimPlace = Just place, locks = indexerHome home </> "locks"} onSignal
+  follow settings tell writer followed Linking {rpc, address, described, version, runBy = RunByUser, claimPlace = Just place, locks = settings.folders.programs </> "locks"} onSignal
 
 -- | The refusal of a node of the user's that deletes its blocks on
 -- request, before a question of a later start: the follower claims such
@@ -277,71 +296,75 @@ theirNode options logs home index start accounts folder onSignal = do
 -- when it cannot be claimed ("Haskoin.Indexer.Wallet.Node.Claim"). Asked
 -- after the yes, it would refuse a start whose answer had written the
 -- accounts or the next generation already. Reads, and writes nothing.
-claimBeforeQuestion :: Network -> Rpc -> RpcAddress -> ClaimPlace -> IO ()
-claimBeforeQuestion network rpc address place =
+claimBeforeQuestion :: Tell -> Network -> Rpc -> RpcAddress -> ClaimPlace -> IO ()
+claimBeforeQuestion tell network rpc address place =
   nodeBlocks rpc >>= \case
-    Left failure -> failWith (describeRpcFailure address failure)
-    Right NodeBlocks {pruning = ByHand _} -> claimRefusalNow network rpc place >>= mapM_ failWith
+    Left failure -> failWith tell (Other (describeRpcFailure address failure))
+    Right NodeBlocks {pruning = ByHand _} -> claimRefusalNow network rpc place >>= mapM_ (failWith tell . Other)
     Right _ -> pure ()
 
 -- | The checks of a node at every start, with either node, before any
 -- other question to it and any call that changes it: its program and
 -- its version ('startVersion'), then its network
--- ("Haskoin.Indexer.Wallet.Node.Network"). The version; or the program
+-- ("Haskoin.Indexer.Wallet.Node.Network"). The version; or the run
 -- ends with the refusal.
-checkedVersion :: Network -> RpcAddress -> Rpc -> IO (Maybe NodeVersion)
-checkedVersion network address rpc = do
-  version <- startVersion network (describeRpcAddress address) rpc
+checkedVersion :: Tell -> Network -> RpcAddress -> Rpc -> IO (Maybe NodeVersion)
+checkedVersion tell network address rpc = do
+  version <- startVersion tell network (describeRpcAddress address) rpc
   nodeFacts rpc >>= \case
-    Left failure -> failWith (describeRpcFailure address failure)
-    Right (chain, _) -> mapM_ failWith (networkRefusal network rpc chain)
+    Left failure -> failWith tell (Other (describeRpcFailure address failure))
+    Right (chain, _) -> mapM_ (failWith tell . Other) (networkRefusal network rpc chain)
   pure version
 
--- | What wallet mode does with a node of the user's, for the question of
--- the first sync or of a new first sync, given which, with the bytes of
--- its blocks; or the program ends with the refusal of the node. A node
+-- | What wallet mode does with a node of the user's, for the question of the
+-- first sync or of a new first sync, given the words that start a new
+-- first sync and which, with the bytes of its blocks; or the run ends
+-- with the refusal of the node. A node
 -- with @prune=1@ is one that the first sync prunes. A new first sync
 -- reads its blocks again, as those of a node that keeps them, while it
 -- holds them all; one that has deleted its first blocks, which the first
 -- sync refuses, is taken, with the question telling the user to start it
 -- with -reindex.
-usersNode :: Bool -> Rpc -> RpcAddress -> FilePath -> IO (Node, Word64)
-usersNode newSync rpc address folder = do
-  blocks <- nodeBlocks rpc >>= either (failWith . describeRpcFailure address) pure
+usersNode :: Tell -> String -> Bool -> Rpc -> RpcAddress -> FilePath -> IO (Node, Word64)
+usersNode tell advice newSync rpc address folder = do
+  let refuse :: String -> IO a
+      refuse = failWith tell . Other
+  blocks <- nodeBlocks rpc >>= either (refuse . describeRpcFailure address) pure
   rest <-
     bracket (newConnection defaultSettings address.host address.port) closeConnection chainInfo >>= \case
       Right _ -> pure True
       Left failure
         | restIsOff failure -> pure False
-        | otherwise -> failWith ("The node's REST does not answer: " <> describeFailure failure)
+        | otherwise -> refuse ("The node's REST does not answer: " <> describeFailure failure)
   node <- case (kindOf Nothing rest blocks, newSync) of
     (Left (FirstBlocksGone _), True) -> pure (PrunedNode folder blocks.size)
     (Right PrunesByHand, False) -> pure (PrunedNode folder blocks.size)
     (Right _, _) -> pure (uncurry KeptNode (keptMinutes blocks.size))
-    (Left refusal, _) -> failWith (describeKindRefusal refusal)
+    (Left refusal, _) -> refuse (describeKindRefusal advice refusal)
   pure (node, blocks.size)
 
 -- | Wallet mode beside the node that it runs: see the head of the module.
-ownNode :: Options -> Log -> FilePath -> FilePath -> WalletStart -> Accounts -> (IO () -> IO ()) -> IO ()
-ownNode options logs home index start accounts onSignal = do
-  let network = options.network
-  identity <- indexIdFor index start
-  let first folder = checkNodeFolder identity network folder >>= nodeQuestion options logs start accounts
-  (folder, program, cleared) <- prepareNode options home index Preparation {short = \folder -> walletShortOf network folder index, first}
-  (mode, followed) <- settle options logs index start accounts identity (pure QuestionFacts {accounts = labels (every accounts), node = IndexersNode, chain = (factsOf network).walletNode.chain})
+ownNode :: Settings -> Tell -> Questions -> WalletStart -> Accounts -> (IO () -> IO ()) -> IO ()
+ownNode settings tell questions start accounts onSignal = do
+  let network = settings.network
+      index = settings.folders.index
+  identity <- indexIdFor tell index start
+  let first folder = checkNodeFolder identity network folder >>= nodeQuestion settings tell questions start accounts
+  (folder, program, cleared) <- prepareNode settings tell questions Preparation {short = \folder -> walletShortage network folder index, first}
+  (mode, followed) <- settle settings tell questions start accounts identity (pure QuestionFacts {accounts = labels (every accounts), node = IndexersNode, chain = (factsOf network).walletNode.chain})
   writer <- newModeWriter index mode
-  let settings ports = NodeSettings {binary = program, folder, network, ports}
+  let nodeSettings ports = NodeSettings {binary = program, folder, network, ports}
       -- Asked at each start of the node, its starts again included
       reindexing = (\now -> reindexArguments now.reindex) <$> currentMode writer
-  when (mode.reindex == Just ReindexWanted) (say "The node of the indexer starts with -reindex: it deletes its blocks, and downloads the whole chain again.")
-  ran <- withLinkedNode readiness settings (withWalletNode (tellNode logs) cleared reindexing) $ \linked -> do
+  when (mode.reindex == Just ReindexWanted) (tell.said "The node of the indexer starts with -reindex: it deletes its blocks, and downloads the whole chain again.")
+  ran <- withLinkedNode readiness nodeSettings (withWalletNode (tellNode tell) cleared reindexing) $ \linked -> do
     -- It answers: no start from now on gives it -reindex again
     _ <- changeMode writer (\now -> pure (now.reindex == Just ReindexWanted)) (\now -> now {reindex = Just ReindexStarted})
     let address = Rpc.rpcAddress linked.rpc
         described = describeRpcAddress address
-    version <- checkedVersion network address linked.rpc
-    follow options logs index writer followed Linking {rpc = linked.rpc, address, described, version, runBy = RunByIndexer, claimPlace = Nothing, locks = indexerHome home </> "locks"} onSignal
-  either (failWith . describeStartFailure) pure ran
+    version <- checkedVersion tell network address linked.rpc
+    follow settings tell writer followed Linking {rpc = linked.rpc, address, described, version, runBy = RunByIndexer, claimPlace = Nothing, locks = settings.folders.programs </> "locks"} onSignal
+  either (failWith tell . Other . describeStartFailure) pure ran
 
 -- | The question of a start with the node that the indexer runs, given
 -- what its folder holds: at the first start, the question before the
@@ -353,30 +376,30 @@ ownNode options logs home index start accounts onSignal = do
 -- of wallet mode deletes those blocks. At the first start, its lines are
 -- part of the question of the first sync; at a later start, with
 -- @--new-sync@ or not, the question is its own.
-nodeQuestion :: Options -> Log -> WalletStart -> Accounts -> Either OthersFolder Cleared -> IO Cleared
-nodeQuestion options logs start accounts = \case
+nodeQuestion :: Settings -> Tell -> Questions -> WalletStart -> Accounts -> Either OthersFolder Cleared -> IO Cleared
+nodeQuestion settings tell questions start accounts = \case
   Right cleared -> cleared <$ case start of
-    FirstStart _ -> askWallet options logs (firstSync (facts IndexersNode))
+    FirstStart _ -> askWallet tell questions (firstSync (facts IndexersNode))
     LaterStart _ -> pure ()
   Left others -> do
-    size <- filesBytes (blocksPath options.network others.folder)
+    size <- filesBytes (blocksPath settings.network others.folder)
     let owner = describeOtherOwner others.owner
         question = case start of
           FirstStart _ -> firstSync (facts (Question.OthersFolder others.folder owner size))
           LaterStart _ -> nodeFolder others.folder owner size
     -- The one rule: at the terminal only, and without one, say what to do
-    agreed others <$ askWallet options logs question {cannot = cannotAskNodeFolder others.folder owner size, agreedLine = Nothing}
+    agreed others <$ askWallet tell questions question {cannot = NodeFolderOfAnother others.folder owner size, agreedLine = Nothing}
   where
-    facts node = QuestionFacts {accounts = labels (every accounts), node, chain = (factsOf options.network).walletNode.chain}
+    facts node = QuestionFacts {accounts = labels (every accounts), node, chain = (factsOf settings.network).walletNode.chain}
 
 -- | A question of wallet mode: what it says, with the line that waits,
--- then without it, and the lines of a no, of no terminal, and of a yes
--- of @--yes@.
+-- then without it, the line of a no, the failure when no person can
+-- answer, and the line of a yes of @--yes@.
 data Question = Question
   { asked :: !String,
     text :: !String,
     no :: !String,
-    cannot :: !String,
+    cannot :: !Failure,
     -- | the line of the log after a yes of @--yes@; 'Nothing' for a
     -- question that only the user at the terminal answers
     -- ('TerminalOnly')
@@ -385,39 +408,39 @@ data Question = Question
 
 -- | The question before the first sync.
 firstSync :: QuestionFacts -> Question
-firstSync facts = Question (firstSyncQuestion facts) (firstSyncText facts) noFirstSync cannotAskFirstSync (Just agreedFirstSync)
+firstSync facts = Question (firstSyncQuestion facts) (firstSyncText facts) noFirstSync (Other cannotAskFirstSync) (Just agreedFirstSync)
 
 -- | The question before a new first sync.
 newFirstSync :: QuestionFacts -> Question
-newFirstSync facts = Question (newSyncQuestion facts) (newSyncText facts) noNewSync cannotAskNewSync (Just agreedNewSync)
+newFirstSync facts = Question (newSyncQuestion facts) (newSyncText facts) noNewSync (Other cannotAskNewSync) (Just agreedNewSync)
 
 -- | The question of a node folder that holds the blocks of another, at a
 -- later start: 'nodeQuestion' says who may answer it.
 nodeFolder :: FilePath -> String -> Word64 -> Question
-nodeFolder folder owner size = Question (nodeFolderQuestion folder owner size) (nodeFolderText folder owner size) noNodeFolder (cannotAskNodeFolder folder owner size) Nothing
+nodeFolder folder owner size = Question (nodeFolderQuestion folder owner size) (nodeFolderText folder owner size) noNodeFolder (NodeFolderOfAnother folder owner size) Nothing
 
 -- | The question of accounts that a later start adds.
 adding :: AddFacts -> Question
-adding facts = Question (addQuestion facts) (addText facts) noAdd cannotAskAdd (Just agreedAdd)
+adding facts = Question (addQuestion facts) (addText facts) noAdd (Other cannotAskAdd) (Just agreedAdd)
 
--- | Asks a question of wallet mode on the terminal, and ends the program
--- on any answer but a yes. With @--yes@, for a question that it may
--- answer, or without a terminal, the log keeps the text of the question,
--- then the yes, or the program ends with the line of no terminal.
-askWallet :: Options -> Log -> Question -> IO ()
-askWallet options logs question = answered options logs question >>= \yes -> unless yes (failWith question.cannot)
+-- | Asks a question of wallet mode, and ends the run on any answer but a
+-- yes. With @--yes@, for a question that it may answer, or when no person
+-- can answer, the log keeps the text of the question, then the yes, or
+-- the run ends with the failure of no person to ask.
+askWallet :: Tell -> Questions -> Question -> IO ()
+askWallet tell questions question = answered tell questions question >>= \yes -> unless yes (failWith tell question.cannot)
 
--- | The answer to a question of wallet mode: 'True' for a yes, at the
--- terminal or of @--yes@ ('asking'), whose text the log then keeps; any
--- other answer at the terminal ends the program. Without a terminal and
--- without a yes of @--yes@, the log keeps the text, and 'False'.
-answered :: Options -> Log -> Question -> IO Bool
-answered options logs question = do
-  terminal <- hIsTerminalDevice stdin
-  case asking (maybe TerminalOnly (const TerminalOrYes) question.agreedLine) terminal options.yes of
-    Ask -> ask question.asked >>= \answer -> True <$ unless (saysYes answer) (failWith question.no)
-    Agreed -> True <$ mapM_ (logLine logs) (lines question.text <> maybeToList question.agreedLine)
-    CannotAsk -> False <$ mapM_ (logLine logs) (lines question.text)
+-- | The answer to a question of wallet mode: 'True' for a yes, of a
+-- person or of @--yes@ ('asking'), whose text the log then keeps; any
+-- other answer of a person ends the run. When no person can answer and
+-- @--yes@ does not, the log keeps the text, and 'False'.
+answered :: Tell -> Questions -> Question -> IO Bool
+answered tell questions question = do
+  person <- questions.canAsk
+  case asking (maybe TerminalOnly (const TerminalOrYes) question.agreedLine) person questions.yes of
+    Ask -> askedAnswer questions question.asked >>= \answer -> True <$ unless (saysYes answer) (failWith tell (Other question.no))
+    Agreed -> True <$ mapM_ tell.logged (lines question.text <> maybeToList question.agreedLine)
+    CannotAsk -> False <$ mapM_ tell.logged (lines question.text)
 
 -- | The mode file of the index, and the accounts that it follows, given
 -- the id of the index and how to learn the facts of the node that the
@@ -428,19 +451,20 @@ answered options logs question = do
 -- @--new-sync@ starts a new first sync, of the added accounts
 -- too; without it, a later start adds them after their question: see the
 -- head of the module.
-settle :: Options -> Log -> FilePath -> WalletStart -> Accounts -> IndexId -> IO QuestionFacts -> IO (ModeFile, [Descriptor])
-settle options logs index start accounts identity facts = case start of
+settle :: Settings -> Tell -> Questions -> WalletStart -> Accounts -> IndexId -> IO QuestionFacts -> IO (ModeFile, [Descriptor])
+settle settings tell questions start accounts identity facts = case start of
   LaterStart mode
-    | options.newSync -> (,every accounts) <$> (startNewSync options logs index mode (every accounts) =<< facts)
+    | settings.newSync -> (,every accounts) <$> (startNewSync settings tell questions mode (every accounts) =<< facts)
     | null accounts.added -> pure (mode, accounts.followed)
-    | otherwise -> addAccounts options logs index mode accounts facts
+    | otherwise -> addAccounts settings tell questions mode accounts facts
   FirstStart width -> do
-    let mode = newModeFile options.network width
+    let index = settings.folders.index
+        mode = newModeFile settings.network width
         generation = index </> generationFolder firstGeneration
     -- Left by a first start that stopped before the mode file, maybe
     createDirectoryIfMissing False generation
     setFileMode generation 0o700
-    writeKept options.network generation accounts.followed
+    writeKept settings.network generation accounts.followed
     -- The first sync is a fact of the index from here to its end
     writeFirstSync generation
     writeIndexId index identity
@@ -454,15 +478,15 @@ settle options logs index start accounts identity facts = case start of
 -- The facts of the node are learnt only when an added account has a
 -- past, for what the new first sync that it needs costs. The mode file
 -- and the accounts that the index then follows: without the added ones
--- when the program cannot ask. See the head of the module.
-addAccounts :: Options -> Log -> FilePath -> ModeFile -> Accounts -> IO QuestionFacts -> IO (ModeFile, [Descriptor])
-addAccounts options logs index mode accounts facts = do
-  let network = options.network
-      generation = index </> generationFolder mode.live
-      settings = walletSettings (addressKinds network)
+-- when no person can answer. See the head of the module.
+addAccounts :: Settings -> Tell -> Questions -> ModeFile -> Accounts -> IO QuestionFacts -> IO (ModeFile, [Descriptor])
+addAccounts settings tell questions mode accounts facts = do
+  let network = settings.network
+      generation = settings.folders.index </> generationFolder mode.live
+      kinds = walletSettings (addressKinds network)
       cannotRead :: String -> IO a
-      cannotRead why = failWith ("Cannot read the wallet index in " <> generation <> ": " <> why <> ".")
-  paid <- addedPast settings (seenWidth mode.width) generation [chainSettings network [account] | account <- accounts.added] >>= either cannotRead pure
+      cannotRead why = failWith tell (Other ("Cannot read the wallet index in " <> generation <> ": " <> why <> "."))
+  paid <- addedPast kinds (seenWidth mode.width) generation [chainSettings network [account] | account <- accounts.added] >>= either cannotRead pure
   -- The file of the carried ids marks a new first sync until its end
   running <- isJust <$> (readCarried generation >>= either cannotRead pure)
   -- The node only when the question says what a new first sync costs on it
@@ -470,42 +494,44 @@ addAccounts options logs index mode accounts facts = do
   let added = AddFacts {followed = labels accounts.followed, added = zip (labels accounts.added) paid, sync, running}
       (question, onYes, notAsked) = case sync of
         Just node
-          | addSyncRunning added -> ((adding added) {cannot = cannotAskAddRunning, agreedLine = Nothing}, (,every accounts) <$> switchGeneration options index mode (every accounts) node, cannotAskAddRunning)
+          | addSyncRunning added -> ((adding added) {cannot = Other cannotAskAddRunning, agreedLine = Nothing}, (,every accounts) <$> switchGeneration settings tell mode (every accounts) node, cannotAskAddRunning)
         _ -> (adding added, (mode, every accounts) <$ writeKept network generation (every accounts), cannotAskAdd)
-  yes <- answered options logs question
-  if yes then onYes else (mode, accounts.followed) <$ logLine logs notAsked
+  yes <- answered tell questions question
+  if yes then onYes else (mode, accounts.followed) <$ tell.logged notAsked
 
 -- | The id of the index ("Haskoin.Indexer.Managed.IndexId"): a new one
 -- at the first start, which 'settle' writes; the one that the folder
 -- keeps at a later start.
-indexIdFor :: FilePath -> WalletStart -> IO IndexId
-indexIdFor index = \case
+indexIdFor :: Tell -> FilePath -> WalletStart -> IO IndexId
+indexIdFor tell index = \case
   FirstStart _ -> newIndexId
-  LaterStart _ -> keptIndexId index >>= either (\why -> failWith ("The folder " <> index <> " holds a wallet index, and " <> why <> ".")) pure
+  LaterStart _ -> keptIndexId index >>= either (\why -> failWith tell (Other ("The folder " <> index <> " holds a wallet index, and " <> why <> "."))) pure
 
 -- | A new first sync, after its question ('switchGeneration').
-startNewSync :: Options -> Log -> FilePath -> ModeFile -> [Descriptor] -> QuestionFacts -> IO ModeFile
-startNewSync options logs index mode accounts facts = do
-  askWallet options logs (newFirstSync facts)
-  switchGeneration options index mode accounts facts
+startNewSync :: Settings -> Tell -> Questions -> ModeFile -> [Descriptor] -> QuestionFacts -> IO ModeFile
+startNewSync settings tell questions mode accounts facts = do
+  askWallet tell questions (newFirstSync facts)
+  switchGeneration settings tell mode accounts facts
 
 -- | The start of a new first sync, once the user said yes: the next
 -- generation written, made live by the mode file, and the one before
--- deleted. Its mode file. The program ends when the generation cannot be
+-- deleted. Its mode file. The run ends when the generation cannot be
 -- written: for lack of room, which 'newGeneration' checks before it
 -- writes, or a write that fails, which leaves the generation before live.
-switchGeneration :: Options -> FilePath -> ModeFile -> [Descriptor] -> QuestionFacts -> IO ModeFile
-switchGeneration options index mode accounts facts = do
-  let network = options.network
+switchGeneration :: Settings -> Tell -> ModeFile -> [Descriptor] -> QuestionFacts -> IO ModeFile
+switchGeneration settings tell mode accounts facts = do
+  let network = settings.network
+      index = settings.folders.index
       next = nextGeneration mode.live
       before = index </> generationFolder mode.live
       after = index </> generationFolder next
-      settings = walletSettings (addressKinds network)
-      cannot why = failWith ("Cannot start a new first sync in " <> index <> ": " <> why <> ".")
+      kinds = walletSettings (addressKinds network)
+      cannot :: String -> IO a
+      cannot why = failWith tell (Other ("Cannot start a new first sync in " <> index <> ": " <> why <> "."))
       changed = mode {live = next, reindex = if facts.node == IndexersNode then Just ReindexWanted else Nothing}
-  say ("Starting a new first sync of the wallet index in " <> after <> ".")
+  tell.said ("Starting a new first sync of the wallet index in " <> after <> ".")
   written <- try @IOException $ do
-    newGeneration settings (seenWidth mode.width) before after (chainSettings network accounts) >>= either cannot pure
+    newGeneration kinds (seenWidth mode.width) before after (chainSettings network accounts) >>= either cannot pure
     writeKept network after accounts
     writeModeFile index changed
   either (cannot . startFailed) pure written
@@ -524,28 +550,29 @@ data Linking = Linking
     -- | where the follower claims a node of the user's before it prunes
     -- it ("Haskoin.Indexer.Wallet.Node.Claim")
     claimPlace :: !(Maybe ClaimPlace),
-    -- | the folder of the locks in the home folder, where the running
-    -- index also locks its claim ("Haskoin.Indexer.FolderLock")
+    -- | the folder of the locks in the folder of the programs, where the
+    -- running index also locks its claim ("Haskoin.Indexer.FolderLock")
     locks :: !FilePath
   }
 
 -- | Opens the wallet index of the mode file, follows the node and serves
 -- the answers, until a signal or a failure of the follower that lasts:
 -- see the head of the module.
-follow :: Options -> Log -> FilePath -> ModeWriter -> [Descriptor] -> Linking -> (IO () -> IO ()) -> IO ()
-follow options logs index writer accounts linking onSignal = do
+follow :: Settings -> Tell -> ModeWriter -> [Descriptor] -> Linking -> (IO () -> IO ()) -> IO ()
+follow settings tell writer accounts linking onSignal = do
   mode <- currentMode writer
-  let network = options.network
+  let network = settings.network
+      index = settings.folders.index
       kinds = addressKinds network
       generation = index </> generationFolder mode.live
       limits = (factsOf network).walletNode
       host = linking.address.host
       port = linking.address.port
-  cores <- (`serverCoresOn` options) <$> getNumProcessors
+  cores <- (`serverCoresOn` settings) <$> getNumProcessors
   setNumCapabilities cores
-  say ("Opening the wallet index of " <> show (length accounts) <> (if length accounts == 1 then " account" else " accounts") <> " in " <> index <> ".")
-  wallet <- openWallet (walletSettings kinds) (seenWidth mode.width) generation (chainSettings network accounts) quietHooks >>= either (\why -> failWith ("Cannot open the wallet index in " <> generation <> ": " <> why <> ".")) pure
-  readers <- shareWallet network wallet >>= either (\why -> failWith ("Cannot read the wallet index in " <> generation <> ": " <> why <> ".")) pure
+  tell.said ("Opening the wallet index of " <> show (length accounts) <> (if length accounts == 1 then " account" else " accounts") <> " in " <> index <> ".")
+  wallet <- openWallet (walletSettings kinds) (seenWidth mode.width) generation (chainSettings network accounts) quietHooks >>= either (\why -> failWith tell (Other ("Cannot open the wallet index in " <> generation <> ": " <> why <> "."))) pure
+  readers <- shareWallet network wallet >>= either (\why -> failWith tell (Other ("Cannot read the wallet index in " <> generation <> ": " <> why <> "."))) pure
   node <- newNode network linking.rpc linking.version linking.runBy FromRest
   gate <- newGate (turnsOn cores)
   stop <- newTVarIO False
@@ -553,28 +580,30 @@ follow options logs index writer accounts linking onSignal = do
   let serving =
         Serving
           { network,
-            node = nodeAnswers HealthLimits {blockTimeout = options.blockTimeout, txTimeout = options.txTimeout} (showVersion Paths.version) node,
+            node = nodeAnswers HealthLimits {blockTimeout = settings.blockTimeout, txTimeout = settings.txTimeout} (showVersion Paths.version) node,
             readBlock = Range.readBlock routes kinds,
-            nodeFacts = (\state -> state.facts) <$> readNodeState node
+            nodeFacts = (\state -> state.facts) <$> readNodeState node,
+            advice = settings.advice
           }
   source <- followerSource serving readers
   claimHold <- newClaimHold linking.locks
   let access = NodeAccess {node, restHost = host, restPort = port, modeWriter = writer, claimPlace = linking.claimPlace, claimHold}
-      app = compressed (application (logLine logs) defaultLimits gate source)
+      app = compressed (application tell.logged defaultLimits gate source)
       ready = do
-        say ("Serving the wallet index on " <> walletHost <> ":" <> show options.port <> " with " <> show cores <> " cores.")
-        say ("It follows the node through its RPC at " <> linking.described <> ", its REST interface and its ZeroMQ notifications.")
-      following = withAsync (tellCourse network logs node readers) $ \_ ->
-        trySync (followWallet (followSettings kinds limits.budget limits.ceiling) access readers (logLine logs) (readTVar stop >>= check)) >>= \case
+        tell.said ("Serving the wallet index on " <> walletHost <> ":" <> show settings.port <> " with " <> show cores <> " cores.")
+        tell.said ("It follows the node through its RPC at " <> linking.described <> ", its REST interface and its ZeroMQ notifications.")
+      following = withAsync (tellCourse network tell settings.advice node readers) $ \_ ->
+        trySync (followWallet (followSettings kinds limits.budget limits.ceiling settings.advice) access readers tell.logged (readTVar stop >>= check)) >>= \case
           Right StoppedBySignal -> pure Nothing
           -- Written in the log by the follower
-          Right (EndedFor why) -> pure (Just why)
+          Right (EndedFor why) -> pure (Just (WalletStopped why))
           Left failure -> do
             let why = "Cannot follow the chain: " <> show failure
-            Just why <$ trySync (logLine logs (describeEnded (EndedFor why)))
+            Just (WalletStopped why) <$ trySync (tell.logged (describeEnded (EndedFor why)))
       halt running = atomically (writeTVar stop True) >> void (waitCatch running)
-  served <- serveBeside logs Listen {host = walletHost, port = options.port, ready} onSignal Work {run = following, halt} app `finally` (closeFollower readers >> closeConnection routes)
-  when (isJust served) exitFailure
+  served <- serveBeside tell Listen {host = walletHost, port = settings.port, ready} onSignal Work {run = following, halt} app `finally` (closeFollower readers >> closeConnection routes)
+  -- The line of the failure is in the log already
+  mapM_ (throwIO . RunFailed) served
 
 -- | Says how the wallet index follows the node, for the whole run. On
 -- the standard output, as the progress of the first build: how far the
@@ -589,11 +618,12 @@ follow options logs index writer accounts linking onSignal = do
 -- ('Haskoin.Indexer.Wallet.Index.walletSync'). In the log, each later
 -- change of the stage: a node behind the index, and its end; and the
 -- addresses refused for blocks that the index did not keep, once the
--- index has the node's chain and each time that more are ('refusedLine'). It peeks at the state that the
--- routes read, and at what the node said of itself last, every half
+-- index has the node's chain and each time that more are ('refusedLine'),
+-- in the words of the caller that start a new first sync. It peeks at the
+-- state that the routes read, and at what the node said of itself last, every half
 -- second, and holds only the keys of the refused addresses told.
-tellCourse :: Network -> Log -> Follow.Node -> Index.Readers Follower -> IO ()
-tellCourse network logs node readers = reading Nothing
+tellCourse :: Network -> Tell -> String -> Follow.Node -> Index.Readers Follower -> IO ()
+tellCourse network tell advice node readers = reading Nothing
   where
     reading :: Maybe Double -> IO ()
     reading lastLine = do
@@ -604,11 +634,11 @@ tellCourse network logs node readers = reading Nothing
         Syncing
           | Just height <- follower.nodeHeight,
             maybe True (\time -> now - time >= progressSeconds) lastLine ->
-              say (readingLine newest height) >> wait >> reading (Just now)
+              tell.said (readingLine newest height) >> wait >> reading (Just now)
           | otherwise -> wait >> reading lastLine
         Following -> settling Nothing
         Ended _ -> pure ()
-        behind -> say (describeStage behind) >> following behind Set.empty
+        behind -> tell.said (describeStage behind) >> following behind Set.empty
     -- At the node's best block, until the node no longer downloads the
     -- chain, with the reason told last and the second of its last line
     settling :: Maybe (WaitReason, Double) -> IO ()
@@ -621,29 +651,29 @@ tellCourse network logs node readers = reading Nothing
         (Following, Just facts)
           | nodeDownloads network facts newest -> do
               let (next, line) = syncWaitLine told now SyncWait {why = NodeDownloads, newest, bestHeader = fromIntegral facts.headers}
-              unless (isJust (Index.walletCarried follower.wallet)) (mapM_ say line)
+              unless (isJust (Index.walletCarried follower.wallet)) (mapM_ tell.said line)
               wait >> settling next
           -- The mark of the first sync goes a moment after the node's
           -- download, once the follower has seen the node whole
           | Index.walletSync follower.wallet == Just Index.FirstSyncRuns -> wait >> settling told
-          | otherwise -> say (caughtUpLine newest) >> following Following Set.empty
+          | otherwise -> tell.said (caughtUpLine newest) >> following Following Set.empty
         -- What the node says of itself is not known yet
         (Following, Nothing) -> wait >> settling told
         (Ended _, _) -> pure ()
-        (stage, _) -> say (describeStage stage) >> following stage Set.empty
+        (stage, _) -> tell.said (describeStage stage) >> following stage Set.empty
     -- The stage and the keys of the refused addresses that the log has told
     following :: Stage -> Set AddressKey -> IO ()
     following told refused = do
       follower <- peekReaders readers
       let now = refusedKeys follower.wallet
       unless (now `Set.isSubsetOf` refused) $
-        mapM_ (logLine logs . Text.unpack) (uncurry refusedLine (newlyRefused network follower.wallet refused))
+        mapM_ (tell.logged . Text.unpack) (uncurry (refusedLine advice) (newlyRefused network follower.wallet refused))
       case follower.stage of
         -- The follower writes why in the log
         Ended _ -> pure ()
         stage
           | sameStage stage told -> wait >> following told now
-          | otherwise -> logLine logs (describeStage stage) >> wait >> following stage now
+          | otherwise -> tell.logged (describeStage stage) >> wait >> following stage now
     wait = threadDelay 500000
 
 -- | Whether two stages are the same for the log, whatever the heights of

@@ -201,20 +201,25 @@ data Serving = Serving
     readBlock :: !(BlockHash -> IO (Either ReadFailure CheckedBlock)),
     -- | what the node said of itself last, if it said it: for the
     -- sentence that refuses a question while a sync has not ended
-    nodeFacts :: !(IO (Maybe NodeFacts))
+    nodeFacts :: !(IO (Maybe NodeFacts)),
+    -- | the words that tell the user how to start a new first sync, in
+    -- the check of the wallet and the refusal of an address
+    -- ('Haskoin.Indexer.Wallet.Node.Kind.newSyncAdvice')
+    advice :: !String
   }
 
 -- | The report of @\/health@ at one moment: see the head of the module.
 walletHealth :: Serving -> Published -> IO Health
-walletHealth serving published = (`walletReport` published) <$> serving.node.moment
+walletHealth serving published = (\moment -> walletReport serving.advice moment published) <$> serving.node.moment
 
 -- | The report of a moment of the wallet, with what the indexer knows of
 -- its node then: the check of the service, then the check of a sync that
 -- has not ended, or else the checks of the node, the blocks and the
--- mempool, then the check of the wallet (the head of the module).
-walletReport :: Moment -> Published -> Health
-walletReport moment published =
-  reportOf (serviceCheckOf moment : maybe following (pure . preparationCheck moment published) published.syncing <> [walletCheck published])
+-- mempool, then the check of the wallet (the head of the module), whose
+-- sentences take the words that start a new first sync.
+walletReport :: String -> Moment -> Published -> Health
+walletReport advice moment published =
+  reportOf (serviceCheckOf moment : maybe following (pure . preparationCheck moment published) published.syncing <> [walletCheck advice published])
   where
     following = followChecks moment published.course (tipsOf published)
 
@@ -259,15 +264,15 @@ preparationCheck moment published run =
 -- that the index refuses and how far a first sync reads, in its data. It
 -- is degraded when the index refuses addresses or the follower has a
 -- warning, with a sentence for each, and never fails.
-walletCheck :: Published -> Check
-walletCheck published =
+walletCheck :: String -> Published -> Check
+walletCheck advice published =
   Check
     { status = if null warnings then Passing else Degraded,
       text = if null warnings then "The wallet index answers for every address that it watches." else T.unwords warnings,
       detail = OtherDetail "wallet" (walletData published)
     }
   where
-    warnings = published.warnings <> walletWarnings published
+    warnings = published.warnings <> walletWarnings advice published
 
 -- | The sentence of a sync of the index that has not ended, given the
 -- network, that sync if one has not, the height of the newest block of
@@ -325,9 +330,10 @@ tipsOf published =
       newest : _ -> [newest.entry.header.timestamp]
 
 -- | The warnings of wallet mode for the addresses that it refuses, by
--- their reason, a sentence each.
-walletWarnings :: Published -> [Text]
-walletWarnings published = [refusedWarning deleted <> "." | deleted > 0] <> [sharedWarning shared <> "." | shared > 0]
+-- their reason, a sentence each, given the words that start a new first
+-- sync.
+walletWarnings :: String -> Published -> [Text]
+walletWarnings advice published = [refusedWarning advice deleted <> "." | deleted > 0] <> [sharedWarning shared <> "." | shared > 0]
   where
     (deleted, shared) = refusedCounts published.wallet
 
@@ -342,9 +348,10 @@ refusedCounts wallet = (addressesOf SeenWhenEntered, addressesOf SharedKey)
     addressesOf reason = sum [length (ownersOf (walletWindow wallet) key) | (key, why) <- Map.toList (walletUnknown wallet), why == reason]
 
 -- | The warning of the addresses that the index refuses because blocks
--- that it did not keep paid them, with the way out and its cost.
-refusedWarning :: Int -> Text
-refusedWarning count = T.pack (refused <> " A new first sync makes the index exact again: " <> newSyncAdvice Nothing)
+-- that it did not keep paid them, with the way out, in the words that
+-- start a new first sync, and its cost.
+refusedWarning :: String -> Int -> Text
+refusedWarning advice count = T.pack (refused <> " A new first sync makes the index exact again: " <> newSyncAdvice advice Nothing)
   where
     refused = case count of
       1 -> "1 address is refused: the index read a block that paid it before it watched the address."
@@ -377,10 +384,10 @@ newlyRefused network wallet before = (length owners, take 3 (mapMaybe textOf own
 -- writes it once
 -- at a start, then at each look that finds more, so that a user who
 -- reads only the log learns which addresses, and what to do.
-refusedLine :: Int -> [Text] -> Maybe Text
-refusedLine count named
+refusedLine :: String -> Int -> [Text] -> Maybe Text
+refusedLine advice count named
   | count <= 0 = Nothing
-  | otherwise = Just (subject <> why <> " A new first sync makes the index exact again: " <> T.pack (newSyncAdvice Nothing) <> ".")
+  | otherwise = Just (subject <> why <> " A new first sync makes the index exact again: " <> T.pack (newSyncAdvice advice Nothing) <> ".")
   where
     subject = case (count, named) of
       (1, [address]) -> "The address " <> address <> " is refused"

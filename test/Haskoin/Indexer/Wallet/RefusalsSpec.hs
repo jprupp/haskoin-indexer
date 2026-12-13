@@ -60,6 +60,7 @@ import Haskoin.Indexer.Wallet.Web.Answers (fixedWalletSource, walletPool, wallet
 import Haskoin.Indexer.Wallet.Web.Published (Published (..), Serving (..), SyncRun (..), newlyRefused, refusedKeys, refusedLine)
 import Haskoin.Indexer.Wallet.Web.Refusals (syncRefusal)
 import Haskoin.Indexer.Wallet.Web.Handed (keptAt)
+import Haskoin.Indexer.Wallet.Node.Kind (programAdvice)
 import Haskoin.Indexer.Web.Answers (Answers (..), NodeAnswers (..), Publication (NoNode), noNode, withAnswers)
 -- The constructor of a publication that the node took has the name of
 -- the type of a moment of the answers
@@ -205,16 +206,16 @@ healthSpec = describe "/health" $ do
 refusedLineSpec :: Spec
 refusedLineSpec = do
   it "names the one address refused since the last look, says why and the way out" $
-    refusedLine 1 ["mst1KtbdcVk1VH5Fs9WsAxuM6jNsybrd2R"]
+    refusedLine programAdvice 1 ["mst1KtbdcVk1VH5Fs9WsAxuM6jNsybrd2R"]
       `shouldBe` Just "The address mst1KtbdcVk1VH5Fs9WsAxuM6jNsybrd2R is refused: the index read a block that paid it before it watched the address. A new first sync makes the index exact again: start the indexer again with --new-sync. On the node that the indexer runs, the node of the indexer downloads the whole chain again; on a node of yours that keeps its blocks, the index reads the whole chain again from your node; on a node of yours with prune=1, start that node again with -reindex, which downloads the whole chain again, and the index waits for it."
   it "names each address when it names them all" $
-    refusedLine 2 ["mst1KtbdcVk1VH5Fs9WsAxuM6jNsybrd2R", "mrHYcz4r5eEMZgPk2wmk9igSPgeVoE67LM"]
+    refusedLine programAdvice 2 ["mst1KtbdcVk1VH5Fs9WsAxuM6jNsybrd2R", "mrHYcz4r5eEMZgPk2wmk9igSPgeVoE67LM"]
       `shouldBe` Just "The addresses mst1KtbdcVk1VH5Fs9WsAxuM6jNsybrd2R, mrHYcz4r5eEMZgPk2wmk9igSPgeVoE67LM are refused: the index read blocks that paid them before it watched the addresses. A new first sync makes the index exact again: start the indexer again with --new-sync. On the node that the indexer runs, the node of the indexer downloads the whole chain again; on a node of yours that keeps its blocks, the index reads the whole chain again from your node; on a node of yours with prune=1, start that node again with -reindex, which downloads the whole chain again, and the index waits for it."
   it "says how many, with the first ones, when there are more" $
-    refusedLine 5 ["mst1KtbdcVk1VH5Fs9WsAxuM6jNsybrd2R", "mrHYcz4r5eEMZgPk2wmk9igSPgeVoE67LM", "n2MzgYLaqbLDxZQsJpJHBJsn4mchseuwCa"]
+    refusedLine programAdvice 5 ["mst1KtbdcVk1VH5Fs9WsAxuM6jNsybrd2R", "mrHYcz4r5eEMZgPk2wmk9igSPgeVoE67LM", "n2MzgYLaqbLDxZQsJpJHBJsn4mchseuwCa"]
       `shouldBe` Just "5 addresses are refused, among them mst1KtbdcVk1VH5Fs9WsAxuM6jNsybrd2R, mrHYcz4r5eEMZgPk2wmk9igSPgeVoE67LM, n2MzgYLaqbLDxZQsJpJHBJsn4mchseuwCa: the index read blocks that paid them before it watched the addresses. A new first sync makes the index exact again: start the indexer again with --new-sync. On the node that the indexer runs, the node of the indexer downloads the whole chain again; on a node of yours that keeps its blocks, the index reads the whole chain again from your node; on a node of yours with prune=1, start that node again with -reindex, which downloads the whole chain again, and the index waits for it."
   it "says nothing when no address is refused since the last look" $
-    refusedLine 0 [] `shouldBe` Nothing
+    refusedLine programAdvice 0 [] `shouldBe` Nothing
 
 -- | Which addresses were refused since a look, on the wallet of
 -- 'madeBlocks', which refuses w4.
@@ -492,7 +493,8 @@ servingOf node blocks =
     { network = btcRegTest,
       node,
       readBlock = \hash -> pure (maybe (Left (Failed (Rest.NotFound "Block not available (pruned data)"))) Right (Map.lookup hash blocks)),
-      nodeFacts = pure Nothing
+      nodeFacts = pure Nothing,
+      advice = programAdvice
     }
 
 -- | The routes of a case, with an empty mempool and no node.
@@ -553,7 +555,8 @@ withRegtest action = withRegtestIndex $ \regtest -> withFolderOf [] $ \folder ->
             { network = bitcoinRegtest.network,
               node = noNode defaultHealthLimits bitcoinRegtest.network "0.1.0",
               readBlock = \hash -> pure (Right (checkedOf rest hash)),
-              nodeFacts = pure Nothing
+              nodeFacts = pure Nothing,
+              advice = programAdvice
             }
     (app, _) <- serveSource defaultLimits =<< fixedWalletSource serving Published {wallet, mempool = emptyMempool bitcoinRegtest.network, heldBack = const False, course = onCourse, syncing = Nothing, warnings = [], switched = Nothing}
     action (regtest, app)

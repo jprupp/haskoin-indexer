@@ -86,7 +86,7 @@ import Haskoin.Indexer.Managed.Release (Archive (..), Download (..), megabytes)
 import Haskoin.Util (encodeHex)
 import Network.HTTP.Client (HttpException (..), HttpExceptionContent (..), Manager, brRead, parseRequest, responseBody, responseStatus, withResponse)
 import Network.HTTP.Types.Status (statusCode)
-import System.Directory (createDirectoryIfMissing, doesFileExist, executable, findExecutable, getPermissions, getTemporaryDirectory, removeDirectoryRecursive, renameFile)
+import System.Directory (createDirectoryIfMissing, doesFileExist, executable, findExecutable, getPermissions, removeDirectoryRecursive, renameFile)
 import System.FilePath (takeDirectory, (</>))
 import System.IO (IOMode (..), withBinaryFile)
 import System.Posix.Files (setFileMode)
@@ -95,22 +95,25 @@ import System.Process (readProcessWithExitCode)
 import System.Timeout (timeout)
 
 -- | The program of @--bitcoind@, and what it says that it is, or 'Left'
--- with the path when it names no program that this user can run.
-findGiven :: FilePath -> IO (Either FilePath Bitcoind)
-findGiven path = do
+-- with the path when it names no program that this user can run, given
+-- the folder of the programs of the indexer ('askIdentity').
+findGiven :: FilePath -> FilePath -> IO (Either FilePath Bitcoind)
+findGiven programs path = do
   runs <- canRun path
-  if runs then Right . Bitcoind Given path <$> askIdentity path else pure (Left path)
+  if runs then Right . Bitcoind Given path <$> askIdentity programs path else pure (Left path)
 
--- | The @bitcoind@ of the @PATH@, if any, and what it says that it is.
-findOnPath :: IO (Maybe Bitcoind)
-findOnPath = findExecutable "bitcoind" >>= traverse (\path -> Bitcoind OnPath path <$> askIdentity path)
+-- | The @bitcoind@ of the @PATH@, if any, and what it says that it is,
+-- given the folder of the programs of the indexer ('askIdentity').
+findOnPath :: FilePath -> IO (Maybe Bitcoind)
+findOnPath programs = findExecutable "bitcoind" >>= traverse (\path -> Bitcoind OnPath path <$> askIdentity programs path)
 
 -- | The @bitcoind@ that the indexer downloaded before, at its place
--- ('ownBitcoind'), if it is there, and what it says that it is.
-findDownloaded :: FilePath -> IO (Maybe Bitcoind)
-findDownloaded kept = do
+-- ('ownBitcoind'), if it is there, and what it says that it is, given
+-- the folder of the programs of the indexer ('askIdentity').
+findDownloaded :: FilePath -> FilePath -> IO (Maybe Bitcoind)
+findDownloaded programs kept = do
   runs <- canRun kept
-  if runs then Just . Bitcoind Downloaded kept <$> askIdentity kept else pure Nothing
+  if runs then Just . Bitcoind Downloaded kept <$> askIdentity programs kept else pure Nothing
 
 -- | Whether a path is a program that this user can run.
 canRun :: FilePath -> IO Bool
@@ -125,8 +128,10 @@ canRun path = do
 -- before it answers @--version@: @~\/.bitcoin@ by default, which a user
 -- with a node elsewhere does not have, and whose file a node of that
 -- folder owns. So the program is asked with a data folder of its own,
--- new and empty, in the folder of temporary files of the system, which
--- the indexer then deletes. It reads no @bitcoin.conf@ there either. A
+-- new and empty, in the folder of the programs of the indexer (made when
+-- it is not there), which the indexer then deletes. Not in the folder of
+-- temporary files of the system: the indexer writes only in the folders
+-- that its caller gives, which a program that embeds it chooses. It reads no @bitcoin.conf@ there either. A
 -- program stopped at the end of the 10 seconds may still write in the
 -- folder while it is deleted: what is left there then stays, and the
 -- start goes on.
@@ -136,13 +141,13 @@ canRun path = do
 -- does not search the @PATH@ ("Haskoin.Indexer.Managed.Spawn"). The
 -- program is asked as @.\/NAME@: given as it is, it would be looked for
 -- on the @PATH@, and the indexer would ask one program and run another.
-askIdentity :: FilePath -> IO Identity
-askIdentity path = do
-  temporary <- getTemporaryDirectory
+askIdentity :: FilePath -> FilePath -> IO Identity
+askIdentity programs path = do
+  createDirectoryIfMissing True programs
   let remove folder = void (try @IOException (removeDirectoryRecursive folder))
       here = if '/' `elem` path then path else "." </> path
   said <-
-    bracket (mkdtemp (temporary </> "haskoin-indexer-")) remove $ \folder ->
+    bracket (mkdtemp (programs </> "version-")) remove $ \folder ->
       timeout 10000000 (try (readProcessWithExitCode here ["-datadir=" <> folder, "--version"] ""))
   pure $ case said of
     Just (Right (_, output, _)) -> identityOf output

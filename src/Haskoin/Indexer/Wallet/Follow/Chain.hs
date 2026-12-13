@@ -170,7 +170,10 @@ data Env = Env
     -- | the stage when the node is not behind: syncing before the
     -- notifications are heard, following after
     stageOf :: !(IORef Stage),
-    link :: !(IORef NodeLink)
+    link :: !(IORef NodeLink),
+    -- | the words that start a new first sync, in the sentences of the
+    -- ends that need one ('Haskoin.Indexer.Wallet.Node.Kind.newSyncAdvice')
+    advice :: !String
   }
 
 -- | What the follower knows of the node's network and blocks.
@@ -448,7 +451,7 @@ followChain env facts = do
   follower <- currentState env.context
   let store = walletStore follower.wallet
   unless (undoable fork (storeHeight store) (journalHeights store)) $
-    throwIO (Lasting (deepForkLine (syncNodeOf env.pruneRight) fork))
+    throwIO (Lasting (deepForkLine env.advice (syncNodeOf env.pruneRight) fork))
   undoTo env fork
   mapM_ env.context.logLine (leftLine fork (newestHeight follower.wallet) facts.best (indexHeight facts.blocks.height))
   undone <- currentState env.context
@@ -470,7 +473,7 @@ followChain env facts = do
     -- REST's chain ends or turns below the best block of the RPC
     AtTip -> pure (Disagreed (RestSays (describeEnd at end)))
     Reorganised -> pure (Disagreed (RestSays (describeEnd at end)))
-    Pruned _ -> throwIO (Lasting (blocksGoneEnd (syncNodeOf env.pruneRight) (describeEnd at end)))
+    Pruned _ -> throwIO (Lasting (blocksGoneEnd env.advice (syncNodeOf env.pruneRight) (describeEnd at end)))
     _ -> throwIO (Retry (describeEnd at end))
 
 -- | The node of the index, as the cost of a new first sync depends on it,

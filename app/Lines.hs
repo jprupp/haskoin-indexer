@@ -1,5 +1,6 @@
--- | The lines of the program, in both modes: what it says, warns, logs
--- and asks, and how it ends on a failure.
+-- | The terminal of the program, in both modes: the lines that the run
+-- says, warns and logs ("Haskoin.Indexer.Run.Caller"), the questions that
+-- it asks, and how the program ends on a failure of its options.
 --
 -- No line of the program ever stops what the program does ('written'): a
 -- line that its output refuses is lost, and one that its output does not
@@ -21,8 +22,6 @@ module Lines
     warn,
     failWith,
     askLine,
-    ask,
-    stoppingThen,
     Log,
     newLog,
     logLine,
@@ -53,8 +52,8 @@ say = void . written . putStrLn
 warn :: String -> IO ()
 warn = void . written . hPutStrLn stderr
 
--- | Ends the program with a message on the standard error ('warn'): the
--- node, if any, then stops, whatever the message does.
+-- | Ends the program with a message on the standard error ('warn'), before
+-- a run starts: a refusal of the options.
 failWith :: String -> IO a
 failWith message = warn message >> exitFailure
 
@@ -66,17 +65,6 @@ askLine text = do
   -- A question that cannot be shown gets no answer
   shown <- written (putStr text >> hFlush stdout)
   if shown /= Written then pure Nothing else (Just <$> getLine) `catchIOError` const (pure Nothing)
-
--- | Asks a question whose answer is a no when none comes.
-ask :: String -> IO String
-ask text = maybe "" id <$> askLine text
-
--- | Says that a signal stops the program, then stops it with an action,
--- which the line never holds back ('say'): on a standard output whose
--- reader had ended, the line threw, and the program went on serving with
--- no signal left to stop it.
-stoppingThen :: IO () -> IO ()
-stoppingThen action = say "Stopping." >> action
 
 -- | What became of a line that the program wrote.
 data Written

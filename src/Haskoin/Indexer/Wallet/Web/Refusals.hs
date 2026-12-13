@@ -177,14 +177,16 @@ standingInMemory wallet mempool script
     key = scriptKey script
 
 -- | The sentence that refuses the first address of a question that is
--- refused, given the standing of each, if one is.
-addressRefusal :: Network -> [(Address, Standing)] -> Maybe String
-addressRefusal network = \case
+-- refused, given the words that start a new first sync
+-- ('Haskoin.Indexer.Wallet.Node.Kind.newSyncAdvice') and the standing of
+-- each, if one is.
+addressRefusal :: String -> Network -> [(Address, Standing)] -> Maybe String
+addressRefusal advice network = \case
   [] -> Nothing
-  (address, PastUnknown) : _ -> Just ("The address " <> textOf address <> " is refused: the index read a block that paid it before it watched the address. A new first sync makes it exact again: " <> newSyncAdvice Nothing <> ".")
+  (address, PastUnknown) : _ -> Just ("The address " <> textOf address <> " is refused: the index read a block that paid it before it watched the address. A new first sync makes it exact again: " <> newSyncAdvice advice Nothing <> ".")
   (address, KeyShared) : _ -> Just ("The address " <> textOf address <> " is refused: another address of the wallet has the same key in the index, so the indexer cannot tell their payments apart.")
   (address, NotWatched) : _ -> Just ("The address " <> textOf address <> " is refused: the indexer does not watch it, and cannot prove that it was never used. Add the account that holds it.")
-  _ : more -> addressRefusal network more
+  _ : more -> addressRefusal advice network more
   where
     textOf address = maybe "that the client gave" T.unpack (addrToText network address)
 

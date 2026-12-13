@@ -46,6 +46,7 @@ import Haskoin.Indexer.Wallet.Tip (TipBlock (..))
 import Haskoin.Indexer.Wallet.Web.Answers (fixedWalletSource)
 -- Without its fields, which would make the field stage of a follower ambiguous
 import Haskoin.Indexer.Wallet.Web.Published (Published (..), Serving (..), SyncRun (SyncRun))
+import Haskoin.Indexer.Wallet.Node.Kind (programAdvice)
 import Haskoin.Indexer.Web.Answers (Answers (..), noNode, withAnswers)
 import Haskoin.Indexer.Web.Health (Course (..), defaultHealthLimits, onCourse)
 import Haskoin.Indexer.Web.Limits (defaultLimits)
@@ -184,7 +185,8 @@ serving =
     { network = btcRegTest,
       node = noNode defaultHealthLimits btcRegTest "0.1.0",
       readBlock = \_ -> pure (Left (Failed (Rest.NotFound "not asked"))),
-      nodeFacts = pure Nothing
+      nodeFacts = pure Nothing,
+      advice = programAdvice
     }
 
 -- | Something of the state of a follower after blocks 0 to 2.

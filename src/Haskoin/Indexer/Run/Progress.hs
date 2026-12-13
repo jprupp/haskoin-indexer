@@ -2,16 +2,25 @@
 {-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 
--- | The lines that the program prints while the first build runs, one
--- for each event that a reader cares about. The steps are numbered in
+-- |
+-- Module      : Haskoin.Indexer.Run.Progress
+-- Copyright   : (c) Haskoin Developers
+-- License     : MIT
+-- Stability   : experimental
+-- Portability : POSIX
+--
+-- The lines that a run of the indexer says while the first build runs,
+-- one for each event that a reader cares about. Pure: the run of the
+-- whole index ("Haskoin.Indexer.Run.Whole") says them, and holds back
+-- the lines of progress that come too soon. The steps are numbered in
 -- the order in which they run, 1 to 4, and named by what they do: the
 -- numbers of the design (2, 3, 5, 4) mean nothing to a user.
 --
 -- A step says how far it is at each tenth of its parts ('progressLine'),
--- but the program prints that line only when the last line is some
+-- but the run says that line only when the last line is some
 -- seconds old: a step of a few seconds then prints none, and a step of
 -- an hour prints each tenth.
-module Progress
+module Haskoin.Indexer.Run.Progress
   ( eventLine,
     progressLine,
     duration,

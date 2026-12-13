@@ -2471,7 +2471,7 @@ takes such blocks with the whole subsidy.
 
 The program locks each folder that it writes in, and holds the lock
 while it uses the folder. The code is `Haskoin.Indexer.FolderLock`, and
-`app/Main.hs` and `app/NodeStart.hs` take the locks; the module header gives the details.
+`Haskoin.Indexer.Run` and `Haskoin.Indexer.Run.Node` take the locks; the module header gives the details.
 
 ### The problem
 
@@ -2603,7 +2603,7 @@ Three things must not go wrong:
 ### The design
 
 The code is in `Haskoin.Indexer.Managed`, and the program wires it
-(`prepareNode` of `app/NodeStart.hs`, then each mode starts the node). Each module is pure where it can be:
+(`prepareNode` of `Haskoin.Indexer.Run.Node`, then each mode starts the node). Each module is pure where it can be:
 
 | Module | What it does |
 |---|---|
@@ -2944,7 +2944,10 @@ and one of the `PATH` is passed over with a line, since a machine with a
 node of each chain has one of them first on its `PATH`. A program that
 names neither, such as a build of another project, runs with a line, as
 before: the check of the node's version warns of it at its start. The
-indexer asks in a temporary data folder, which it deletes after:
+indexer asks in a temporary data folder of its folder of programs
+(`~/.haskoin-indexer` for the program), which it deletes after, and not
+in the folder of temporary files of the system, since a program that
+embeds the indexer gives it every folder that it writes in:
 Bitcoin Core 32.1 makes its data folder, `~/.bitcoin` by default, and
 writes `settings.json` in it before it answers `--version`. Otherwise it asks
 `Download it? [Y/n]`, with the address, the size, the place of the
@@ -4304,7 +4307,7 @@ made the same 11.1 calls of the system to read. With `+RTS -qm`, which
 stops the moves, the request took 77 µs; but with `-qm` every thread
 that a question starts stays on the core of its question too. So Warp
 starts the thread of each connection on the next core in turn, held
-there (`connectionsInTurn` of `app/Serve.hs`), and the threads of the
+there (`connectionsInTurn` of `Haskoin.Indexer.Run.Serve`), and the threads of the
 parts of a question still move: a thread that a held thread starts is
 not held (`threadCapability`), and a page of 200,000 transactions,
 which runs on every core, took 64.7 and 63.4 ms with held connections
@@ -4710,7 +4713,7 @@ instead of 42 MB, the old generation takes some 15 times as long to
 double: the blocks would pass 8 GiB first (an estimate, not measured).
 
 Since then, while it serves, the program makes a major collection every
-10 seconds (`freeReceiveBuffers` in `app/Serve.hs`). Under the same load,
+10 seconds (`freeReceiveBuffers` in `Haskoin.Indexer.Run.Serve`). Under the same load,
 the server stayed at 330 MiB, and gave 283,000 answers a second to the
 end. Through 5 minutes of `/health` with 16 clients, it held 333 to 373
 MiB, and 553 MiB for the 18 s that a new block took, where it reached
@@ -5308,14 +5311,19 @@ src/Haskoin/Indexer/
       Prune      pure: the height to which the indexer prunes a node, and the node's answers
       Ceiling    pure: when the indexer turns the network of a node off, and on again
       Calls      input/output: the calls of the RPC that these decide, and the flag of the mode file
-app/           the program
-  Main           the mode of a start, the signals
+  Run           a run of the indexer, as the program runs it: the lock, the mode of a start, the signals
+  Run/          what the program did, for its terminal or for a program that embeds the indexer
+    Settings     what a run uses, the folders that it reads and writes among them, in place of the options
+    Caller       where the lines of a run go, and who answers its questions
+    Failure      why a run ended: typed failures, their sentences, the exception that carries them
+    Node         the locks of the folders, the node that it runs up to its start, the version of a node
+    Serve        the server beside the work that keeps its answers up to date, and their stop
+    Whole        the whole index: the first build with its progress, the follower
+    Wallet       wallet mode: its accounts, its questions, the follower of the wallet index
+    Progress     pure: the lines of the first build
+app/           the program: its options, its terminal, its exit code
+  Main           the settings of a run from the options and the home folder, the run, its exit code
   Lines          the lines that it says, warns, logs and asks, each written within a second or given up
-  NodeStart      the locks of the folders, the node that it runs up to its start, the version of a node
-  Serve          the server beside the work that keeps its answers up to date, and their stop
-  WholeIndex     the whole index: the first build with its progress, the follower
-  WalletMode     wallet mode: its accounts, its questions, the follower of the wallet index
-  Progress       the lines of the first build
 cbits/         the kernels in C: SHA-256, CRC-32C, scanner, router, sort, join, ids, mark; the room on a drive, reads past the cache and from it only, the start of the node
 bench/         tools of the developers: the scans, the steps of the build and the answers, measured
 vendor/        packages with a fix that no release has yet, linked by stack.yaml: recv, warpy-server
@@ -8554,12 +8562,31 @@ same files, with the same sizes and times of change. Not tried: the node that th
 ### The program in wallet mode
 
 The program `haskoin-indexer` runs both modes, with one path for what
-they share (`app/`): the locks of the folders and the node that it runs
-up to its start, with the program found or downloaded, the question of
-`Managed.Choice` and the room on the drive (`NodeStart`); the server and
-its stop (`Serve`); and the lines that it writes (`Lines`). `Main` reads
-the mode of the folder (`Wallet.Mode.Start`), `WholeIndex` builds and
-follows the whole index, and `WalletMode` runs wallet mode.
+they share (`Haskoin.Indexer.Run`): the locks of the folders and the
+node that it runs up to its start, with the program found or
+downloaded, the question of `Managed.Choice` and the room on the drive
+(`Run.Node`); the server and its stop (`Run.Serve`). `Run` reads the
+mode of the folder (`Wallet.Mode.Start`), `Run.Whole` builds and follows
+the whole index, and `Run.Wallet` runs wallet mode.
+
+**The program and the run.** The run is in the library, and the program
+(`app/`) is its terminal: it makes the settings of the run
+(`Run.Settings`) from its options and from the folders of the home
+folder (`~/.haskoin-indexer`, `~/.bitcoin`), writes the lines of the run
+on its standard output and error (`Run.Caller.Tell`, given by `Lines`),
+answers its questions at the terminal (`Run.Caller.Questions`), and ends
+with the code 1 when the run throws its failure (`Run.Failure`). So a
+program that embeds the indexer, as hw, runs the same code with its own
+folders, its own log and no terminal: the run never asks the system for
+the home folder, never writes on a standard output, never reads the
+standard input but for `--descriptors -`, and never ends the process.
+The failures that such a program may word itself are typed, with their
+data (the port, the folder, the room of a drive); the others carry the
+sentence of the program. The words that tell the user how to start a
+new first sync are a setting (`advice`), which every sentence that
+names the remedy takes: the program gives `start the indexer again with
+--new-sync`. Rejected: a copy of the run for the embedded case, which
+would drift from the program that the specs run.
 
 **The options.** `--wallet` asks for wallet mode at the first start of
 an index, with the accounts in the file of `--descriptors FILE`, or on
@@ -8570,7 +8597,7 @@ a node folder that holds the blocks of another, such as the node of a
 whole index, is answered at a terminal only, since its yes lets the node
 of wallet mode delete blocks that took days to download, and an option
 given for the other questions of a service must not give it by the way
-(`asking` of `Wallet.Mode.Question`, `nodeQuestion` of `WalletMode`);
+(`asking` of `Wallet.Mode.Question`, `nodeQuestion` of `Run.Wallet`);
 `--new-sync`, at
 a later start, reads the chain again ("A new first sync"). A
 later start needs none of them: the index keeps its mode in `wallet` and
@@ -8629,7 +8656,7 @@ node that falls behind the index and catches up again.
 
 **The stop.** On SIGINT or SIGTERM, or when the follower ends on a
 failure that lasts, the server stops first, as for the whole index
-("Serve"). The follower is then told to stop, through a variable of STM,
+(`Run.Serve`). The follower is then told to stop, through a variable of STM,
 and waited for, not cancelled: it ends where it is, turns the node's
 network on again if it turned it off, and closes its connections to the
 node's REST. Then the files of the index are closed, after the last

@@ -427,6 +427,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   switches from the times of the chain that it follows, also after a
   reorganisation around it. Every block before the switch, and every
   block of Bitcoin, is answered as before.
+- The run of the indexer is in the library (`Haskoin.Indexer.Run`), so
+  that a program can embed it: its settings, its folders (no path from the
+  home folder), its lines and its questions come from the caller, and it
+  ends on a typed failure. The words that tell the user how to start a new
+  first sync are a setting, in every sentence of the log, of `/health` and
+  of a refused address; the program keeps `--new-sync` in them.
 
 ### Changed
 - The build of `stack.yaml` uses the resolver of haskoin-core
