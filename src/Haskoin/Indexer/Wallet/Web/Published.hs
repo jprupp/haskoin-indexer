@@ -82,9 +82,15 @@
 -- * __A follower that ended__: the field @stop@ of that check, with the
 --   reason.
 -- * __A node behind the index__: the answers leave the node's mempool
---   out, so the check of the mempool says that it is not synced, and
---   haskoin-wallet waits, where it would take its own unconfirmed
---   transactions for forgotten ones.
+--   out, so the check of the mempool says that it is not synced and
+--   @restoring@, and haskoin-wallet waits, where it would take its own
+--   unconfirmed transactions for forgotten ones.
+-- * __A node that disagrees with itself__: the index stays at its best
+--   block, and the node's mempool may not fit it, so the check of the
+--   mempool says @restoring@ too.
+-- * __Pending entries__ of the mempool of wallet mode, which wait out of
+--   the answers for an output that they spend: their count is @held@ of
+--   the check of the mempool, which says @restoring@ while there is one.
 -- * __What only wallet mode has__: a check of a type of the indexer's
 --   own, @wallet@, the last of the list. Its data has the count of the
 --   addresses that the index refuses, and how far a first sync reads. It

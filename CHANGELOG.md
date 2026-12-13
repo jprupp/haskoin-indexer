@@ -394,6 +394,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   of Haskoin Store for the network: 4 hours on Bitcoin, 8 hours on
   Bitcoin Cash, and 90 minutes there once its blocks are one minute
   apart.
+- `restoring` of the check `mempool` of `/health` is true whenever the
+  answers may lack a transaction of the node's mempool: while the whole
+  mempool is read, while transactions are held, and in wallet mode while
+  the node is behind the index or disagrees with itself; so no state is
+  only not `synced`, and a haskoin-wallet that refuses `restoring` does
+  not sync from such answers (docs/routes.md, "What haskoin-wallet does
+  with the report").
 - `POST /transactions` of a transaction that a block of the node's chain
   holds, which the index has not read or wallet mode does not keep, is
   answered 200 with its id alone, as Haskoin Store 3 answers it, where it

@@ -408,6 +408,28 @@ address, as one whose history it lacks. With 64 bits, this happens to
 one address in 12 billion on mainnet of Bitcoin; each byte less makes it
 256 times more likely, and takes 8 bits less a fingerprint.
 
+### When haskoin-wallet can sync
+
+`/health` says in each state whether the answers are complete for a
+wallet ([What haskoin-wallet does with the report](routes.md#what-haskoin-wallet-does-with-the-report)).
+haskoin-wallet syncs only when every check passes and `restoring` of the
+check `mempool` is false. A state that is only not `synced` never
+occurs: each state whose answers may lack an unconfirmed transaction
+fails a check or says `restoring`.
+
+| State of wallet mode | What `/health` says | Can haskoin-wallet sync? |
+|---|---|---|
+| The first sync, or a new one, has not ended | 503: the check `preparation` fails | No, and the answers refuse the questions |
+| The index reads the blocks of a start | 503: the check `node` fails (`checking`) | No |
+| The indexer does not hear the node, or the RPC does not answer | 503: the check `node` fails | No |
+| The indexer reads the node's whole mempool, after a start or a lost message | 200, `restoring` | No |
+| Transactions of the node's mempool wait for an output that they spend | 200, `restoring`, with their count in `held` | No |
+| The node is behind the index: the answers leave its mempool out | 200, not `synced`, `restoring`, the check `wallet` degraded | No |
+| The node disagrees with itself: the index stays at its best block | 200, `restoring`, the check `wallet` degraded | No |
+| The follower stopped for good | 503: the check `node` fails (`stop`) | No |
+| The index refuses addresses | 200, the check `wallet` degraded | Yes, but a sync that asks a refused address fails on the refusal |
+| The indexer follows the node | 200 | Yes |
+
 ## A new first sync
 
 A new first sync reads the whole chain again, from its first block, in

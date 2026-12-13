@@ -36,7 +36,7 @@ import Haskoin.Indexer.Settled.Index (Failure (..))
 import Haskoin.Indexer.Wallet.Follow (closeFollower, followerSource, webPublishedOf)
 import Haskoin.Indexer.Wallet.Follow.Course (Stage (..))
 import Haskoin.Indexer.Wallet.Follow.FollowerRun (chainPaying, coinsOf, entriesOf, follows, followerIn, madeSource, noLookups)
-import Haskoin.Indexer.Wallet.Follow.Pool (Pool (..))
+import Haskoin.Indexer.Wallet.Follow.Pool (Pool (..), cameOf)
 import Haskoin.Indexer.Wallet.Follow.Steps (Context (..), Follower (..), Lookups (..), currentState, give, sweepStep, takeEntries)
 import Haskoin.Indexer.Wallet.Index (WalletSync (..), walletTip)
 import Haskoin.Indexer.Wallet.MadeChain (Made (..), addressOfName, coinbaseOf, genesisPrev, madeChain, spending)
@@ -63,24 +63,31 @@ spec = do
       withFolderOf [] steppedAnswers `shouldReturn` []
   describe "what a value of the follower says of itself" $ do
     it "says how far the follower reads the node's chain while it reads it: the wallet's newest height, and the node's" $
-      withState (\state -> (webPublishedOf state {stage = Syncing, nodeHeight = Just 9}).course) `shouldReturn` Course {reading = Just (2, 9), stopped = Nothing, poolLeftOut = False}
+      withState (\state -> (webPublishedOf state {stage = Syncing, nodeHeight = Just 9}).course) `shouldReturn` Course {reading = Just (2, 9), stopped = Nothing, poolLeftOut = False, chainApart = False, poolHeld = Just 0}
     it "warns while the node is behind the index, with the sentence of the follower" $
       withState (\state -> (webPublishedOf state {stage = NodeBehind 5 7}).warnings) `shouldReturn` ["The node is behind the index (its height 5, the index's 7). The index waits for it."]
     it "says that the answers leave the node's mempool out while the node is behind the index" $
-      withState (\state -> (webPublishedOf state {stage = NodeBehind 5 7}).course) `shouldReturn` Course {reading = Nothing, stopped = Nothing, poolLeftOut = True}
+      withState (\state -> (webPublishedOf state {stage = NodeBehind 5 7}).course) `shouldReturn` Course {reading = Nothing, stopped = Nothing, poolLeftOut = True, chainApart = False, poolHeld = Just 0}
     it "warns while the node's REST and RPC disagree, with the sentence of the follower" $
       withState (\state -> (webPublishedOf state {stage = NodeDisagrees "The node's REST and its RPC disagree. Its REST: The node has no block at height 7 yet."}).warnings)
         `shouldReturn` ["The node's REST and its RPC disagree. Its REST: The node has no block at height 7 yet. The index stays where it is, and asks the node again after a pause."]
+    it "says that the answers stand on a chain that the node may have left while the node's REST and RPC disagree" $
+      withState (\state -> (webPublishedOf state {stage = NodeDisagrees "The node's REST and its RPC disagree. Its REST: The node has no block at height 7 yet."}).course)
+        `shouldReturn` Course {reading = Nothing, stopped = Nothing, poolLeftOut = False, chainApart = True, poolHeld = Just 0}
+    it "counts the pending entries of its mempool, which the answers lack, as the transactions held" $
+      -- The child of T waits for the output of T, which the node does not give
+      withState (\state -> (webPublishedOf state {pool = state.pool {pending = Map.mapMaybe cameOf (entriesOf [payW2])}}).course.poolHeld)
+        `shouldReturn` Just 1
     it "says why the follower ended, once it did, and gives no warning: the check of the node fails with the reason" $
       withState (\state -> let published = webPublishedOf state {stage = Ended "A failure that lasts."} in (published.course, published.warnings))
-        `shouldReturn` (Course {reading = Nothing, stopped = Just "A failure that lasts.", poolLeftOut = False}, [])
+        `shouldReturn` (Course {reading = Nothing, stopped = Just "A failure that lasts.", poolLeftOut = False, chainApart = False, poolHeld = Just 0}, [])
     it "names a new first sync that carries the ids of the index before it, with the stage, and leaves its warning to /health" $
       withCarriedState (\state -> let published = webPublishedOf state {stage = Following} in (published.syncing, published.warnings))
         `shouldReturn` (Just (SyncRun NewSyncRuns Following), [])
     it "names the new first sync with the stage of a read by height" $
       withCarriedState (\state -> (webPublishedOf state {stage = Syncing, nodeHeight = Just 9}).syncing) `shouldReturn` Just (SyncRun NewSyncRuns Syncing)
-    it "follows its course and warns of nothing while the follower follows the node" $
-      withState (\state -> let published = webPublishedOf state {stage = Following} in (published.course, published.warnings)) `shouldReturn` (onCourse, [])
+    it "follows its course, with no transaction held, and warns of nothing while the follower follows the node" $
+      withState (\state -> let published = webPublishedOf state {stage = Following} in (published.course, published.warnings)) `shouldReturn` (onCourse {poolHeld = Just 0}, [])
   describe "a node behind the index, whose mempool holds again T, which a folded block of the index confirms, and a child of T" $
     aroundAll (\action -> withFolderOf [] (behindRun >=> action)) $ do
       -- T pays w1 the 50 coins of w0, less 10,000: 4,999,990,000; its

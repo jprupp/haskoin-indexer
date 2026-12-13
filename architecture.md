@@ -2045,15 +2045,35 @@ literals: a field that haskoin-core adds fails them.
   the best header, which the comparison with haskoin-store showed after
   a reorganisation.
 - `mempool`: `synced`, the indexer has the node's whole mempool;
-  `primed`, it had it once since its start; `pending`, the transactions
+  `primed`, it had it once since its start; `restoring`, the answers may
+  lack transactions of the node's mempool (below); `pending`, the transactions
   of a whole read still to read, against 10,000; `held`, those that
   spend outputs found nowhere; the age of the last transaction or block
   against `--tx-timeout`. It never fails, as in Haskoin Store: it is
   degraded past either limit.
 
-So while the whole mempool is read, the report is healthy and not
-synced, and `hw` waits ("still loading"); while the RPC does not answer
-or the notifications are not heard, the check of the node fails. Before
+So while the whole mempool is read, the report is healthy, not synced
+and `restoring`, and `hw` waits; while the RPC does not answer or the
+notifications are not heard, the check of the node fails.
+
+**`restoring`.** A later `hw` syncs from a server whose mempool is only
+not `synced`, and refuses one whose mempool is `restoring` or whose
+checks fail. A sync while the answers lack one of the wallet's
+unconfirmed transactions takes it for a transaction that the network
+forgot. So every state where the answers may lack a transaction of the
+node's mempool fails a check or says `restoring`
+(`Web.Health.mempoolHealth`): the read of the whole mempool, at a start
+and after a lost message; transactions held for an output found
+nowhere; in wallet mode, a node behind the index and a node that
+disagrees with itself (`Web.Health.Course`). No state is only not
+`synced`. Haskoin Store 3 says `restoring` only from a reorganisation
+to the end of its next whole read of the node's mempool. The indexer
+makes no such read: Bitcoin Core names the transactions that come back
+in its notifications, and Bitcoin Cash Node is compared after each new
+best block. Between the step that takes a block off the chain and the
+next change of the mempool the answers lack them for a moment, which
+`/health` does not say; to say it would change the follower of the
+node, and is left open. Before
 haskoin-core 4.0.0, the format of haskoin-store-data had no such state:
 the indexer counted no peer of the node then, to fail the report.
 
@@ -7938,12 +7958,17 @@ with the fields that Haskoin Store has for the same state
 - Once the follower ended, the check of the node fails with `stop`, the
   reason, and `zmq` false.
 - While the node is behind the index, the answers leave the node's
-  mempool out, so `synced` of the check of the mempool is false: `hw`
-  waits, where a sync would take its own unconfirmed transactions, which
-  the answers leave out, for transactions that the network forgot
-  (`deadTransactions`).
-- Until the indexer has the node's whole mempool, the report is healthy
-  and `synced` is false: `hw` says that the server is still loading its
+  mempool out, so `synced` of the check of the mempool is false and
+  `restoring` true: `hw` waits, where a sync would take its own
+  unconfirmed transactions, which the answers leave out, for
+  transactions that the network forgot (`deadTransactions`).
+- While the node disagrees with itself, the index stays at its best
+  block and the node's mempool may not fit it: `restoring` is true.
+- The pending entries of the mempool of wallet mode, which wait out of
+  the answers for an output, are `held` of the check of the mempool,
+  counted at each change, and make it `restoring`.
+- Until the indexer has the node's whole mempool, the report is healthy,
+  `synced` is false and `restoring` true: `hw` says that the server is still loading its
   unconfirmed transactions, and syncs nothing. Measured on 2026-12-09,
   with the format of that day, on regtest and on testnet4 with a mempool
   of about 50 transactions: `hw` said "still loading" for 0.2 s at the

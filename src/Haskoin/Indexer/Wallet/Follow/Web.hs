@@ -57,7 +57,9 @@
 --   comes while the node is behind may never reach the layer, nor one
 --   that came before a start while the node is behind.
 -- * __The course of the follower__, for the checks of @\/health@
---   (@courseOf@). While the stage is
+--   (@courseOf@): the count of its pending entries, which the answers
+--   lack until they join the layer ('Haskoin.Indexer.Wallet.Follow.Pool').
+--   While the stage is
 --   'Haskoin.Indexer.Wallet.Follow.Course.Syncing', the read of the
 --   node's chain by height: the newest height of the wallet, and the
 --   node's best height as last read. That stage covers a first sync and
@@ -66,6 +68,8 @@
 --   follower ended ('Haskoin.Indexer.Wallet.Follow.followWallet' gives
 --   the readers its last value with the reason), that reason. While the
 --   node is behind the index, that the answers leave its mempool out.
+--   While the node disagrees with itself, that the answers stand on a
+--   chain that the node may have left, whose mempool may not fit it.
 -- * __A sync that has not ended__, the first or a new one, by the marks
 --   of the index ('Haskoin.Indexer.Wallet.Index.walletSync'), whatever
 --   the stage, with the stage: the answers refuse the questions about
@@ -82,6 +86,7 @@ module Haskoin.Indexer.Wallet.Follow.Web
   )
 where
 
+import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -93,7 +98,7 @@ import Haskoin.Indexer.Wallet.Index (Readers, newestHeight, walletSync)
 import Haskoin.Indexer.Wallet.Web.Answers (walletSource)
 import Haskoin.Indexer.Wallet.Web.Published (Published (..), Serving, SyncRun (..))
 import Haskoin.Indexer.Web.Answers (Source)
-import Haskoin.Indexer.Web.Health (Course (..))
+import Haskoin.Indexer.Web.Health (Course (..), onCourse)
 import Haskoin.Transaction.Common (TxHash)
 
 -- | The routes of wallet mode over the readers of a follower: see the
@@ -133,11 +138,16 @@ mempoolsOf follower = case follower.stage of
 -- of the module.
 courseOf :: Follower -> Course
 courseOf follower = case follower.stage of
-  Syncing -> Course {reading = Just (height, maybe height (max height) follower.nodeHeight), stopped = Nothing, poolLeftOut = False}
-  Ended why -> Course {reading = Nothing, stopped = Just (T.pack why), poolLeftOut = False}
-  NodeBehind _ _ -> Course {reading = Nothing, stopped = Nothing, poolLeftOut = True}
-  _ -> Course {reading = Nothing, stopped = Nothing, poolLeftOut = False}
+  Syncing -> following {reading = Just (height, maybe height (max height) follower.nodeHeight)}
+  Ended why -> following {stopped = Just (T.pack why)}
+  NodeBehind _ _ -> following {poolLeftOut = True}
+  NodeDisagrees _ -> following {chainApart = True}
+  _ -> following
   where
+    -- The pending entries wait out of the answers, and change at each
+    -- change of the mempool: the count of the follower of the node is
+    -- the one of its last whole read
+    following = onCourse {poolHeld = Just (Map.size follower.pool.pending)}
     -- A wallet with no block yet has reached none: 0
     height = max 0 (newestHeight follower.wallet)
 

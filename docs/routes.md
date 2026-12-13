@@ -122,7 +122,7 @@ lines broken here:
 | `service` | never | The version of the indexer, its network and the time. haskoin-wallet reads the network there |
 | `node` | the node did not answer its RPC the last time that the indexer asked (`rpc`); the indexer does not hear the node's notifications (`zmq`); the node is in its first download (`synced`); in wallet mode, the indexer reads the blocks of a start (`checking`), or its follower ended (`stop`) | The text is the line of the log for the trouble ([Messages](messages.md)) |
 | `blocks` | the index is more than 3 blocks below the node's best header; the best block is older than `--block-timeout`; the node did not say its best header yet (`headers` is `null`) | The two heights, their difference and the age of the best block, with their limits |
-| `mempool` | never. It is degraded when no transaction or block came for `--tx-timeout`, or more than 10,000 transactions are still to read | `synced` says whether the indexer has the node's whole mempool, `primed` whether it had it once since its start, `pending` the transactions still to read, `held` those that spend outputs that the indexer does not have |
+| `mempool` | never. It is degraded when no transaction or block came for `--tx-timeout`, or more than 10,000 transactions are still to read | `synced` says whether the indexer has the node's whole mempool, `primed` whether it had it once since its start, `restoring` whether the answers may lack transactions of the node's mempool ([below](#what-haskoin-wallet-does-with-the-report)), `pending` the transactions still to read, `held` those that spend outputs that the indexer does not have |
 | `preparation` | always: wallet mode answers it, in the place of `node`, `blocks` and `mempool`, until its first sync, or a new first sync, has ended | `phase` is `bootstrap` while the index reads the chain, `waiting-for-download` while it waits for the node's download, `waiting-for-node` while the node has not answered; `step` says how far the sync is, in the words of the refusals ([What wallet mode answers](wallet-mode.md#what-wallet-mode-answers)) |
 | `wallet` | never: wallet mode adds it. It is degraded while the index refuses addresses, or its follower waits for the node | `refused-addresses`, and `first-sync`: the heights of the index and of the node while the index reads the node's chain by height |
 
@@ -134,28 +134,55 @@ Unlike Haskoin Store, the indexer does not count the age of a block that
 is dated ahead of the clock from when it first heard of it: its age is 0
 until the clock passes its date.
 
+### What haskoin-wallet does with the report
+
 haskoin-wallet asks `/health` before each sync, and refuses a server
 that is not healthy, with the reason in its own words, from the data of
-the checks that fail. It also waits while the report is healthy and
-`synced` of the check `mempool` is false: until then the indexer lists
-fewer unconfirmed transactions than the node has, and the wallet would
-take one of its own for a transaction that the network forgot.
+the checks that fail. A wallet must not sync while the answers lack one
+of its unconfirmed transactions: it would take it for a transaction that
+the network forgot. haskoin-wallet 0.10.0 refuses a server whose
+report is healthy while `synced` of the check `mempool` is false. A
+later haskoin-wallet refuses it while `restoring` is true instead, and
+syncs from a server whose mempool is only not `synced`.
 
-| State of the indexer | Status | What `hw sync` says |
-|---|---|---|
-| It follows its node | 200 | Nothing: it syncs |
-| It reads the node's whole mempool, at its start and after it lost the node | 200 | `The store at URL is still loading its unconfirmed transactions. Try again in a few minutes` |
-| The node's RPC does not answer, or the node is past its date of expiry | 503 | `The store at URL says it is not healthy: its node does not answer, and it gets no news of new blocks and transactions from its node, and it does not know the best block of its node yet` |
-| It cannot hear the node's notifications | 503 | `…: it gets no news of new blocks and transactions from its node` |
-| The node is in its first download | 503 | `…: its node is still downloading the chain` |
-| The index is more than 3 blocks below the node | 503 | `…: its index is N blocks behind the chain it knows` |
-| The best block is older than the limit | 503 | `…: its last block is 5 hours old, and it allows 4 hours` |
-| Wallet mode, in its first sync or a new one | 503 | `…: it is building its database` |
-| Wallet mode, in its first sync, at the node's best block while the node downloads the chain | 503 | `…: its node is still downloading the chain` |
-| Wallet mode, in its first sync, while the node has not answered | 503 | `…: it is starting, and its node does not answer yet` |
-| Wallet mode, while it reads the blocks of a start | 503 | `…: it is checking its chain against its node, as after each start, and it gets no news of new blocks and transactions from its node` |
-| Wallet mode, once its follower ended | 503 | `…: it gets no news of new blocks and transactions from its node, and it stopped following its node (REASON)` |
-| Wallet mode, while the node is behind the index | 200 | `The store at URL is still loading its unconfirmed transactions. Try again in a few minutes`: the answers leave the node's mempool out meanwhile |
+So in every state where the indexer answers and its answers may lack a
+transaction of the node's mempool, a check fails or `restoring` is true.
+No state of the indexer is only not `synced`. `restoring` is true:
+
+- while the indexer reads the node's whole mempool: at a start, where
+  the answers have no mempool yet, and after a lost message or a new
+  connection to the node, where they keep the mempool before the read;
+- while transactions of the node's mempool wait out of the answers,
+  because an output that they spend was found nowhere (`held`);
+- in wallet mode, while the node is behind the index, when the answers
+  leave the node's mempool out, and while the node disagrees with
+  itself, when the index stays on a chain that the node may have left.
+
+Haskoin Store 3 says `restoring` only after a reorganisation, until it
+has read the node's whole mempool again. The indexer does not read it
+again: Bitcoin Core names the transactions that come back in its
+notifications, and Bitcoin Cash Node is compared with the indexer after
+each new best block. In the moment between the step that takes a block
+off the chain and the next change of the mempool, the answers lack the
+transactions of that block, and `/health` does not say so.
+
+| State of the indexer | Status | `synced`, `restoring` | What `hw sync` 0.10.0 says | A haskoin-wallet that reads `restoring` |
+|---|---|---|---|---|
+| It follows its node | 200 | true, false | Nothing: it syncs | Syncs |
+| It reads the node's whole mempool, at its start and after it lost the node | 200 | false, true | `The store at URL is still loading its unconfirmed transactions. Try again in a few minutes` | Refuses |
+| Transactions of the node's mempool wait for an output that they spend (`held` above 0) | 200 | true, true | Nothing: it syncs | Refuses |
+| The node's RPC does not answer, or the node is past its date of expiry | 503 | false, false | `The store at URL says it is not healthy: its node does not answer, and it gets no news of new blocks and transactions from its node, and it does not know the best block of its node yet` | Refuses |
+| It cannot hear the node's notifications | 503 | false, false | `…: it gets no news of new blocks and transactions from its node` | Refuses |
+| The node is in its first download | 503 | true, false | `…: its node is still downloading the chain` | Refuses |
+| The index is more than 3 blocks below the node | 503 | true, false | `…: its index is N blocks behind the chain it knows` | Refuses |
+| The best block is older than the limit | 503 | true, false | `…: its last block is 5 hours old, and it allows 4 hours` | Refuses |
+| Wallet mode, in its first sync or a new one | 503 | no check `mempool` | `…: it is building its database` | Refuses |
+| Wallet mode, in its first sync, at the node's best block while the node downloads the chain | 503 | no check `mempool` | `…: its node is still downloading the chain` | Refuses |
+| Wallet mode, in its first sync, while the node has not answered | 503 | no check `mempool` | `…: it is starting, and its node does not answer yet` | Refuses |
+| Wallet mode, while it reads the blocks of a start | 503 | false, false | `…: it is checking its chain against its node, as after each start, and it gets no news of new blocks and transactions from its node` | Refuses |
+| Wallet mode, once its follower ended | 503 | false, false | `…: it gets no news of new blocks and transactions from its node, and it stopped following its node (REASON)` | Refuses |
+| Wallet mode, while the node is behind the index | 200 | false, true | `The store at URL is still loading its unconfirmed transactions. Try again in a few minutes`: the answers leave the node's mempool out meanwhile | Refuses |
+| Wallet mode, while the node disagrees with itself | 200 | true, true | Nothing: it syncs | Refuses |
 
 A report with several checks that fail gets each reason, joined with
 `, and`: an index behind a node that downloads the chain is said to be

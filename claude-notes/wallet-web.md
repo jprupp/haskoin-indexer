@@ -25,6 +25,11 @@ index: `web.md`.
   a report not `ok` gives a reason from the data of each failing check
   (`failingReasons`); "still loading" only shows for an `ok` report whose
   check `mempool` is not `synced`. Wallet mode: `Published.walletReport`.
+- `restoring` of `/health` is what a later `hw` refuses on; `synced` alone
+  it accepts. A state whose answers may lack a mempool transaction must set
+  `restoring` (`Web.Health.mempoolHealth`, `Course`). Changing a node stage
+  or `showsLoading` is no /health-only change: `Wallet.Follow` ends a sync on
+  `Node.Following`. Open states: `~/.cache/haskoin-indexer-dev/hw-library/health-states.md`.
 - During a first sync (file `first-sync` of the generation) or a new
   one (`carried-ids`), `checkSync` of `Web.Answers` refuses by
   `Refusals.syncRefusal`, and `walletReport` answers a check

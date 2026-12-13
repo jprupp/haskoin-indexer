@@ -52,13 +52,11 @@
 --   the node has. The node's header is asked every 10 s, so a block may
 --   come after it: the best header is then that block.
 -- * @mempool@: whether the indexer has the node's whole mempool
---   (@synced@), had it once since its start (@primed@), and the
---   transactions of a whole read that are still to read (@pending@). It
---   never fails, as in Haskoin Store: an indexer that has every block
---   answers rightly about blocks. haskoin-wallet waits by itself while
---   @synced@ is false: until then the indexer lists fewer unconfirmed
---   transactions than the node has, and the wallet would take one of its
---   own that is not listed yet for one that the network forgot. The check
+--   (@synced@), had it once since its start (@primed@), whether the
+--   answers may lack transactions that the node's mempool holds
+--   (@restoring@, below), and the transactions of a whole read that are
+--   still to read (@pending@). It never fails, as in Haskoin Store: an
+--   indexer that has every block answers rightly about blocks. The check
 --   is degraded, which does not fail the report, when no transaction or
 --   block came for longer than a limit, or more than 10,000 transactions
 --   are still to read.
@@ -72,6 +70,39 @@
 -- sentence of the log for the stage of the node
 -- ('Haskoin.Indexer.Follow.Node.describeStage'), which says what to
 -- change in the node's settings when the indexer cannot hear it.
+--
+-- == When the answers may lack unconfirmed transactions
+--
+-- haskoin-wallet syncs from a store whose checks pass and whose mempool
+-- is not @restoring@, even when it is not @synced@. A wallet that syncs
+-- while the answers lack one of its unconfirmed transactions takes it for
+-- one that the network forgot. So every state in which the indexer
+-- answers and its answers may lack a transaction of the node's mempool
+-- either fails a check or says @restoring@ ('mempoolHealth'):
+--
+-- * The indexer does not hear the node's notifications (@dirty@): the
+--   check of the node fails (@zmq@).
+-- * It reads the node's whole mempool ('Loading'): at a start, where the
+--   answers have no mempool yet, and after a lost message or a new
+--   connection, where they keep the mempool before the read, which may
+--   lack what the lost messages named: @restoring@ until the read ends.
+-- * Transactions of the node's mempool wait out of the answers, because
+--   an output that they spend was found nowhere (@held@): @restoring@
+--   until they join.
+-- * Wallet mode leaves the node's mempool out while the node is behind
+--   the index, or stands on a chain that the node may have left while
+--   the node disagrees with itself (t'Course'): @restoring@ until it
+--   follows the node again.
+--
+-- Haskoin Store 3 says @restoring@ only from a reorganisation to the end
+-- of the next whole read of the node's mempool. The indexer needs no such
+-- read: Bitcoin Core names the transactions that come back in its
+-- notifications, after the blocks that left, and Bitcoin Cash Node is
+-- compared with the indexer after each new best block. Between the step
+-- that takes a block off the chain and the next change of the mempool,
+-- the answers lack those transactions for a moment, and nothing says it.
+-- @synced@ keeps its meaning of Haskoin Store: the indexer has the
+-- node's whole mempool and hears its notifications.
 --
 -- == The bytes of the answer
 --
@@ -124,7 +155,7 @@
 -- a t'Course', which the checks of the node and of the mempool take: the
 -- fields @checking@ and @stop@ of the check of the node, which Haskoin
 -- Store has for its own start and for a follower that stopped, and a
--- mempool that is not synced. The rest of what wallet mode says is in
+-- mempool that is not synced or @restoring@. The rest of what wallet mode says is in
 -- "Haskoin.Indexer.Wallet.Web.Published".
 module Haskoin.Indexer.Web.Health
   ( HealthLimits (..),
@@ -149,7 +180,7 @@ where
 import Data.Aeson (toEncoding, (.=))
 import Data.Aeson.Encoding (Encoding, list, pair, pairs)
 import Data.Int (Int64)
-import Data.Maybe (isJust, isNothing)
+import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Calendar (Day (ModifiedJulianDay), toGregorian)
@@ -237,15 +268,27 @@ data Course = Course
     -- @stop@ of the check, which fails it
     stopped :: !(Maybe Text),
     -- | the answers leave the node's mempool out: the mempool is not
-    -- synced, whatever the indexer holds of it
-    poolLeftOut :: !Bool
+    -- synced, whatever the indexer holds of it, and @restoring@
+    poolLeftOut :: !Bool,
+    -- | The answers stand on a chain that the node may have left: the
+    -- follower stays at its best block while the node disagrees with
+    -- itself, and the node's mempool, which the answers still read, may
+    -- not fit that chain. The mempool is @restoring@.
+    chainApart :: !Bool,
+    -- | The transactions of the node's mempool that the answers lack
+    -- while they wait for an output that they spend, when the mode
+    -- counts them itself; 'Nothing' for the count of the follower of the
+    -- node (@held@ of t'NodeState'). Wallet mode tries them again at each
+    -- change of the mempool, and its count changes then.
+    poolHeld :: !(Maybe Int)
   }
   deriving (Eq, Show)
 
 -- | A follower that follows its node, with the node's mempool in its
--- answers: the whole index, always.
+-- answers, and the count of held transactions of the follower of the
+-- node: the whole index, always.
 onCourse :: Course
-onCourse = Course {reading = Nothing, stopped = Nothing, poolLeftOut = False}
+onCourse = Course {reading = Nothing, stopped = Nothing, poolLeftOut = False, chainApart = False, poolHeld = Nothing}
 
 -- | The report of the whole index at a moment, with the tips of its
 -- layers: see the head of the module.
@@ -257,7 +300,7 @@ healthOf moment tips = reportOf (serviceCheckOf moment : followChecks moment onC
 -- the state, the types of those checks, and the text of the first. A
 -- report whose checks all pass says how far the index is, in the text of
 -- the check of the blocks, and that the mempool is not synced when it is
--- not. The sentence of haskoin-core for that case is not used: it says
+-- not or may lack transactions. The sentence of haskoin-core for that case is not used: it says
 -- that the server has every block up to the node's best header, which is
 -- false while the index is 1 to 3 blocks below it.
 reportOf :: [Check] -> Health
@@ -267,7 +310,7 @@ reportOf checks = Health {text = if all passes checks then T.unwords ("Healthy."
     said = [check.text | check <- checks, told check.detail]
     told = \case
       BlocksDetail _ -> True
-      MempoolDetail mempool -> not mempool.synced
+      MempoolDetail mempool -> not mempool.synced || mempool.restoring
       _ -> False
 
 -- | The check @service@: it passes, and says which program answers, for
@@ -386,15 +429,16 @@ blocksText blocks = T.unwords [lag, "Its best block is " <> seconds blocks.age <
 -- the node's notifications nor reads its whole mempool: it may have
 -- missed transactions, and has not read the mempool since. The ids on
 -- their way (@known@) are those of a whole read that are not read yet,
--- and those that are held, as Haskoin Store counts them. Nothing of the
--- indexer is short after a reorganisation (@restoring@): the node's
--- notifications name the transactions that come back.
+-- and those that are held, as Haskoin Store counts them. The answers may
+-- lack transactions of the node's mempool (@restoring@) while the whole
+-- mempool is read, while transactions are held, and while the course of
+-- the mode says so: the head of the module.
 mempoolHealth :: Moment -> Course -> Tips -> MempoolHealth
 mempoolHealth moment course tips =
   MempoolHealth
     { synced = heard && node.stage == Following && not course.poolLeftOut,
       primed = node.primed,
-      restoring = False,
+      restoring = reading || held > 0 || course.poolLeftOut || course.chainApart,
       dirty = not heard,
       known = pending + held,
       held,
@@ -407,7 +451,10 @@ mempoolHealth moment course tips =
     node = moment.node
     heard = hears node.stage course
     pending = fromIntegral (pendingTxs node)
-    held = fromIntegral node.held
+    held = fromIntegral (fromMaybe node.held course.poolHeld)
+    reading = case node.stage of
+      Loading _ _ -> True
+      _ -> False
     blockTime = fromIntegral tips.blockTime
 
 -- | The text of the check @mempool@: whether the indexer has the node's
@@ -419,7 +466,8 @@ mempoolText moment course mempool =
     [ case moment.node.stage of
         _ | mempool.dirty -> "The indexer does not hear the node's new transactions: see the check of the node."
         Following | course.poolLeftOut -> "The answers leave the node's mempool out: the node is behind the index."
-        stage@(Loading _ _) -> T.pack (describeStage moment.from stage)
+        Following | course.chainApart -> "The index stays at its best block while the node disagrees with itself, and the node's mempool may not fit it: see the check of the wallet."
+        stage@(Loading _ _) -> T.pack (describeStage moment.from stage) <> " Until it has read them all, the answers may lack transactions of the node's mempool."
         _ -> "The indexer has the node's mempool."
     ]
       <> ["No transaction or block came for " <> seconds mempool.age <> ", more than the " <> seconds mempool.maxAge <> " allowed." | mempool.age > mempool.maxAge]
