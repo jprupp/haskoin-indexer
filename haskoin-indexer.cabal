@@ -85,6 +85,7 @@ extra-source-files:
 extra-doc-files:
     README.md
     docs/bitcoin-cash.md
+    docs/install.md
     docs/managed-node.md
     docs/messages.md
     docs/node-downloads.md

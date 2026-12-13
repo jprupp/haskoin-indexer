@@ -30,22 +30,67 @@ its node deletes each block once the indexer has read it.
   the index, with 113 GB at the peak. Testnet4 of Bitcoin takes 15 GB for
   the node, and 1.6 GB for the index:
   [Room on the drive](docs/managed-node.md#room-on-the-drive).
-- The C library `libsecp256k1`, 0.4.0 or later with its `ellswift` module,
-  which haskoin-core 4.0.0 needs. Ubuntu 24.04 ships 0.2.0, which is too
-  old; Ubuntu 26.04 ships one that does.
-- [Stack](https://docs.haskellstack.org), to build the program.
+- The C library `libsecp256k1`, 0.4.0 or later, and [Stack] to build the
+  program: [Install](#install).
 - No node to install or to set up, by default. To use a node that you run,
   see [Configure a node that you run](docs/own-node.md).
 
 ## Install
 
-```console
-$ stack build
-$ stack test
-$ stack install
-```
+The indexer is built from its source, with [Stack]. These commands are for
+Debian and Ubuntu. [Install](docs/install.md) says what each package is
+for, how to build the secp256k1 library on a system whose own is too old,
+and the other ways to get Stack.
 
-`stack install` copies the program `haskoin-indexer` into `~/.local/bin`.
+1. Install what the build needs:
+
+   ```console
+   sudo apt install git g++ gcc libc6-dev libffi-dev libgmp-dev make xz-utils \
+     gnupg netbase zlib1g-dev pkg-config libsecp256k1-dev
+   ```
+
+   The secp256k1 library must be 0.4.0 or later:
+   `pkg-config --modversion libsecp256k1` prints its version. Ubuntu 24.04
+   ships 0.2.0, which is too old; Ubuntu 26.04 ships one that does.
+
+2. Install Stack with [GHCup], the main installer of the Haskell tools. Run
+   the second command as yourself, without `sudo`, and keep the answer that
+   its installer proposes for each question. Then open a new terminal.
+
+   ```console
+   sudo apt install build-essential curl libncurses-dev
+   curl --proto '=https' --tlsv1.2 -sSf https://get-ghcup.haskell.org | sh
+   ```
+
+3. Build the indexer, and install it in `~/.local/bin`. The first build
+   compiles every package that the indexer uses, so it takes much longer
+   than the next ones.
+
+   ```console
+   git clone https://github.com/tzwierzbicki/haskoin-indexer.git
+   cd haskoin-indexer
+   stack build
+   stack install
+   ```
+
+4. Open a new terminal, and ask the indexer for its version:
+
+   ```console
+   $ haskoin-indexer --version
+   haskoin-indexer 0.1.0
+   ```
+
+   A shell that does not find `haskoin-indexer` has no `~/.local/bin` on
+   its `PATH`. On Debian and Ubuntu, log out and log in again. If the
+   indexer is still not found, add the directory, then open a new
+   terminal. In bash:
+
+   ```console
+   echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
+   ```
+
+   [Put `haskoin-indexer` on your `PATH`](docs/install.md#put-haskoin-indexer-on-your-path)
+   has the line for zsh and for fish.
 
 ## Get started
 
@@ -78,6 +123,8 @@ mainnet of Bitcoin Cash, and `--help` lists the options.
 
 ## Documentation
 
+- [Install](docs/install.md): what the build needs, the ways to get
+  Stack, the tests, and what the indexer uses when it runs.
 - [Run](docs/running.md): what a start does, step by step, with an example
   on regtest, and the locks of a folder.
 - [The node that the indexer runs](docs/managed-node.md): its start, its
@@ -97,3 +144,6 @@ mainnet of Bitcoin Cash, and `--help` lists the options.
   what it means.
 - [architecture.md](architecture.md): the design, for contributors.
 - [CHANGELOG.md](CHANGELOG.md): the changes of each version.
+
+[Stack]: https://docs.haskellstack.org
+[GHCup]: https://www.haskell.org/ghcup/
