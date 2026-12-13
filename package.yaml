@@ -275,6 +275,57 @@ benchmarks:
     dependencies:
       - haskoin-indexer
       - QuickCheck ^>= 2.17.1.0
+  # The comparison of the routes of the indexer with those of haskoin-store
+  # 3, on a regtest chain made for it and on unconfirmed transactions of
+  # every kind, with the nodes, Valkey and the store that it runs:
+  # bench/trials/StoreCompare.hs. A trial, not a measure: haskell-dev
+  # neither builds nor runs it (claude-notes/compare.md says how).
+  store-compare:
+    main: StoreCompare.hs
+    # The helpers of the specs that start the indexer and find a bitcoind
+    source-dirs:
+      - bench/trials
+      - test
+    other-modules:
+      - Haskoin.Indexer.Started
+      - Haskoin.Indexer.TestBitcoind
+      - Trial.Addresses
+      - Trial.Ask
+      - Trial.Cash.Build
+      - Trial.Cash.Chain
+      - Trial.Cash.FasterBlocks
+      - Trial.Cash.Kit
+      - Trial.Cash.Mempool
+      - Trial.Cash.Scenario
+      - Trial.Cash.Tx
+      - Trial.Chain
+      - Trial.Compare
+      - Trial.Env
+      - Trial.Json
+      - Trial.Known
+      - Trial.Mempool
+      - Trial.Nodes
+      - Trial.Options
+      - Trial.Requests
+      - Trial.Rpc
+      - Trial.Servers
+      - Trial.Stages
+    ghc-options:
+      - -threaded
+      - -rtsopts
+      - -with-rtsopts=-N
+    dependencies:
+      - haskoin-indexer
+      # The programs of the trial, and their end with it (stack.yaml)
+      - testbed
+      # The HMAC of the user of the RPC that haskoin-store is given
+      - crypton ^>= 1.1.5
+      # The names of the headers that both servers must give alike
+      - case-insensitive ^>= 1.2.1.0
+      # The decoder of an answer in zstd, as a client reads it
+      - zstd ^>= 0.1.4.0
+      # The amounts of the node, read as exact decimals
+      - scientific
 tests:
   spec:
     main: Spec.hs

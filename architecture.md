@@ -3857,8 +3857,8 @@ addresses in Base58 and Bech32 with the SHA-256 of the processor
 and 0.23 µs in Bech32, on the 20,476 addresses of the 6 latest blocks.
 The bytes are those of haskoin-core's encoders (haskoin-store-data
 until haskoin-core 4.0.0): the tests compare them on
-generated values of every network, `bench/check/store_compare.py`
-against a real haskoin-store, and 739 questions on mainnet gave the
+generated values of every network, the trial `store-compare`
+(`bench/trials`) against a real haskoin-store, and 739 questions on mainnet gave the
 same 349 MB from both encoders: those of the table, the transactions of
 71 blocks from the whole chain, 2,000 of them in full, and errors.
 
@@ -5546,10 +5546,16 @@ shows that it limits the build.
   a changed byte is summarised again and written again as it was. On
   mainnet, a restart at 978,327 answered 4,295 questions as a start with
   no folder `follower` ("Measured" of "Following the chain").
-- **Answers against haskoin-store** (step 3): `bench/check/store_compare.py`
+- **Answers against haskoin-store** (step 3): the trial `store-compare`
+  (`bench/trials/StoreCompare.hs`, a benchmark that the tests do not
+  run; until 2026-12-13 the Python `bench/check/store_compare.py`)
   makes a regtest chain, serves it with a real Haskoin Store 3 and with
   the indexer, both following one node, and asks both the same requests;
-  "Decisions for you", decision 4, gives the result. Both servers follow
+  "Decisions for you", decision 4, gives the result. testbed runs the
+  node, and Valkey and the store in containers, for as long as the trial
+  runs. The store is haskoin-store 3.0.0 of the flake of haskoin-store
+  at commit 154efffb, on haskoin-core a5176e1 as the indexer, which Nix
+  builds; `--store-image` runs the store of an image instead. Both servers follow
   the chain while it grows, and the indexer folds once. Three stages of
   unconfirmed transactions follow, with `/health` and `POST
   /transactions`. With `--chain bch`, the same runs on a regtest node of
@@ -9711,6 +9717,17 @@ seconds in less than two hours.
    On 2026-12-12, `hw` of haskoin-wallet master (89db82f0) passed the
    whole trial against Haskoin Store 3 and the indexer, with wallet mode
    too: 50 checks on Bitcoin, 55 on Bitcoin Cash.
+
+   **The trial `store-compare`, since 2026-12-13.** The comparison is now
+   a trial in Haskell (`bench/trials`), with the requests, the rules of
+   comparison and the known causes of `store_compare.py`, which made the
+   runs above. By default it runs the store of the flake of haskoin-store
+   at commit 154efffb: haskoin-store 3.0.0 on haskoin-core a5176e1, the
+   commit that the indexer pins, where the images of the runs above held
+   the rehearsal of 3.0.0 of 2026-12-11. One change of the requests: the
+   grid of limits, offsets and starts takes four addresses spread evenly
+   over the sorted addresses, where the script drew four at random with a
+   fixed seed.
 
    What the comparison does not ask differs by design:
    - A request names at most 200,000 addresses or heights, and 5,000 ids

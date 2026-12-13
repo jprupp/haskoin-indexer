@@ -59,6 +59,7 @@ module Haskoin.Indexer.Node.Rpc
     Rpc,
     newRpc,
     rpcAddress,
+    walletRpc,
     RpcFailure (..),
     describeRpcFailure,
     expired,
@@ -187,7 +188,10 @@ describeRpcAddress address = "http://" <> maybe "" (\(name, _) -> name <> ":...@
 data Rpc = Rpc
   { address :: !RpcAddress,
     credentials :: !Credentials,
-    manager :: !Manager
+    manager :: !Manager,
+    -- | the path of the requests: @\/@, or that of a wallet of the node
+    -- ('walletRpc')
+    path :: !ByteString
   }
 
 -- | The RPC of a node at an address, with the cookie file of its data
@@ -197,11 +201,18 @@ newRpc address cookie = do
   -- 60 s: a request of a thousand transactions on a node that checks a
   -- block takes seconds, and a node that hangs is given up
   manager <- newManager defaultManagerSettings {managerResponseTimeout = responseTimeoutMicro 60000000}
-  pure Rpc {address, credentials = maybe (Cookie cookie) (uncurry Password) address.user, manager}
+  pure Rpc {address, credentials = maybe (Cookie cookie) (uncurry Password) address.user, manager, path = "/"}
 
 -- | Where the RPC answers.
 rpcAddress :: Rpc -> RpcAddress
 rpcAddress rpc = rpc.address
+
+-- | The RPC of one wallet of the node, by its name: its calls go to the
+-- path @\/wallet\/NAME@, as a node that has several wallets loaded asks
+-- for a call of a wallet. The indexer calls no wallet; a trial of
+-- @bench\/trials@ pays and spends with the wallets of its node.
+walletRpc :: Text -> Rpc -> Rpc
+walletRpc name rpc = Rpc {address = rpc.address, credentials = rpc.credentials, manager = rpc.manager, path = "/wallet/" <> C.pack (T.unpack name)}
 
 -- | Why a request gave no answer.
 data RpcFailure
@@ -312,7 +323,7 @@ post rpc body = do
                 { method = "POST",
                   host = C.pack rpc.address.host,
                   port = rpc.address.port,
-                  path = "/",
+                  path = rpc.path,
                   requestHeaders = [("Content-Type", "application/json"), ("Connection", "close")],
                   requestBody = RequestBodyLBS body
                 }

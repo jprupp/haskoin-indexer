@@ -35,6 +35,7 @@
 -- runs. Not Nix: CI and many machines have none.
 module Haskoin.Indexer.TestBitcoind
   ( testBitcoind,
+    testNode,
     testCache,
     usable,
     WithoutNode (..),
@@ -44,10 +45,12 @@ where
 
 import Control.Concurrent (threadDelay)
 import Control.Exception (bracket)
+import Data.Maybe (isJust)
 import Data.Text qualified as Text
 import Haskoin.Indexer.Embedded (Folders (..), NodeProgram (..), Place (..), describeFailure, downloadNode, findNode)
 import Haskoin.Indexer.FolderLock (LockFailure (..), lockFile, releaseLock)
 import Haskoin.Network.Constants (btcRegTest)
+import Haskoin.Network.Data (Network (..))
 import System.Directory (XdgDirectory (..), getXdgDirectory)
 import System.FilePath ((</>))
 
@@ -55,17 +58,26 @@ import System.FilePath ((</>))
 -- else the one of the cache of the tests, else one downloaded there; or
 -- why there is none, such as a download that failed.
 testBitcoind :: IO (Either String FilePath)
-testBitcoind = do
+testBitcoind = testNode btcRegTest
+
+-- | The @bitcoind@ of the node of a network, by the rule of 'testBitcoind':
+-- Bitcoin Core, or Bitcoin Cash Node for a network of Bitcoin Cash, which
+-- the trial @store-compare@ runs (@bench\/trials@). The @bitcoind@ of the
+-- @PATH@ is taken only when it is the program of that network.
+testNode :: Network -> IO (Either String FilePath)
+testNode network = do
   cache <- testCache
   -- Only the programs folder is used: by the version query and the download
   let folders = Folders {index = cache, node = cache, programs = cache}
-      found = (>>= usable) <$> findNode folders btcRegTest
+      found = (>>= usable) <$> findNode folders network
       download =
-        downloadNode folders btcRegTest (\_ -> pure ()) >>= \case
-          Left failure -> pure (Left ("The PATH has no bitcoind, and none was downloaded into " <> cache <> ": " <> Text.unpack (describeFailure failure)))
-          Right program -> pure (maybe (Left ("The bitcoind downloaded to " <> program.path <> " does not answer --version as Bitcoin Core.")) Right (usable program))
+        downloadNode folders network (\_ -> pure ()) >>= \case
+          Left failure -> pure (Left ("The PATH has no bitcoind of " <> name <> ", and none was downloaded into " <> cache <> ": " <> Text.unpack (describeFailure failure)))
+          Right program -> pure (maybe (Left ("The bitcoind downloaded to " <> program.path <> " does not answer --version as " <> name <> ".")) Right (usable program))
   -- Looked for again under the lock: another process may have downloaded it
   found >>= maybe (whileLocked (cache </> "download-lock") (found >>= maybe download (pure . Right))) (pure . Right)
+  where
+    name = if isJust network.cashAddrPrefix then "Bitcoin Cash Node" else "Bitcoin Core"
 
 -- | The cache folder of the tests: @$XDG_CACHE_HOME\/haskoin-indexer-tests@,
 -- or @~\/.cache\/haskoin-indexer-tests@. Never a folder of the product's
@@ -75,8 +87,8 @@ testCache = getXdgDirectory XdgCache "haskoin-indexer-tests"
 
 -- | The path of a program that 'findNode' found, when the specs take it:
 -- the one of the @PATH@, whatever it says that it is, as the program
--- takes it; one of the cache only when it names itself Bitcoin Core with
--- its version, else it is downloaded again.
+-- takes it; one of the cache only when it names itself the node of its
+-- network with its version, else it is downloaded again.
 usable :: NodeProgram -> Maybe FilePath
 usable program = case (program.place, program.version) of
   (OnPath, _) -> Just program.path

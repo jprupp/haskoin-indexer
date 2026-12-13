@@ -69,3 +69,14 @@ extra-deps:
   # vendor/README.md says what differs and when to delete the folder. The
   # path has no "./": check-stack-paths of the CI rejects one that starts so.
   - vendor/recv-0.1.2
+  # testbed, which runs the programs of a trial (the nodes, Valkey and
+  # haskoin-store in containers of Podman) for as long as the trial and
+  # removes what a killed run left, is not on Hackage yet: this commit
+  # stands in for it. Only the benchmark store-compare (bench/trials) uses
+  # it, which is never released. Not f3593f2, which haskoin-core pins for
+  # its tests: there a program that testbed starts while it holds a lock of
+  # the machine (a container, while another thread fetches with Nix) keeps
+  # the lock file open, and so the lock, as long as it runs, and every
+  # later fetch waits for it.
+  - git: https://github.com/jprupp/testbed.git
+    commit: 2321f238ed11d565167f5d54f65b644fae88f215

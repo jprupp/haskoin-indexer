@@ -55,6 +55,17 @@ packages:
       size: 532
   original:
     hackage: time-manager-0.4.2
+- completed:
+    commit: 2321f238ed11d565167f5d54f65b644fae88f215
+    git: https://github.com/jprupp/testbed.git
+    name: testbed
+    pantry-tree:
+      sha256: 946efcc9f5287108b2ba684a4c1ae6a370f20a8070d221fcfe13c6a993ca040b
+      size: 1783
+    version: 0.2.0
+  original:
+    commit: 2321f238ed11d565167f5d54f65b644fae88f215
+    git: https://github.com/jprupp/testbed.git
 snapshots:
 - completed:
     sha256: 5a365a790387c6fee9c1158c97f3701fdb34e523ba85730c8f0e45e1c4c30a7b

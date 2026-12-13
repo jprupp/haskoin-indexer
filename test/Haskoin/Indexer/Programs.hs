@@ -50,20 +50,21 @@ import Haskoin.Indexer.Managed.Nodes (LinkedNode (..), withLinkedNode)
 import Haskoin.Indexer.Managed.Sync (readiness)
 import Haskoin.Indexer.Node.Rpc (Rpc, call)
 import Haskoin.Indexer.RegtestData (withFolderOf)
+import Haskoin.Indexer.Started (Started (..), startFrom, startIndexer, startWith, stopStarted, terminate)
 import Haskoin.Indexer.TestBitcoind (WithoutNode (..), testBitcoind, withoutNode)
 import Haskoin.Network.Constants (btcRegTest)
 import Network.HTTP.Client (HttpException, defaultManagerSettings, httpLbs, newManager, parseRequest, responseBody)
 import Network.Socket qualified as Socket
 import System.Directory (canonicalizePath, doesFileExist, listDirectory)
-import System.Environment (getEnvironment, getExecutablePath, lookupEnv)
+import System.Environment (getExecutablePath, lookupEnv)
 import System.FilePath (takeDirectory, (</>))
 import System.IO (Handle, IOMode (..), hClose, hGetLine, openFile, readFile', withFile)
 import System.Posix.IO (FdOption (..), closeFd, createPipe, fdToHandle, setFdOption)
 import System.Posix.IO.ByteString (fdWrite)
-import System.Posix.Signals (sigKILL, sigTERM, signalProcess)
+import System.Posix.Signals (sigKILL, signalProcess)
 import System.Posix.Terminal (openPseudoTerminal)
 import System.Posix.Types (Fd, ProcessID)
-import System.Process (CreateProcess (..), ProcessHandle, StdStream (..), createProcess, getPid, proc, waitForProcess)
+import System.Process (ProcessHandle, StdStream (..), getPid, waitForProcess)
 import Test.Hspec (expectationFailure, pendingWith)
 import Text.Read (readMaybe)
 
@@ -124,12 +125,6 @@ stopNodeIn folder = do
     (parseNodeFile <$> readFile' (folder </> "indexer-node")) >>= mapM_ (\noted -> do
       alive <- runsNode folder noted.pid
       when alive (terminate noted.pid >> eventually 10 (not <$> runsNode folder noted.pid)))
-
--- | Sends SIGTERM to a process that a look found running. It may have
--- ended since, by itself or stopped by the code under test, and been
--- reaped: the signal then finds no process, which is no failure.
-terminate :: ProcessID -> IO ()
-terminate pid = void (try @IOException (signalProcess sigTERM pid))
 
 -- | A port of the loopback where nothing listens: one that the system gave
 -- a socket, which is closed again. A program may listen there, and a
@@ -216,23 +211,6 @@ withProgram action =
   builtIndexer >>= \case
     Nothing -> pendingWith "the program haskoin-indexer is not built beside the specs"
     Just program -> withFolderOf [] $ \scratch -> canonicalizePath scratch >>= action program
-
--- | A program that a spec started, and the files of its two outputs.
-data Started = Started
-  { process :: ProcessHandle,
-    output :: FilePath,
-    errors :: FilePath
-  }
-
--- | Starts a program with these arguments and this home folder, its
--- outputs to files of a folder, named after a word: @WORD.out@ and
--- @WORD.err@.
-startIndexer :: FilePath -> FilePath -> FilePath -> String -> [String] -> IO Started
-startIndexer program home folder word arguments = do
-  let output = folder </> (word <> ".out")
-      errors = folder </> (word <> ".err")
-  process <- withFile output WriteMode $ \out -> withFile errors WriteMode $ \err -> startWith program home arguments out err
-  pure Started {process, output, errors}
 
 -- | Starts a program as 'startIndexer' does, but with a terminal as its
 -- standard input, on which a user types a line: a program that asks a
@@ -321,33 +299,3 @@ bestServed port = do
   pure $ case decode . responseBody =<< either (const Nothing) Just answer of
     Just (Object block) | Just (Number height) <- KeyMap.lookup "height" block -> Just (truncate height)
     _ -> Nothing
-
--- | Starts a program with these arguments and this home folder, its
--- standard output and its standard error to handles.
-startWith :: FilePath -> FilePath -> [String] -> Handle -> Handle -> IO ProcessHandle
-startWith program home arguments out err =
-  -- No terminal: the program asks nothing
-  withFile "/dev/null" ReadMode $ \none -> startFrom (UseHandle none) program home arguments out err
-
--- | 'startWith', with a standard input.
-startFrom :: StdStream -> FilePath -> FilePath -> [String] -> Handle -> Handle -> IO ProcessHandle
-startFrom input program home arguments out err = do
-  environment <- getEnvironment
-  (_, _, _, process) <-
-    createProcess
-      (proc program arguments)
-        { env = Just (("HOME", home) : filter ((/= "HOME") . fst) environment),
-          std_in = input,
-          std_out = UseHandle out,
-          std_err = UseHandle err
-        }
-  pure process
-
--- | Ends a program that a spec started, if it still runs, as a user
--- does, with SIGTERM: the indexer then stops the node that it runs. The
--- end of a case that failed.
-stopStarted :: Started -> IO ()
-stopStarted started =
-  getPid started.process >>= \case
-    Nothing -> pure ()
-    Just pid -> terminate pid >> void (waitForProcess started.process)
