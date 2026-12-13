@@ -142,6 +142,10 @@ Read a file before any work on what its line names.
   a copy with `--ghc-options=-fforce-recomp`. `stack path --dist-dir` is relative.
 - Stack compiles a `.c` file again only if it is newer than its `.o`: touch
   the `.c` files after new `cc-options`, or an `rsync -a` into a release tree.
+- After a change of `stack.yaml` that brings back an older set of packages,
+  a tree that built that set before can fail at `wai-extra`: "installed
+  package instance does not exist" (warp is in the old folder, its
+  dependents are not). Move `.stack-work/install/x86_64-linux/HASH` aside.
 - A local binding without arguments, such as `stop = Left . Stopped rank`,
   is not generalised under GHC2024: give it a signature.
 - `pkill -f` and `pgrep -f` match the shell that runs them: stop a program
