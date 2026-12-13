@@ -27,12 +27,13 @@ extra-deps:
     commit: COMMIT
     subdirs:
       - .
-      - vendor/warpy-server-0.1.0
       - vendor/recv-0.1.2
   - git: https://github.com/jprupp/haskoin-core.git
     commit: eb8c45040a53c6c190d9bcae2ba460766ff9281f
   - git: https://github.com/jprupp/warpy.git
-    commit: a48276c34a756c407033685fddf6e9e5395f4b8f
+    commit: ecf9999aa5687b0750b343c04104128814e901d2
+  - git: https://github.com/jprupp/warpy-server.git
+    commit: 4eb6fc9b570a7d900afddfa8bd51842a5dec18ff
   - git: https://github.com/jprupp/secp256k1-haskell.git
     commit: 4a8910257e40e1b371964a7c82ce0c4e7bfe8da4
   - time-manager-0.4.2
@@ -40,10 +41,10 @@ extra-deps:
 
 - `COMMIT` is the full hash of 40 characters of the commit of this
   repository: Stack refuses a short one for a git dependency.
-- `subdirs` takes the package and the two copies of `vendor/`
-  ([vendor/README.md](../vendor/README.md) says why each one is there).
-  Without them, the build takes recv and warpy-server of Hackage, and
-  the server loses what the copies give it.
+- `subdirs` takes the package and the copy of recv in `vendor/`
+  ([vendor/README.md](../vendor/README.md) says why it is there).
+  Without it, the build takes recv of Hackage, and the server loses what
+  the copy gives it.
 - `time-manager-0.4.2`: the version of the timeouts of Warp that the
   indexer is measured with.
 - The library needs the C libraries `secp256k1` and `zlib`

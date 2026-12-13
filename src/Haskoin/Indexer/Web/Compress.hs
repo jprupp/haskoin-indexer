@@ -33,10 +33,10 @@
 -- default settings, around the routes ("Haskoin.Indexer.Web.Application"),
 -- which the program adds. The rules below, but the first, are the
 -- store's: the header of @Warpy.Compression@ gives each with its reason
--- and its measures. The build of @stack.yaml@ links a copy of that
--- package, in @vendor\/@, whose middleware sizes its buffers for the body
--- and keeps its compressors from one answer to the next: the rules and
--- the bytes of the answers are the same (@vendor\/README.md@ says why).
+-- and its measures. The commit of that package that @stack.yaml@ links
+-- sizes the buffers of the middleware for the body and keeps its
+-- compressors from one answer to the next (@architecture.md@, "The
+-- buffers and the compressors of the middleware").
 --
 -- * __The loopback.__ A client on this machine ('onThisMachine') gets
 --   the answers of the routes as they are, headers and all, whatever it

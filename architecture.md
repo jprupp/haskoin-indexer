@@ -4925,9 +4925,9 @@ data stood 22.2 MiB above the idle program, the plain answer alone, in
 gzip and in zstd as plain. The plain answer is in memory once.
 
 **The buffers and the compressors of the middleware, since 2026-12-13.**
-The build of `stack.yaml` links a copy of warpy-server in
-`vendor/warpy-server-0.1.0`: the commit that the store pins, with five
-changes of `Warpy.Compression`. A check of the indexer against the build
+The build of `stack.yaml` links commit 4eb6fc9 of warpy-server, which
+has five changes of `Warpy.Compression` that the indexer made first, in
+a copy in `vendor/`. The store pinned b8ecab1 before them. A check of the indexer against the build
 before the middleware (4b4f7f5) found two costs under a load from
 another machine that asks a coding, on testnet4 inside 4 cores.
 
@@ -4967,8 +4967,8 @@ that the next answer faults the pages in again: 6.6 page faults and
 15 µs of system time an answer, against 0.005 and 3.6 µs with that
 threshold raised (`MALLOC_TRIM_THRESHOLD_`, as a probe).
 
-The five changes, which `vendor/README.md` lists, are each a patch for
-the maintainers of warpy-server:
+The five changes, which warpy-server took as commits 1d2b12f, 4c009e4,
+d559819, 7cf789c and 7c66a9d:
 
 - **a.** The room for the output of zstd is the most that the body can
   compress to, when its length is known: 1,160 bytes for `/health`.
@@ -4987,11 +4987,11 @@ MiB lost to fragmentation.
 | warpy-server | gzip | zstd |
 |---|---|---|
 | None: the build before the middleware, which sent this body plain | 166,699; 119 MB; 1 | 176,385; 117 MB; 1 |
-| The commit that the store pins | 92,919; 176 MB; 43 | 76,730; 210 MB; 130 |
+| Commit b8ecab1 | 92,919; 176 MB; 43 | 76,730; 210 MB; 130 |
 | With a | 92,502; 176 MB; 44 | 86,597; 163 MB; 46 |
 | With a, c and d | 79,357; 118 MB; 1 | 120,135; 119 MB; 0 |
 | With a, b, c and d | 79,649; 118 MB; 1 | 153,670; 118 MB; 0 |
-| With the five, as linked | 139,040; 118 MB; 1 | 153,473; 118 MB; 0 |
+| With the five, as linked (4eb6fc9) | 139,040; 118 MB; 1 | 153,473; 118 MB; 0 |
 
 Changes a, c and d bring the memory back to that of the build before the
 middleware. Change c alone made gzip slower, since each answer then
@@ -5019,7 +5019,7 @@ second):
 
 With gzip, which haskoin-wallet asks, the memory is that of the build
 before, and every workload is faster but `/health`, whose body that
-build sent plain. Against the commit that the store pins, the five
+build sent plain. Against commit b8ecab1, the five
 changes give `/health` 34 and 37 % more answers a second with gzip
 (102,871 to 137,814 with 4 clients, 142,045 to 194,329 with 16) and 58
 and 84 % more with zstd (96,796 to 152,984, 120,371 to 220,975), and
@@ -5055,8 +5055,8 @@ major collections for every load, and each copies the tip layer and the
 mempool. A coder of the indexer's own for a short body would write the
 rules of the store a second time. And a higher trim threshold of malloc
 (`mallopt`) would change how the whole program gives memory back, the
-first build included. The copy goes when warpy-server has the changes
-(`vendor/README.md` says how).
+first build included. On 2026-12-13 warpy-server took the five changes
+with the same code, and the build links its commit in place of the copy.
 
 **Compression with gzip, from 2026-12-05 to 2026-12-12.** `hw` asks every question
 with `Accept-Encoding: gzip`. The indexer then compressed an answer of
@@ -5329,7 +5329,7 @@ app/           the program: its options, its terminal, its exit code
   Lines          the lines that it says, warns, logs and asks, each written within a second or given up
 cbits/         the kernels in C: SHA-256, CRC-32C, scanner, router, sort, join, ids, mark; the room on a drive, reads past the cache and from it only, the start of the node
 bench/         tools of the developers: the scans, the steps of the build and the answers, measured
-vendor/        packages with a fix that no release has yet, linked by stack.yaml: recv, warpy-server
+vendor/        packages with a fix that no release has yet, linked by stack.yaml: recv
 ```
 
 Pure code and input/output are apart. The formats, the block summary, the
