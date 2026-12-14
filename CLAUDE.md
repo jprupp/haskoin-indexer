@@ -8,9 +8,11 @@ blocks that are 100 or more below the best block, and the last blocks and
 the mempool in memory. It is Haskell, with kernels in C for the first
 build.
 
-`architecture.md` is the design: the files, the first build, how the indexer
-follows the chain, the tests, the build order and the decisions still open.
-Its section "Build order" says which steps are written and which are not.
+`docs/design/` is the design, one file a part: the files, the first build,
+how the indexer follows the chain, the tests, the decisions. Its
+`README.md` lists the files; read only the one the task needs. Wallet mode
+is in `docs/design/wallet/`. `build-order.md` says which steps are written
+and which are not.
 
 ## How this file is kept
 
@@ -57,7 +59,7 @@ the same change. Check each of these:
   or against a run of the new indexer on a regtest node, with its files in
   a scratch folder. Version numbers name the version in `package.yaml`,
   even before it is released.
-- `architecture.md`: update the section concerned when a change touches a
+- `docs/design/`: update the file concerned when a change touches a
   file format, a step of the first build, how the indexer follows the chain,
   or an answer that differs from haskoin-store. When a measurement replaces
   an estimate, write the measured number there.
