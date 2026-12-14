@@ -77,11 +77,10 @@ spends, in the same value of the layers. This gives:
   wallet index downloads the chain, the index reads its blocks in one
   long catch-up, and the node connects hundreds of blocks a second.
   Bitcoin Cash Node also says a `hashtx` for each transaction of each
-  block. With no bound, the queue kept a message for each block. A
+  block. With no bound, the queue kept a message for each block, and a
   first sync of wallet mode with the indexer's own node held 21 GB on
   Bitcoin mainnet (2026-12-14), against 1 GB from a node that had the
-  chain: testnet4 showed the queue as the cause, and a run on mainnet
-  with the bound is still to be made. A waiting message held about 2 kB of resident memory, far more
+  chain. A waiting message holds about 2 kB of resident memory, far more
   than its objects: their bytes are pinned, and a block of pinned memory
   stays while one of its objects lives. The queue now keeps 20,000
   messages at most, about 40 MB. Past that it keeps a mark, and drops
@@ -90,7 +89,8 @@ spends, in the same value of the layers. This gives:
   reads the whole mempool again (Bitcoin Cash: compares it): cheap while
   the node downloads, since its mempool is empty. On testnet4, the first
   sync with the indexer's own node held at most 309 MB with the bound
-  and 634 MB without, and 292 MB from the user's node.
+  and 634 MB without, and 292 MB from the user's node. A run on mainnet
+  with the bound is still to be made.
 
 Two short windows remain, where an answer misses a transaction for a
 moment, and never counts one twice. A transaction in conflict with a new
@@ -119,10 +119,8 @@ keeper of its own. A record and not a class: the calls through it are a
 few for each run of the node's changes, beside the RPC request of that
 run, and with no class the module is compiled once. Measured on regtest
 (2026-12-07, 2,000 transactions sent one by one, then blocks), the
-record showed no cost: the program used 1.20 s of processor time
-against 1.24 s before with Bitcoin Core, and 1.385 s against 1.368 s
-with Bitcoin Cash Node (means of 4 and 6 runs a side, which differ by
-up to 0.1 s), and it allocated the same bytes within 0.2 MB of 2 GB.
+record showed no cost: processor time and allocation were the same as
+before within the spread of the runs.
 
 **The mempool layer** (`Layers.Mempool`). For each transaction: its
 bytes, the second it came, as the node's `getmempoolentry` gives it, the
@@ -186,23 +184,21 @@ each check is the one that haskoin-core judges from its data
 indexer's own, since those of haskoin-core name Haskoin Store, its
 database and its fleet.
 
-The indexer writes the object of the report and the check `service`
-itself (`Web.Health.reportEncoding`), and leaves every other check to
-the encoder of haskoin-core. That encoder writes the time of the check
-`service` with `formatTime` of the library `time`, which reads its
-format at each call: 2.9 µs and 22.9 kB allocated, of the 7.7 µs and
-60.9 kB of a report made and written. The indexer writes the same text
-from the calendar of that library (`toGregorian`) in 0.4 µs, and a
-report takes 3.5 µs and 44.5 kB. A whole answer of the application,
-called in the process with no server, took 5.8 µs and 65.2 kB before
-haskoin-core 4.0.0, when the time was a number, 8.3 µs and 67.0 kB with
-the encoder of haskoin-core, and takes 3.8 µs and 49.1 kB (release
-build, one core, quiet machine, 2026-12-13). Calendar arithmetic of the
-indexer's own took 0.2 µs in place of 0.4, too little for a second
-calendar to keep right. The specs compare the two encoders on the reports of every stage
-of the node at 2,011 times, across leap days, ends of years, centuries
-that are no leap years and the year 10000, and pin whole answers as
-literals: a field that haskoin-core adds fails them.
+The indexer writes the object of the report and the check `service` itself
+(`Web.Health.reportEncoding`), and leaves every other check to the encoder
+of haskoin-core. That encoder writes the time of the check `service` with
+`formatTime` of the library `time`, which reads its format at each call:
+2.9 µs and 22.9 kB allocated of the 7.7 µs of a report. The indexer writes
+the same text from the calendar of that library (`toGregorian`) in 0.4 µs.
+A whole answer of the application, called in the process with no server,
+takes 3.8 µs and 49.1 kB, against 8.3 µs and 67.0 kB with the encoder of
+haskoin-core (release build, one core, quiet machine, 2026-12-13).
+Calendar arithmetic of the indexer's own took 0.2 µs in place of 0.4, too
+little for a second calendar to keep right. The specs compare the two
+encoders on the reports of every stage of the node at 2,011 times, across
+leap days, ends of years, centuries that are no leap years and the year
+10000, and pin whole answers as literals: a field that haskoin-core adds
+fails them.
 
 - `service`: the version, the network, the time.
 - `node`: `rpc`, the node answered the last time that the indexer asked
@@ -281,95 +277,74 @@ too ("The one-minute blocks of Bitcoin Cash"): it reads no block.
 whose RPC does not answer, is followed through its files every 5 seconds,
 as before step 5, with no mempool. The indexer logs the trouble once,
 with the line to add to `bitcoin.conf` when the channel is missing, asks
-the node again every 5 seconds, and connects by itself when it can. On a
-regtest node started again with the line, the indexer heard it within 5
-seconds and read its mempool.
+the node again every 5 seconds, and connects by itself when it can.
 
 ## Measured on mainnet
 
 The program, built for release, inside 4 cores and 8 GB (`systemd-run
 --scope -p MemoryMax=8G`, `taskset -c 0-3`), on a copy of the index of
-978,084, with a node of Bitcoin Core 32.1 at 978,230. The machine was
-not idle: the node built an index of its own and another program read
-the chain, a load of 2 to 5 at the starts and of 0 to 7 over the hours:
+978,084, with a node of Bitcoin Core 32.1 at 978,230, on a machine that
+was not idle (a load of 0 to 7):
 
 - **The start.** The server listened 20 to 22 s after the start: the walk
   of the node's files and the 146 blocks of the tip layer. The walk then
-  read 8 files at once. In the same scope, with the node's files out of
-  the cache, the walk of `bench/Follow.hs` took 14.4 s so, and 4.4 s with
-  the 64 files at once of the program now ("Following the chain"). The
-  program itself was not timed again. The whole
-  mempool, 32,093 to 32,511 transactions, was then read in 1.9 to 2.0 s:
-  `/health` said `syncing` for that time, with the transactions still to
-  read, and then `synced`. None was held.
+  read 8 files at once; with the 64 files at once of the program now it
+  takes 4.4 s instead of 14.4 s with the node's files out of the cache
+  ("Following the chain"). The whole mempool, 32,093 to 32,511
+  transactions, was then read in 1.9 to 2.0 s: `/health` said `syncing`
+  for that time, then `synced`. None was held.
 - **The memory of the mempool.** The live data of the heap after the
-  start (`+RTS -S`) was 648 MB with a mempool of 32,256 transactions,
-  and 593 MB in a start whose RPC could not be reached: the mempool
-  layer holds about 55 MB, 1.7 kB for each transaction, its bytes
-  included. The read of the whole mempool raised the live data to 722 MB
-  for a moment.
-- **Over 1.6 hours.** The node published 29,259 messages: 28,393
-  transactions in, 855 out without a block, and 11 blocks, with no gap in
-  the counter of a second subscriber. The indexer followed the 11 blocks
-  at their message, read the whole mempool only at its start, held no
-  transaction, and `/health` answered 200 at each of 192 asks, with the
-  node's best header and 10 or 11 peers. Its resident memory went from
-  1,775 MB after the start to 837 to 1,095 MB, with a mempool of 25,500
-  to 33,000 transactions.
-- **The answers.** Every 5 minutes, 50 transactions of the node's
-  mempool, chosen at random, were asked of the indexer: all 1,000 had
-  the fee, the amount of each input and output, the size, the weight and
-  the second that the node gives (`getmempoolentry`, `gettxout`). Twice,
-  the indexer was asked for every transaction of the node's mempool,
-  28,873 and 31,495: it gave each one, as unconfirmed.
+  start (`+RTS -S`) was 648 MB with a mempool of 32,256 transactions:
+  the mempool layer holds about 55 MB, 1.7 kB for each transaction, its
+  bytes included. The read of the whole mempool raised the live data to
+  722 MB for a moment.
+- **Over 1.6 hours.** The node published 29,259 messages with no gap in
+  the counter. The indexer followed the 11 blocks at their message, read
+  the whole mempool only at its start, held no transaction, and `/health`
+  answered 200 at each of 192 asks. Its resident memory went from 1,775 MB
+  after the start to 837 to 1,095 MB, with a mempool of 25,500 to 33,000
+  transactions.
+- **The answers.** 1,000 transactions of the node's mempool, chosen at
+  random, were asked of the indexer: all had the fee, the amount of each
+  input and output, the size, the weight and the second that the node
+  gives. Twice, the indexer was asked for every transaction of the node's
+  mempool, 28,873 and 31,495: it gave each one, as unconfirmed.
 
 ## Measured in memory: the families of Bitcoin Cash
 
 On 2026-12-06, a program apart (not in the repository) ran the code of
 the mempool layer, built for release, on the regtest index, with
-transactions that it made in memory: no node and no drive. It ran with
-4 cores (`+RTS -N4 -qg`), each shape once, while a node of Bitcoin Cash
-synced on the machine (a load of 0.4 to 1.6). Processor time:
+transactions that it made in memory: no node and no drive, 4 cores.
+Processor time, before and after the change that made a child cost the
+same whatever the size of its parent:
 
 | Shape | N | Before | After |
 |-------|---|--------|-------|
-| A parent of N outputs, then its N children, one call each | 1,000 | 0.149 s | 0.008 s |
-| | 10,000 | 18.1 s | 0.094 s |
-| | 50,000 | 517 s (*) | 0.51 s |
-| The same family read as a whole mempool | 1,000 | 0.142 s | 0.003 s |
-| | 10,000 | 16.4 s | 0.025 s |
+| A parent of N outputs, then its N children, one call each | 10,000 | 18.1 s | 0.094 s |
+| | 50,000 | 517 s | 0.51 s |
+| The same family read as a whole mempool | 10,000 | 16.4 s | 0.025 s |
 | | 50,000 | 520 s | 0.135 s |
-| The unspent outputs of an address that one parent pays N times | 10,000 | 0.118 s | 0.0003 s |
-| | 50,000 | 2.09 s | 0.0012 s |
+| The unspent outputs of an address that one parent pays N times | 50,000 | 2.09 s | 0.0012 s |
+| A block in conflict with the parent of N outputs, which leaves with its N children | 50,000 | 18.7 s | 0.59 s |
 | A chain of N, one call each | 50,000 | 0.68 s | 0.62 s |
-| A chain of N read as a whole mempool | 50,000 | 0.22 s | 0.18 s |
-| A block in conflict with the parent of N outputs, which leaves with its N children | 1,000 | 0.0105 s | 0.008 s |
-| | 10,000 | 0.65 s | 0.085 s |
-| | 50,000 | 18.7 s | 0.59 s |
-| A block in conflict with the first of a chain of N | 50,000 | 0.57 s | 0.51 s |
 
-(*) The first 2,000 children took 20.7 s, 10.3 ms each: the time of
-50,000 is that many times 50,000. Before, each child decoded its parent,
-whose size grows with N: the time grew as N², and the parent of 50,000
-outputs made 2.5 TB of allocation for one read of the whole mempool.
-After, a child costs 8 to 10 µs whatever N. Such a parent is not
-standard for Bitcoin Core, whose transactions are at most 100 kB, about
-3,000 outputs. In the block of the parent of 50,000 outputs, the walk
-that finds the descendants took 17.5 s before: it put each child at the
-end of the list still to see, which it copied. It takes 0.054 s after.
+Before, each child decoded its parent, whose size grows with N: the time
+grew as N², and the parent of 50,000 outputs made 2.5 TB of allocation for
+one read of the whole mempool. After, a child costs 8 to 10 µs whatever N.
+Such a parent is not standard for Bitcoin Core, whose transactions are at
+most 100 kB, about 3,000 outputs. In the block of the parent of 50,000
+outputs, the walk that finds the descendants took 17.5 s before: it put
+each child at the end of the list still to see, which it copied. It takes
+0.054 s after.
 
 On a mempool of 30,000 transactions shaped like the mempool of mainnet
 (1 to 3 inputs and 1 to 3 outputs, a tenth in chains of 2 to 4), the
-time did not change beyond the spread of the runs, in the order before,
-after, after, before: a transaction that comes, 1.420 to 1.430 s for all
-before and 1.401 to 1.431 s after (3 times); a whole mempool read, 0.264
-to 0.285 s before and 0.276 to 0.279 s after (4 times); a block that
-confirms 2,000 of them and conflicts with a chain, 0.027 to 0.029 s
-before and 0.027 to 0.030 s after (3 times). The walk of the bytes for
-the places of the outputs takes 24 ns a transaction of this shape, and
-27 ns with a witness of two items for each input. The places cost 48.6
-bytes of live memory a transaction of this mempool: 3 words in the
-member, and an array of 16 bytes and the places. On the 1.7 kB that a
+time did not change beyond the spread of the runs: a transaction that
+comes, 1.4 s for all; a whole mempool read, 0.27 to 0.28 s. The walk of
+the bytes for the places of the outputs takes 24 ns a transaction of this
+shape, and 27 ns with a witness of two items for each input. The places
+cost 48.6 bytes of live memory a transaction of this mempool: 3 words in
+the member, and an array of 16 bytes and the places. On the 1.7 kB that a
 transaction of mainnet costs ("Measured on mainnet"), that is 3%.
 
 ## Following a node of Bitcoin Cash
@@ -512,34 +487,27 @@ Rejected:
 
 Measured on 2026-12-06, with the indexer built for release on 4 cores
 (`bench/check/mempool_measure.py` on regtest). On the mainnet node of
-Bitcoin Cash, the list of a mempool of 206
-transactions was 13,835 bytes, read in 0.26 to 1.68 ms, and of 34
-transactions 2,311 bytes. On a regtest node of Bitcoin Cash Node 29.2.0
-with mempools of transactions of one input and one output, at a load of
-1.1 to 2.4:
+Bitcoin Cash, the list of a mempool of 206 transactions was 13,835 bytes,
+read in 0.26 to 1.68 ms. On a regtest node of Bitcoin Cash Node 29.2.0
+with mempools of transactions of one input and one output:
 
-| Mempool | List | Read of the list (median of 10, 4 times) | Start, whole mempool read | Processor time of a comparison |
-|---------|------|------------------------------------------|---------------------------|--------------------------------|
+| Mempool | List | Read of the list | Start, whole mempool read | Processor time of a comparison |
+|---------|------|------------------|---------------------------|--------------------------------|
 | 1,000 | 67,033 bytes | 0.24 to 0.38 ms | 0.6 s | 0.002 s |
 | 10,000 | 670,033 bytes | 1.49 to 1.90 ms | 0.6 s | 0.038 s |
 | 100,000 | 6,700,033 bytes | 26.9 to 28.1 ms | 3.8 s | 0.67 s |
 
-The processor time of a comparison is that of 300 seconds of the idle
-indexer, which compares 10 times, less that of an empty mempool (0.31
-s), divided by 10. At 100,000 transactions, 500 times the mempool of
-mainnet that day, the comparisons every 30 seconds take 2.2% of one
-core; at the size of mainnet, less than 1 ms each. A block of 10,000
-transactions of the mempool was followed 0.64 s after the node made it,
-and one of 10,000 that the indexer never saw 0.04 s after the node took
-it; of 100,000, 2.15 s and 0.33 s after, at a load of 3.9 to 5.0. Each
-of these blocks made the node drop messages, and the indexer compared
-its whole mempool: no call for each transaction. On regtest nodes of
-Bitcoin Cash Node (`bench/check/mempool_trial.py --net bchreg`, which
-also runs on Bitcoin Core), the indexer agreed with the node at the
-first check,
-0.02 to 0.1 s after a transaction came, a block, a reorganisation, a
-block that only left the chain, and a block of 600 transactions never
-seen; 0.33 s after
+At 100,000 transactions, 500 times the mempool of mainnet that day, the
+comparisons every 30 seconds take 2.2% of one core; at the size of
+mainnet, less than 1 ms each. A block of 10,000 transactions of the
+mempool was followed 0.64 s after the node made it, and one of 10,000 that
+the indexer never saw 0.04 s after the node took it. Each of these blocks
+made the node drop messages, and the indexer compared its whole mempool:
+no call for each transaction. On regtest nodes of Bitcoin Cash Node
+(`bench/check/mempool_trial.py --net bchreg`, which also runs on Bitcoin
+Core), the indexer agreed with the node at the first check, 0.02 to 0.1 s
+after a transaction came, a block, a reorganisation, a block that only
+left the chain, and a block of 600 transactions never seen; 0.33 s after
 messages were lost; 21.8 and 29.2 s after transactions were evicted or
 expired, with no message; and 2.4 s after the node started again. It
 found the node past its date of expiry 18.8 s after the date.

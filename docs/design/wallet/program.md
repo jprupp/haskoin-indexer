@@ -87,11 +87,11 @@ whole index, is answered at a terminal only, since its yes lets the node
 of wallet mode delete blocks that took days to download, and an option
 given for the other questions of a service must not give it by the way
 (`asking` of `Wallet.Mode.Question`, `nodeQuestion` of `Run.Wallet`);
-`--new-sync`, at
-a later start, reads the chain again ("A new first sync"). A
-later start needs none of them: the index keeps its mode in `wallet` and
-its accounts in the file `descriptors` of its generation. An option of wallet mode without `--wallet`, in a folder
-that holds no wallet index, is refused: the mode is chosen once, at the
+`--new-sync`, at a later start, reads the chain again ("A new first
+sync"). A later start needs none of them: the index keeps its mode in
+`wallet` and its accounts in the file `descriptors` of its generation.
+An option of wallet mode without `--wallet`, in a folder that holds no
+wallet index, is refused: the mode is chosen once, at the
 first start, and a start that forgot `--wallet` must not build a whole
 index and download an unpruned chain. Wallet mode listens on 127.0.0.1
 only, and refuses another `--host`: its answers are those of one wallet.
@@ -99,18 +99,18 @@ only, and refuses another `--host`: its answers are those of one wallet.
 **The order of a first start.** The lock, then the mode file, then the
 accounts, read and checked, then the test of hard links. Then what the
 node is: with `--node`, its `getblockchaininfo` and its REST, and the
-refusals of `Wallet.Node.Kind`, before any question; with the node of
-the indexer, what its folder holds (`checkNodeFolder`). Then the question
+refusals of `Wallet.Node.Kind`, before any question; with the node of the
+indexer, what its folder holds (`checkNodeFolder`). Then the question
 before the first sync, then the question of `Managed.Choice` and of a
 download, then the room on the drive (`Managed.Room.walletShortOf`, or
 `walletIndexShortOf` beside a node of the user's, which needs the room of
 the wallet index only; that room counts the key sets of the tip layer at
 their widest, "The key sets on the drive"). Only then does the program
-write the file of the accounts, the id of the index and the mode file,
-and start the node. A start that a question,
-a refusal or the room stopped leaves no wallet index, and the folder
-still takes either mode. Rejected: the mode file at the yes of the first
-question, which a no to the question of the node would have left behind.
+write the file of the accounts, the id of the index and the mode file, and
+start the node. A start that a question, a refusal or the room stopped
+leaves no wallet index, and the folder still takes either mode. Rejected:
+the mode file at the yes of the first question, which a no to the question
+of the node would have left behind.
 
 **Why the index keeps its accounts.** The window grows from the keys of
 its chains, and only the extended public keys derive the next ones, so
@@ -156,13 +156,13 @@ ends with the code 0, a failure with the code 1, as in the whole index.
 
 **Tried.** On 2026-12-09, `hw` 0.10.0 ran against wallet mode on the
 regtest chains of Bitcoin Core, with `--node` and with a pruned node,
-and of Bitcoin Cash Node (`bench/check/hw_trial.py --wallet-mode`): a
-payment in and out, a sending through the indexer, a stop and a start
-in the middle, a reorganisation, a replacement on Bitcoin and a coin
-with tokens on Bitcoin Cash; `hw` showed the balance, the transactions
-and the coins that it showed through haskoin-store, and wallet mode gave
-the answers of the whole index. On testnet4, from an empty folder, with
-the release build, for the two accounts of a test wallet:
+and of Bitcoin Cash Node: a payment in and out, a sending through the
+indexer, a stop and a start in the middle, a reorganisation, a
+replacement on Bitcoin and a coin with tokens on Bitcoin Cash. `hw`
+showed the balance, the transactions and the coins that it showed
+through haskoin-store, and wallet mode gave the answers of the whole
+index. On testnet4, from an empty folder, with the release build, for
+the two accounts of a test wallet:
 
 | | `--node`, a node that keeps its blocks | The node of the indexer, pruned |
 |---|---|---|
@@ -173,5 +173,5 @@ the release build, for the two accounts of a test wallet:
 For 100,000 addresses of each chain of the two accounts, 400,000 in
 all, the balance of each, and the transactions and the unspent outputs
 of each address that has a transaction, were those of the whole index
-at the same block: five transactions of five addresses, spent. A start
-of the first index, which had its chain, followed the node 0.7 s after.
+at the same block. A start of the first index, which had its chain,
+followed the node 0.7 s after.

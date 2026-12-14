@@ -6,8 +6,8 @@
 2. Block files are XOR-masked since Bitcoin Core 28. A node without
    `xor.dat` has a key of zeros: Bitcoin Core before 28, and Bitcoin Cash
    Node. A key of zeros masks nothing, and the readers do not pass over
-   the bytes: on testnet4 the pass took 1.83 s of the 7.9 s of processor
-   time of a scan of the block files, summed over its 24 workers.
+   the bytes (on testnet4 the pass was 1.83 s of the 7.9 s of processor
+   time of a scan, summed over 24 workers).
 3. The node reserves space ahead in its files, so a file can end with zero
    bytes. The node does not mask them: once the file is unmasked, they read
    as the key repeated, not as zeros. The reader stops at the first record
@@ -44,8 +44,9 @@
    decides: the block at the height that the undo data names must hold that
    output, with that amount and that script. A doubt that no record
    settles stops the build. Step 2 writes the record that it chose for each
-   such block to a file, so that `blocks.dat` names the right undo data. Such a doubt needs two rival blocks with the
-   same count of transactions in one file, so it is rare.
+   such block to a file, so that `blocks.dat` names the right undo data.
+   Such a doubt needs two rival blocks with the same count of transactions
+   in one file, so it is rare.
 5. The first block has no undo record. A coinbase has no entry in the undo
    record of its block.
 6. Two coinbase transactions of 2010 have the same id as two earlier ones.
@@ -63,12 +64,13 @@
    same 32 bytes at the two numbers of a pair, so the blocks of the four
    coinbases, with every id and with their transactions, and the two ids
    in full, give the same bytes as when each id was hashed from the
-   block file (checked on mainnet on 2026-12-04).
+   block file (checked on mainnet, 2026-12-04).
 7. Two transactions can share the first 8 bytes of their id. A lookup reads
    the transaction and compares the full id. In step 3, the height tells
    them apart. When it does not, because both are in one block, the step
    reads that block and the block of the spender in the node's files and
-   compares the full ids with the one that the input of the record names. Mainnet has no such pair up to height 978,169.
+   compares the full ids with the one that the input of the record names.
+   Mainnet has no such pair up to height 978,169.
 8. An input can spend an output of its own block: of a transaction before
    it, and on Bitcoin Cash also of one after it. Since November 2018
    (height 556,767) a block of Bitcoin Cash has its transactions after the
@@ -92,40 +94,39 @@
     an uncompressed public key they keep x and the parity of y only, so the
     full script needs a square root modulo the prime of the curve. The full
     script is computed again when a transaction is served.
-11. On Bitcoin Cash, the script field of an output can start with a
-    token prefix: the byte 0xef, a category of 32 bytes, a byte of flags,
-    then a commitment, an amount of tokens, or both. The address key comes
-    from the locking script after a valid prefix, as haskoin-core
+11. On Bitcoin Cash, the script field of an output can start with a token
+    prefix: the byte 0xef, a category of 32 bytes, a byte of flags, then a
+    commitment, an amount of tokens, or both. The address key comes from
+    the locking script after a valid prefix, as haskoin-core
     (`scriptToAddressBS`) and Bitcoin Cash Node do: an output with tokens
     has the address of its locking script. A field whose prefix is not
     valid, such as `ef00` or a commitment longer than the field, is a
-    script like any other, with no address. The scanner kernel in C
-    parses the prefix by the rules of haskoin-core (the header of
+    script like any other, with no address. The scanner kernel in C parses
+    the prefix by the rules of haskoin-core (the header of
     `cbits/haskoin_indexer_scan.h`), only on the networks of Bitcoin Cash
     (`Haskoin.Indexer.Networks.hasTokens`): on Bitcoin the same bytes are
     a script with no address. The tests compare the kernel with
-    haskoin-core on generated fields, valid and not, and on every block
-    of the regtest node of Bitcoin Cash Node, before and after the
-    activation of tokens. The scanner sets bit 62 of the amount of the
-    funding record of such an output, and of the spent output in the
-    summary of a block of the tip layer ("The settled files").
-    `/address/unspent` gives the whole script field of an output, as
-    haskoin-store does. For an output with no mark, that is the script of
-    the address, with no read. For a marked output, `unspentsOf` of
+    haskoin-core on generated fields, valid and not, and on every block of
+    the regtest node of Bitcoin Cash Node. The scanner sets bit 62 of the
+    amount of the funding record of such an output, and of the spent
+    output in the summary of a block of the tip layer ("The settled
+    files"). `/address/unspent` gives the whole script field of an output,
+    as haskoin-store does. For an output with no mark, that is the script
+    of the address, with no read. For a marked output, `unspentsOf` of
     `Haskoin.Indexer.Settled.Addresses` reads its transaction from the
     node's block, one read for the outputs of one transaction, and checks
     that the field holds tokens and the script of the address. A page of
     200,000 outputs with no tokens reads no block. The JSON of an output
     with tokens has its `token` field, and the plain CashAddr of its
-    locking script, as haskoin-core 4.0.0 writes them. A
-    token-aware address (CashAddr of type 2 or 3) has no key, as in
-    haskoin-store, which keys its tables by the address as asked: no
-    transaction, no unspent output and a zero balance. A script hash of
-    32 bytes (P2SH32) may also be asked in Base58, the legacy form that
-    Bitcoin Cash Node reads and writes. haskoin-core 4.0.0 reads it on
-    the networks of Bitcoin Cash only, and the key of an address is that
-    of its script, so both texts get the same answer, which names the
-    address in CashAddr, as from haskoin-store (`WebSpec`).
+    locking script, as haskoin-core 4.0.0 writes them. A token-aware
+    address (CashAddr of type 2 or 3) has no key, as in haskoin-store,
+    which keys its tables by the address as asked: no transaction, no
+    unspent output and a zero balance. A script hash of 32 bytes (P2SH32)
+    may also be asked in Base58, the legacy form that Bitcoin Cash Node
+    reads and writes. haskoin-core 4.0.0 reads it on the networks of
+    Bitcoin Cash only, and the key of an address is that of its script, so
+    both texts get the same answer, which names the address in CashAddr,
+    as from haskoin-store (`WebSpec`).
 12. A pruned node is refused at the start. A node that was reindexed has
     its blocks at other places, with the same hashes. The first build sees
     it by the digest of the places in the marker of step 2 ("The build as
@@ -245,10 +246,9 @@
     of the node tells them apart. A node whose RPC does not answer at the
     start is asked its name every second while the indexer serves
     (`watchFacts` of `Haskoin.Indexer.Follow.Node`), and the follower ends
-    on the same refusal, which stops the program: on regtest, the indexer
-    serves the files of such a node until its RPC answers, with the
-    warning that the RPC does not answer, and stopped 0.8 s after the node
-    of the other chain started, before it read the node's mempool. On
+    on the same refusal, which stops the program. Until its RPC answers,
+    the indexer serves the files of such a node, with the warning that the
+    RPC does not answer. On
     testnet4, the files of the other chain start with other magic bytes:
     each start reads those of the first block file before it builds or
     opens the index, and names the networks whose magic bytes start it
@@ -256,31 +256,26 @@
     this check, a start on an index that exists, which runs no survey,
     reads the files with the magic bytes of its network, finds none of
     its blocks, and says that the node was reindexed.
-25. An index of one network opened with another. The default folder of
-    the index is one for each network (`~/.haskoin-indexer/NAME`), so
-    only `--dir` names the index of another network. The files of another
-    node, or of another network, do not hold the last settled block of
-    the index at its place: the open refuses them (edge case 12), with a
-    reason that asks for the folder of this node's index, or a new
-    folder, and never to delete this one. Checked with the release
-    program: an index of the regtest of each chain given to a node of
-    the other, and an index of `btcreg` given to `--net btctest4` on
-    files of testnet4. Each start stopped at once, and every file of the
-    index kept its bytes. The files of one node read as another network
+25. An index of one network opened with another. The default folder of the
+    index is one for each network (`~/.haskoin-indexer/NAME`), so only
+    `--dir` names the index of another network. The files of another node,
+    or of another network, do not hold the last settled block of the index
+    at its place: the open refuses them (edge case 12), with a reason that
+    asks for the folder of this node's index, or a new folder, and never
+    to delete this one. Each start stops at once, and every file of the
+    index keeps its bytes. The files of one node read as another network
     of the same folder are refused by their magic bytes (edge case 24),
     except on the two regtests, which share them and their first block:
     only the name of the node tells these apart.
 26. A `bitcoind` of the other chain, for the node that the indexer runs.
-    Both programs are `bitcoind`, and a machine may have both. The
-    indexer asks each one `--version`, in a temporary data folder, and
-    never runs the program of the other chain: `--bitcoind` of it ends
-    the indexer with a line that names the program and the chain, and one
-    of the `PATH` is passed over with a line, and the indexer looks for
-    or downloads the program of the network ("The node that the indexer
-    runs"). Checked with the release program on the regtest of each
-    chain, with each program as `--bitcoind` and on the `PATH`. A
-    program that answers nothing that names one of the two runs, with a
-    line that quotes its answer.
+    Both programs are `bitcoind`, and a machine may have both. The indexer
+    asks each one `--version`, in a temporary data folder, and never runs
+    the program of the other chain: `--bitcoind` of it ends the indexer
+    with a line that names the program and the chain, and one of the
+    `PATH` is passed over with a line, and the indexer looks for or
+    downloads the program of the network ("The node that the indexer
+    runs"). A program that answers nothing that names one of the two runs,
+    with a line that quotes its answer.
 27. The indexer in a container, or in a service with a filter of system
     calls. The filter may refuse the calls of Landlock with an error, or
     end the process that makes them. The probe asks in a child whose
@@ -288,8 +283,8 @@
     starts unconfined, with a warning that gives the reason ("The node
     that the indexer runs", "The confinement"). A filter that allows the
     question and refuses a later call stops the start of the node, with
-    the call and `--node`. Checked in `cbits/check/spawn_check.c`, with
-    a helper under a filter of its own that refuses the question with
+    the call and `--node`. `cbits/check/spawn_check.c` checks it with a
+    helper under a filter of its own that refuses the question with
     `ENOSYS`, with `EPERM`, and kills the process that asks.
 28. A node of the user's, given to wallet mode with `--node`, that
     Bitcoin Core loaded from a snapshot of the unspent outputs
@@ -304,7 +299,5 @@
     validation ends (`validationOf` of `Wallet.Node.Kind`). Bitcoin Cash
     Node has no snapshot and no such call: its answer "Method not
     found" is a chain validated from its first block. The node that the
-    indexer runs never loads a snapshot, and is not asked. Checked on the
-    answers of Bitcoin Core 32.1 on testnet4 during and after the
-    validation in the background, and on the answer of Bitcoin Cash
-    Node 29.2.0.
+    indexer runs never loads a snapshot, and is not asked. (Seen on
+    Bitcoin Core 32.1 on testnet4, and on Bitcoin Cash Node 29.2.0.)

@@ -68,25 +68,23 @@ The coder is in C (`cbits/haskoin_indexer_seen.c`), on numbers of 128
 bits, so that one code serves every width: from 72 bits on, the remainder
 of a gap passes 64 bits. A coder in Haskell would need two words with
 carries between them, a second path that a test must catch at each width,
-and it was slower where Haskell has its easiest case: at 56 bits, a
-decoder in Haskell took 16.0 ns a fingerprint and wrote nothing, the C
-13.1 ns with each fingerprint written (2026-12-07, one core).
+and it was slower even at 56 bits: its decoder took 16.0 ns a fingerprint
+and wrote nothing, the C 13.1 ns with each fingerprint written
+(2026-12-07, one core).
 
 The C has one second path all the same, at 64 bits, the default width.
 There a fingerprint is loaded, stored and compared as one word of 64
 bits, and two arrays merge in a loop of their own, which the compiler
 makes without a branch that the processor cannot predict. The loop over
 each byte into 128 bits took 59 % of a merge step of a first sync of
-wallet mode, more than the decoder and the coder together (2026-12-12).
-Only the load, the store and the comparison of a fingerprint change: the
-range of a run, the mean gap, the parameter and the gaps of the decoder
-stay numbers of 128 bits, since at 64 bits they reach 2^64 and more. The
-files are the same bytes: a seen set of the blocks 0 to 330,000, built by
-the code of before and by this one from the same keys, has equal files.
-What guards the second path: each literal case of the specs has its like
-at 64 bits, with the edges of a merge (a fingerprint of 0, the largest
-one, a repeat or a descent at each place), and the property of the merge
-and the check of the kernel run at each width.
+wallet mode (2026-12-12). Only the load, the store and the comparison of a
+fingerprint change: the range of a run, the mean gap, the parameter and
+the gaps of the decoder stay numbers of 128 bits, since at 64 bits they
+reach 2^64 and more. The files are the same bytes as before. The specs
+guard the second path: each literal case has its like at 64 bits, with the
+edges of a merge (a fingerprint of 0, the largest one, a repeat or a
+descent at each place), and the property of the merge and the check of the
+kernel run at each width.
 
 **The tree of runs.** The set is a log-structured merge tree:
 
@@ -94,8 +92,7 @@ and the check of the kernel run at each width.
   its blocks: one for each 2^20 keys that they pay, most often one, so
   that the memory of a fold does not grow with the size of its blocks.
   The largest fold of 144 blocks of Bitcoin pays 1.7 million keys, and
-  of Bitcoin Cash 3.7 million; a fold of 432 blocks, far behind the node
-  ("The tip layer"), up to three times as many. The runs of a fold are
+  of Bitcoin Cash 3.7 million. The runs of a fold are
   committed together. They are sorted, coded and written at the same
   time, each in a thread of its own: 4 at most, and one for each core
   that `--cores` gives. A fold of a block that later leaves the chain is
@@ -212,20 +209,16 @@ file make each name new, and the lineage is the first number of a name.
 
 ## Measured
 
-`bench/SeenSet.hs` built the set of each whole chain at 56 bits on
-2026-12-07, built for release, from the index of the first build and the
-node's files: Bitcoin to height 978,084 (6,793 folds, 3.74 billion keys
+`bench/SeenSet.hs` built the set of each whole chain from the index of the
+first build and the node's files, built for release, in a scope of 512 MB
+with 4 threads: Bitcoin to height 978,084 (6,793 folds, 3.74 billion keys
 of outputs, 1,566,177,066 distinct fingerprints) and Bitcoin Cash to
-980,550 (1.07 billion keys, 368,626,338 distinct fingerprints). One read
-of the blocks fed several builders at once, which differ by the share of
-the base at which the fresh runs flush, each in a scope of 512 MB with 4
-threads. Builds of other work kept the load average at 2 to 5: a time
-below is the work of one builder, on one core, and not the time of the
-read, as each builder waits for the slowest. Sizes and memory do not
-depend on the load. Below the height where Bitcoin Cash left Bitcoin,
-both chains gave the same bytes at each step. These builds wrote one run
-for each fold, before a fold of more than 2^20 keys wrote several: 902
-folds of Bitcoin and 28 of Bitcoin Cash have more.
+980,550 (1.07 billion keys, 368,626,338 distinct fingerprints). Bytes and
+memory do not depend on the load of the machine; a time is the work of one
+builder on one core, and is exact only for a build that ran alone.
+
+**The share of a flush.** The fresh runs flush at half of the base. An
+eighth was the first choice. Builds at 56 bits of 2026-12-07:
 
 | Measure | Bitcoin, 1/8 | Bitcoin, 1/2 | Bitcoin Cash, 1/8 | Bitcoin Cash, 1/2 |
 |---|---|---|---|---|
@@ -233,31 +226,25 @@ folds of Bitcoin and 28 of Bitcoin Cash have more.
 | Largest bytes of its folder | 5.45 GB | 5.49 GB | 1.43 GB | 1.45 GB |
 | Runs at the end | 8 | 14 | 10 | 5 |
 | Bytes written | 93.8 GB | 58.2 GB | 21.0 GB | 13.8 GB |
-| by the runs of the folds | 11.7 GB | 11.7 GB | 2.9 GB | 2.9 GB |
-| by the merges of the tiers | 23.3 GB | 30.1 GB | 5.6 GB | 6.9 GB |
-| by the flushes into the base | 58.7 GB, 37 | 16.3 GB, 13 | 12.5 GB, 21 | 4.0 GB, 9 |
 | Work of the folds and the merges | 1,955 s | 1,451 s | 640 s | 539 s |
 | Slowest step of a merge | 1.4 s | 1.4 s | 1.1 s | 1.1 s |
 | Slowest fold with the steps after it | 84 s | 87 s | 20 s | 22 s |
 | Largest live data of the heap | 40 MB | 37 MB | 49 MB | 49 MB |
 | Largest resident memory | 279 MB | 256 MB | 173 MB | 168 MB |
-| Tables of first fingerprints | 9.2 MB | 9.3 MB | 2.3 MB | 2.3 MB |
 
-At a share of 1/4, Bitcoin wrote 70.0 GB, peaked at 5.59 GB and took
-1,620 s. The estimates were 5.27 GB for Bitcoin and 1.34 GB for Bitcoin
-Cash. The set is larger than one run of each fingerprint by the
-fingerprints that two runs hold: after a flush of every run, the set of
-Bitcoin was 5.28 GB in one run, 26.99 bits a fingerprint, where the
-formula above gives 26.95. At a share of 1/2 the set held 0.6% fewer to
-4% more bytes than at 1/8 over the chain, as the flushes of the two
-came at other heights, and 2% more at the end. The tables of first
-fingerprints take the width for each block of 4 kB: at 96 bits, 39 MB
-for Bitcoin.
+At half, then, the peak on the drive is 0.6% higher on Bitcoin and 1.5% on
+Bitcoin Cash, and the set 1 to 2% larger at rest, while a first sync writes
+34 to 38% fewer bytes, 36 GB fewer on Bitcoin, in 16 to 26% less work, with
+the same memory; a check reads about as many runs. A larger share, or no
+flush before the end of a first sync, would keep more copies of keys in the
+fresh runs: the runs of the folds of Bitcoin alone are 11.7 GB, twice the
+set. A first sync at 1/2 that went on at 1/8 would flush once more at its
+end, for checks of one run, and peak 3% higher: 5.63 GB on Bitcoin. One
+share serves both.
 
-**Checks.** On the sets of Bitcoin, 200 keys one at a time and a batch
-of 100,001 random keys, in the order A B B A (load 1.2 to 3.4); cold is
-with the pages of the set dropped from the cache of the system before
-each check:
+**Checks.** On the sets of Bitcoin, 200 keys one at a time and a batch of
+100,001 random keys, cold (the pages of the set dropped from the cache of
+the system before each check):
 
 | Runs that a check reads | 1 | 8 | 14 |
 |---|---|---|---|
@@ -266,89 +253,54 @@ each check:
 | A batch of 100,001 keys, cold | 1.37 s | 2.36 to 2.91 s | 3.27 to 3.30 s |
 | The same, warm | 0.85 s | 1.25 to 1.28 s | 1.75 to 1.80 s |
 
-The set of 1 run is that of 1/2 after one flush of all its runs, which
-wrote 5.31 GB in 86 s and peaked at 5.63 GB. On Bitcoin Cash, in the
-same order (load 1.1 to 1.9), 10 runs at 1/8 and 5 at 1/2: a key that
-no block paid 0.52 to 0.83 ms and 0.40 to 0.43 ms cold, the batch 1.50
-to 1.54 s and 1.64 to 1.67 s cold, 0.84 to 0.89 s and 0.88 to 0.96 s
-warm: the batch reads mostly blocks of the base. The whole check found every key of the address file of the index
-in the set: 1,566,177,080 keys on Bitcoin (14 pairs share a
-fingerprint) and 368,626,339 on Bitcoin Cash. Of 2.0 billion random
-fingerprints, 38 were seen on Bitcoin where 43.5 are expected, and 13 on
-Bitcoin Cash where 10.2 are.
+The set of 1 run is that of 1/2 after one flush of all its runs. On
+Bitcoin Cash, with 5 to 10 runs, a batch took 1.50 to 1.67 s cold: the
+batch reads mostly blocks of the base. The whole check found every key of
+the address file of the index in the set: 1,566,177,080 keys on Bitcoin
+(14 pairs share a 56-bit fingerprint) and 368,626,339 on Bitcoin Cash.
 
 **Following the chain.** The last 365 folds of each chain, a year, were
 given again to a copy of the whole set, as when the indexer follows the
-chain. On Bitcoin, 387.5 million keys, 1.06 million a day: at 1/8 the
-set wrote 8.14 GB in the year, 22 MB a day, of which 0.85 GB the runs of
-the folds, 2.0 GB the merges of the tiers and 5.28 GB one flush; its
-slowest step took 0.9 s, and its slowest fold with the steps after it
-87 s, the flush. At 1/4 it wrote 3.18 GB, 9 MB a day, with no flush. A
-flush comes when the fresh runs reach a share of the base, and writes
-the base again: at 1/8 about 9 times the bytes that the fresh runs grow
-by, and at 1/2 about 3 times, whatever the size of the set. So at 1/2
-the set of Bitcoin flushes every few years, and writes about 14 MB a
-day (computed from the year at 1/8, not run). On Bitcoin Cash, 17.8
-million keys in the year: 138 MB at 1/8 and 134 MB at 1/2, no flush at
-either; over the year a check read 6 to 12 runs at 1/8 and 7 to 15 at
-1/2, and a fold with its steps took 0.6 s at most.
+chain. On Bitcoin, 387.5 million keys, 1.06 million a day: at 1/8 the set
+wrote 8.14 GB in the year, 22 MB a day, of which 5.28 GB one flush; its
+slowest step took 0.9 s, and its slowest fold with the steps after it 87 s,
+the flush. At 1/4 it wrote 3.18 GB, 9 MB a day, with no flush. A flush
+writes the base again: at 1/8 about 9 times the bytes that the fresh runs
+grow by, and at 1/2 about 3 times, whatever the size of the set. So at 1/2
+the set of Bitcoin flushes every few years, and writes about 14 MB a day
+(computed from the year at 1/8, not run). On Bitcoin Cash, 17.8 million
+keys in the year: 138 MB at 1/8 and 134 MB at 1/2, no flush at either; a
+fold with its steps took 0.6 s at most.
 
-**The share of a flush.** The fresh runs flush at half of the base. By
-the measures above, the peak on the drive is then 0.6% higher on
-Bitcoin and 1.5% on Bitcoin Cash, 34 and 21 MB, and the set 1 to 2%
-larger at rest, while a first sync writes 34 to 38% fewer bytes, 36 GB
-fewer on Bitcoin, in 16 to 26% less work, with the same memory; a check
-reads about as many runs over a year. An eighth was the first choice. A
-larger share, or no flush before the end of a first sync, would keep
-more copies of keys in the fresh runs: the runs of the folds of Bitcoin
-alone are 11.7 GB, twice the set. A first sync at 1/2 that went on at
-1/8 would flush once more at its end, for checks of one run, and peak 3%
-higher: 5.63 GB on Bitcoin. One share serves both.
+**Memory.** The writer holds the tables of first fingerprints, the width for
+each block of 4 kB of the set (9.3 MB on Bitcoin at 56 bits, 39 MB at 96),
+and two things, which overlap since a fold commits beside a merge step: a
+step of a merge, about 1 MB read for each input and 24 bytes for each
+fingerprint of the range that it merges, and the runs of a fold that are
+written at the same time, 4 at most. A run is held as its fingerprints, the
+width for each of its keys, copied when the keys are given and sorted where
+they lie, with the blocks of one call of the coder, about 0.4 MB. It holds
+2^20 keys at most, 8 MB at 64 bits: 36 to 40 MB for a group of 4 (computed,
+not measured). The runtime of Haskell holds 3 to 12 times the live data,
+most of it lost to the fragmentation of its large buffers. The live data
+and the resident memory at each width are in the table of "The width".
+A fold cut in runs of 2^20 keys does not grow with its blocks: on the
+largest blocks of Bitcoin Cash, 7 folds joined in one run took 189 MB of
+live data, against 13 MB cut.
 
-**Memory.** The writer holds the tables of first fingerprints, the
-width for each block of 4 kB of the set, and two things, which
-overlap since a fold commits beside a merge step: a step of a merge,
-about 1 MB read for each input and 24 bytes for each fingerprint of the
-range that it merges, and the runs of a fold that are written at the
-same time, 4 at most. A run is held as its fingerprints, the width for
-each of its keys, copied when the keys are given and sorted where they
-lie, with the blocks of one call of the coder, about 0.4 MB. It holds
-2^20 keys at most, 8 MB at 64 bits: 36 to 40 MB for a group of 4
-(computed, not measured), where one run held as its keys of 12 bytes,
-then joined, sorted and coded whole, took 37 MB. The live data, as the
-runtime samples it at its major collections, was 40 MB at most on
-Bitcoin and 49 MB on Bitcoin Cash at 56 bits, and the resident memory
-168 to 279 MB; at 64 bits, 28 and 16 MB, and 329 and 159 MB at most
-(under "The width"). The runtime of Haskell holds 3 to 12 times the
-live data, most of it lost to the fragmentation of its large buffers (134 MiB on Bitcoin at
-1/8). Before a fold was cut in runs, its memory grew with its blocks:
-over the largest blocks of Bitcoin Cash, heights 500,000 to 559,999,
-whose largest fold pays 3.7 million keys, the live data fell from 35 to
-13 MB and the resident memory from 119 to 90 MB once cut; with 7 folds
-joined in a run, from 189 to 14 MB and from 291 to 91 MB.
+**The width.** The size of a fingerprint is log2(2^w / n) + 1.5 bits, which
+the run of Bitcoin confirms at 56 bits (a set of one run was 26.99 bits a
+fingerprint where the formula gives 26.95); at 48 bits it makes a set of
+3.7 GB (computed, not built). A batch of 100,001 keys, the addresses of a
+new account, then refuses one of them by accident with a chance of 43% at
+48 bits, 0.22% at 56 (1 account in 460) and 0.00085% at 64 (1 in 118,000).
+64 bits are the default: a false alarm 256 times rarer, for 31% more bytes
+at rest, 15 to 19% more bytes written and, where a build ran alone, 3% more
+work. 48 bits would refuse an address of nearly every other new account.
 
-**The width.** The size of a fingerprint is log2(2^w / n) + 1.5 bits,
-which the run of Bitcoin above confirms at 56 bits; with the 1.57
-billion fingerprints of Bitcoin it makes a set of 3.7 GB at 48 bits
-(computed, not built). A batch of 100,001 keys, the addresses of a new
-account, then refuses one of them by accident with a chance of 43% at
-48 bits, 0.22% at 56 (1 account in 460) and 0.00085% at 64 (1 in
-118,000). 64 bits are the default: a false alarm 256 times rarer, for
-31% more bytes at rest, 15 to 19% more bytes written and, where a build
-ran alone, 3% more work, measured below. 48 bits would refuse an
-address of nearly every other new account.
-
-On 2026-12-08 the sets were built again at 56 and 64 bits, each build
-alone on its read of the blocks, with the policy above (a flush at 1/2,
-a run of a fold for each 2^20 keys), in a scope of 512 MiB with 4
-threads. On Bitcoin Cash the builds kept the other work of the machine
-away, in the order 64, 56, 56 and 64 bits, then 72 and 96 bits once,
-at a load of 2 to 6 (7 to 9 in the last three minutes at 96 bits): the
-two builds of one width wrote the same bytes, and their work differed
-by 1.5% at most. On Bitcoin one build of each width ran beside the
-builds and tests of other work, at a load of 3 to 20 at 64 bits and 3
-to 72 at 56 (10 and 28 on average): their bytes do not depend on the
-load, but their times differ by the load as much as by the width.
+Builds of 2026-12-08, with the policy above (a flush at 1/2, a run of a
+fold for each 2^20 keys). On Bitcoin the builds ran beside other work of
+the machine, so their times differ by the load as much as by the width.
 
 | Measure | Bitcoin, 56 | Bitcoin, 64 | Bitcoin Cash, 56 | Bitcoin Cash, 64 | Bitcoin Cash, 72 | Bitcoin Cash, 96 |
 |---|---|---|---|---|---|---|
@@ -361,32 +313,23 @@ load, but their times differ by the load as much as by the width.
 | Largest live data of the heap | 23 MB | 28 MB | 15 MB | 16 MB | 17 MB | 22 MB |
 | Tables of first fingerprints | 9.3 MB | 14.0 MB | 2.3 MB | 3.5 MB | 4.6 MB | 9.4 MB |
 
-The whole check found every key of the address file in each set of 64
-bits or more: 1,566,177,080 on Bitcoin and 368,626,339 on Bitcoin Cash,
-no two of them with one fingerprint, where 0.066 and 0.0037 pairs are
-expected at 64 bits. Of 2.0 billion random fingerprints, none was seen
-at 64 bits, where 0.17 and 0.04 are expected. A false alarm of 64 bits
-is too rare to count, so a walk of the address files counted the pairs
-of keys that share their first w bits instead: they follow
-n(n − 1) / 2^(w+1) from 32 to 64 bits on both chains, 1,115,704 against
-1,115,455 at 40 bits and 14 against 17.0 at 56 on Bitcoin, 248 against
-241 at 48 on Bitcoin Cash. The first bits of the keys are uniform, and
-the chance n / 2^w holds at 64 bits too.
+The whole check found every key of the address file in each set of 64 bits
+or more. A false alarm of 64 bits is too rare to count, so a walk of
+the address files counted the pairs of keys that share their first w bits
+instead: they follow n(n − 1) / 2^(w+1) from 32 to 64 bits on both chains
+(1,115,704 against 1,115,455 at 40 bits and 14 against 17.0 at 56 on
+Bitcoin). The first bits of the keys are uniform, so the chance n / 2^w holds.
 
-**The time of a first sync.** The first build reads and scans the
-whole chain of Bitcoin in 289 s on 24 cores and 476 s on 4 (step 2),
-and that of Bitcoin Cash in 87 s. The set takes, at 56 bits beside other
-builders, 1,451 to 1,955 s of one core for Bitcoin and 539 to 640 s for
-Bitcoin Cash, and at 64 bits 1,706 s for Bitcoin beside other work and
-476 s for Bitcoin Cash alone: when the node holds the chain, the set is
-the slowest part of a first sync of wallet mode, by 3 to 7 times on
-Bitcoin and 5 to 7 on Bitcoin Cash. When the node
-downloads the chain at the same time, the set keeps up with 500 blocks
-or more a second. On Bitcoin, a merge cost about 63 ns for each fingerprint
+**The time of a first sync.** The first build reads and scans the whole
+chain of Bitcoin in 289 s on 24 cores and 476 s on 4 (step 2), and that of
+Bitcoin Cash in 87 s. The set takes 1,706 s of one core for Bitcoin (beside
+other work) and 476 s for Bitcoin Cash (alone) at 64 bits: when the node
+holds the chain, the set is the slowest part of a first sync of wallet
+mode, by 3 to 7 times on Bitcoin and 5 to 7 on Bitcoin Cash. When the node
+downloads the chain at the same time, the set keeps up with 500 blocks or
+more a second. On Bitcoin, a merge cost about 63 ns for each fingerprint
 written, of which the coder alone takes 39 (decode 13, merge 10, encode
-16), and a fold about 65 ms, of which coding its 357,000 fingerprints
-takes 6. Larger runs of folds lift it most: with a run for 7 folds,
-Bitcoin Cash took 313 s at 1/8 and 220 s at 1/2, and wrote 15.7 and 9.1
-GB, for 132 MB of live data in place of 49; a run of a fold now holds
-2^20 keys at most, and a larger bound buys this with memory. The steps of a flush write parts
-that do not overlap, and could run on several cores.
+16). A larger bound on a run of a fold lifts the speed most, but buys it
+with memory: with a run for 7 folds, Bitcoin Cash took 220 s at 1/2 for 132
+MB of live data in place of 49. The steps of a flush write parts that do
+not overlap, and could run on several cores.

@@ -125,20 +125,18 @@ deleted before the node starts, so the drive holds at most the old index
 and a few small files.
 
 **Tried.** On regtest, with the node that the indexer runs and a chain of
-3,110 blocks (2 GB) that a second node gave it. A kill of the program
-with SIGKILL during the download, then a start again: the node had
-`-reindex` once. A kill of the node during the download, 10 s after its
-start: the program started it again without `-reindex`, and the
-follower took it for restarted, checked it again, neither refused it as
-of another network nor waited for it for ever, and the sync ended at the
-node's best block with the answers of before for 360 addresses, none
-refused. On a node of the user's with `prune=1`: the follower waited
-with `BlocksGone` in the log and in `/health`, pruned nothing and left
-the network on, then ended once the node started again with `-reindex`.
-A reorganisation of 400 blocks under a journal of 288 stopped the
-follower, and the sync gave the answers of a whole index again. `hw`
-saw the same wallet after the sync, on Bitcoin Core with `--node`, on
-a pruned node of its own, and on Bitcoin Cash Node.
+3,110 blocks (2 GB) that a second node gave it, the sync survived a kill
+of the program during the download (the node had `-reindex` once), and a
+kill of the node 10 s after its start (the program started it again
+without `-reindex`; the follower took it for restarted and checked it
+again; the sync ended at the node's best block with the answers of
+before for 360 addresses, none refused). On a node of the user's with
+`prune=1`, the follower waited with `BlocksGone`, pruned nothing and
+left the network on, then ended once the node started again with
+`-reindex`. A reorganisation of 400 blocks under a journal of 288
+stopped the follower, and the sync gave the answers of a whole index
+again. `hw` saw the same wallet after the sync, on Bitcoin Core with
+`--node`, on a pruned node of its own, and on Bitcoin Cash Node.
 
 ## Adding an account
 

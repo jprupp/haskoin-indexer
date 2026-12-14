@@ -96,16 +96,15 @@ index: one function names an address everywhere. The key of each chain
 is derived once, when the descriptor is read.
 
 Measured on 2026-12-07 with the release build, on 24 cores with both
-mainnet nodes running (load 1.2 to 2.0), in the order A B B A with a time
-slice of 1 ms:
+mainnet nodes running (load 1.2 to 2.0), with a time slice of 1 ms:
 
 | What | Wall time | Per address |
 |---|---|---|
-| 100,001 address keys of one chain, 1 core | 2.04 and 2.03 s | 20.3 µs |
-| The child keys alone, 1 core | 1.90 and 1.89 s | 18.9 µs |
-| The scripts, without their address keys, 1 core | 1.98 and 1.98 s | 19.8 µs |
-| 4 chains of 100,001, one after the other, 1 core | 8.14 and 8.10 s | 20.3 µs |
-| 4 chains of 100,001, one thread each, 4 cores | 2.67 to 2.70 s | 6.7 µs |
+| 100,001 address keys of one chain, 1 core | 2.04 s | 20.3 µs |
+| The child keys alone, 1 core | 1.90 s | 18.9 µs |
+| The scripts, without their address keys, 1 core | 1.98 s | 19.8 µs |
+| 4 chains of 100,001, one after the other, 1 core | 8.14 s | 20.3 µs |
+| 4 chains of 100,001, one thread each, 4 cores | 2.7 s | 6.7 µs |
 
 The derivation of the elliptic curve point is 93% of the cost: the
 address and its key add 1.4 µs. Each address allocates 63 KB that

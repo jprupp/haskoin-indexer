@@ -96,31 +96,32 @@ counts whole seconds, and counted them at a moment between the ask and
 the answer: so the follower notes the time of both, and its margin is
 1 second plus the time that the answers took. A node replaced 3 seconds
 after the old one started always shows, and a slow answer is no
-restart. A fixed margin of 5 seconds missed a node replaced up to 6
-seconds after the old one started, as when a node dies at once and
-another starts; and a margin that the slowest answer needs misses more.
-A failure to reach the node between two looks needs no rule of its own:
-the same node, back, has the same start, and another has another. A node that a start refuses ends the follower with the sentence of
-the start, and the program with code 1. Else the follower goes on in
-place, with the kind of the node now, and keeps what it knows of the
-blocks that the index read. It stays subscribed to the node's
+restart. Rejected: a fixed margin of 5 seconds, which missed a node
+replaced up to 6 seconds after the old one started, as when a node dies
+at once and another starts; a margin that the slowest answer needs
+misses more. A failure to reach the node between two looks needs no
+rule of its own: the same node, back, has the same start, and another
+has another. A node that a start refuses ends the follower with the
+sentence of the start, and the program with code 1. Else the follower
+goes on in place, with the kind of the node now, and keeps what it knows
+of the blocks that the index read. It stays subscribed to the node's
 notifications, whose follower reads the whole mempool again, as after
 each loss of the notifications. The notifications may then come from
 another node than the RPC that answers: a proxy or a balancer in front
-of two nodes, or a port that another node took during the restart. A
-look at a restart then left the index on the chain of the node that
-answered until the next notification, up to a block interval on
-mainnet. So the follower looks again by itself, every 5 seconds, until
-two looks in a row end at the same best block, and then waits for the
-notifications again (`Looks` of `Follow.Course`): a quiet node costs a
-few calls after a restart, and nothing more. A start again from the
-first step would leave the follower of the notifications for a time,
-and `/health` would say that the indexer does not hear its node while
-the node is behind. The node counts its uptime on
-the clock of the system, and the follower on a clock that stops while
-the computer sleeps: after a sleep, the follower checks a node that did
-not restart, which costs a few calls. The check of the program in
-`Follow.Node.watchFacts` sees only a node of another program.
+of two nodes, or a port that another node took during the restart. So
+the follower looks again by itself, every 5 seconds, until two looks in
+a row end at the same best block, and then waits for the notifications
+again (`Looks` of `Follow.Course`): a quiet node costs a few calls after
+a restart, and nothing more. Without it, the index stayed on the chain
+of the node that answered until the next notification, up to a block
+interval on mainnet. A start again from the first step would leave the
+follower of the notifications for a time, and `/health` would say that
+the indexer does not hear its node while the node is behind. The node
+counts its uptime on the clock of the system, and the follower on a
+clock that stops while the computer sleeps: after a sleep, the follower
+checks a node that did not restart, which costs a few calls. The check
+of the program in `Follow.Node.watchFacts` sees only a node of another
+program.
 
 **The chain.** At each wake, the follower asks the node for its chain
 (`getblockchaininfo`):
@@ -131,17 +132,17 @@ not restart, which costs a few calls. The check of the program in
   branch. The index waits, reads nothing, answers from its blocks
   without the mempool ("What the routes read"), and on a node that it
   prunes, prunes it at each new best block past the budget to the
-  block below the bottom of the journal. Such a node
-  catches up through blocks that the index holds, which the index
-  follows in no step: so while it waits, each block that the node
-  connects wakes it, at most once a second, and once the node is level,
-  the transactions that the node's mempool no longer holds leave the
-  mempool layer, since those blocks confirmed them. The second keeps
-  the follower out of a loop: with the hints of Bitcoin Cash Node, the
-  follower of the node compares the mempool at each wake until the
-  index stands at the node's best block, and names that block again,
-  which wakes the follower at once; without it, a regtest node behind
-  was called some 2,000 times a second;
+  block below the bottom of the journal. Such a node catches up through
+  blocks that the index holds, which the index follows in no step: so
+  while it waits, each block that the node connects wakes it, at most
+  once a second, and once the node is level, the transactions that the
+  node's mempool no longer holds leave the mempool layer, since those
+  blocks confirmed them. The limit of once a second keeps the follower
+  out of a loop: with the hints of Bitcoin Cash Node, the follower of
+  the node compares the mempool at each wake until the index stands at
+  the node's best block, and names that block again, which wakes the
+  follower at once; without the limit, a regtest node behind was called
+  some 2,000 times a second;
 - else the two chains part at the highest height where both hold the
   same block, by the hashes that the RPC names. The index undoes its
   blocks above it, through the tip layer and then the journal, and reads
@@ -198,15 +199,15 @@ best block: the race of a tip that moves gives another best block, and
 agrees. The same disagreement under the same best block twice in a row
 is a stage of the follower: `/health` warns of it, the log says it once,
 the index stays where it is and answers as it stands, and asks again
-every minute. Without this rule for the RPC, a node whose
-`getblockhash` named another block at its best height than
-`getbestblockhash` was asked again at once, about 100 times a second on
-regtest (two requests each), and nothing said it. The first sync is a
-step like the others: under such a REST, it stops at the first block of
-another hash. Rejected: a check of
-REST's hash at the best height alone, before the undo. A REST that names
-the best block right and another branch below it passes it, and its
-blocks would be connected, and folded, before the end of the reading.
+every minute. The first sync is a step like the others: under such a
+REST, it stops at the first block of another hash. Without the check of
+the RPC's own answers, a node whose `getblockhash` named another block
+at its best height than `getbestblockhash` was asked again at once,
+about 100 times a second on regtest, and nothing said it. Rejected: a
+check of REST's hash at the best height alone, before the undo. A REST
+that names the best block right and another branch below it passes it,
+and its blocks would be connected, and folded, before the end of the
+reading.
 
 The index does not check the proof of work of a header: a block must
 have the hash that the node names, and the node checked it. The work of
@@ -249,13 +250,12 @@ steps worked over blocks 855,663 to 895,583 of Bitcoin, with folds of
 144 blocks (2026-12-11), and that thread is the limit of a first sync.
 So while the follower reads a range of blocks, a worker thread writes
 the file of a step, and the thread of the steps connects the next
-blocks. The worker lives for
-the read of one range: every way out of it, a halt, a stop or a block
-off the chain, cancels the worker and waits for it, and its result is
-then never read. No step is in flight outside the read of a range, so
-the undo of a folded block, the mempool and the close of the store
-never meet one. The thread of the steps keeps at most one step in
-flight, and decides by a pure function (`decide`):
+blocks. The worker lives for the read of one range: every way out of it,
+a halt, a stop or a block off the chain, cancels the worker and waits
+for it, and its result is then never read. No step is in flight outside
+the read of a range, so the undo of a folded block, the mempool and the
+close of the store never meet one. The thread of the steps keeps at most
+one step in flight, and decides by a pure function (`decide`):
 
 1. after a block, it commits the step that has ended, and gives the
    next step that is due to the worker: it plans the step, gives the
@@ -297,29 +297,28 @@ still ends it. The delete is not a `finally`, in which a failure of the
 delete would take the place of the stop: the follower would then take
 the stop for a failure that may mend, and try the range again.
 
-Before, the rule was one change of the seen set at a time: a fold
-waited for the step in flight, 0.3 to 0.8 s on Bitcoin, 17 s of 105 s
-over blocks 857,000 to 899,000 with 6d0e3f6. Rejected: every step that
-is due ended before the next fold, which hides little of a flush of the
-base, about 100 s on Bitcoin; folds that wait for the step with their
-blocks kept in the tip layer meanwhile, about 100 kB a late block; one
-run for each fold, about 100 MB for a fold of 432 late blocks in place
-of 25 MB, which leaves the larger merges; and the names reserved in the
-manifest on the drive, a commit of its own for each plan.
+Rejected: one change of the seen set at a time, a fold that waits for
+the step in flight (17 s of 105 s over blocks 857,000 to 899,000 of
+Bitcoin); every step that is due ended before the next fold, which
+hides little of a flush of the base, about 100 s on Bitcoin; folds that
+wait for the step with their blocks kept in the tip layer meanwhile,
+about 100 kB a late block; one run for each fold, about 100 MB for a
+fold of 432 late blocks in place of 25 MB, which leaves the larger
+merges; and the names reserved in the manifest on the drive, a commit of
+its own for each plan.
 
 The worker is one more thread that works during a first sync, on the
 cores of `--cores`; it holds the memory of one step. A fold and the
-write of a step now overlap, so the peak of the heap can rise by the
-memory of one step, up to about 30 MB, and the peak of the open file
+write of a step overlap, so the peak of the heap can rise by the memory
+of one step, up to about 30 MB, and the peak of the open file
 descriptors by the inputs of one step at most: the worker opens each
 file of an input run that meets the part of the step (a file of each
 fresh run, and one or two of the base) while a fold opens the files of
-its new generation. On Bitcoin the largest resident memory rose by
-23 MB over a whole first sync, and by about 30 MB on blocks 857,000 to
-899,000 ("The speed"); the descriptors were not counted on a real set.
-The pile of the seen set
-can be larger during a long step, as the folds go on; the bound of the
-pile stays, and the thread of the steps waits for the step at it.
+its new generation. On Bitcoin the largest resident memory rose by about
+30 MB on blocks 857,000 to 899,000 ("The speed"); the descriptors were
+not counted on a real set. The pile of the seen set can be larger during
+a long step, as the folds go on; the bound of the pile stays, and the
+thread of the steps waits for the step at it.
 
 **Stops and failures.** The signal of a stop ends the follower at once,
 wherever it is. Each write of the wallet index is one that a start
@@ -346,47 +345,45 @@ failure of these closes does not hide the one that ended the follower.
 **What the routes read.** A question takes from the follower's state its
 wallet and its mempool layer. A pending entry is in no answer, since the
 outputs that it spends are not all known. While the node is behind the
-index, the answers read no mempool: the balances, the transactions and
-the unspent outputs come from the wallet's blocks only. The node's
-mempool then belongs to its older chain, and may hold again transactions
-that blocks of the index above the node confirm, which the answers would
-count twice, or that spend outputs that those blocks spent; a balance
-without its unconfirmed part is safer than a wrong one. The layer keeps
-the node's transactions, and nothing is published or dropped for this:
-once the node is level, the sweep takes out those that its blocks
-confirmed, and the answers read the mempool again. Meanwhile an address
-that only the node's mempool pays reads as never used, as each balance
-reads without its unconfirmed part. An id of the node's mempool is then
-left out of an answer that asks for it, and not refused (`heldBack` of
+index, the answers read no mempool: the balances, the transactions and the
+unspent outputs come from the wallet's blocks only. The node's mempool
+then belongs to its older chain, and may hold again transactions that
+blocks of the index above the node confirm, which the answers would count
+twice, or that spend outputs that those blocks spent; a balance without
+its unconfirmed part is safer than a wrong one. The layer keeps the node's
+transactions, and nothing is published or dropped for this: once the node
+is level, the sweep takes out those that its blocks confirmed, and the
+answers read the mempool again. Meanwhile an address that only the node's
+mempool pays reads as never used. An id of the node's mempool is then left
+out of an answer that asks for it, and not refused (`heldBack` of
 `Wallet.Web.Published`): `hw` asks for the parents of its pending
-transactions at each sync (`recordStanding`), and took the refusal,
-which says that the id is unknown, for a failure of the sync. A list
-that starts at such an id starts at its newest entry. The ids are those
-of the mempool layer, and those of the node's own list
-(`getrawmempool`), which the follower reads again at most every 5
-seconds while the node is behind (`heldIds` of `Follow.Steps`). The
-layer alone missed a transaction that came while the node was behind:
-on Bitcoin Core its notification waits behind those of the node's
-blocks, one a second; Bitcoin Cash Node is compared only at the index's
-best block; and at a start while the node is behind, the notifications
-start only once the node is level. What `hw` 0.10.0
-then sees, checked on regtest with a pending transaction that spends the
-unconfirmed change of a payment P: its sync succeeds and shows the
-balance of the blocks alone, as before P; P, which the answers leave
+transactions at each sync (`recordStanding`), and took the refusal, which
+says that the id is unknown, for a failure of the sync. A list that starts
+at such an id starts at its newest entry. The ids are those of the mempool
+layer, and those of the node's own list (`getrawmempool`), which the
+follower reads again at most every 5 seconds while the node is behind
+(`heldIds` of `Follow.Steps`). The layer alone missed a transaction that
+came while the node was behind: on Bitcoin Core its notification waits
+behind those of the node's blocks, one a second; Bitcoin Cash Node is
+compared only at the index's best block; and at a start while the node is
+behind, the notifications start only once the node is level. What `hw`
+0.10.0 then sees, checked on regtest with a pending transaction that
+spends the unconfirmed change of a payment P: its sync succeeds and shows
+the balance of the blocks alone, as before P; P, which the answers leave
 out, is dead in its history (`deadTransactions`); and the pending
-transaction is in conflict (`deadAmong`). Once the node is level, the
-next sync shows P unconfirmed again and the pending transaction out of
-conflict. Since `/health` has the format of Haskoin Store 3, it says
-that the mempool is not synced while the node is behind, and a `hw` that
-reads that format waits instead. While the follower reads the node's
-chain by height, at a first sync and at each start, `/health` says how
-far it is: the wallet's newest height, and the node's best height, which
-the follower records before it reads the blocks. A node that is behind
-the index is a warning of the check `wallet` of `/health`, with the
-follower's sentence: its height and the height of the newest block of
-the index, which the user compares with it, and not the height of the
-last fold, which decides that the node is behind. A follower that ended
-fails the check of the node, with its reason.
+transaction is in conflict (`deadAmong`). Once the node is level, the next
+sync shows P unconfirmed again and the pending transaction out of
+conflict. Since `/health` has the format of Haskoin Store 3, it says that
+the mempool is not synced while the node is behind, and a `hw` that reads
+that format waits instead. While the follower reads the node's chain by
+height, at a first sync and at each start, `/health` says how far it is:
+the wallet's newest height, and the node's best height, which the follower
+records before it reads the blocks. A node that is behind the index is a
+warning of the check `wallet` of `/health`, with the follower's sentence:
+its height and the height of the newest block of the index, which the user
+compares with it, and not the height of the last fold, which decides that
+the node is behind. A follower that ended fails the check of the node,
+with its reason.
 
 **Checked on regtest.** A throwaway program drove a regtest node of each
 program, 60 rounds each, and a pruned node of Bitcoin Core, 40 rounds:
@@ -400,65 +397,55 @@ folder, which the index waits for, and which then gets the newer chain
 again; a key that a mempool payment makes enter the window, paid by a
 block that leaves the chain while the follower is stopped; and a
 reorganisation deeper than the journal, which stops the index with the
-sentence of a new first sync. While the index waited for the older
-copy, the routes answered every watched address from the index's
-blocks alone, with no transaction twice, although on Bitcoin Core the
-mempool layer held again 20 transactions that those blocks confirm;
-and in 10 seconds of that wait, the follower called the node 3 times
-on Bitcoin Core and 40 times on Bitcoin Cash Node. Each start on the
-pruned node logged the line of a node of the user's that prunes on
-request once; no start logged it on the other nodes, nor on the pruned
-node taken for one that the indexer runs, 10 more rounds. After each
-round, once the state stood
-at the node's best block with the node's mempool, every watched address
-that is not unknown gave the transactions, the coins and the mempool
+sentence of a new first sync. After each round, once the state stood at
+the node's best block with the node's mempool, every watched address that
+is not unknown gave the transactions, the coins and the mempool
 transactions of a ledger computed apart from the node's blocks and
-mempool. The node's log showed no prune and no change of its network
-on the nodes that keep their blocks, and the prunes on the pruned one;
-no line of the follower named a watched address, its script or its
-key. During each first sync, `/health`, sampled every 2 ms, named a
-first sync short of the node's best height, never a height of the node
-below the one of its start. A spec stops the follower at each write of
-two scenarios, and between their steps, then starts it again, with each
-of the two first mempool steps: the store ends as the store of a
-follower that never stopped, and every transaction that an answer
-showed is answered again or named among the left ids. It does so too
-for blocks read in ranges, with a small policy of the seen set that
-makes merges of one step, flushes of the base and a merge of a tier in
-several steps beside the steps, in four fixed orders of the two
-threads: the worker writes a step as soon as it is given, or only when
-the thread of the steps waits for it, or at once but puts its result only when
-the thread of the steps waits for it, so that a stop at a write between
-two folds finds the whole file of a step that no state names, or at
-once but puts its result once a fold committed beside it, so that each
-step in flight sees one fold. The last two are also stopped by an
-exception from another thread, as a stop of the program. There the files of the seen set may
-differ from those of a follower that never stopped, as a stop moves
-where a range of the start ends, and so when the merges run; the
-answers, the keys of the seen set and the rest of the checks are the
-same, and no file of the seen set that its state does not name stays.
-Another makes a merge of the seen set fail after a fold committed: the
-follower reads every block after it and folds again, and a start then
-finds in the seen set the key of every block that the folds took. The
-spec of the merges beside the steps also stops the worker before it
-writes and once its file is whole, refuses a step in the worker and one
-in line over the bound, makes a write throw, ends the worker before it
-writes and once its file is whole, which leaves no file that no state
-names, makes a range fail with a step in flight and reads on,
-commits a merge of one step and the first, a middle and the last step of
-a flush each after a fold beside it, and bounds the pile at 2 runs. A third asks the
-routes through the readers of the follower after each of 12 blocks and
-12 transactions of the mempool: each answer is the answer of the routes
-on the wallet and the mempool of that moment.
+mempool. While the index waited for the older copy, the routes answered
+every watched address from the index's blocks alone, with no transaction
+twice, and the follower called the node 3 times in 10 seconds on Bitcoin
+Core and 40 times on Bitcoin Cash Node. The node's log showed no prune
+and no change of its network on the nodes that keep their blocks, and
+the prunes on the pruned one; no line of the follower named a watched
+address, its script or its key. During each first sync, `/health`,
+sampled every 2 ms, named a first sync short of the node's best height,
+never a height of the node below the one of its start.
+
+Specs stop the follower at each write of two scenarios, and between
+their steps, then start it again, with each of the two first mempool
+steps: the store ends as the store of a follower that never stopped, and
+every transaction that an answer showed is answered again or named among
+the left ids. They do so too for blocks read in ranges, with a small
+policy of the seen set that makes merges of one step, flushes of the
+base and a merge of a tier in several steps beside the steps, in four
+fixed orders of the two threads: the worker writes a step as soon as it
+is given, or only when the thread of the steps waits for it, or at once
+but puts its result only when the thread of the steps waits for it, so
+that a stop at a write between two folds finds the whole file of a step
+that no state names, or at once but puts its result once a fold
+committed beside it, so that each step in flight sees one fold. The last
+two are also stopped by an exception from another thread, as a stop of
+the program. There the files of the seen set may differ from those of a
+follower that never stopped, as a stop moves where a range of the start
+ends, and so when the merges run; the answers, the keys of the seen set
+and the rest of the checks are the same, and no file of the seen set
+that its state does not name stays. Another spec makes a merge of the
+seen set fail after a fold committed: the follower reads every block
+after it and folds again, and a start then finds in the seen set the key
+of every block that the folds took. The spec of the merges beside the
+steps also covers a worker that stops, fails or is refused, a range that
+fails with a step in flight, the commit of each kind of step beside a
+fold, and a pile bound of 2 runs. A third asks the routes through the
+readers of the follower after each of 12 blocks and 12 transactions of
+the mempool: each answer is the answer of the routes on the wallet and
+the mempool of that moment.
 
 **Checked on testnet4.** A first sync from an empty folder to height
 165,192, for 400 addresses of the chain with 103,451 transactions in
 all, gave for each address the balance, the transactions and the
-unspent outputs that the whole index gave at the same block. It ran in
-four runs of the release build, the first three ended by a signal and
-the next started again from the folder: 33 minutes in all, under the
-load of other programs, so no timing.
-The last run held 178 MB at most, and the folder holds 127 MB.
+unspent outputs that the whole index gave at the same block, across
+four runs of the release build, the first three ended by a signal. The
+last run held 178 MB at most, and the folder holds 127 MB.
 
 **Checked on mainnet.** On 2026-12-12, the release build of f5048f5 ran
 wallet mode with `--node` on a Bitcoin Core node of mainnet that keeps
@@ -474,49 +461,23 @@ the test wallet of BIP 39 and `--yes`:
 | The folder at the end | 7.44 GB, its largest size in the samples, of which 7.14 GB of the seen set (1.57 billion fingerprints of 64 bits, in 167 files) |
 | `/health`, then a balance | 503 and 400 in each of 22 samples of the sync, 200 and 200 after it |
 
-The same run took longer before:
-
-| Build | First sync | Processor | Resident at most | Written during the sync, after it |
-|---|---|---|---|---|
-| 7608faf (the night before) | 4,513 s | 1.26 cores | 745 MB | 313 MB, 385 MB |
-| b742bea (2026-12-11) | 2,511 s | 5,077 s, 2.02 cores | 942 MB | 563 MB, 463 MB |
-| 6d0e3f6 (2026-12-12) | 2,111 s | 3,588 s, 1.70 cores | 864 MB | 573 MB, 447 MB |
-| d01dec3 (2026-12-12) | 1,712 s | 3,600 s, 2.10 cores | 887 MB | 522 MB, not sampled |
-| f5048f5 (2026-12-12) | 1,351 s | 2,920 s, 2.16 cores | 950 MB | 532 MB, 430 MB |
-
-7608faf did all the work of a block in one thread, folded 144 blocks at
-a time, ran the merges of the seen set in that thread and read with 4
-connections. b742bea sorts in the readers, folds 432 blocks, writes the
-merges in a worker and reads with 6 connections. That speed costs
-memory: more blocks wait for the thread of the action, with their sorted
-arrays; the tip layer is larger before a fold of 432 blocks; and the
-worker writes a step while the blocks go on. 6d0e3f6 walks and matches
-each block in C ("The speed"), which took a third of the processor time
-away and allocates less; the memory that the program writes stayed what
-it was. d01dec3 lets a fold commit beside a merge step of the seen set
-("The seen set"): the thread of the action waits less, so the same
-processor time is spent in a fifth less time. The largest resident
-memory rose by 23 MB, as a fold and the write of a step now overlap;
-the set is left in 187 files where it was in 170, since folds add runs
-while a step is written. f5048f5 merges the fingerprints of the seen
-set as words, syncs the files of a fold together and writes its runs at
-the same time ("The speed"): a fifth less time again, with a fifth less
-processor time, and a memory that these runs cannot tell from the one
-before. Its worker keeps up, and the set is left in 167 files.
+The speed costs memory: more blocks wait for the thread of the action,
+with their sorted arrays; the tip layer is larger before a fold of 432
+blocks; and the worker writes a step while the blocks go on.
 
 Then it followed the node for a minute, and stopped on SIGTERM with
 the exit code 0. The node kept its blocks and its network in each of
 24 samples. Under the node's folder, the program opened only the
 cookie, 2,341 times, to read it: no call that can write, and no lock
 (`strace`). In the folder, only the node's own files changed (its log,
-its peers). The answers at height 978,084, the
-height of a whole index of the same node, were those of the whole index
-for the 90 addresses of the window that have transactions (one of them
-only above that height) and for 50 that have none: 496 transactions,
-60,043 fields, no difference; 4 transactions above that height were
-left out. The seen set of that sync held the fingerprint of each of the
-1,566,177,080 keys of the address file of the whole index, none
-missing: the benchmark `seen-set check` walked that file against the
-set, in a folder of links to its files. The whole index, opened
-read-only by the benchmarks `answers` and `seen-set`, was unchanged after the checks: the
-same files, with the same sizes and times of change. Not tried: the node that the indexer runs, on mainnet.
+its peers). The answers at height 978,084, the height of a whole index
+of the same node, were those of the whole index for the 90 addresses of
+the window that have transactions (one of them only above that height)
+and for 50 that have none: 496 transactions, 60,043 fields, no
+difference; 4 transactions above that height were left out. The seen
+set of that sync held the fingerprint of each of the 1,566,177,080 keys
+of the address file of the whole index, none missing: the benchmark
+`seen-set check` walked that file against the set, in a folder of links
+to its files. The whole index, opened read-only by the benchmarks
+`answers` and `seen-set`, was unchanged after the checks. Not tried:
+the node that the indexer runs, on mainnet.

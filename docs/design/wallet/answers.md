@@ -33,57 +33,54 @@ below). The blocks and `/health` are answered then too.
 
 **During a sync.** Until a sync has read the node's whole chain, an
 address whose blocks the index has not read would be answered as never
-used, and a transaction that it has not read as unknown, which
-haskoin-store, whose index is never partial by design, does not do:
-the whole index serves only once its first build is over. `hw` asks
-`/health` before any other question, and syncs with no index that is
-behind, but another client would be misled. So from the first start
-(the file `first-sync` of the generation) or from the start of a new
-first sync (its file `carried-ids`) until the sync has ended, every
-question about addresses and transactions, the transactions of a
-block, a start at a hash and `POST /transactions` are refused, with one
-sentence (`Wallet.Web.Refusals.syncRefusal`): which sync runs, how far
-the index has read of the node's best header, in the words of the
+used, and a transaction that it has not read as unknown. haskoin-store,
+whose index is never partial by design, does not do this: the whole
+index serves only once its first build is over. `hw` asks `/health`
+before any other question, but another client would be misled. So from
+the first start (the file `first-sync` of the generation) or from the
+start of a new first sync (its file `carried-ids`) until the sync has
+ended, every question about addresses and transactions, the transactions
+of a block, a start at a hash and `POST /transactions` are refused, with
+one sentence (`Wallet.Web.Refusals.syncRefusal`): which sync runs, how
+far the index has read of the node's best header, in the words of the
 program's progress lines, and that the index answers once it has the
 node's chain. Both marks are files of the index: a stop does not end a
-sync, and a later start refuses until it has ended. A sync ends by the
-rule of the end of a new first sync (`Course.newSyncEnd`): the index is
-at the node's best block, the node has every block of its headers and
-is past its first download, and the indexer has read the node's whole
-mempool. A node of regtest counts as past its first download, since a
-node of a new chain with no peer stays in it until a block is mined; the
-first sync also waits while a peer feeds such a node (`nodeDownloads`).
-A peer that the node finds only after the index's first look comes too
-late: the sync has ended at the node's chain as it was, as on a new
-chain. A later start of an index whose sync has ended reads the
-blocks that came meanwhile and answers as an index behind its node,
-which `/health` says. An index of a version that
-wrote no mark is past its first sync. The blocks are answered during a
-sync: a height is answered only once the index has read it, as
-haskoin-store answers a height that it has. `/health` is how a client
-learns the state: until the sync has ended it is not healthy, at any
-height. Its report is then the one of a Haskoin Store that builds its
-database: the check `service`, and a check `preparation`, which always
-fails, in the place of the checks of the node, the blocks and the
-mempool (`Wallet.Web.Published.preparationCheck`). Its text and its
-field `step` are the sentence of the refusal but for its last part
-(`syncSentence`); its `phase` is `bootstrap`, `waiting-for-download`
-while the index stands at the node's best block and the node downloads
-the chain, or `waiting-for-node` while the node has given no answer. One
-fact, the mark of the sync as the follower last gave it
-(`Published.syncing`), decides the refusal and the check, so `/health`
-is never healthy while a question is refused for a sync. Without it,
-`/health` was healthy up to 3 blocks below the node's headers and while
-the indexer read the node's mempool, at the end of a sync that the
-routes still refused, and `hw` failed with the refusal: on regtest,
-with a node held 3 blocks below its headers, 102 of 175 moments. `hw`
-then says that the server is building its database, or that its node
-is still downloading the chain. Before haskoin-core 4.0.0, the format
-had no state of a sync, and the check of the blocks failed in its
-place, with a limit of -1. The status of a refusal is that of the
-others, 400 with `user-error`: haskoin-store's `behind-fleet` (503)
-says "not now", but its message is fixed, and the sentence of how far
-the sync is would be lost.
+sync, and a later start refuses until it has ended. An index of a
+version that wrote no mark is past its first sync.
+
+A sync ends by the rule of the end of a new first sync
+(`Course.newSyncEnd`): the index is at the node's best block, the node
+has every block of its headers and is past its first download, and the
+indexer has read the node's whole mempool. A node of regtest counts as
+past its first download, since a node of a new chain with no peer stays
+in it until a block is mined; the first sync also waits while a peer
+feeds such a node (`nodeDownloads`). A peer that the node finds only
+after the index's first look comes too late: the sync has ended at the
+node's chain as it was, as on a new chain. A later start of an index
+whose sync has ended reads the blocks that came meanwhile and answers as
+an index behind its node, which `/health` says.
+
+The blocks are answered during a sync: a height is answered only once
+the index has read it, as haskoin-store answers a height that it has.
+`/health` is how a client learns the state: until the sync has ended it
+is not healthy, at any height. Its report is the one of a Haskoin Store
+that builds its database: the check `service`, and a check
+`preparation`, which always fails, in the place of the checks of the
+node, the blocks and the mempool (`Wallet.Web.Published.preparationCheck`).
+Its text and its field `step` are the sentence of the refusal but for
+its last part (`syncSentence`); its `phase` is `bootstrap`,
+`waiting-for-download` while the index stands at the node's best block
+and the node downloads the chain, or `waiting-for-node` while the node
+has given no answer. One fact, the mark of the sync as the follower last
+gave it (`Published.syncing`), decides the refusal and the check, so
+`/health` is never healthy while a question is refused for a sync. A
+`/health` that was healthy a few blocks below the node's headers, while
+the routes still refused, made `hw` fail with the refusal. `hw` now says
+that the server is building its database, or that its node is still
+downloading the chain. The status of a refusal is that of the others,
+400 with `user-error`: haskoin-store's `behind-fleet` (503) says "not
+now", but its message is fixed, and the sentence of how far the sync is
+would be lost.
 
 **A transaction that the routes publish.** The node announces it to the
 follower a moment after it takes it. `hw` asks for it at once, and then
@@ -99,12 +96,12 @@ the readers of the wallet index meanwhile, which the follower waits for
 after an undo, and past its bound the next question was refused again.
 
 A refusal is the error of haskoin-store for an error of the user: status
-400, `{"error":"user-error","message":...}`, and a sentence that names
-the address, the id or the hash. The command of `hw` fails with that
-sentence in its message, so the user learns why. The log of the server
-gets no line for a refusal: it would name an address of the user. A question about several addresses
-is refused whole, by the first refused one: a part of an answer would
-look like the whole.
+400, `{"error":"user-error","message":...}`, and a sentence that names the
+address, the id or the hash. The command of `hw` fails with that sentence
+in its message, so the user learns why. The log of the server gets no line
+for a refusal: it would name an address of the user. A question about
+several addresses is refused whole, by the first refused one: a part of an
+answer would look like the whole.
 
 **The rule for an address.** An address is watched when its script is
 the wallet's, as an output pays the wallet ("The whole script"): its key
@@ -167,32 +164,29 @@ with the fields that Haskoin Store has for the same state
   counted at each change, and make it `restoring`.
 - Until the indexer has the node's whole mempool, the report is healthy,
   `synced` is false and `restoring` true: `hw` says that the server is still loading its
-  unconfirmed transactions, and syncs nothing. Measured on 2026-12-09,
-  with the format of that day, on regtest and on testnet4 with a mempool
-  of about 50 transactions: `hw` said "still loading" for 0.2 s at the
-  end of a first sync, and at a start of an index that has its chain,
-  which `hw` took 0.3 s after the port first answered. The whole index
-  reads a mainnet mempool of 32,000 transactions in 2 s ("Measured on
-  mainnet" under "The mempool and the node"), and wallet mode reads it
-  the same way.
+  unconfirmed transactions, and syncs nothing. Measured on 2026-12-09
+  on regtest and on testnet4 with a mempool of about 50 transactions:
+  `hw` said "still loading" for 0.2 s at the end of a first sync, and
+  for 0.3 s after the port first answered at a start of an index that
+  has its chain. The whole index reads a mainnet mempool of 32,000
+  transactions in 2 s ("Measured on mainnet" under "The mempool and the
+  node"), and wallet mode reads it the same way.
 
-A check of the indexer's own type, `wallet`, the last of the list,
-holds the rest. Its data is `{"first-sync": null, "refused-addresses":
-N}`, where N counts every watched address of a refused key, with
-`{"height": H, "node-height": N}` for `first-sync` while the follower
-reads the node's chain by height. It never fails, so the refused
-addresses change neither `ok` nor the status. It is degraded, with a
-sentence for each reason in its text, while the index refuses addresses
-(one sentence for those that a deleted block paid and one for those
-whose key another address of the wallet has) and while the follower
-waits for the node (a node behind the index, blocks that the node no
-longer has, a node that contradicts itself). A reader passes over a
-check of a type that it does not know, as the format asks: `hw` goes on
-syncing, and stops at the refusal of an address that it asks. Before
-haskoin-core 4.0.0 these were a field `wallet` of the report and its
-warnings. The log says the sentence of the addresses that a deleted
-block paid too, once the index has the node's chain at each start and
-each time that their count grows, for a user who reads the log of a
+A check of the indexer's own type, `wallet`, the last of the list, holds
+the rest. Its data is `{"first-sync": null, "refused-addresses": N}`,
+where N counts every watched address of a refused key, with `{"height": H,
+"node-height": N}` for `first-sync` while the follower reads the node's
+chain by height. It never fails, so the refused addresses change neither
+`ok` nor the status. It is degraded, with a sentence for each reason in
+its text, while the index refuses addresses (one sentence for those that a
+deleted block paid and one for those whose key another address of the
+wallet has) and while the follower waits for the node (a node behind the
+index, blocks that the node no longer has, a node that contradicts
+itself). A reader passes over a check of a type that it does not know, as
+the format asks: `hw` goes on syncing, and stops at the refusal of an
+address that it asks. The log says the sentence of the addresses that a
+deleted block paid too, once the index has the node's chain at each start
+and each time that their count grows, for a user who reads the log of a
 service and not `/health`.
 
 **One state a question.** A question reads one value from its first
@@ -220,7 +214,7 @@ newest transactions of one address 0.23 ms, all of them (22 kB of JSON)
 the seen set, 71 µs. The unspent outputs of the 50 addresses at once,
 765 kB of JSON, took 11.7 ms and allocated 92 MB: the view reads and
 decodes the record of an output's transaction once for each output.
-These were measured before the comparison of the whole script. On a
+These numbers are from before the comparison of the whole script. On a
 chain of an extended public key, each watched address asked, and each
 entry of the mempool at its key, now costs one derivation of a script
 more, 25 µs ("The whole script"): about 1.3 ms more for the balances of

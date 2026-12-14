@@ -194,20 +194,19 @@ haskoin-store does for its own.
   checksum, the count of the transactions and of the inputs of each, the
   heights and the amounts. It computes the merkle root of each block from
   the ids, and a block with a root that is not the one of its header leaves
-  no record. A second scan of the same code computes the ids only, and a
+  no record. A second scan of the same code computes the ids only (1.6 GB a
+  second for one thread: the 787 GB of mainnet, 978,161 blocks, took 8
+  minutes of one core, and every merkle root was the one of its header),
+  and a
   third scans one transaction alone, for a raw transaction asked by its id
-  ("Against haskoin-store"). With that scan, every merkle root of the whole
-  of mainnet, 978,161 blocks, was the one of its header, and the 787 GB of
-  the chain took 8 minutes of one core in the kernel: 1.6 GB a second for
-  one thread. The scan with records agrees with the Haskell reference on
-  147,981 blocks of 48 files of mainnet, from 2009 to 2026, and one thread
-  scans about 1 GB a second.
+  ("Against haskoin-store"). The scan with records agrees with the Haskell
+  reference on 147,981 blocks of 48 files of mainnet, from 2009 to 2026,
+  and one thread scans about 1 GB a second.
 - **The router of step 2.** It copies each record of an array to the
   buffer of its bucket: by the first bits of the address key, in ranges of
   the same width, or by a table from the height to its range. It stops when
-  a buffer is full, and its caller writes that buffer and calls again. I
-  added it to the three kernels of the first design when the scan showed
-  11 billion records to route.
+  a buffer is full, and its caller writes that buffer and calls again. It
+  was added when the scan showed 11 billion records to route.
 - **The sort of steps 4 and 5.** It sorts an array of fixed-size records in
   place, by a key that is a range of bytes of each record, compared as
   unsigned bytes. So a number in a key is written with its most significant
@@ -216,35 +215,20 @@ haskoin-store does for its own.
   second, 5 to 9 times as many as `qsort` of the C library: about 5 minutes
   of one core for steps 4 and 5 together. A version with a second buffer
   was at most 1.3 times as fast for twice the memory, and was rejected.
-  Since 2026-12-02, the pass that moves the records asks the processor to
-  fetch the next places of each group ahead, and each record size of the
-  build has a copy of the sort of its own. On the four largest buckets
-  of step 4 of mainnet, 16 to 18 million records each, 4 at once on 4
-  cores, the funding records sorted 4 to 7% faster and the history
-  records 9 to 13% faster, with the same bytes. Steps 4 and 5 alone, A B
-  B A, with the nodes stopped:
-
-  | | Before | After |
-  |---|---|---|
-  | Step 4, 4 cores and 8 GB: time | 185 and 190 seconds | 175 and 181 seconds |
-  | Step 4, 4 cores: time of the threads in the sort | 366 seconds | 330 seconds |
-  | Step 4, 24 cores: time | 61 and 72 seconds | 61 and 77 seconds |
-  | Step 4, 24 cores: time of the threads in the sort | 575 and 557 seconds | 473 and 476 seconds |
-  | Step 5, 4 cores: time | 42 and 41 seconds | 45 and 40 seconds |
-  | Step 5, 4 cores: time of the threads in the sort | 53 and 54 seconds | 48 and 47 seconds |
-
-  The load average was 2 to 6 before the runs inside 4 cores, and rose
-  from 4 to 27 over the runs on 24 cores, where the reads of the buckets
-  decide the time of step 4.
+  The pass that moves the records asks the processor to fetch the next
+  places of each group ahead, and each record size of the build has a copy
+  of the sort of its own. On the four largest buckets of step 4 of
+  mainnet, 16 to 18 million records each, 4 at once on 4 cores (2026-12-02),
+  the funding records sort 4 to 7% faster and the history records 9 to 13%
+  faster than before, with the same bytes.
 
 - **The join of step 3.** It puts the transactions of a range of heights
   in a table by the first 8 bytes of their id, then writes the spender of
   each spend record at the place of its output, 16 records at a time so
   that the processor fetches their memory together. It refuses each record
-  that does not fit the chain. The loop was first written in Haskell and
-  measured on mainnet: the join took three quarters of the time of the
-  threads, and step 3 took 99 seconds inside 4 cores, against 59 with the
-  kernel.
+  that does not fit the chain. Written in Haskell, the join took three
+  quarters of the time of the threads, and step 3 took 99 seconds inside 4
+  cores on mainnet, against 59 with the kernel.
 
 - **The ids of step 5.** Two loops: one counts the starts of ids of each
   bucket, the other writes the record of each start, with its transaction

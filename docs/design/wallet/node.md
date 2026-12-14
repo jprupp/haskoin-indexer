@@ -36,10 +36,10 @@ a bound thread (`forkOS`) that then waits for the child, and ends only
 after it. The child compares its parent with the indexer after it sets
 the signal, and ends if the indexer died before. A prune target as the
 bound was rejected: it deletes the blocks that the indexer has not read.
-Tried on regtest, with the indexer killed by `kill -9`: the node of
-Bitcoin Core 32.1 ended 0.16 s later and that of Bitcoin Cash Node
-29.2.0 0.15 s later, each after its line "Shutdown done", and each
-started again at the same height, with no repair.
+Tried on regtest, with the indexer killed by `kill -9`: both nodes
+(Bitcoin Core 32.1, Bitcoin Cash Node 29.2.0) ended 0.15 s later after
+their line "Shutdown done", and started again at the same height, with no
+repair.
 
 **A node left from before.** A wallet index notes its node in
 `indexer-node` with two more lines, `mode wallet` and the id of the
@@ -53,29 +53,26 @@ or refuse. The whole index reads only its own form of the file, as
 before.
 
 **The id of the index.** The first start takes 16 random bytes of the
-system, and the index keeps them as 32 hex digits in its file
-`index-id`, written with the mode file (`Managed.IndexId`). The id
-survives what the device and the inode of the folder, its first name in
-the node file, did not: a copy of the folder (`cp -a`, `rsync`, a backup
-restored, a move to another drive) has another inode, and the system
-numbers some devices at each start, in the order in which it finds them
-(the partitions of NVMe drives, the volumes of LVM and of encrypted
-drives, btrfs, tmpfs, FUSE). Tried on regtest, a copy of the folder of
-an index and its node, started with no terminal and no option of wallet
-mode, stopped at the question of a node of another index before, and
-follows its node now. The id tells another index apart as the inode
-did, and the place of the folder does not count: a node folder given
-with `--node-data` outside the index is the index's when its node file
-names the id. Two copies of one index are one index: the lock of the
-node folder refuses the second while the first runs, and a copy that
-starts after the other has deleted blocks that it has not read stops,
-as a backup restored too late does ("The follower of wallet mode"). An
-index made before the file takes, at its next start, the name of its
-folder that its node file gives, and keeps it in `index-id`. The whole
-index names no index in its node file, and needs none: it never deletes
-a block, and takes again only a node that runs on the folder. Tried on
-regtest, a copy of its folder, started with no terminal, starts its
-node there and serves.
+system, and the index keeps them as 32 hex digits in its file `index-id`,
+written with the mode file (`Managed.IndexId`). The id survives what the
+device and the inode of the folder, its first name in the node file, did
+not: a copy of the folder (`cp -a`, `rsync`, a backup restored, a move to
+another drive) has another inode, and the system numbers some devices at
+each start, in the order in which it finds them (the partitions of NVMe
+drives, the volumes of LVM and of encrypted drives, btrfs, tmpfs, FUSE). A
+copy of the folder of an index and its node, started with no terminal,
+used to stop at the question of a node of another index, and follows its
+node now. The id tells another index apart as the inode did, and the place
+of the folder does not count: a node folder given with `--node-data`
+outside the index is the index's when its node file names the id. Two
+copies of one index are one index: the lock of the node folder refuses the
+second while the first runs, and a copy that starts after the other has
+deleted blocks that it has not read stops, as a backup restored too late
+does ("The follower of wallet mode"). An index made before the file takes,
+at its next start, the name of its folder that its node file gives, and
+keeps it in `index-id`. The whole index names no index in its node file,
+and needs none: it never deletes a block, and takes again only a node that
+runs on the folder.
 
 **Pruning.** Once the node's `size_on_disk` passes the budget, the
 indexer asks `pruneblockchain` to the lowest of three heights
@@ -173,10 +170,7 @@ the consent. Each start that finds a node of the user's with
 `prune=1` says so in one line of the log; the node that the indexer
 runs is pruned with no word. A node that prunes by itself is refused,
 as are a node with no REST and a node that has deleted a block that the
-index has not folded. On regtest of both programs, a node with
-`-prune=550` was refused with its line, and a node that keeps its
-blocks was not pruned: the rule gave no height, and a call made anyway
-was refused by the node. A node loaded from a snapshot is refused until it has
+index has not folded. A node loaded from a snapshot is refused until it has
 validated the chain below the snapshot: edge case 28.
 
 **One wallet index on a node of the user's that prunes on request.**

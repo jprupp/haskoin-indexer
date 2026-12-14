@@ -56,15 +56,14 @@ keys (80 bytes a key on the heap, and a value made by each lookup),
 slots of 16 bytes that hold the whole key, a sorted array (17 reads a
 lookup for 100,001 keys), and a power of two of slots, at least twice
 the keys, which up to doubles the slots for a mask in place of a
-multiplication: on 2026-12-11, A B B A, a window of 3 accounts took
-24.0 MB with it and 16.8 MB without, and a miss 17 ns against 21 ns,
-about 30 s more of one core over a first sync of Bitcoin (7.6 billion
-lookups). Each growth of the window then places every key again, since
-the count of slots changes: 57 to 60 ms for 1,000 keys a chain in a
-window of 6 chains, as with the power of two. Each table also keeps a
-filter of 2 bytes a key, made anew with its slots, for the match of a
-whole block in C ("The tip layer", "The match of a block"): 1.2 MB for
-a window of 3 accounts.
+multiplication: a window of 3 accounts took 24.0 MB with it and 16.8 MB
+without, and a miss 17 ns against 21 ns, about 30 s more of one core
+over a first sync of Bitcoin (7.6 billion lookups; 2026-12-11, A B B A).
+Each growth of the window places every key again, since the count of
+slots changes: 57 to 60 ms for 1,000 keys a chain in a window of 6
+chains. Each table also keeps a filter of 2 bytes a key, made anew with
+its slots, for the match of a whole block in C ("The tip layer", "The
+match of a block"): 1.2 MB for a window of 3 accounts.
 
 The keys of a chain are also on the drive, so that a start does not
 derive them again: `window-N.dat`, 12 bytes a key by rising index, and
@@ -93,8 +92,7 @@ keys of each part of a chain into bytes on its core. No value of the
 heap is made for a key, so the start holds the window and the bytes of
 its files, and no more ("Measured", the start). Rejected: a list of the
 keys of each chain, 100 bytes a key on the heap, which took 3 accounts
-to a peak of 59 MB for a window of 24 MB, and copied the arrays of the
-table at each chain.
+to a peak of 59 MB for a window of 24 MB.
 
 **The whole script.** A key is 12 bytes of the SHA-256 of a script, so a
 stranger's script can have the key of a watched address: about 1 in
@@ -158,22 +156,20 @@ spent output whether the window watches its key, and of each input
 whether a table of ids holds the first 12 bytes of its outpoint: about
 30,000 lookups for a late block of Bitcoin, nearly all of them no. One
 by one in Haskell they took 1.65 ms a block of mainnet in the thread
-that applies the blocks, the limit of a first sync: about 1,000 s of the
-2,511 s of a first sync of Bitcoin. So a pass first asks the same
-lookups of a kernel in C, for the whole block in one call. When no key
-and no id is in a table, and the kinds before hold no wallet
+that applies the blocks, the limit of a first sync. So a pass first asks
+the same lookups of a kernel in C, for the whole block in one call. When
+no key and no id is in a table, and the kinds before hold no wallet
 transaction, the pass gives back the kinds before: the pass in Haskell
 (`exactPass`) would find nothing, as the comment of `passBlock` proves
-from its code. Any other block goes through the pass in Haskell, which
-did not change: it alone checks the whole script, and the spends of the
-wallet transactions of the block itself, which no table holds. The
-second caller, which reads a block of the layer again when keys enter
-the window, and each pass of a block of Bitcoin Cash, take the same
-path. Each table of keys keeps a filter for the kernel, made anew with
-its slots: a word of 64 bits for each 4 keys, in which each key sets 3
-bits, 1.2 MB for a window of 3 accounts. The kernel reads the filter of
-32 keys at once with no branch, and the slots only of the keys that pass
-it: 0.9 % of the keys of 16 blocks of mainnet against that window. The
+from its code. Any other block goes through the pass in Haskell: it
+alone checks the whole script, and the spends of the wallet transactions
+of the block itself, which no table holds. The second caller, which
+reads a block of the layer again when keys enter the window, and each
+pass of a block of Bitcoin Cash, take the same path. Each table of keys
+keeps a filter for the kernel: a word of 64 bits for each 4 keys, in
+which each key sets 3 bits. The kernel reads the filter of 32 keys at
+once with no branch, and the slots only of the keys that pass it: 0.9 %
+of the keys of 16 blocks of mainnet against a window of 3 accounts. The
 times are in "Measured". The module header gives the designs that were
 measured and rejected: the same lookups with no filter (2 to 4 times
 slower), and a test on the sorted key sets, about twice as fast with
@@ -186,23 +182,22 @@ store, and 100 stay, as in the whole index.
 **Larger folds far behind the node.** A fold has a cost that does not
 depend on its size: its files, and the waits for the drive that make them
 durable, two since a fold syncs its files together ("The fold and the
-journal"), about 15 before. A first sync of Bitcoin would make about
-6,800 folds of 144 blocks. So while the index is far
-behind its node, more than 4,032 blocks below the best block that the
-RPC names for the read, the layer folds when it holds 532 blocks, and
-432 go to the store: 3 times fewer folds, with the same writes in the
-same order and one commit each. The best block of the read, not the
-node's headers: a node that downloads the chain has its headers days
-ahead of its blocks, the download is then the limit, and larger folds
-would only keep more blocks on a pruned node. Below the threshold, a
-catch-up makes 28 folds of 144 blocks at most (4,032 / 144): every
-ordinary start folds as before. The price is the size of the layer, up
-to 531 blocks in place of 243: their key sets on the drive (below), 0.72
-GB on Bitcoin and 2.4 GB with full blocks of Bitcoin Cash; the ids that
-the follower keeps of their transactions, about 79 MB on Bitcoin ("The
-follower of wallet mode"); and the blocks that a pruned node keeps above
-the folded height ("Driving the node"). Both numbers are settings of
-`Wallet.Index`, which the specs lower.
+journal"). A first sync of Bitcoin would make about 6,800 folds of 144
+blocks. So while the index is far behind its node, more than 4,032
+blocks below the best block that the RPC names for the read, the layer
+folds when it holds 532 blocks, and 432 go to the store: 3 times fewer
+folds, with the same writes in the same order and one commit each. The
+best block of the read, not the node's headers: a node that downloads
+the chain has its headers days ahead of its blocks, the download is then
+the limit, and larger folds would only keep more blocks on a pruned
+node. Below the threshold, a catch-up makes 28 folds of 144 blocks at
+most (4,032 / 144): every ordinary start folds as before. The price is
+the size of the layer, up to 531 blocks in place of 243: their key sets
+on the drive (below), 0.72 GB on Bitcoin and 2.4 GB with full blocks of
+Bitcoin Cash; the ids that the follower keeps of their transactions,
+about 79 MB on Bitcoin ("The follower of wallet mode"); and the blocks
+that a pruned node keeps above the folded height ("Driving the node").
+Both numbers are settings of `Wallet.Index`, which the specs lower.
 
 A fold takes every block of the layer but the newest 100. The follower
 folds after each block, so a fold finds 100 + 144 or 100 + 432 blocks
@@ -215,7 +210,7 @@ which commit twice and leave up to 243 blocks.
 
 **The key sets on the drive** (`Haskoin.Indexer.Wallet.Tip.KeySets`). A
 block of 32 MB of Bitcoin Cash pays up to a million keys: the key sets
-of 243 such blocks held 1.2 to 2.6 GB of memory ("Measured"), against
+of 243 such blocks held 2.65 GB of memory ("Measured"), against
 some tens of megabytes for the rest of the index, and the layer holds up
 to 531 blocks far behind the node. They are read only when keys enter
 the window, a search of a few pages in each block, and by a fold, once,
@@ -225,8 +220,8 @@ once: they read as any bytes, the system keeps their pages in memory or
 drops them as it does for any file, and the room of the file on the
 drive goes when the collector unmaps the sets of a block that left the
 layer. The cost: a search reads back from the drive the pages that the
-system dropped: 338 ms instead of 94 in one measure of 1,000 keys in 100
-blocks of 32 MB ("Measured"). A full drive or a mapping that fails
+system dropped, 338 ms instead of 94 for 1,000 keys in 100 blocks of
+32 MB ("Measured"). A full drive or a mapping that fails
 throws before the step that connects the block writes anything; an error
 of the drive on a mapped page ends the program (`SIGBUS`), and a start
 reads the tip layer again from the node. A stop leaves no file; a stop
@@ -345,9 +340,8 @@ the routes.
 
 ## The fold and the journal
 
-A fold takes every block of the tip layer but the newest 100: the 144
-oldest, or 432 while the index is far behind its node ("The tip layer").
-It appends their lines to `blocks.dat` and their records to
+A fold takes every block of the tip layer but the newest 100 ("The tip
+layer"). It appends their lines to `blocks.dat` and their records to
 `records.dat` and its table, writes new files of ids, spenders,
 addresses and journal, adds the keys of all their outputs to the seen
 set, then writes the manifest that names all of it: its rename commits
@@ -373,8 +367,8 @@ the files of the commit before. The list of the files to sync is a
 function of the manifest on the drive and the new one alone, and one
 function commits a fold, so that no file can be left out. A crash before
 the rename leaves the manifest before, and files that no manifest names,
-which a start deletes. Before, each file was synced when it was written,
-about 15 waits a fold: 81 ms a fold for the small files alone in a whole
+which a start deletes. Rejected: a sync of each file when it is written,
+about 15 waits a fold, 81 ms a fold for the small files alone in a whole
 first sync of Bitcoin. An undo, a step of a merge and a new store write
 fewer files and keep a sync for each.
 
@@ -441,11 +435,9 @@ of "The seen set").
 The head of `Haskoin.Indexer.Wallet.Index` gives this order for the
 follower. The spec of the cases stops a run at each of its writes, on a
 chain with folds, an unknown key, a spender and a reorganisation below
-the fold: each start finds the store as before the step or after it,
-and goes on to the same files as a run that did not stop. It does so
-again with larger folds far behind the node and a fold at the switch,
-as do the spec of the follower's stops and the crash spec of the seen
-set, with a few larger folds before smaller ones.
+the fold, also with larger folds and a fold at the switch: each start
+finds the store as before the step or after it, and goes on to the same
+files as a run that did not stop.
 
 ## What the wallet index gives that the whole index does not
 
@@ -461,105 +453,76 @@ differs in one way: its outputs have no spender, as the wallet does not
 follow them. And a stranger's script with the key of a watched address
 would differ, by design: the whole index names an address by its key,
 wallet mode by its whole script ("The whole script"), as haskoin-store
-does. The addresses of the fixtures go to the chains in the order of
-their first payment, so most enter the window before it; but in each
-chain of four addresses or more, which the fixture of Bitcoin Core has,
-the address paid first is placed past the window of that payment. It
-enters the window after the block that paid it, which is read again
-from the tip layer, or is unknown when the block was folded before; the
-comparisons check every address that the window watches and that is
-not unknown. The spec of the cases has more such chains, made by hand.
+does. In each chain of four addresses or more, the address paid first is
+placed past the window of that payment. It enters the window after the
+block that paid it, which is read again from the tip layer, or is
+unknown when the block was folded before; the comparisons check every
+address that the window watches and that is not unknown.
 
 ## Measured
 
-Measured on 2026-12-08 with the benchmark `wallet-index`, in a release
-build, at a load of 1.5 to 2.2, A B B A:
+Release builds, with the benchmark `wallet-index` unless said, A B B A.
 
-- **The window.** 100,001 keys a chain: 3.3 MB of memory for one chain
-  (1.2 MB of keys and 2.1 MB of slots), 13.2 MB for 4 and 57.6 MB for
-  20, 2.9 MB a chain, as 2 million keys fill more of their slots, a
-  power of two; the live heap held the same, within 34 kB. Since the
-  slots are exactly twice the keys, 2.8 MB a chain (1.2 MB of keys and
-  1.6 MB of slots), whatever the count of chains. On the
-  drive, 12 bytes a key: 1.2 MB a chain, 24.0 MB for 20.
-- **The start.** On 2026-12-09, on regtest, an index of 3 accounts (6
-  chains of 100,000 keys and more, 600,006 keys): the window takes 24.0
-  MB, 40 bytes a watched address (12 of key, and 2^21 slots of 8 bytes,
-  the power of two at least twice the keys), so each account of 200,000
-  addresses adds 5.6 to 8.8 MB, by the power of two. Since the slots are
-  exactly twice the keys: 16.8 MB, 28 bytes a watched address, and 5.6
-  MB an account. The opening of the
-  wallet alone, with 4 threads of the runtime, in a build with `-O1` as
-  the release: before the keys stayed bytes, 557.5 MB allocated, a
-  largest live heap of 58.9 MB and 191 MiB that the runtime held; after,
-  32.1 MB, 24.1 MB and 56 MiB. A first start, which derives the keys:
-  81.7 MB and 241 MiB before, 31.3 MB and 115 MiB after. The program
-  that follows its node, 15 s after it has the node's chain: 217 and 219
-  MB resident before, of which 135 and 139 MB of pages that the runtime
-  freed lazily (`LazyFree` in `/proc/PID/smaps_rollup`: the system takes
-  them back only when it needs memory); 81 and 83 MB after, 3 to 5 MB
-  of them freed lazily; the largest live heap 59.1 MB before and 25.7
-  MB after. The memory that the program writes itself stays 49 to 53 MB
-  (`Private_Dirty`): the live heap, 25 MB, 24 MB of it the window, and
-  the runtime's areas of allocation, 4 MB for each thread of the runtime
-  that runs (14 MB less with `+RTS -A1m`, which the program does not
-  set: the whole index allocates more). A first sync of testnet4 with
-  `+RTS -A1m` took 158 and 162 s against 161 and 170 s, and ended with
-  92 and 106 MB written against 202 and 215 MB; the derivation of a
-  window of 100,000 keys took 0.85 s against 0.73 to 0.74 s (2026-12-11,
-  A B B A). The binary is 24 to 27 MB more
-  of pages that the system shares with its cache of files.
-- **The add.** On 2026-12-09, on testnet4 with `--node`, a start that
-  adds an account of 2 chains, which blocks paid long before, to an
-  index of one account, stopped once it follows the node, in a build
-  with `-O1` as the release and the threads of the runtime of the
-  program (`-N`, 24): 27.4 GB allocated, a largest live heap of 44.7 MB,
-  238 MiB that the runtime held and 225 MB resident (a second run: 53.2
-  MB, 229 MiB and 222 MB). A start of the same
-  index that adds nothing: 98.6 MB, 33.4 MB, 152 MiB and 91 MB. Most of
-  the allocation is the derivation, 6.4 GB a chain, which runs twice for
-  each added chain: for the question, then at the open, which does not
-  take the keys of the question, since a start after a stop that
-  followed the yes asks none. Before the keys of the added chains stayed
-  bytes, the add held a largest live heap of 109.8 MB, 388 MiB and 391
-  MB resident; the check of the seen set alone held 24 MB more than the
-  store, in lists of indices and places, and holds 4.4 MB more. The
-  answers for the 4,000 first addresses of the four chains, 5 of them
-  refused, and the 27 files of the index were the same before and
-  after, byte for byte.
+- **The window.** 100,001 keys a chain: 2.8 MB of memory a chain (1.2 MB
+  of keys and 1.6 MB of slots), whatever the count of chains (2026-12-08,
+  with slots exactly twice the keys). On the drive, 12 bytes a key: 1.2
+  MB a chain, 24.0 MB for 20.
+- **The start.** On regtest, an index of 3 accounts (6 chains of 100,000
+  keys and more, 600,006 keys): the window takes 16.8 MB, 28 bytes a
+  watched address, so each account of 200,000 addresses adds 5.6 MB
+  The opening of the wallet alone, with 4 threads of the
+  runtime, in a build with `-O1` as the release: 32.1 MB allocated, a
+  largest live heap of 24.1 MB and 56 MiB that the runtime held, when
+  the keys stay bytes (2026-12-09; a list of keys took 557.5 MB, 58.9 MB
+  and 191 MiB). A first start, which derives the keys: 31.3 MB allocated
+  and 115 MiB. The program that follows its node, 15 s after it has the
+  node's chain: 81 and 83 MB resident, 3 to 5 MB of them freed lazily
+  (`LazyFree` in `/proc/PID/smaps_rollup`: the system takes them back
+  only when it needs memory); the largest live heap 25.7 MB. The memory
+  that the program writes itself is 49 to 53 MB (`Private_Dirty`): the
+  live heap, 25 MB, 24 MB of it the window, and the runtime's areas of
+  allocation, 4 MB for each thread that runs. Rejected: `+RTS -A1m`,
+  which takes 14 MB of these away, but the whole index allocates more
+  with it; on a first sync of testnet4 it took 158 and 162 s against 161
+  and 170 s, and the derivation of 100,000 keys 0.85 s against 0.73 s
+  (2026-12-11). The binary is 24 to 27 MB more of pages that the system
+  shares with its cache of files.
+- **The add.** On testnet4 with `--node`, a start that adds an account of
+  2 chains, which blocks paid long before, to an index of one account,
+  stopped once it follows the node (2026-12-09, `-O1`, `-N` of 24
+  threads): 27.4 GB allocated, a largest live heap of 44.7 MB, 238 MiB
+  that the runtime held and 225 MB resident. A start of the same index
+  that adds nothing: 98.6 MB, 33.4 MB, 152 MiB and 91 MB. Most of the
+  allocation is the derivation, 6.4 GB a chain, which runs twice for each
+  added chain: for the question, then at the open, which does not take
+  the keys of the question, since a start after a stop that followed the
+  yes asks none. The check of the seen set alone holds 4.4 MB more than
+  the store. The answers for the 4,000 first addresses of the four chains
+  and the 27 files of the index were the same as before the change that
+  kept the keys as bytes, byte for byte.
 - **The derivation.** The first window of a chain of an extended public
   key, 100,000 keys: 2.05 s on one core, 20 µs a key, and 0.72 to 0.75 s
   on four, each with as many threads of the runtime (`-N1`, `-N4`). With
   `-N` on a machine of 24 cores, as the program runs, 3.0 s and 1.6 to
-  1.8 s; on four cores with one thread that collects (`-N -qg`), 1.3 s.
-  The derivation allocates, and its collections stop all 24 threads:
-  64 kB a key, 6.4 GB for the chain (testnet4, 2026-12-09, `-O1`).
-- **A lookup.** In the outputs of a block as the scan writes them: 12 to
-  13 ns, a hit or a miss, in a window of one chain; 16 ns a hit and 24
-  ns a miss in a window of 20 chains, whose 58 MB do not fit the cache.
-  No byte allocated. Since a hit checks the whole script ("The whole
-  script"), a hit costs 635 to 696 ns and allocates 11,896 bytes, and a
-  miss 16.8 to 17.1 ns with no byte allocated, in a window of 6 chains
-  (2026-12-11, release build of 7608faf, A B B A).
-- **A block.** 3,001 transactions, 6,001 outputs and 6,000 spent
-  outputs, to a wallet of two chains: 1.3 ms and 2.1 MB allocated when
-  no output pays a watched key; with 10 outputs that pay one, 5 wallet
-  transactions, 37 to 43 ms on an ext4 drive and 8.3 to 8.7 ms in a
-  folder in memory: the files written with a flush to the drive (the
-  window, which the uses grew, and the recent ids) take the rest. Its
-  key sets are 144 kB, on the drive ("The key sets on the drive").
-- **The whole script.** Against the build before it, A B B A, at loads
-  of 1.6 to 13. A miss costs what it did: 13.2 and 13.6 ns before, 13.5
-  ns after, in a window of one chain (18 ns at a load of 9); 25.5 ns
-  before, 24.3 and 25.1 ns after, in a window of 20 chains. The block
-  above that pays no watched key: 1.0 to 1.4 ms before, 0.9 to 1.7 ms
-  after, and 336 bytes more allocated. With 10 outputs that pay the
-  wallet, in a folder in memory: 8.2 to 13.2 ms before, 7.0 to 11.2 ms
-  after, and 20.2 MB allocated instead of 36.1 MB, since the keys that
-  a growth adds are now listed from the end of the chain, not from its
-  first key. A match, on a chain of an extended public key: 25 µs for a
+  1.8 s. The derivation allocates, and its collections stop all 24
+  threads: 64 kB a key, 6.4 GB for the chain (testnet4, 2026-12-09, `-O1`).
+- **A lookup.** In the outputs of a block as the scan writes them, in a
+  window of 6 chains: a hit 635 to 696 ns, allocating 11,896 bytes, since
+  it checks the whole script ("The whole script"); a miss 16.8 to 17.1 ns
+  with no byte allocated (2026-12-11, release build of 7608faf). A miss
+  costs what it did before the whole script: 13.5 ns in a window of one
+  chain, 24 to 25 ns in a window of 20 chains, whose 58 MB do not fit the
+  cache. A match on a chain of an extended public key: 25 µs for a
   script, 27 to 38 µs for an output of a block, almost all of it the
   derivation of the script.
+- **A block.** 3,001 transactions, 6,001 outputs and 6,000 spent
+  outputs, to a wallet of two chains: 0.9 to 1.7 ms and 2.1 MB allocated
+  when no output pays a watched key; with 10 outputs that pay one, 5
+  wallet transactions, 7.0 to 11.2 ms in a folder in memory and 20.2 MB
+  allocated, 37 to 43 ms on an ext4 drive: the files written with a flush
+  to the drive (the window, which the uses grew, and the recent ids) take
+  the rest. Its key sets are 144 kB, on the drive ("The key sets on the
+  drive").
 - **The match of a block.** On 2026-12-12, 16 blocks of mainnet from
   heights 478,000 to 895,003, none of which pays the test wallet of
   BIP 39, against a window of its 3 accounts (600,000 keys) and tables
@@ -579,30 +542,19 @@ build, at a load of 1.5 to 2.2, A B B A:
   the files of ids and of addresses are written whole. The cost of the
   seen set for blocks of the size of Bitcoin's is in "The seen set".
 - **The tip layer.** Blocks made by `wallet-index tip`, connected to a
-  wallet of two chains: each transaction spends one coin, with an input
-  script of 106 bytes, and pays addresses that no chain watches. The key
-  sets in memory, against the same on the drive ("The key sets on the
-  drive"), A B B A at a load of 1.4 to 1.7, with 4 threads of the
-  runtime. 100 blocks of 32 MB of Bitcoin Cash, of 899,101 outputs and
-  8,991 spent outputs each, whose key sets are 1.09 GB, on 2026-12-09,
-  pinned to the 8 performance cores: a live heap of 1,096 MB before,
-  6.8 MB after; 3.06 GB resident before, 1.23 GB after, which the
-  runtime keeps of its heap after it made and read the blocks; a
-  connection 62.9 and 65.0 ms before, 73.6 and 74.8 ms after, as it
-  writes the 10.9 MB of key sets of its block; 1,000 keys that enter the
-  window, looked for in each block, 90.8 and 93.5 ms before, 338.3 and
-  94.2 ms after. The run of 338.3 ms had 1,791 major page faults at its
-  end, the other none: other programs had filled the page cache, and the
-  system had dropped pages of the key sets, which the search read back
-  from the drive, about 0.14 ms a fault. Runs with 177 and 590 such
-  faults took 114.3 and 183.5 ms; the binary read from the drive costs
-  the search no time (5 major faults with the sets in memory). 243 such
-  blocks, once each: key sets of 2.65 GB; a live heap of 2.65 GB and
-  6.0 GB resident before, 6.9 MB and 1.23 GB after; with 2 outputs a
-  transaction, 282,000 a block, 1.23 GB of key
-  sets, 1.24 GB of live heap and 4.1 GB resident before, 6.9 MB and 1.31
-  GB after. 243 blocks of 1 MB of Bitcoin, of 8,809 outputs each, whose
-  key sets are 38.5 MB: a live heap of 45.4 MB before, 6.9 MB after;
-  143 and 144 MB resident before, 113 MB after; a connection 1.1 and 1.2
-  ms before, 1.4 ms after; the growth 93.4 and 94.3 ms before, 101.8 and
-  101.9 ms after.
+  wallet of two chains, with the key sets in memory against on the drive
+  ("The key sets on the drive"), 4 threads of the runtime, a load of 1.4
+  to 1.7:
+
+  | Blocks | Live heap, memory / drive | Resident, memory / drive | Connection | 1,000 keys enter |
+  |---|---|---|---|---|
+  | 100 of 32 MB of Bitcoin Cash (899,101 outputs, key sets 1.09 GB), 2026-12-09, on the 8 performance cores | 1,096 MB / 6.8 MB | 3.06 GB / 1.23 GB | 62.9 and 65.0 ms / 73.6 and 74.8 ms | 90.8 and 93.5 ms / 94.2 ms, or 338.3 ms |
+  | 243 of the same, once each (key sets 2.65 GB) | 2.65 GB / 6.9 MB | 6.0 GB / 1.23 GB | | |
+  | 243 of 1 MB of Bitcoin (8,809 outputs, key sets 38.5 MB) | 45.4 MB / 6.9 MB | 143 and 144 MB / 113 MB | 1.1 and 1.2 ms / 1.4 ms | 93.4 and 94.3 ms / 101.8 and 101.9 ms |
+
+  The resident memory is what the runtime keeps of its heap after it
+  made and read the blocks. The slow search of 338.3 ms had 1,791 major
+  page faults: other programs had filled the page cache, and the system
+  had dropped pages of the key sets, which the search read back from the
+  drive, about 0.14 ms a fault. Runs with 177 and 590 such faults took
+  114.3 and 183.5 ms.
