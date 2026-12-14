@@ -128,7 +128,7 @@ import Haskoin.Indexer.Files.Blocks (BlockEntry (..))
 import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds)
 import Haskoin.Indexer.Node.BlockFiles (Place (..))
 import Haskoin.Indexer.Node.Rest.Client (Connection)
-import Haskoin.Indexer.Node.Rpc (Rpc, RpcFailure (..), call, callMany, describeRpcFailure, mempoolIds, rpcAudience)
+import Haskoin.Indexer.Node.Rpc (Rpc, RpcFailure (..), call, callMany, describeRpcFailure, mempoolIds, rpcRunBy)
 import Haskoin.Indexer.Wallet.Follow.Course
 import Haskoin.Indexer.Wallet.Follow.SeenMerges (StepFileKept (..), Worker, afterBlock, rangeEnds, withWorker)
 import Haskoin.Indexer.Wallet.Follow.Statement (Disagreement (..), Response (..), disagreementLine, forkIn, forkWindow, namedOf, namedWindow, respond)
@@ -555,7 +555,7 @@ deliver :: Env -> ChainFacts -> IORef (IntMap BlockHash) -> Worker -> BlockHeigh
 deliver env facts named worker height block sorts = do
   stated <- namedHash env facts named (indexHeight height)
   when (block.hash /= stated) $ throwIO (OffChain (OtherBlock (indexHeight height) block.hash stated))
-  when (height == 0) $ mapM_ (throwIO . Lasting) (firstBlockRefusal (rpcAudience env.rpc) env.indexNetwork block.hash)
+  when (height == 0) $ mapM_ (throwIO . Lasting) (firstBlockRefusal (rpcRunBy env.rpc) env.indexNetwork block.hash)
   follower <- currentState env.context
   () <$ (connectStepWith env.context follower block sorts >>= either (throwIO . Retry) pure)
   when (env.nodeKind == PrunesByHand) $

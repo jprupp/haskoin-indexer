@@ -73,7 +73,7 @@ import Haskoin.Indexer.Managed.Release (Archive (..), Download (..), archiveFor,
 import Haskoin.Indexer.Managed.Room (Drives (..), Short)
 import Haskoin.Indexer.Networks (NetworkFacts (..), factsOf)
 import Haskoin.Indexer.Node.BlocksFolder (firstFileNetworks, hasBlockFiles, openBlocksFolder)
-import Haskoin.Indexer.Node.Rpc (Rpc, nodeVersion)
+import Haskoin.Indexer.Node.Rpc (Rpc, nodeVersion, rpcRunBy)
 import Haskoin.Indexer.Node.Version (NodeVersion, versionWarning, wrongClient)
 import Haskoin.Indexer.Options (blocksPath)
 import Haskoin.Indexer.Run.Caller (Questions (..), Tell (..), askedAnswer)
@@ -278,6 +278,6 @@ startVersion :: Tell -> Network -> String -> Rpc -> IO (Maybe NodeVersion)
 startVersion tell network address rpc =
   timeout 5000000 (nodeVersion rpc) >>= \case
     Just (Right said) -> do
-      mapM_ (failWith tell . Other) (wrongClient tell.audience address network said)
+      mapM_ (failWith tell . Other) (wrongClient (rpcRunBy rpc) address network said)
       Just said <$ mapM_ tell.warned (versionWarning (factsOf network).client said)
     _ -> pure Nothing

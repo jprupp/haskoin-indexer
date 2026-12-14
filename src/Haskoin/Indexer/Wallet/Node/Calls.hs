@@ -62,7 +62,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word64)
 import Haskoin.Block.Common (BlockHeight)
-import Haskoin.Indexer.Node.Rpc (Rpc, RpcAddress (..), RpcFailure (..), call, callMany, describeRpcAddress, describeRpcFailure, rpcAddress, rpcAudience)
+import Haskoin.Indexer.Node.Rpc (Rpc, RpcAddress (..), RpcFailure (..), call, callMany, describeRpcAddress, describeRpcFailure, rpcAddress, rpcRunBy)
 import Haskoin.Indexer.Options (cookiePath)
 import Haskoin.Indexer.Wallet.Mode.File (ModeFile (..))
 import Haskoin.Indexer.Wallet.Mode.Folder (ModeWriter, changeMode, currentMode)
@@ -95,7 +95,7 @@ nodeFacts rpc =
 -- network, given its chain
 -- ('Haskoin.Indexer.Wallet.Node.Network.chainRefusal').
 networkRefusal :: Network -> Rpc -> NodeChain -> Maybe String
-networkRefusal network rpc = chainRefusal (rpcAudience rpc) network (describeRpcAddress (rpcAddress rpc))
+networkRefusal network rpc = chainRefusal (rpcRunBy rpc) network (describeRpcAddress (rpcAddress rpc))
 
 -- | Whether the node's chain is validated from its first block, or the
 -- node was loaded from a snapshot that it still validates

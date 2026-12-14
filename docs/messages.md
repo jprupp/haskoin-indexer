@@ -51,6 +51,7 @@ It prints these on its standard error, and ends with the exit code 1:
 | `The bitcoind of --bitcoind, PATH, is PROGRAM VERSION, and --net NET is CHAIN: give the bitcoind of PROGRAM, or leave the option out, and the indexer finds or downloads one.` | `--bitcoind` names the program of the other chain ([What a start does](managed-node.md#what-a-start-does)) |
 | `The node at URL is Bitcoin Cash Node VERSION, and --net NET is Bitcoin: give the data folder and the RPC of a node that runs Bitcoin Core.` | The node names itself Bitcoin Cash Node ([The version](own-node.md#the-version)) |
 | `The node at URL is Bitcoin Core VERSION, and --net NET is Bitcoin Cash: give the data folder and the RPC of a node that runs Bitcoin Cash Node.` | The node names itself Bitcoin Core, and the network is of Bitcoin Cash |
+| `The node at URL is Bitcoin Cash Node VERSION, and --net NET is Bitcoin: give the indexer the bitcoind of Bitcoin Core with --bitcoind PATH.`, `… is Bitcoin Core VERSION, and --net NET is Bitcoin Cash: give the indexer the bitcoind of Bitcoin Cash Node with --bitcoind PATH.` | The node that the indexer runs names itself the program of the other chain |
 | `The block files in BLOCKS hold the chain of Bitcoin Cash: their block 478,559 is HASH, the first block of Bitcoin Cash after its split from Bitcoin, and --net btc is Bitcoin. Give the data folder of a node that runs Bitcoin Core.` | The files of the node hold the chain of Bitcoin Cash, whatever the node says of itself: at the first build, after `The build stopped: `, or at a start ([The version](own-node.md#the-version)) |
 | `The block files in BLOCKS do not hold the chain of Bitcoin Cash, which --net bch names: their block 478,559 is HASH, and the one of Bitcoin Cash is HASH, its first block after its split from Bitcoin. Give the data folder of a node that runs Bitcoin Cash Node.` | The same for `--net bch` on the files of Bitcoin |
 | `The option --node-rpc is wrong: WHY.` | The address of the RPC cannot be read |
@@ -200,6 +201,7 @@ error that says why it does not start, and what to do. Among them:
 | `The node started from a snapshot of the unspent outputs (loadtxoutset), and still validates the chain below the snapshot in the background: …` | A node of `--node` that has not validated its whole chain |
 | `The node has deleted its blocks below height LOW, and the first sync of wallet mode reads every block: …` | The first start, on a node of `--node` with `prune=1` that has deleted blocks |
 | `The node at URL follows the chain "NAME" (block 0: HASH), not the chain of --net NET, "NAME" (block 0: HASH). Give the indexer a node of NET (--node, --node-rpc), or give --net the network of that node.` | `--node-rpc` reaches a node of another network, such as a node of regtest for `--net btctest4` |
+| `The node at URL follows the chain "NAME" (block 0: HASH), not the chain of --net NET, "NAME" (block 0: HASH).` | The node that the indexer runs follows another network, though the indexer starts it on the network of `--net` |
 
 While it serves, wallet mode writes on its standard error the lines on
 the node of the whole index, but for what it does about new blocks

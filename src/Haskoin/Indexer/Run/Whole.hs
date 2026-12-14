@@ -80,7 +80,7 @@ import Haskoin.Indexer.Files.Manifest (manifestPath)
 import Haskoin.Indexer.FolderLock (Guarded (..), releaseFolder, sameFolder)
 import Haskoin.Indexer.Follow (FollowFailure (..), Follower, describeFollowFailure, followSettings, withFollower, withLayers)
 import Haskoin.Indexer.Follow.Loop (followLoop)
-import Haskoin.Indexer.Follow.Node (BlocksFrom (..), RunBy (..), newNode, wholeIndex, withNodeTiming)
+import Haskoin.Indexer.Follow.Node (BlocksFrom (..), newNode, wholeIndex, withNodeTiming)
 import Haskoin.Indexer.Layers (Layers (..), confirmed)
 import Haskoin.Indexer.Managed.Choice (NodeChoice (..))
 import Haskoin.Indexer.Managed.Command (NodeSettings (..))
@@ -126,7 +126,7 @@ runWholeIndex settings tell questions held = case settings.choice of
     rpcAddress <- either (failWith tell . Other) pure settings.nodeRpc
     rpc <- newRpc rpcAddress (cookiePath settings.network folder)
     withPort tell settings.host settings.port $ \socket ->
-      run settings tell folder rpc rpcAddress RunByUser (Serving socket held.onSignal)
+      run settings tell folder rpc rpcAddress (Serving socket held.onSignal)
   OwnNode -> ownNode settings tell questions held
 
 -- | What the server of a run is given: its socket, bound already, and
@@ -137,15 +137,15 @@ data Serving = Serving
   }
 
 -- | Builds the index if it is not there, then serves it, beside a node
--- that runs: the data folder of the node, its RPC, where the RPC is and
--- who runs the node. Returns when a signal stopped the server.
-run :: Settings -> Tell -> FilePath -> Rpc -> RpcAddress -> RunBy -> Serving -> IO ()
-run settings tell folder rpc rpcAddress runBy serving = do
+-- that runs: the data folder of the node, its RPC, which says who runs
+-- the node, and where the RPC is. Returns when a signal stopped the server.
+run :: Settings -> Tell -> FilePath -> Rpc -> RpcAddress -> Serving -> IO ()
+run settings tell folder rpc rpcAddress serving = do
   let node = blocksPath settings.network folder
       described = describeRpcAddress rpcAddress
   started <- startVersion tell settings.network described rpc
   build settings tell node
-  serve settings tell node (Linking rpc described started runBy) serving
+  serve settings tell node (Linking rpc described started) serving
 
 -- | Runs a node of the indexer, and the indexer beside it: see the head
 -- of the module.
@@ -167,7 +167,7 @@ ownNode settings tell questions held = do
       -- The node stops before the run ends, as on any failure here
       (waited, state) <- maybe (failWith tell (Other expiredAtFirstStart)) pure =<< awaitChain network node.rpc waiting
       when waited (tell.said ("The node has the chain: blocks 0 to " <> show state.blocks <> "."))
-    run settings tell folder node.rpc (Rpc.rpcAddress node.rpc) (RunByIndexer tell.audience) (Serving socket held.onSignal)
+    run settings tell folder node.rpc (Rpc.rpcAddress node.rpc) (Serving socket held.onSignal)
   either (failWith tell . Other . describeStartFailure) pure ran
 
 -- | Builds the index when it has no manifest, and tidies the temporary
@@ -213,13 +213,12 @@ build settings tell node = do
 progressSeconds :: Double
 progressSeconds = 5
 
--- | The RPC of the node, how the program names it, the version that the
--- node gave at the start, and who runs the node.
+-- | The RPC of the node, which says who runs it, how the program names
+-- it, and the version that the node gave at the start.
 data Linking = Linking
   { rpc :: !Rpc,
     described :: !String,
-    version :: !(Maybe NodeVersion),
-    runBy :: !RunBy
+    version :: !(Maybe NodeVersion)
   }
 
 -- | Starts the follower of the index, and serves its answers until a
@@ -251,7 +250,7 @@ serve settings tell node linking serving = do
 -- stops the follower: the line of that failure, when one stopped it.
 serveFollower :: Settings -> Tell -> Int -> Linking -> Follower -> Serving -> IO (Maybe Failure)
 serveFollower settings tell cores linking follower serving = do
-  node <- newNode settings.network linking.rpc linking.version linking.runBy FromBlockFiles
+  node <- newNode settings.network linking.rpc linking.version FromBlockFiles
   gate <- newGate (turnsOn cores)
   best <- withLayers follower (\layers -> pure (confirmed layers).best)
   let ready = do

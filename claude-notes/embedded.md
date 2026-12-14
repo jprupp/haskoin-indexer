@@ -11,8 +11,9 @@ The user documentation is `docs/library.md`; the design is in
 - Embedded fills `Run.Settings` (`runSettings`) and gives `canAsk = False,
   yes = True`: each question goes where the program goes with `--yes`.
   A sentence that names an option takes `Tell.audience` ("Audience"); deep
-  in the node, from `NodeSettings.audience`, `readBy` of the RPC or
-  `RunByIndexer`. `namesOption` of `EmbeddedSpec` checks the logs.
+  in the node, from `NodeSettings.audience` or the `RunBy` of the RPC
+  (`withRunBy`, `rpcRunBy`), which also picks the remedy of the user's node.
+  `namesOption` of `EmbeddedSpec` checks the logs.
 - `givingBack` of `Run` puts back the capabilities, the umask and the
   locks (`Locks` of `Run.Node`, `keepLock`); `untilStopped True` puts the
   signal handlers back (`catchSignals` returns the restore). The program

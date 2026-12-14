@@ -32,8 +32,13 @@ sentences say the same facts with no option of the program, and a remedy
 in other words where there is one ("give the indexer the bitcoind of
 Bitcoin Core", "Free some room on that drive"). The failures take it in
 `describeFailure`; a sentence made deep in the node's code takes it from
-the settings of the node (`NodeSettings.audience`), its RPC (`readBy`)
-or who runs it (`RunByIndexer audience`). These words are the indexer's,
+the settings of the node (`NodeSettings.audience`) or from who runs it
+(`RunBy`, which the RPC of the node carries: `RunByIndexer audience` for
+the node of the indexer). Who runs the node also decides the remedy for
+the program's user: a node of the user's takes `--node-rpc` or
+`--node`, and the node that the indexer runs takes `--bitcoind` or
+nothing, since the indexer reads its cookie and chose its network. These
+words are the indexer's,
 not the caller's: what the user of hw can do about a folder or a program
 is hw's affair, and hw has the data of each failure to word its own.
 The sentences of a node of the user's, of the whole index and of the

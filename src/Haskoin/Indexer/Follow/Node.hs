@@ -282,7 +282,7 @@ import Data.Void (Void, absurd)
 import Data.Word (Word32, Word64)
 import GHC.Clock (getMonotonicTime)
 import Haskoin.Block.Common (BlockHash)
-import Haskoin.Indexer.Audience (Audience, byAudience)
+import Haskoin.Indexer.Audience (Audience, RunBy (..), byAudience)
 import Haskoin.Indexer.Exceptions (trySync)
 import Haskoin.Indexer.Follow (Follower, changeMempool, readLayers, withLayers)
 import Haskoin.Indexer.Follow.Loop (Timing (..), followSeconds, retrySeconds)
@@ -295,7 +295,7 @@ import Haskoin.Indexer.Node.BlocksFolder (pooled)
 import Haskoin.Indexer.Node.Inbox (Inbox, Kind (..), keptMessages, newInbox, putBack, takeAll, takeNext, tryTake)
 import Haskoin.Indexer.Node.Inbox qualified as Inbox
 import Haskoin.Indexer.Node.Hints (Counters, Heed (..), heedOf, hintTopics, hintsAddress, hintsOf)
-import Haskoin.Indexer.Node.Rpc (NodeFacts (..), Rpc, RpcFailure, Snapshot (..), bestBlockHash, describeRpcAddress, describeRpcFailure, expired, mempoolEntries, mempoolEntriesFirst, mempoolIds, mempoolSnapshot, nodeFacts, nodeVersion, rpcAddress, rpcAudience, zmqNotifications)
+import Haskoin.Indexer.Node.Rpc (NodeFacts (..), Rpc, RpcFailure, Snapshot (..), bestBlockHash, describeRpcAddress, describeRpcFailure, expired, mempoolEntries, mempoolEntriesFirst, mempoolIds, mempoolSnapshot, nodeFacts, nodeVersion, rpcAddress, rpcRunBy, zmqNotifications)
 import Haskoin.Indexer.Node.Sequence (Change (..), Meaning (..), meaningOf)
 import Haskoin.Indexer.Node.Version (NodeVersion, versionNews, wrongClient)
 import Haskoin.Indexer.Node.Zmq (ZmqError (..), ZmqMessage (..), describeZmqAddress, parseZmqAddress, reachableAddress, subscribe)
@@ -314,29 +314,17 @@ data Node = Node
     -- | the version that the node gave before the indexer followed it,
     -- which the log warned of already when it had to
     version :: !(Maybe NodeVersion),
-    -- | who runs the node
-    runBy :: !RunBy,
     -- | where the indexer reads the node's new blocks
     blocksFrom :: !BlocksFrom,
     state :: !(TVar NodeState)
   }
 
--- | Who runs a node.
-data RunBy
-  = -- | the user, who gave it with @--node@
-    RunByUser
-  | -- | the indexer ("Haskoin.Indexer.Managed.Node"), for the reader of
-    -- its sentences: the user of the program, or of a program that
-    -- embeds the indexer ("Haskoin.Indexer.Audience")
-    RunByIndexer !Audience
-  deriving (Eq, Show)
-
 -- | The node of a network that answers on an RPC, not followed yet, with
 -- the version that it gave at the start of the program, if it answered,
--- who runs it, and where the indexer reads its new blocks. It is followed
--- in the way of the program of its network.
-newNode :: Network -> Rpc -> Maybe NodeVersion -> RunBy -> BlocksFrom -> IO Node
-newNode network rpc version runBy blocksFrom = Node network (factsOf network).client rpc version runBy blocksFrom <$> newTVarIO NodeState {stage = Starting, facts = Nothing, held = 0, primed = False}
+-- and where the indexer reads its new blocks. It is followed in the way
+-- of the program of its network; its RPC says who runs it ('rpcRunBy').
+newNode :: Network -> Rpc -> Maybe NodeVersion -> BlocksFrom -> IO Node
+newNode network rpc version blocksFrom = Node network (factsOf network).client rpc version blocksFrom <$> newTVarIO NodeState {stage = Starting, facts = Nothing, held = 0, primed = False}
 
 -- | What the user does about a release of Bitcoin Cash Node that expires,
 -- given who runs the node. The node that the indexer runs is the
@@ -363,7 +351,7 @@ nodeNetwork node = node.network
 
 -- | Who runs the node.
 nodeRunBy :: Node -> RunBy
-nodeRunBy node = node.runBy
+nodeRunBy node = rpcRunBy node.rpc
 
 -- | Where the indexer reads the node's new blocks.
 nodeBlocksFrom :: Node -> BlocksFrom
@@ -496,7 +484,7 @@ trouble = \case
 -- not answer, with why.
 failedStage :: Node -> RpcFailure -> Stage
 failedStage node failure
-  | node.client.way == HintsWay && expired failure = Expired node.runBy
+  | node.client.way == HintsWay && expired failure = Expired (nodeRunBy node)
   | otherwise = NoRpc (describeRpcFailure node.rpc failure)
 
 -- | What the listening thread heard.
@@ -1395,12 +1383,12 @@ watchFacts :: (String -> IO ()) -> Node -> Maybe NodeVersion -> Maybe Int64 -> I
 watchFacts logLine node before warned = do
   answer <- askFacts node
   version <- either (const Nothing) Just <$> nodeVersion node.rpc
-  case wrongClient (rpcAudience node.rpc) (describeRpcAddress (rpcAddress node.rpc)) node.network =<< version of
+  case wrongClient (nodeRunBy node) (describeRpcAddress (rpcAddress node.rpc)) node.network =<< version of
     Just refusal -> pure refusal
     Nothing -> do
       mapM_ logLine (versionNews node.client before =<< version)
       now <- round <$> getPOSIXTime
-      let news = expiryNews node.runBy now (snd =<< answer) warned
+      let news = expiryNews (nodeRunBy node) now (snd =<< answer) warned
       mapM_ (logLine . fst) news
       seconds (if isJust (version <|> before) then 10 else 1)
       watchFacts logLine node (version <|> before) (maybe warned (Just . snd) news)

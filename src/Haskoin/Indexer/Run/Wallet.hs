@@ -125,7 +125,7 @@ import GHC.Conc (getNumProcessors)
 import Haskoin.Indexer.Audience (Audience)
 import Haskoin.Indexer.Build.Drive (freeBytes)
 import Haskoin.Indexer.Exceptions (trySync)
-import Haskoin.Indexer.Follow.Node (BlocksFrom (..), NodeState (..), RunBy (..), newNode, readNodeState)
+import Haskoin.Indexer.Follow.Node (BlocksFrom (..), NodeState (..), newNode, readNodeState)
 import Haskoin.Indexer.Follow.Node qualified as Follow
 import Haskoin.Indexer.Kernel.ScanRecords (addressKinds)
 import Haskoin.Indexer.Managed.Answer (saysYes)
@@ -315,7 +315,7 @@ theirNode settings tell questions start accounts folder held = do
   withPort tell walletHost settings.port $ \socket -> do
     (mode, followed) <- settle settings tell questions start accounts identity (factsWith True)
     writer <- newModeWriter index mode
-    follow settings tell writer followed Linking {rpc, address, described, version, runBy = RunByUser, claimPlace = Just place, locks = settings.folders.programs </> "locks"} socket held.onSignal
+    follow settings tell writer followed Linking {rpc, address, described, version, claimPlace = Just place, locks = settings.folders.programs </> "locks"} socket held.onSignal
 
 -- | The refusal of a node of the user's that deletes its blocks on
 -- request, before a question of a later start: the follower claims such
@@ -389,7 +389,7 @@ ownNode settings tell questions start accounts held = do
       let address = Rpc.rpcAddress linked.rpc
           described = describeRpcAddress address
       version <- checkedVersion tell network address linked.rpc
-      follow settings tell writer followed Linking {rpc = linked.rpc, address, described, version, runBy = RunByIndexer tell.audience, claimPlace = Nothing, locks = settings.folders.programs </> "locks"} socket held.onSignal
+      follow settings tell writer followed Linking {rpc = linked.rpc, address, described, version, claimPlace = Nothing, locks = settings.folders.programs </> "locks"} socket held.onSignal
     either (failWith tell . Other . describeStartFailure) pure ran
 
 -- | The id of the index, and the data folder of the node that the
@@ -586,14 +586,13 @@ switchGeneration settings tell mode accounts facts = do
   pure changed
 
 -- | The RPC of the node, where it answers, which its REST shares, how the
--- program names it, the version that the node gave at the start, and who
--- runs the node.
+-- program names it, and the version that the node gave at the start.
+-- The RPC says who runs the node.
 data Linking = Linking
   { rpc :: !Rpc,
     address :: !RpcAddress,
     described :: !String,
     version :: !(Maybe NodeVersion),
-    runBy :: !RunBy,
     -- | where the follower claims a node of the user's before it prunes
     -- it ("Haskoin.Indexer.Wallet.Node.Claim")
     claimPlace :: !(Maybe ClaimPlace),
@@ -620,7 +619,7 @@ follow settings tell writer accounts linking socket onSignal = do
   setNumCapabilities cores
   tell.said ("Opening the wallet index of " <> show (length accounts) <> (if length accounts == 1 then " account" else " accounts") <> " in " <> index <> ".")
   withFollower tell network generation (openWallet (walletSettings kinds) (seenWidth mode.width) generation (chainSettings network accounts) quietHooks) $ \readers -> do
-    node <- newNode network linking.rpc linking.version linking.runBy FromRest
+    node <- newNode network linking.rpc linking.version FromRest
     gate <- newGate (turnsOn cores)
     stop <- newTVarIO False
     bracket (newConnection defaultSettings host port) closeConnection $ \routes -> do

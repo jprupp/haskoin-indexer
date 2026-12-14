@@ -82,7 +82,7 @@ data NodeSettings = NodeSettings
     ports :: !Ports,
     -- | who reads the sentences of the node: of its start
     -- ('Haskoin.Indexer.Managed.Spawn.describeConfineFailure') and of its
-    -- RPC ('Haskoin.Indexer.Node.Rpc.readBy')
+    -- RPC ('Haskoin.Indexer.Node.Rpc.withRunBy')
     audience :: !Audience
   }
 

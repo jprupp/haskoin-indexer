@@ -160,7 +160,6 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Bifunctor (first)
 import Haskoin.Block.Common (BlockHash, BlockHeight, blockHashToHex)
-import Haskoin.Indexer.Audience (Audience)
 import Haskoin.Indexer.Follow.Node (RunBy (..), inFirstDownload)
 import Haskoin.Indexer.Managed.Sync (ChainState (..), downloaded)
 import Haskoin.Indexer.Node.Rpc (NodeFacts (..))
@@ -379,11 +378,11 @@ afterLook looks best = case looks of
 -- folded height, whether the node's REST answers, and what
 -- the node says of its chain and of its blocks: the node's kind, or the
 -- sentence that refuses it, the one of the start of the program. A node
--- of another network is refused whatever its kind, in the words of the
--- reader ("Haskoin.Indexer.Audience").
-nodeAtStart :: Audience -> String -> Network -> String -> Maybe BlockHeight -> Bool -> NodeChain -> NodeBlocks -> Either String NodeKind
-nodeAtStart audience advice network node folded rest chain blocks =
-  maybe (first (describeKindRefusal advice) (kindOf folded rest blocks)) Left (chainRefusal audience network node chain)
+-- of another network is refused whatever its kind, with the remedy of
+-- who runs it ('chainRefusal').
+nodeAtStart :: RunBy -> String -> Network -> String -> Maybe BlockHeight -> Bool -> NodeChain -> NodeBlocks -> Either String NodeKind
+nodeAtStart runBy advice network node folded rest chain blocks =
+  maybe (first (describeKindRefusal advice) (kindOf folded rest blocks)) Left (chainRefusal runBy network node chain)
 
 -- | The lowest height of the blocks of a pruned node of the user's that
 -- lacks the first blocks of a new first sync, which the follower waits

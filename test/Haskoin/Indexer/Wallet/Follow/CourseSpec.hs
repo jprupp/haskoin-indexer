@@ -264,7 +264,7 @@ spec = do
       let answer = fromJust (decode said)
       chain <- nodeChainOf (String genesis) answer
       blocks <- blocksOf answer
-      nodeAtStart ProgramUser programAdvice network "http://127.0.0.1:18443" (Just 2000) True chain blocks
+      nodeAtStart RunByUser programAdvice network "http://127.0.0.1:18443" (Just 2000) True chain blocks
     -- The same answers, to a new first sync that has read no block, given
     -- who runs the node
     goneAt :: RunBy -> Network -> Text -> ByteString -> Either String (Maybe Int)

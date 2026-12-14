@@ -35,10 +35,23 @@
 -- remedy that the caller words is the start of a new first sync
 -- ('Haskoin.Indexer.Wallet.Node.Kind.newSyncAdvice'), which its user asks
 -- for in its own way.
+--
+-- == Who runs the node
+--
+-- The remedy of a sentence about the node also depends on who runs it,
+-- a t'RunBy'. The user of the program who gives a node with @--node@
+-- gives its RPC (@--node-rpc@) and its network (@--net@) too, and the
+-- remedy names them. The node that the indexer runs has neither to give:
+-- the indexer reads its cookie and starts it on the network of the
+-- index, so the remedy is the indexer's or there is none, for either
+-- reader. A sentence about the node therefore takes a t'RunBy', which
+-- holds the reader for the node of the indexer.
 module Haskoin.Indexer.Audience
   ( Audience (..),
     byAudience,
     networkNamed,
+    RunBy (..),
+    readerOf,
   )
 where
 
@@ -64,3 +77,20 @@ byAudience audience program embedding = case audience of
 -- gives it (@--net btc@), or as @the network btc@.
 networkNamed :: Audience -> Network -> String
 networkNamed audience network = byAudience audience "--net " "the network " <> network.name
+
+-- | Who runs a node.
+data RunBy
+  = -- | the user, who gave it with @--node@: only the program has one
+    RunByUser
+  | -- | the indexer ("Haskoin.Indexer.Managed.Node"), for the reader of
+    -- its sentences: the user of the program, or of a program that
+    -- embeds the indexer
+    RunByIndexer !Audience
+  deriving (Eq, Show)
+
+-- | Who reads the sentences about a node: the user of the program for a
+-- node of the user's, which a program that embeds the indexer never has.
+readerOf :: RunBy -> Audience
+readerOf = \case
+  RunByUser -> ProgramUser
+  RunByIndexer audience -> audience

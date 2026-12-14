@@ -88,7 +88,8 @@ import Data.IORef (IORef, atomicModifyIORef', atomicWriteIORef, newIORef, readIO
 import Data.Maybe (fromMaybe)
 import Haskoin.Indexer.Managed.Command (NodeSettings (..), Ports (..))
 import Haskoin.Indexer.Managed.Node (ManagedNode, Readiness, StartFailure, nodePorts)
-import Haskoin.Indexer.Node.Rpc (Rpc, RpcAddress (..), newRpc, readBy)
+import Haskoin.Indexer.Audience (RunBy (..))
+import Haskoin.Indexer.Node.Rpc (Rpc, RpcAddress (..), newRpc, withRunBy)
 import Haskoin.Indexer.Options (cookiePath)
 import Foreign.C.Types (CInt (..))
 import System.Posix.Signals (Handler (..), Signal, installHandler, sigINT, sigTERM)
@@ -130,7 +131,7 @@ withLinkedNode ready settingsOf start action = do
         Just rpc -> pure rpc
         Nothing -> do
           let settings = settingsOf ports
-          rpc <- readBy settings.audience <$> newRpc RpcAddress {host = "127.0.0.1", port = ports.rpc, user = Nothing} (cookiePath settings.network settings.folder)
+          rpc <- withRunBy (RunByIndexer settings.audience) <$> newRpc RpcAddress {host = "127.0.0.1", port = ports.rpc, user = Nothing} (cookiePath settings.network settings.folder)
           rpc <$ writeIORef linked (Just rpc)
 
 -- | What the first SIGINT or SIGTERM does: see the head of the module.

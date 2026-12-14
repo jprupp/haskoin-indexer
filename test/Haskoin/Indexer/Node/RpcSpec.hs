@@ -10,7 +10,7 @@ module Haskoin.Indexer.Node.RpcSpec (spec) where
 
 import Data.Aeson (Value (..))
 import Data.Text (Text)
-import Haskoin.Indexer.Audience (Audience (..))
+import Haskoin.Indexer.Audience (Audience (..), RunBy (..))
 import Haskoin.Indexer.Node.Rpc
 import Haskoin.Indexer.Node.Version (NodeVersion (..))
 import Test.Hspec
@@ -62,16 +62,28 @@ cookieSpec = describe "a cookie file" $ do
     cookieCredentials "__cookie__:5c2b8f3a0d\n" `shouldBe` Just ("__cookie__", "5c2b8f3a0d")
   it "gives nothing without a password" $
     cookieCredentials "__cookie__" `shouldBe` Nothing
-  it "names the option of the program that gives a password when it cannot be read" $ do
+  it "names the option of the program that gives a password when the cookie of a node of the user's cannot be read" $ do
     rpc <- newRpc RpcAddress {host = "127.0.0.1", port = 18443, user = Nothing} "/data/node/regtest/.cookie"
     describeRpcFailure rpc (NoCookie "/data/node/regtest/.cookie" "does not exist")
       `shouldBe` "The cookie file of the node, /data/node/regtest/.cookie, cannot be read: does not exist. The node writes it when it starts, unless its bitcoin.conf sets rpcpassword: then give --node-rpc http://USER:PASSWORD@HOST:PORT."
-  it "names no option when it cannot be read, for a program that embeds the indexer, whose node writes it" $ do
-    rpc <- readBy EmbeddingUser <$> newRpc RpcAddress {host = "127.0.0.1", port = 18443, user = Nothing} "/data/node/regtest/.cookie"
+  it "names no option when the cookie of the node that the indexer runs cannot be read, since no one gives the RPC of that node" $ do
+    rpc <- withRunBy (RunByIndexer ProgramUser) <$> newRpc RpcAddress {host = "127.0.0.1", port = 18443, user = Nothing} "/data/node/regtest/.cookie"
     describeRpcFailure rpc (NoCookie "/data/node/regtest/.cookie" "does not exist")
       `shouldBe` "The cookie file of the node, /data/node/regtest/.cookie, cannot be read: does not exist. The node writes it when it starts."
+  it "names no option when it cannot be read, for a program that embeds the indexer, whose node writes it" $ do
+    rpc <- withRunBy (RunByIndexer EmbeddingUser) <$> newRpc RpcAddress {host = "127.0.0.1", port = 18443, user = Nothing} "/data/node/regtest/.cookie"
+    describeRpcFailure rpc (NoCookie "/data/node/regtest/.cookie" "does not exist")
+      `shouldBe` "The cookie file of the node, /data/node/regtest/.cookie, cannot be read: does not exist. The node writes it when it starts."
+  it "names the option of the program that gives the credentials when a node of the user's refuses them" $ do
+    rpc <- newRpc RpcAddress {host = "127.0.0.1", port = 18443, user = Nothing} "/data/node/regtest/.cookie"
+    describeRpcFailure rpc Unauthorised
+      `shouldBe` "The RPC of the node at http://127.0.0.1:18443 refused the credentials of the indexer: check the user and the password of --node-rpc, or that the cookie file is the node's."
+  it "names no option when the node that the indexer runs refuses its cookie, since no one gives the RPC of that node" $ do
+    rpc <- withRunBy (RunByIndexer ProgramUser) <$> newRpc RpcAddress {host = "127.0.0.1", port = 18443, user = Nothing} "/data/node/regtest/.cookie"
+    describeRpcFailure rpc Unauthorised
+      `shouldBe` "The RPC of the node at http://127.0.0.1:18443 refused the credentials of the indexer: the cookie file is not the node's."
   it "names no option when the node refuses it, for a program that embeds the indexer" $ do
-    rpc <- readBy EmbeddingUser <$> newRpc RpcAddress {host = "127.0.0.1", port = 18443, user = Nothing} "/data/node/regtest/.cookie"
+    rpc <- withRunBy (RunByIndexer EmbeddingUser) <$> newRpc RpcAddress {host = "127.0.0.1", port = 18443, user = Nothing} "/data/node/regtest/.cookie"
     describeRpcFailure rpc Unauthorised
       `shouldBe` "The RPC of the node at http://127.0.0.1:18443 refused the credentials of the indexer: the cookie file is not the node's."
 
