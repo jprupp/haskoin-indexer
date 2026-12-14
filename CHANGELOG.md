@@ -388,7 +388,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   the indexer reads the node's mempool, and says that the mempool is not
   synced. Wallet mode answers a check `preparation` until its first
   sync has ended, and a check of its own, `wallet`, for the addresses
-  that it refuses. Every answer has `Cache-Control: no-store`. Without
+  that it refuses and the height of the index in every state. Every answer has `Cache-Control: no-store`. Without
   `--block-timeout`, the limit of the age of the best block is the one
   of Haskoin Store for the network: 4 hours on Bitcoin, 8 hours on
   Bitcoin Cash, and 90 minutes there once its blocks are one minute

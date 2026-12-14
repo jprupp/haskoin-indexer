@@ -173,11 +173,19 @@ with the fields that Haskoin Store has for the same state
   node"), and wallet mode reads it the same way.
 
 A check of the indexer's own type, `wallet`, the last of the list, holds
-the rest. Its data is `{"first-sync": null, "refused-addresses": N}`,
-where N counts every watched address of a refused key, with `{"height": H,
-"node-height": N}` for `first-sync` while the follower reads the node's
-chain by height. It never fails, so the refused addresses change neither
-`ok` nor the status. It is degraded, with a sentence for each reason in
+the rest. Its data is `{"first-sync": null, "height": H,
+"refused-addresses": N}`, where N counts every watched address of a
+refused key, with `{"height": H, "node-height": N}` for `first-sync` while
+the follower reads the node's chain by height. `height` is the height of
+the index's newest block, in every state, and `null` before its first
+block, since 0 is the height after block 0. It is the one height of the
+index that the report gives in each stage of a first sync: `first-sync`
+covers the read by height only, and the check `blocks` is not in the
+report until the first sync ends. Without it, a client that draws how far
+a first sync is would lose the height while the index keeps up with a
+node that downloads the chain, the common case with a new node. The
+check never fails, so the refused addresses change neither `ok` nor the
+status. It is degraded, with a sentence for each reason in
 its text, while the index refuses addresses (one sentence for those that a
 deleted block paid and one for those whose key another address of the
 wallet has) and while the follower waits for the node (a node behind the

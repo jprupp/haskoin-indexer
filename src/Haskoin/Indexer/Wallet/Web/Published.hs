@@ -93,7 +93,8 @@
 --   the check of the mempool, which says @restoring@ while there is one.
 -- * __What only wallet mode has__: a check of a type of the indexer's
 --   own, @wallet@, the last of the list. Its data has the count of the
---   addresses that the index refuses, and how far a first sync reads. It
+--   addresses that the index refuses, the height of the index in every
+--   state, and how far a first sync reads. It
 --   never fails. It is degraded, which leaves the report healthy, when
 --   the index refuses addresses or its follower has a warning, and its
 --   text has a sentence for each. A reader that does not know the type
@@ -409,12 +410,24 @@ sharedWarning = \case
   count -> T.pack (show count) <> " addresses are refused: each has the same key in the index as another address of the wallet"
 
 -- | The data of the check @wallet@: the count of the addresses that the
--- index refuses, and how far the read of the node's chain by height is,
--- at a first sync and at each start, @null@ when the index does not read
--- it.
+-- index refuses; the height of the newest block of the index, in every
+-- stage, @null@ before its first block; and how far the read of the
+-- node's chain by height is, at a first sync and at each start, @null@
+-- when the index does not read it.
+--
+-- The height alone lets a client draw how far a first sync is whatever
+-- the follower does: the read by height covers the stage
+-- 'Haskoin.Indexer.Wallet.Follow.Course.Syncing' only, and the check of
+-- the blocks is not in the report until the first sync ends. So a new
+-- node's download, during which the index keeps up with the node and the
+-- follower is in another stage, gives the height here only. @null@, and
+-- not 0, says that no block was read: 0 is the height after block 0.
 walletData :: Published -> Value
 walletData published =
   object
     [ "refused-addresses" .= uncurry (+) (refusedCounts published.wallet),
+      "height" .= if newest < 0 then Nothing else Just newest,
       "first-sync" .= fmap (\(height, nodeHeight) -> object ["height" .= height, "node-height" .= nodeHeight]) published.course.reading
     ]
+  where
+    newest = newestHeight published.wallet
