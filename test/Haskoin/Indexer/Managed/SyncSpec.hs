@@ -29,7 +29,7 @@ spec = describe "the first download of the chain" $ do
     map (\progress -> percentOf ChainState {blocks = 0, headers = 0, progress, initial = True}) [0, 0.0099, 0.3141, 0.999998, 1] `shouldBe` [0, 0, 31, 99, 100]
   it "is said in one line: the part checked, the blocks and the headers" $
     describeChainState ChainState {blocks = 412000, headers = 978160, progress = 0.3141, initial = True}
-      `shouldBe` "The node has checked 31% of the chain: blocks 0 to 412000, and the headers to 978160."
+      `shouldBe` "The node has checked 31% of the chain, up to block 412000 of 978160."
   where
     unreadable = \case
       Left (Unreadable _) -> True

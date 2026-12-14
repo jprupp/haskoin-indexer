@@ -105,10 +105,10 @@ The node of the indexer is Bitcoin Core 32.1.0, the bitcoind of --bitcoind: /usr
 Starting the node of the indexer, with its files in /home/u/.haskoin-indexer/btctest4/node.
 The node is confined: it may write only in its folder, read only there and in the folders of the system, and open no Unix socket (Landlock ABI 8).
 The node downloads and checks the chain before the indexer builds its index: hours on mainnet, and days on a slow machine or line. A stop keeps what the node has.
-The node has checked 0% of the chain: blocks 0 to 0, and the headers to 3801.
-The node has checked 1% of the chain: blocks 0 to 27650, and the headers to 164707.
+The node has checked 0% of the chain, up to block 0 of 3801.
+The node has checked 1% of the chain, up to block 27650 of 164707.
 …
-The node has checked 99% of the chain: blocks 0 to 163516, and the headers to 164707.
+The node has checked 99% of the chain, up to block 163516 of 164707.
 The node has the chain: blocks 0 to 164707.
 Building the index in /home/u/.haskoin-indexer/btctest4 from the block files in /home/u/.haskoin-indexer/btctest4/node/testnet4/blocks.
 ```

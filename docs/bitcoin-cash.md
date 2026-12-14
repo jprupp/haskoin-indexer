@@ -27,10 +27,10 @@ The node of the indexer is Bitcoin Cash Node 29.2.0, the bitcoind that the index
 Starting the node of the indexer, with its files in /home/u/.haskoin-indexer/bchtest4/node.
 The node is confined: it may write only in its folder, read only there and in the folders of the system, and open no Unix socket (Landlock ABI 8).
 The node downloads and checks the chain before the indexer builds its index: hours on mainnet, and days on a slow machine or line. A stop keeps what the node has.
-The node has checked 0% of the chain: blocks 0 to 0, and the headers to 0.
-The node has checked 1% of the chain: blocks 0 to 4436, and the headers to 335523.
+The node has checked 0% of the chain, up to block 0 of 0.
+The node has checked 1% of the chain, up to block 4436 of 335523.
 …
-The node has checked 99% of the chain: blocks 0 to 332195, and the headers to 335523.
+The node has checked 99% of the chain, up to block 332195 of 335523.
 The node has the chain: blocks 0 to 335523.
 Building the index in /home/u/.haskoin-indexer/bchtest4 from the block files in /home/u/.haskoin-indexer/bchtest4/node/testnet4/blocks.
 ```

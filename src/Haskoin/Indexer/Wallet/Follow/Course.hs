@@ -268,13 +268,13 @@ describeStage = \case
 -- first, and the height of the node's best block. A proposal.
 readingLine :: Int -> Int -> String
 readingLine newest node
-  | newest < 0 = "The wallet index reads the node's chain: blocks 0 to " <> show node <> "."
-  | otherwise = "The wallet index has read blocks 0 to " <> show newest <> " of 0 to " <> show node <> "."
+  | newest < 0 = "The wallet index reads the node's chain, up to block " <> show node <> "."
+  | otherwise = "The wallet index has read up to block " <> show newest <> " of " <> show node <> "."
 
 -- | The line of the program once the wallet index has read the node's
 -- chain, given the height of its newest block. A proposal.
 caughtUpLine :: Int -> String
-caughtUpLine newest = "The wallet index has the node's chain: blocks 0 to " <> show newest <> ". It follows the node."
+caughtUpLine newest = "The wallet index has the node's chain, up to block " <> show newest <> ", and follows the node."
 
 -- | The line of a step that undid blocks of the index, given the fork
 -- (the highest height that the index and the node's chain share), the

@@ -50,7 +50,7 @@ Serving the wallet index on 127.0.0.1:3000 with 4 cores.
 It follows the node through its RPC at http://127.0.0.1:42489, its REST interface and its ZeroMQ notifications.
 The indexer hears the node at tcp://127.0.0.1:37709, and reads its whole mempool.
 The indexer has the node's mempool: 0 transactions.
-The wallet index has the node's chain: blocks 0 to 0. It follows the node.
+The wallet index has the node's chain, up to block 0, and follows the node.
 ```
 
 The first question lists the accounts by their type and their origin. A
@@ -119,7 +119,7 @@ Serving the wallet index on 127.0.0.1:3000 with 4 cores.
 It follows the node through its RPC at http://127.0.0.1:42489, its REST interface and its ZeroMQ notifications.
 The indexer hears the node at tcp://127.0.0.1:37709, and reads its whole mempool.
 The indexer has the node's mempool: 0 transactions.
-The wallet index has the node's chain: blocks 0 to 1. It follows the node.
+The wallet index has the node's chain, up to block 1, and follows the node.
 $ curl 'http://127.0.0.1:3000/address/balances?addresses=bcrt1q7zp7skc27tyywn7g6w6z6tlsrg6chkcyt8s073'
 [{"address":"bcrt1q7zp7skc27tyywn7g6w6z6tlsrg6chkcyt8s073","confirmed":5000000000,"unconfirmed":0,"utxo":1,"txs":1,"received":5000000000}]
 ```
@@ -150,7 +150,7 @@ Serving the wallet index on 127.0.0.1:3000 with 4 cores.
 It follows the node through its RPC at http://127.0.0.1:42489, its REST interface and its ZeroMQ notifications.
 The indexer hears the node at tcp://127.0.0.1:37709, and reads its whole mempool.
 The indexer has the node's mempool: 0 transactions.
-The wallet index has the node's chain: blocks 0 to 1. It follows the node.
+The wallet index has the node's chain, up to block 1, and follows the node.
 ```
 
 A yes writes the accounts in the file `descriptors` of the index, after
@@ -226,7 +226,7 @@ Serving the wallet index on 127.0.0.1:3000 with 4 cores.
 It follows the node through its RPC at http://127.0.0.1:42489, its REST interface and its ZeroMQ notifications.
 The indexer hears the node at tcp://127.0.0.1:37709, and reads its whole mempool.
 The indexer has the node's mempool: 0 transactions.
-The wallet index has the node's chain: blocks 0 to 1. It follows the node.
+The wallet index has the node's chain, up to block 1, and follows the node.
 ```
 
 ## What the folder of a wallet index holds
@@ -386,7 +386,7 @@ to the end of the sync, also after a stop and a later start:
 
 ```console
 $ curl 'http://127.0.0.1:3000/address/balances?addresses=bcrt1q7zp7skc27tyywn7g6w6z6tlsrg6chkcyt8s073'
-{"error":"user-error","message":"The wallet index is in its first sync. The node downloads the chain: the wallet index reads each block that the node gets, and has the node's chain once the download ends. The wallet index has read blocks 0 to 1000 of 0 to 2000. It answers questions about addresses and transactions once it has the node's chain: /health says when."}
+{"error":"user-error","message":"The wallet index is in its first sync. The node downloads the chain: the wallet index reads each block that the node gets, and has the node's chain once the download ends. The wallet index has read up to block 1000 of 2000. It answers questions about addresses and transactions once it has the node's chain: /health says when."}
 ```
 
 The sentence says how far the index has read of the node's best
@@ -490,7 +490,7 @@ It follows the node through its RPC at http://127.0.0.1:42489, its REST interfac
 The indexer hears the node at tcp://127.0.0.1:37709, and reads its whole mempool.
 The new first sync has read the node's whole chain, to height 1: it has ended.
 The indexer has the node's mempool: 0 transactions.
-The wallet index has the node's chain: blocks 0 to 1. It follows the node.
+The wallet index has the node's chain, up to block 1, and follows the node.
 ```
 
 A yes writes a new wallet index, `wallet-2` here, beside the one in

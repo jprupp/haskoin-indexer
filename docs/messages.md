@@ -17,7 +17,7 @@ The program prints these lines on its standard output:
 | `The node of the indexer runs already, with its files in DIR: the indexer uses it.` | The node outlived an indexer that was killed |
 | `The node is starting: WHAT` | The node loads its files before its RPC answers; WHAT is what the node says, such as `Verifying blocks…` |
 | `The node downloads and checks the chain before the indexer builds its index: hours on mainnet, and days on a slow machine or line. A stop keeps what the node has.` | No index yet, and the node of the indexer does not have the chain |
-| `The node has checked P% of the chain: blocks 0 to HEIGHT, and the headers to HEIGHT.` | A hundredth more of the first download |
+| `The node has checked P% of the chain, up to block HEIGHT of HEIGHT.` | A hundredth more of the first download |
 | `The node has the chain: blocks 0 to HEIGHT.` | The first download is over |
 | `Building the index in DIR from the block files in BLOCKS.` | The first start |
 | `This takes a while. If the program stops, the next start goes on from the last step done.` | The first start |
@@ -171,9 +171,9 @@ those of its node:
 | `Opening the wallet index of N accounts in DIR.` | Each start, once the node answers |
 | `Serving the wallet index on ADDRESS:PORT with N cores.` | The server listens |
 | `It follows the node through its RPC at URL, its REST interface and its ZeroMQ notifications.` | The server listens |
-| `The wallet index reads the node's chain: blocks 0 to HEIGHT.`, `The wallet index has read blocks 0 to HEIGHT of 0 to HEIGHT.` | The first sync, or a later start that the node passed: when the node's height is known, then every 30 seconds at most. Also while the node downloads the chain, every 30 seconds at most |
+| `The wallet index reads the node's chain, up to block HEIGHT.`, `The wallet index has read up to block HEIGHT of HEIGHT.` | The first sync, or a later start that the node passed: when the node's height is known, then every 30 seconds at most. Also while the node downloads the chain, every 30 seconds at most |
 | `The node downloads the chain: the wallet index reads each block that the node gets, and has the node's chain once the download ends.` | The index is at the node's best block, but the node is in its first download, or has headers more than 3 blocks above the index, as at a first start on the node of the indexer: until the download ends |
-| `The wallet index has the node's chain: blocks 0 to HEIGHT. It follows the node.` | The index has read the node's best block, and the node does not download the chain; at a first start, once the first sync has ended and the routes answer |
+| `The wallet index has the node's chain, up to block HEIGHT, and follows the node.` | The index has read the node's best block, and the node does not download the chain; at a first start, once the first sync has ended and the routes answer |
 | `The node is behind the index (its height HEIGHT, the index's HEIGHT). The index waits for it.` | Before the index has the node's chain: the node's chain has less work than the index's up to its last fold, as after a reindex (the same line below). The second height is that of the newest block of the index |
 | `The node has deleted its blocks below height HEIGHT, and the new first sync reads every block: start the node again with -reindex, which downloads them again. The index waits for it.` | A new first sync, on a node of `--node` with `prune=1` |
 | `The node's REST and its RPC disagree. … The index stays where it is, and asks the node again after a pause.` | The node's REST interface gives at a height another block than its RPC names there, or its chain ends or turns below the RPC's best block, under the same best block twice in a row: a broken node, or a proxy between the indexer and the node. The index connects only the blocks that the RPC names, answers as it stands, and asks again every minute; `/health` warns meanwhile |
@@ -232,4 +232,4 @@ block`. It writes these lines too:
 | `The new first sync has read the node's whole chain, to height HEIGHT: it has ended.` | A new first sync has ended |
 | `The new first sync has read the node's chain to height HEIGHT, below the height HEIGHT that the index before it had read: …` | A new first sync waits for the node's chain to reach the height of the index before it |
 | `The new first sync has read the node's chain to height HEIGHT, and ends once it has read the node's best block, from a node that has every block of its headers, past its first download.` | A new first sync waits for the node's download |
-| `The wallet index has read blocks 0 to HEIGHT of 0 to HEIGHT.` | A new first sync still waits for the reason that one of the two lines above said: every 30 seconds after it, as during the first sync, with the height of the node's best header |
+| `The wallet index has read up to block HEIGHT of HEIGHT.` | A new first sync still waits for the reason that one of the two lines above said: every 30 seconds after it, as during the first sync, with the height of the node's best header |

@@ -224,7 +224,7 @@ spec = do
     it "says how far the index has read, every 30 seconds, while the node downloads" $
       -- 160 - 130 = 30 seconds
       syncWaitLine (Just (NodeDownloads, 130)) 160 SyncWait {why = NodeDownloads, newest = 52000, bestHeader = 900000}
-        `shouldBe` (Just (NodeDownloads, 160), Just "The wallet index has read blocks 0 to 52000 of 0 to 900000.")
+        `shouldBe` (Just (NodeDownloads, 160), Just "The wallet index has read up to block 52000 of 900000.")
     it "says that the transactions of the index before wait until the chain reaches its height" $
       describeSyncWait SyncWait {why = BelowBefore 1040, newest = 1000, bestHeader = 1000}
         `shouldBe` "The new first sync has read the node's chain to height 1000, below the height 1040 that the index before it had read: the transactions of the index before it that no block read since holds are refused until the node's chain reaches that height."
@@ -244,17 +244,17 @@ spec = do
     it "says how far the index has read, as the first sync does, 30 seconds after its last line" $
       -- 130 - 100 = 30 seconds
       syncWaitLine (Just (BelowBefore 1040, 100)) 130 (below 1010)
-        `shouldBe` (Just (BelowBefore 1040, 130), Just "The wallet index has read blocks 0 to 1010 of 0 to 1300.")
+        `shouldBe` (Just (BelowBefore 1040, 130), Just "The wallet index has read up to block 1010 of 1300.")
     it "says a new reason at once" $
       syncWaitLine (Just (BelowBefore 1040, 100)) 105 SyncWait {why = NodeNotWhole, newest = 1041, bestHeader = 1300}
         `shouldBe` (Just (NodeNotWhole, 105), Just "The new first sync has read the node's chain to height 1041, and ends once it has read the node's best block, from a node that has every block of its headers, past its first download.")
   describe "the lines of a sync" $ do
     it "say how far the index has read, and the node's height" $
-      readingLine 1200 5000 `shouldBe` "The wallet index has read blocks 0 to 1200 of 0 to 5000."
+      readingLine 1200 5000 `shouldBe` "The wallet index has read up to block 1200 of 5000."
     it "say the node's height alone before the first block" $
-      readingLine (-1) 5000 `shouldBe` "The wallet index reads the node's chain: blocks 0 to 5000."
+      readingLine (-1) 5000 `shouldBe` "The wallet index reads the node's chain, up to block 5000."
     it "say when the index has the node's chain" $
-      caughtUpLine 5000 `shouldBe` "The wallet index has the node's chain: blocks 0 to 5000. It follows the node."
+      caughtUpLine 5000 `shouldBe` "The wallet index has the node's chain, up to block 5000, and follows the node."
   where
     -- The node's answers to getblockhash 0 and getblockchaininfo, after
     -- a fold of blocks 0 to 2000, with its REST on

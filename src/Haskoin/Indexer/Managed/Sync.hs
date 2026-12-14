@@ -117,7 +117,7 @@ percentOf state = max 0 (min 100 (floor (state.progress * 100)))
 
 -- | The line that says how far a node is.
 describeChainState :: ChainState -> String
-describeChainState state = "The node has checked " <> show (percentOf state) <> "% of the chain: blocks 0 to " <> show state.blocks <> ", and the headers to " <> show state.headers <> "."
+describeChainState state = "The node has checked " <> show (percentOf state) <> "% of the chain, up to block " <> show state.blocks <> " of " <> show state.headers <> "."
 
 -- | Waits until a node of a network has the chain, and gives a line for
 -- each new hundredth: the state of the node at the end, and whether
