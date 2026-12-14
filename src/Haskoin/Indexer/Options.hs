@@ -150,7 +150,7 @@ readOptions = execParser (info (parser <**> helper <**> versionOption) about)
           \opens it. The indexer then follows the node."
 
 -- | The option that starts a new first sync of a wallet index in its
--- folder. A proposal: its one place in the code.
+-- folder. Its name is in this one place of the code.
 newSyncOption :: String
 newSyncOption = "--new-sync"
 

@@ -121,7 +121,7 @@ data Disagreement
   deriving (Eq, Show)
 
 -- | The sentence of a disagreement for the log and @\/health@: what
--- disagrees, then 'describeDisagreement'. A proposal.
+-- disagrees, then 'describeDisagreement'.
 disagreementLine :: BlockHash -> Int -> Disagreement -> String
 disagreementLine best height disagreement = lead <> " " <> describeDisagreement best height disagreement
   where
@@ -130,7 +130,7 @@ disagreementLine best height disagreement = lead <> " " <> describeDisagreement 
       _ -> "The node's REST and its RPC disagree."
 
 -- | A sentence that says a disagreement, given the best block that the
--- RPC names and its height. A proposal.
+-- RPC names and its height.
 describeDisagreement :: BlockHash -> Int -> Disagreement -> String
 describeDisagreement best height = \case
   OtherBlock at rest rpc -> "Its REST gives block " <> hex rest <> " at height " <> show at <> "; its RPC names block " <> hex rpc <> " there, on its chain to its best block " <> hex best <> " at height " <> show height <> "."

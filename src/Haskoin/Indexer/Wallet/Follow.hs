@@ -235,7 +235,7 @@ data Ended
     EndedFor !String
   deriving (Eq, Show)
 
--- | The sentence of an end. A proposal.
+-- | The sentence of an end.
 describeEnded :: Ended -> String
 describeEnded = \case
   StoppedBySignal -> "The wallet index stopped."

@@ -331,8 +331,7 @@ cannotAskAddRunning audience advice = byAudience audience programWords ("The ind
 -- | What a later start says of the accounts that the index follows and
 -- that @--descriptors@ leaves out, given the reader and them: the index
 -- goes on following them, and how to drop them. Said before any question,
--- so that a user who left an account out to remove it is not misled. A
--- proposal.
+-- so that a user who left an account out to remove it is not misled.
 leftOutText :: Audience -> [String] -> String
 leftOutText audience accounts =
   unlines $
@@ -363,7 +362,7 @@ noNodeFolder = "Nothing was started. Give another folder for the node with --nod
 -- | What the indexer says when it should ask whether to run its node in a
 -- folder that holds the blocks of another, at the first start or a later
 -- one, and has no terminal, with or without @--yes@: the folder, what
--- holds it, the bytes of its blocks, and what to do. A proposal. A
+-- holds it, the bytes of its blocks, and what to do. A
 -- program that embeds the indexer asks nothing, and chooses the folder:
 -- its sentence says why the node does not start there.
 cannotAskNodeFolder :: Audience -> FilePath -> String -> Word64 -> String

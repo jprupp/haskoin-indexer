@@ -287,7 +287,7 @@ walletCheck advice published =
 -- ('describeStage'). With nothing from the node yet, it does not say how
 -- far. The step of the check @preparation@ of @\/health@ and the start
 -- of the refusal of a question ('Haskoin.Indexer.Wallet.Web.Refusals.syncRefusal'): one
--- source, so that the two never disagree. A proposal.
+-- source, so that the two never disagree.
 syncSentence :: Network -> Maybe SyncRun -> Int -> Maybe NodeFacts -> Maybe String
 syncSentence network run newest node = sentence <$> run
   where

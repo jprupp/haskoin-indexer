@@ -203,8 +203,7 @@ programAdvice = "start the indexer again with " <> newSyncOption
 -- caller gives them ('programAdvice' for the program), and what it
 -- costs on the node of the index. A sentence that does not know the
 -- node ('Nothing'), such as the refusal of an address, says the cost on
--- each kind, so that the user needs no other place to decide. A
--- proposal.
+-- each kind, so that the user needs no other place to decide.
 newSyncAdvice :: String -> Maybe SyncNode -> String
 newSyncAdvice start = \case
   Just node -> start <> ": " <> cost node
@@ -223,7 +222,7 @@ newSyncAdvice start = \case
       [] -> []
 
 -- | The sentence of a refusal, given the words that start a new first
--- sync ('newSyncAdvice'). A proposal.
+-- sync ('newSyncAdvice').
 describeKindRefusal :: String -> KindRefusal -> String
 describeKindRefusal advice = \case
   PrunesByItself ->

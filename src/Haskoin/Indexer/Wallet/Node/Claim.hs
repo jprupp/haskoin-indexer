@@ -220,7 +220,7 @@ readClaimState place =
 -- | Why a start or a prune refuses a node whose file is another's, names
 -- no index, or cannot be opened, given the node's data folder: 'Nothing'
 -- when the index may prune it. Each sentence says what to do about the
--- file, which only the user may delete. A proposal.
+-- file, which only the user may delete.
 claimRefusal :: FilePath -> ClaimState -> Maybe String
 claimRefusal folder = \case
   Free -> Nothing
@@ -311,7 +311,7 @@ claimHeld logLine hold place = holdClaim logLine hold place >>= maybe (claimNode
 -- | Why a node is refused whose folder another process locks, by the
 -- file of the claim: a copy of this index when the file names it, the
 -- sentence of the file when it names another index or none, and another
--- index or a copy otherwise, as when the file was deleted. A proposal.
+-- index or a copy otherwise, as when the file was deleted.
 heldRefusal :: ClaimPlace -> IO String
 heldRefusal place = sentence <$> readClaimState place
   where
@@ -323,7 +323,7 @@ heldRefusal place = sentence <$> readClaimState place
 -- its RPC, the folder of its network's files in that folder, and the
 -- node's log path ('Haskoin.Indexer.Wallet.Node.Calls.nodeLogPath'),
 -- both made canonical: 'Nothing' when the node is on this machine, and
--- writes its log in that folder. A proposal.
+-- writes its log in that folder.
 folderRefusal :: String -> FilePath -> FilePath -> FilePath -> Maybe String
 folderRefusal host folder networkFolder logPath
   | not (onThisMachine host) = Just ("The node's RPC is at " <> host <> ", which is not an address of the loopback (localhost, 127.0.0.1 or ::1): the indexer cannot know that the node runs on this machine, and note in its data folder that the node serves this index. " <> unclaimed)

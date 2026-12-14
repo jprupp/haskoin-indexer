@@ -321,7 +321,6 @@ agreed :: OthersFolder -> Cleared
 agreed others = Cleared {index = others.index, folder = others.folder}
 
 -- | Whose files a node folder holds, in a few words, for the question.
--- A proposal.
 describeOtherOwner :: OtherOwner -> String
 describeOtherOwner = \case
   AWholeIndex -> "the node of a whole index of haskoin-indexer"

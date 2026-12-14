@@ -410,6 +410,5 @@ refuse :: Context -> String -> IO ()
 refuse context why = writeIORef context.mergeRefused True >> context.logLine (mergeLater why)
 
 -- | The sentence of a step of a merge of the seen set that was refused.
--- A proposal.
 mergeLater :: String -> String
 mergeLater why = "A merge of the seen set failed, and runs again at the next fold: " <> why

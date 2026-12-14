@@ -229,7 +229,7 @@ startBytes frozen ends ids =
 
 -- | The refusal of a start of a new first sync that its drive has no
 -- room for, given the bytes that it writes and the bytes free; with the
--- folder of the index, the caller names the sync. A proposal.
+-- folder of the index, the caller names the sync.
 startShort :: Integer -> Integer -> Maybe String
 startShort need free
   | free < need = Just ("its drive has " <> megabytes (free `div` million) <> " free, and the start of the sync writes " <> megabytes ((need + million - 1) `div` million) <> " there. Nothing was changed: free some room, then start the indexer again")
@@ -242,7 +242,7 @@ startShort need free
 
 -- | Why a start of a new first sync failed in a write, after its check of
 -- the room: the drive is full, or the reason of the system. The folder
--- that it wrote is not live, and the next start deletes it. A proposal.
+-- that it wrote is not live, and the next start deletes it.
 startFailed :: IOError -> String
 startFailed failure
   | isFullError failure = "the drive is full. Nothing was changed, and the next start deletes what was written: free some room, then start the indexer again"

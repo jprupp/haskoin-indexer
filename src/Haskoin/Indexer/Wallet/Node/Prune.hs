@@ -129,7 +129,7 @@ checkPruned asked node = case node.pruning of
     | otherwise -> Left (PrunedPast asked lowest)
   other -> Left (NotByHand other)
 
--- | The sentence of a failure. A proposal.
+-- | The sentence of a failure.
 describePruneFailure :: PruneFailure -> String
 describePruneFailure = \case
   PrunedPast asked lowest ->

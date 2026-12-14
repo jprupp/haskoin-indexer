@@ -92,7 +92,7 @@ isChainOf network chain = chain.first == genesisOf network && chain.name == (fac
 
 -- | 'Nothing' when a node is a node of the network, given who runs it and
 -- how the program names the node; else the sentence that refuses it. See
--- the head of the module. A proposal: the sentence.
+-- the head of the module.
 chainRefusal :: RunBy -> Network -> String -> NodeChain -> Maybe String
 chainRefusal runBy network node chain
   | isChainOf network chain = Nothing
@@ -110,8 +110,7 @@ chainRefusal runBy network node chain
     expected = (factsOf network).chainName
 
 -- | 'Nothing' when a block read as block 0 is the first block of the
--- network; else the sentence that refuses the node, given who runs it. A
--- proposal: the sentence.
+-- network; else the sentence that refuses the node, given who runs it.
 firstBlockRefusal :: RunBy -> Network -> BlockHash -> Maybe String
 firstBlockRefusal runBy network hash
   | hash == genesisOf network = Nothing

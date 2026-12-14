@@ -253,7 +253,7 @@ data Stage
 behindStage :: Int -> Wallet -> Stage
 behindStage node wallet = NodeBehind node (newestHeight wallet)
 
--- | A sentence that says where the follower stands. A proposal.
+-- | A sentence that says where the follower stands.
 describeStage :: Stage -> String
 describeStage = \case
   Syncing -> "The wallet index reads the node's chain."
@@ -265,14 +265,14 @@ describeStage = \case
 
 -- | The line of the program that says how far the wallet index has read
 -- the node's chain, given the height of its newest block, -1 before the
--- first, and the height of the node's best block. A proposal.
+-- first, and the height of the node's best block.
 readingLine :: Int -> Int -> String
 readingLine newest node
   | newest < 0 = "The wallet index reads the node's chain, up to block " <> show node <> "."
   | otherwise = "The wallet index has read up to block " <> show newest <> " of " <> show node <> "."
 
 -- | The line of the program once the wallet index has read the node's
--- chain, given the height of its newest block. A proposal.
+-- chain, given the height of its newest block.
 caughtUpLine :: Int -> String
 caughtUpLine newest = "The wallet index has the node's chain, up to block " <> show newest <> ", and follows the node."
 
@@ -284,7 +284,7 @@ caughtUpLine newest = "The wallet index has the node's chain, up to block " <> s
 -- one block that the node replaced at its height, the ordinary race of
 -- two miners, as the whole index writes a line for each block that leaves
 -- its chain ("Haskoin.Indexer.Follow.Loop"): the answers took back a
--- confirmation that they gave, and the line says why. A proposal.
+-- confirmation that they gave, and the line says why.
 leftLine :: Int -> Int -> BlockHash -> Int -> Maybe String
 leftLine fork newest best height
   | count <= 0 = Nothing
@@ -297,7 +297,7 @@ leftLine fork newest best height
 -- | The end of the follower when the node deleted a block that the index
 -- has not read, given the words that start a new first sync
 -- ('newSyncAdvice'), the node, when the follower knows it, and the
--- sentence of the reading on it. A proposal.
+-- sentence of the reading on it.
 blocksGoneEnd :: String -> Maybe SyncNode -> String -> String
 blocksGoneEnd advice node deleted = deleted <> " The index has not read it, and needs a new first sync: " <> newSyncAdvice advice node <> "."
 
@@ -341,7 +341,6 @@ restarted before now = moved >= 1 + took before || moved <= -(1 + took now)
     took uptime = uptime.answered - uptime.asked
 
 -- | The line of the log when the follower takes the node for restarted.
--- A proposal.
 restartLine :: String
 restartLine = "The node restarted, or another node answers in its place: the indexer checks its network and its kind again, as at a start."
 
@@ -474,7 +473,7 @@ nodeDownloads :: Network -> NodeFacts -> Int -> Bool
 nodeDownloads network facts newest =
   inFirstDownload network facts || fromIntegral facts.headers > newest + 3
 
--- | The sentence of the reason of a wait. A proposal.
+-- | The sentence of the reason of a wait.
 describeSyncWait :: SyncWait -> String
 describeSyncWait wait = case wait.why of
   BelowBefore reach -> "The new first sync has read the node's chain to height " <> show wait.newest <> ", below the height " <> show reach <> " that the index before it had read: the transactions of the index before it that no block read since holds are refused until the node's chain reaches that height."
