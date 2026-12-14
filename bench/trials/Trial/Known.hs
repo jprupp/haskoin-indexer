@@ -3,8 +3,8 @@
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 
--- | Why two answers of a request differ: a cause that @architecture.md@
--- lists (decision 4, "The comparison with Haskoin Store 3"), which the
+-- | Why two answers of a request differ: a cause that
+-- @docs\/design\/decisions.md@ lists (decision 4, "The comparison with Haskoin Store 3"), which the
 -- trial counts ('knownCause'), or a new difference, for which the report
 -- says where the answers differ ('whereDifferent').
 --

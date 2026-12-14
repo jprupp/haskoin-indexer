@@ -50,7 +50,7 @@ that asked `/health` without a pause for 5 minutes took the indexer from
 from 287,000. In GHC's heap, the 16 KiB of each block count, the major
 collections come as often as they should, and the same load left the
 indexer at the memory of an idle one, 158 MiB, with 310,000 answers a
-second (`architecture.md`, "The receive buffers in GHC's heap").
+second (`docs/design/http.md`, "The receive buffers in GHC's heap").
 
 **Until then.** `freeReceiveBuffers` in `app/Main.hs` makes a major
 collection every 10 seconds while the server runs. It bounds the blocks
@@ -64,7 +64,7 @@ this copy.
 2. require that release in `package.yaml`, as `recv >= VERSION`, so that
    a build from Hackage gets it too;
 3. remove `freeReceiveBuffers` from `app/Main.hs`, and say so in
-   `architecture.md`.
+   `docs/design/http.md`.
 
 If the snapshot moves to another version of recv before that, make the
 change again on the source of that version, and check its diff as above.

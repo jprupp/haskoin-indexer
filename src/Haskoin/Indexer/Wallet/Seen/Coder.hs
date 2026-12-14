@@ -55,7 +55,7 @@
 -- 64 bits suffice, a decoder in Haskell took 16.0 ns a fingerprint and
 -- wrote nothing, and the C took 13.1 and wrote each one (2026-12-07, one
 -- core). A first sync decodes and codes each fingerprint several times
--- as its runs merge (@architecture.md@, "The seen set").
+-- as its runs merge (@docs\/design\/wallet\/seen-set.md@, "The seen set").
 --
 -- The C has one second path all the same, at 64 bits, the default: a
 -- fingerprint there is loaded, stored and compared as one word of 64
@@ -171,7 +171,7 @@ widths = map Width [6 .. addressKeySize]
 --   10⁶ × 8.5 × 10⁻¹¹ = 8.5 × 10⁻⁵; at 56 bits, 2.2%.
 --
 -- Against 56 bits, a first sync of the whole chain built 2026-12-08
--- (@architecture.md@, "The seen set") measured: on Bitcoin, a set of
+-- (@docs\/design\/wallet\/seen-set.md@, "The seen set") measured: on Bitcoin, a set of
 -- 7.17 GB at rest in place of 5.48 GB (+31%), 69.7 GB written in place
 -- of 58.7 GB (+19%) and 329 MB of resident memory in place of 217 MB,
 -- beside other work; on Bitcoin Cash, 1.78 GB in place of 1.37 GB

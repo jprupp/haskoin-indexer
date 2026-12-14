@@ -17,7 +17,7 @@
 -- Many clients may ask at once, and some questions cost seconds of
 -- reads. The server admits at most 'atOnce' questions, and refuses one
 -- that finds no room within 'wait' with 429, as haskoin-store does
--- (decision 8 of @architecture.md@). But 100 questions that run at once
+-- (decision 8 of @docs\/design\/decisions.md@). But 100 questions that run at once
 -- on 4 cores cost more each than the same questions one after the other:
 -- their threads and their reads are handed between the cores, and the
 -- collector copies the data of all of them.
@@ -82,7 +82,7 @@
 -- light question takes its own core. Beside 4 clients that asked
 -- pages of 200,000 unspent outputs on 4 cores, light questions asked at
 -- 1,000 a second waited 1.4 ms at the median instead of 4.3, as when no
--- connection is held (@architecture.md@, \"A huge question on a thread
+-- connection is held (@docs\/design\/http.md@, \"A huge question on a thread
 -- of its own\"). A light or heavy question runs on the thread of its
 -- connection: it ends within milliseconds, well before a slice, and a
 -- thread of its own cost the balances of 100 addresses 1.3 to 2.3 % of

@@ -10,7 +10,7 @@
 -- Portability : POSIX
 --
 -- The mempool layer: the unconfirmed transactions of the node, in memory,
--- with what the answers need of them (@architecture.md@, "The mempool and
+-- with what the answers need of them (@docs\/design\/mempool-and-node.md@, "The mempool and
 -- the node").
 --
 -- == The problem

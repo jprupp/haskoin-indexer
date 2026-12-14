@@ -3,7 +3,7 @@
 What to know before work on `Haskoin.Indexer.Node.Rest`, its client
 `Node.Rest.Client`, or `Haskoin.Indexer.Wallet.Rest`: the REST interface
 of both nodes, the recorded answers, the test node and the measure. The
-design and the measured numbers are in `architecture.md`, "Reading
+design and the measured numbers are in `docs/design/wallet/rest.md`, "Reading
 through REST"; the answers and the words of the nodes are in
 `test/data/rest/README.md`.
 

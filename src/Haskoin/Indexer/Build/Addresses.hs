@@ -37,7 +37,7 @@
 -- reads them again. Inside 4 cores this took the step from 175 and 179
 -- seconds to 160 and 161 on mainnet. On 24 cores the drive limits the
 -- step, which took as long either way, with half the system time of the
--- processors (@architecture.md@, "Steps 3, 4 and 5 past the cache").
+-- processors (@docs\/design\/first-build.md@, "Steps 3, 4 and 5 past the cache").
 -- Then:
 --
 -- 1. The mark kernel marks each funding record whose output is unspent

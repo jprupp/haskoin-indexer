@@ -17,14 +17,14 @@
 -- == The problem
 --
 -- The questions are those of the record @Store@ of haskoin-wallet, and of
--- the routes of haskoin-store behind them (@architecture.md@, "What the
+-- the routes of haskoin-store behind them (@docs\/design\/README.md@, "What the
 -- wallet asks"). Each answer must be what haskoin-store answers, in its
 -- order and with its limits, from files that hold far less than its
 -- database.
 --
 -- == The design
 --
--- An answer joins three layers (@architecture.md@, "The three layers of
+-- An answer joins three layers (@docs\/design\/layers.md@, "The three layers of
 -- an answer"): the settled files, the tip layer above them, and the
 -- mempool layer over both ("Haskoin.Indexer.Layers"). A function here
 -- takes one value of the layers, so that its answer is of one state of
@@ -173,7 +173,7 @@ blockTransactions layers hash = runLookup $ case chain.heightOfHash hash of
 -- | The transactions of ids, in the order of the ids, each once. An id
 -- that no transaction of the chain has gives none.
 --
--- Two pairs of coinbases of mainnet have the same id (@architecture.md@,
+-- Two pairs of coinbases of mainnet have the same id (@docs\/design\/edge-cases.md@,
 -- edge case 6). The id gives the later one, as in haskoin-store. The
 -- earlier one stays in the transactions of its block and in the history
 -- of its addresses, where haskoin-store moved it to the later block. The
@@ -434,7 +434,7 @@ addressTxs layers address limits = runLookup $ do
 -- them, from the records to the reads: a page of 200,000 outputs costs no
 -- sort and no grouping more than the reads. On testnet4, in one
 -- process, 100 outputs after 50,000 take 5 ms, and took 289 ms when every
--- transaction up to the offset was read (@architecture.md@, "Against
+-- transaction up to the offset was read (@docs\/design\/http.md@, "Against
 -- haskoin-store").
 unspents :: Layers -> [Address] -> Limits -> IO (Either Failure [Unspent])
 unspents layers addresses limits = runLookup $ do

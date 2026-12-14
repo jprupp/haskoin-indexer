@@ -42,8 +42,8 @@
 -- chains have 2^31 addresses.
 --
 -- Each address costs a derivation of an elliptic curve point: 20 µs on
--- one core, so a window of 100,001 addresses takes 2 s (section "Wallet
--- mode" of @architecture.md@). 'addressKeys' gives the keys of a
+-- one core, so a window of 100,001 addresses takes 2 s (section "The
+-- wallet index" of @docs\/design\/wallet\/wallet-index.md@). 'addressKeys' gives the keys of a
 -- range as a lazy list, so that its user keeps only what it stores. The
 -- functions are pure: the chains of a wallet, or parts of one chain, can
 -- be derived on several cores at once with the same code. A faster

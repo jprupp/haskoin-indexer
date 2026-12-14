@@ -2,7 +2,7 @@
 
 What to know before work on a file of the index or on the modules of
 `Haskoin.Indexer.Files`. The formats are in the module headers, and
-`architecture.md`, "The settled files", says why.
+`docs/design/settled-files.md`, "The settled files", says why.
 
 ## Using the formats
 

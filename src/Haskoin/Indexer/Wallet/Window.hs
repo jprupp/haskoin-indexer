@@ -36,7 +36,7 @@
 -- 'growth' keys (1000): the new keys are derived, added to the table of
 -- watched keys, and given to the caller, which checks them all at once
 -- against the tip layer and the seen set ('Haskoin.Indexer.Wallet.Index.enterKeys',
--- @architecture.md@, "The wallet index"). A growth by one key for each use
+-- @docs\/design\/wallet\/wallet-index.md@, "The wallet index"). A growth by one key for each use
 -- would run that check, which can read the blocks of the tip layer again,
 -- at each new address that the wallet hands out.
 --

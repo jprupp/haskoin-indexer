@@ -132,7 +132,7 @@ answers, and stops without an error.
 
 On mainnet, the questions that haskoin-wallet asks at a sync of a wallet
 of 5,000 addresses took about a second in all, inside 4 cores and 8 GB:
-[`architecture.md`](../architecture.md) gives each measure, in [Through HTTP](../architecture.md#through-http). One full
+[Through HTTP](design/http.md) of the design gives each measure. One full
 transaction took 0.06 to 0.07 ms when the system had its files in
 memory, and 1.5 to 1.7 ms when it read them from the drive.
 

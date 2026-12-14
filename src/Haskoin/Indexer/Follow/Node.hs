@@ -13,7 +13,7 @@
 --
 -- The indexer and its node: the timing of the loop of the follower that
 -- the node's messages give, and the mempool layer that they keep up to
--- date (@architecture.md@, "The mempool and the node").
+-- date (@docs\/design\/mempool-and-node.md@, "The mempool and the node").
 --
 -- == The problem
 --

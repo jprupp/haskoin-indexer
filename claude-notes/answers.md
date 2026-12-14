@@ -2,7 +2,7 @@
 
 What to know before work on `Haskoin.Indexer.Answers`, the modules of
 `Haskoin.Indexer.Settled`, or the benchmark `answers`. The design and the
-measures are in `architecture.md`, "The cost of each question". The tip
+measures are in `docs/design/cost-of-questions.md`, "The cost of each question". The tip
 layer joins the answers through `Settled.Confirmed`: `claude-notes/tip.md`.
 
 ## What haskoin-store answers

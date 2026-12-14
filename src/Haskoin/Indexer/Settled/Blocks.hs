@@ -39,7 +39,7 @@
 -- transactions, then the block file from the first byte of the block to
 -- the end of the coinbase. The header is in that read, and is compared
 -- with the header of the table: the node's file still holds the block at
--- its place (@architecture.md@, edge case 13).
+-- its place (@docs\/design\/edge-cases.md@, edge case 13).
 --
 -- A block with the ids of its transactions ('EveryTx') adds one read of
 -- the table of ids, beside the two reads of the coinbase: the ids of a
@@ -49,7 +49,7 @@
 -- for the 12,239 transactions of the largest block of mainnet, against
 -- 1.2 to 1.4 ms now (4 cores, warm). Its merkle root then checked every id
 -- against the header; the table is trusted as every record of the index
--- is (@architecture.md@, "Why these choices").
+-- is (@docs\/design\/choices.md@, "Why these choices").
 --
 -- The transactions of a block read the whole block, which the kernel of
 -- the scan cuts into transactions with their ids. The merkle root of the

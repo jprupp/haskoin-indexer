@@ -20,7 +20,7 @@
 -- with the number of the block file. A new block of mainnet comes every
 -- ten minutes, and a node has thousands of files of each kind: the
 -- follower must find a new block without the walk of every file that the
--- first build makes (@architecture.md@, "Following the chain").
+-- first build makes (@docs\/design\/following-the-chain.md@, "Following the chain").
 --
 -- == The design
 --
@@ -32,7 +32,7 @@
 -- files still hold every settled block and its undo record at the
 -- places of the table of blocks: a node that was reindexed, or whose
 -- files were replaced, is refused there (edge case 12 of
--- @architecture.md@), and the index must be built again.
+-- @docs\/design\/edge-cases.md@), and the index must be built again.
 --
 -- With the walk that the start before remembered
 -- ("Haskoin.Indexer.Follow.Remembered"), 'startWatch' walks only the

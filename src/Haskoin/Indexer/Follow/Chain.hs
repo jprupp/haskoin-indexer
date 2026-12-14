@@ -30,7 +30,7 @@
 -- The chain of the best block must leave the settled chain at its last
 -- block. When it leaves it lower, the node reorganised deeper than the
 -- tip layer: the settled files would lose blocks, which the indexer
--- never does (decision 5 of @architecture.md@), and the index must be
+-- never does (decision 5 of @docs\/design\/decisions.md@), and the index must be
 -- built again.
 module Haskoin.Indexer.Follow.Chain
   ( Link (..),

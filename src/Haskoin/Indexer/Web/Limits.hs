@@ -16,7 +16,7 @@
 --
 -- A question can cost a lot: the 200,000 newest transactions of a busy
 -- address take a second, and all the unspent outputs of the largest
--- record of mainnet take ten (@architecture.md@, "The cost of each
+-- record of mainnet take ten (@docs\/design\/cost-of-questions.md@, "The cost of each
 -- question"). The answers give everything for a limit of 0, as the
 -- library of haskoin-store does. So the routes bound each list, as the
 -- web layer of haskoin-store does, and bound the requests that run at
@@ -36,7 +36,7 @@
 -- ("Haskoin.Indexer.Web.Routes").
 --
 -- The count of requests at once, 100, and the wait for a turn, one
--- second, are decision 8 of @architecture.md@. The wait is the one of
+-- second, are decision 8 of @docs\/design\/decisions.md@. The wait is the one of
 -- haskoin-store (@requestWait@), and a request that waited for it is
 -- refused as haskoin-store refuses it, with 429.
 module Haskoin.Indexer.Web.Limits

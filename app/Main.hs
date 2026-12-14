@@ -21,7 +21,7 @@
 -- the page ends. The shorter slice cut the 99th percentile of such
 -- requests to about a third, for an idle server that wakes more often
 -- ("Why the runtime keeps its default options, all but the slice" of
--- @architecture.md@). @+RTS -C0.02 -RTS@ gives GHC's slice back.
+-- @docs\/design\/choices.md@). @+RTS -C0.02 -RTS@ gives GHC's slice back.
 module Main (main) where
 
 import Control.Exception (handle)

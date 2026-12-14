@@ -46,8 +46,8 @@ Two routes depend on the node:
   report of `/health`](#the-report-of-health).
 
 The other routes of haskoin-store answer 404. The answers differ from those
-of haskoin-store in a few cases, which [`architecture.md`](../architecture.md) lists under
-[Decisions for you](../architecture.md#decisions-for-you), decision 4.
+of haskoin-store in a few cases, which the design lists in
+[its decisions](design/decisions.md), decision 4.
 
 A request that is wrong gets the error of Haskoin Store 3, with the same
 status and JSON, so that haskoin-wallet reads both servers alike: 400

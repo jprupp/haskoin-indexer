@@ -2,7 +2,7 @@
 
 What to know before work on the modules of `Haskoin.Indexer.Build`, on the
 router kernel (`cbits/haskoin_indexer_route.*`, `Kernel/Route.hs`) or on
-the benchmark `first-build`. The design is in `architecture.md`, "The first
+the benchmark `first-build`. The design is in `docs/design/first-build.md`, "The first
 build". The formats of the settled files have their own note.
 
 ## Using the whole build
@@ -10,7 +10,7 @@ build". The formats of the settled files have their own note.
 - `Build.FirstBuild.firstBuild settings folder tell`, with `settingsFor
   folders` changed. It reads the machine once (`Build.Machine`) and gives
   each step `Build.Step.Settings {folders, machine}`. The states of the
-  folders and what a start does with each: `architecture.md`, "The build
+  folders and what a start does with each: `docs/design/first-build.md`, "The build
   as one run".
 - The specs drive it through `Runs.hs`: `wholeBuild`, `stoppedAt` (throws
   from the callback at a matching event), `milestones`, `worked`, the

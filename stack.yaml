@@ -45,7 +45,7 @@ extra-deps:
   # before this package is released. The commit sizes the buffers of the
   # middleware for the body and keeps a compressor for each capability:
   # an earlier one held 176 MB with gzip and 210 MB with zstd under a load
-  # of /health with a coding, against 118 MB (architecture.md, "The
+  # of /health with a coding, against 118 MB (docs/design/http.md, "The
   # buffers and the compressors of the middleware").
   - git: https://github.com/jprupp/warpy-server.git
     commit: 4eb6fc9b570a7d900afddfa8bd51842a5dec18ff
@@ -57,7 +57,7 @@ extra-deps:
   # timeout at most once a second and pauses without the queue: 282,000.
   # It is the version that haskoin-store pins. 0.5.2 has the same timeouts;
   # with Warp 3.4.22, which needs it, a request cost 1 to 3 microseconds more
-  # (architecture.md, "The versions of time-manager and Warp").
+  # (docs/design/http.md, "The versions of time-manager and Warp").
   - time-manager-0.4.2
   # Warp receives each connection into blocks of 16 KiB that recv takes with
   # malloc, outside GHC's heap: a dead block waits for a major collection,

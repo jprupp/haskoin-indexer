@@ -372,7 +372,7 @@ deletes folder size = "The node in " <> folder <> " keeps " <> sizeText size <> 
 -- from a node that keeps them, for 'KeptNode': at 490 MB\/s, then at
 -- 141 MB\/s, the fastest and the slowest reads of the whole chain of
 -- testnet4 through REST, with four connections and with one, measured on
--- 2026-12-07 (@architecture.md@, "Reading through REST"). Rounded up.
+-- 2026-12-07 (@docs\/design\/wallet\/rest.md@, "Reading through REST"). Rounded up.
 keptMinutes :: Word64 -> (Int, Int)
 keptMinutes bytes = (at 490, at 141)
   where

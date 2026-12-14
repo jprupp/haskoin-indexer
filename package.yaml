@@ -6,7 +6,7 @@ description: |
   the routes and the JSON of Haskoin Store. It has no database and keeps no
   copy of the chain: it reads the block and undo files of a node of Bitcoin
   Core or of Bitcoin Cash Node on the same machine, and keeps flat arrays and
-  sorted files that say where things are. The design is in architecture.md.
+  sorted files that say where things are. The design is in docs/design.
 category: Bitcoin, Finance, Network
 copyright: (c) Haskoin Developers
 license: MIT
@@ -16,7 +16,8 @@ extra-doc-files:
   - README.md
   - docs/*.md
   - CHANGELOG.md
-  - architecture.md
+  - docs/design/*.md
+  - docs/design/wallet/*.md
 # The headers of the kernels in C, which a build from the source archive needs
 extra-source-files:
   - cbits/*.h
@@ -168,7 +169,7 @@ executables:
     # parallel. A time slice of 1 ms, not GHC's 20: a light request that
     # comes to a core where a page of 200,000 items runs waits until the
     # slice of that page ends ("Why the runtime keeps its default
-    # options, all but the slice" in architecture.md). +RTS -C0.02 -RTS
+    # options, all but the slice" in docs/design/choices.md). +RTS -C0.02 -RTS
     # on the command line gives GHC's slice back.
     ghc-options:
       - -threaded

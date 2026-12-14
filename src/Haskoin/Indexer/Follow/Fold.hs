@@ -10,7 +10,7 @@
 -- Portability : POSIX
 --
 -- A fold: the lowest blocks of the tip layer written into the settled
--- files (@architecture.md@, "Following the chain").
+-- files (@docs\/design\/following-the-chain.md@, "Following the chain").
 --
 -- == The problem
 --

@@ -51,8 +51,8 @@
 -- gets that many capabilities, and the build plans that many tasks. The
 -- server then answers with fewer, @--cores@: a question runs its reads in
 -- parallel already, and more cores made the transactions of a block and
--- the balances of a wallet slower (decision 8 and "Through HTTP" of
--- @architecture.md@). Each connection runs on one of these cores, the
+-- the balances of a wallet slower (decision 8 of
+-- @docs\/design\/decisions.md@, and @docs\/design\/http.md@). Each connection runs on one of these cores, the
 -- next in turn ("Haskoin.Indexer.Run.Serve").
 --
 -- __Stopping.__ During the build, a signal stops it where it is, and the

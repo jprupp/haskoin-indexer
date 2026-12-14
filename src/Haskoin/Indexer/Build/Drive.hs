@@ -48,7 +48,7 @@
 -- in a pass, and the one file that step 5 reads in several passes, 12
 -- GB on mainnet, does not stay in the cache of a machine of 8 GB from
 -- one pass to the next. The steps took 9% to 28% less time inside 4
--- cores, and as much or less on 24 (@architecture.md@, "Steps 3, 4 and
+-- cores, and as much or less on 24 (@docs\/design\/first-build.md@, "Steps 3, 4 and
 -- 5 past the cache"). The files of the index, such as @txs.dat@, are
 -- read through the cache.
 --
@@ -300,7 +300,7 @@ withFd path mode = bracket (openFd path mode defaultFileFlags) closeFd
 -- pages all at once, as many as the drive takes, where each write would
 -- read its own page in turn (see the head of the module). On mainnet, a
 -- fold of 144 blocks wrote 498,521 spenders in place in 4.6 to 8.2 s
--- without this, and in 0.8 to 0.9 s with it (@architecture.md@, the
+-- without this, and in 0.8 to 0.9 s with it (@docs\/design\/following-the-chain.md@, the
 -- measures of "Following the chain").
 --
 -- It is only a request: the system may refuse it, or drop the pages

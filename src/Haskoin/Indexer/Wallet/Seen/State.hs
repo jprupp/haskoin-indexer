@@ -478,7 +478,7 @@ data Policy = Policy
 -- | The policy of the indexer: four runs of a tier merge, the fresh runs
 -- flush at half of the base, a part has 64 MiB, and a run of a fold 2^20
 -- keys, which the folds of Bitcoin pass now and then. Measured on the
--- blocks of mainnet (@architecture.md@, "The seen set"), a flush at half
+-- blocks of mainnet (@docs\/design\/wallet\/seen-set.md@, "The seen set"), a flush at half
 -- of the base writes a third fewer bytes than at an eighth, in a fifth
 -- to a quarter less time, for a peak on the drive 1% higher and the
 -- same memory; a check then reads about as many runs. A policy holds for

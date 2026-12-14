@@ -23,7 +23,7 @@
 -- /n/ outputs and its /n/ children cost /n/ times the size of the parent,
 -- which itself grows with /n/: on Bitcoin Cash, where the node does not
 -- limit the descendants of a transaction, a mempool can hold such a
--- family (@architecture.md@, "The mempool and the node", gives the
+-- family (@docs\/design\/mempool-and-node.md@, "The mempool and the node", gives the
 -- measures).
 --
 -- == The design

@@ -76,7 +76,7 @@
 -- other read of the stripe. Without a lock, on testnet4, full
 -- transactions get 22 to 48 % more answers than with an opening at each
 -- read, and the sync of a wallet 5 to 18 %, with 1 to 16 clients
--- (2026-12-05; the numbers in architecture.md).
+-- (2026-12-05; the numbers in @docs\/design\/cost-of-questions.md@).
 --
 -- Only a read that opens its file takes a lock ('MVar'), to change the
 -- map, and only when no other read holds it: else it reads through its

@@ -15,7 +15,7 @@
 -- the index to the node's best, through REST, with the folds, the
 -- reorganisations, a node that is behind, the prunes behind the folds
 -- and the network of a node that downloads faster than the index reads
--- (@architecture.md@, "Wallet mode").
+-- (@docs\/design\/wallet\/README.md@, "Wallet mode").
 --
 -- == The design
 --

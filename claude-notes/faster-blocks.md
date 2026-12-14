@@ -2,7 +2,7 @@
 
 The switch of May 2027 (CHIP-2025-03 "Faster Blocks"): the height at which
 a chain switches, `Haskoin.Indexer.FasterBlocks`, the subsidy of a block
-answer, and their specs. The design and its cost: `architecture.md`, "The
+answer, and their specs. The design and its cost: `docs/design/mempool-and-node.md`, "The
 one-minute blocks of Bitcoin Cash".
 
 ## The code

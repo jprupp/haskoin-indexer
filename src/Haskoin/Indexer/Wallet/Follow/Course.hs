@@ -12,7 +12,7 @@
 --
 -- What the follower of wallet mode does with the node's chain: follow
 -- it, undo blocks back to where the two chains part, or wait for a node
--- that is behind (@architecture.md@, "Wallet mode").
+-- that is behind (@docs\/design\/wallet\/README.md@, "Wallet mode").
 --
 -- == The problem
 --

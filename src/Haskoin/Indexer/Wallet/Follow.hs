@@ -11,7 +11,7 @@
 --
 -- The follower of wallet mode: it drives a wallet index from its node,
 -- from an empty folder to the node's best block and then for ever, and
--- gives each state to the answers (@architecture.md@, "Wallet mode").
+-- gives each state to the answers (@docs\/design\/wallet\/README.md@, "Wallet mode").
 --
 -- == What it does
 --

@@ -1,0 +1,320 @@
+# Tests
+
+- **Scanner against haskoin-core**: the same ids, inputs and outputs, on
+  blocks of every kind (before and after SegWit, a coinbase, a transaction
+  with thousands of outputs).
+- **Undo records**: each undo record of Bitcoin Core ends with a checksum
+  of the record and of the hash of the previous block. The indexer checks
+  it for every block it reads. A record that is paired with a block of
+  another parent cannot pass. The checksum does not tell two blocks with the
+  same parent apart: edge case 4.
+- **Build against fold** (build-order step 4): an index built at once
+  over N blocks answers the same as an index built over fewer blocks and
+  then followed up to N, through the tip layer and its folds. On the
+  regtest chain, an index built at height 200 and followed to 240, with
+  folds of 12 blocks, gives every answer of an index built at 240, and
+  its flat files are those of an index built at the height of its last
+  fold, byte for byte. Reorganisations from copies of the node's files cut
+  at earlier points, the refusals, a fold stopped after each of its
+  steps, and a start that another thread stops while it folds are
+  checked the same way. On mainnet, an index built at 977,940
+  and one built at 977,076 were followed to 978,184, with one fold and
+  with 7 folds of 144 blocks, and compared with the index built at
+  978,084: `txs.dat`, `spenders.dat` and `blocks.dat` are the same byte
+  for byte, and 4,138 questions get the same answers, with the tip layer
+  and from the settled files alone. The questions sample the blocks, the
+  transactions of 12 blocks, the transactions that they spend and 3,000
+  of their addresses; not every address is asked. The file of undo
+  groups came later. The index built at 978,084 is the one that the
+  program before wrote, byte for byte, and its `undo-groups.dat`, which
+  the scanner in C computes, is the file that a throwaway program
+  computed with the walk of the entries and the CRC in Haskell
+  (`Node.UndoFiles.entryOffsets`, `Kernel.Crc32c`). A fold of 144 blocks
+  of that index to 978,228 wrote the file that the throwaway program
+  computes for that height. The table of ids came later still: on
+  regtest the folds write the `ids.dat` of the first build, also from
+  summaries that a restart read from their files, and the repair of a
+  fold stopped after each of its steps cuts it back to the table of the
+  index before the fold. On mainnet, an index built at 977,940 and
+  followed to 978,184 folded 144 blocks, and its five flat files are
+  those of the index built at 978,084, `ids.dat` included, byte for byte.
+- **Join against build** (build-order step 6): on the regtest chain, the
+  join of base and recent after the folds to 224 writes the file of ids,
+  the address file and their tables of an index built at 224, byte for
+  byte, also with parts of one block each; its manifest is the one of
+  that index but for the names of the base files, and the flat files do
+  not change. A join stopped after each of its steps, a join without
+  room and a join that fails leave an index that answers as before, and
+  the next start leaves only the files of the manifest and the folder
+  `follower`. A question that took the layers before the join answers
+  from the files before.
+- **Spends of a later transaction in the same block** (`IdOrderSpec`): on
+  the regtest chain of Bitcoin Cash Node, the first build, a follower
+  whose tip layer holds blocks 117 to 130 and a follower that folded
+  blocks 117 to 128 give each output of blocks 117 to 119 the spender
+  that the node gives, each input its amount and its address, and each
+  address its transactions and unspent outputs of blocks 117 and 119.
+  Both followers, and a join after the fold, answer every question as
+  the first build, and the fold and the join write its files. The
+  regtest chain of Bitcoin Core cannot show this: no transaction there
+  spends one after it (edge case 8).
+- **Restart against start** (`Follow.RememberedSpec`): on the regtest
+  chain, a restart that takes the walk and the summaries of the start
+  before walks no file and summarises no block, and answers every
+  question as that start. A file of the node that grew, or that was
+  written again with its time of change set back, is walked again; so
+  is every file that changed within the window before the stamp. A
+  remembered walk cut short, with a changed byte, of another folder of
+  the node or of another table of blocks, gives a walk of every file,
+  and a table whose places changed is still refused. A summary file with
+  a changed byte is summarised again and written again as it was. On
+  mainnet, a restart at 978,327 answered 4,295 questions as a start with
+  no folder `follower` ("Measured" of "Following the chain").
+- **Answers against haskoin-store** (step 3): the trial `store-compare`
+  (`bench/trials/StoreCompare.hs`, a benchmark that the tests do not
+  run; until 2026-12-13 the Python `bench/check/store_compare.py`)
+  makes a regtest chain, serves it with a real Haskoin Store 3 and with
+  the indexer, both following one node, and asks both the same requests;
+  "Decisions for you", decision 4, gives the result. testbed runs the
+  node, and Valkey and the store in containers, for as long as the trial
+  runs. The store is haskoin-store 3.0.0 of the flake of haskoin-store
+  at commit 154efffb, on haskoin-core a5176e1, the source of the
+  indexer's 8ecc31fe, which Nix builds; `--store-image` runs the store of an image instead. Both servers follow
+  the chain while it grows, and the indexer folds once. Three stages of
+  unconfirmed transactions follow, with `/health` and `POST
+  /transactions`. With `--chain bch`, the same runs on a regtest node of
+  Bitcoin Cash Node, on the chain of the test data of Bitcoin Cash, with
+  each address in every form that haskoin-store reads, five stages that
+  move tokens, two of which end with no message of the node, and blocks
+  across the switch to one-minute blocks. With `--hw BIN`, the trial
+  then runs `hw` against the indexer, against wallet mode, and on Bitcoin
+  against wallet mode on a pruned node, and syncs the same wallet on the
+  store (`Trial.Hw`; `bench/check/hw_trial.py` before). The test suite pins
+  each route on the regtest data (`WebSpec`), and the routes and the loop
+  of a follower (`Follow.LoopSpec`): a block of the tip layer, a block
+  that joins at a wake, a block that joins during a fold beside the
+  calls, each kind of failure, and a stop during a fold that the next
+  start repairs.
+- **The mempool** (step 5): the messages that a regtest node of Bitcoin
+  Core 32.1 published for each case (`test/data/sequence`) are read as the
+  node meant them (`Node.SequenceSpec`). The ZeroMQ subscriber talks to a
+  server of ZMTP in the test (`Node.ZmqSpec`), and the reading of the RPC
+  is checked on answers of a regtest node (`Node.RpcSpec`). The mempool
+  layer and its join into each answer are checked against values worked
+  out by hand from the rules of haskoin-store (`Layers.MempoolSpec`,
+  `AnswersSpec`), and a follower takes out of the mempool the
+  transactions that a new block confirms or conflicts with (`FollowSpec`).
+  haskoin-wallet was then run against the indexer with no proxy, on
+  regtest and on mainnet: decision 4.
+- **Answers against the node and the bytes of the chain** (step 3): on the
+  regtest chain, each answer of the settled files is compared with what
+  the node says in `chain.json`, and each kind of damaged file gives its
+  failure. On mainnet, `bench/check/answers_check.py` parses the blocks
+  itself and checks the answers of 25 blocks, from the first ones to the
+  last settled one: 42,499 transactions against their bytes, 9,633
+  inputs and 280 spenders against the bytes of the other transaction,
+  the balance, history and unspent outputs of 50 addresses against their
+  transactions, raw transactions, and the two repeated coinbases. That an
+  output is unspent, and that a history is complete, is not checked
+  there: it rests on the checks of the first build.
+- **Totals against the node** (step 2): the count and the sum of unspent
+  outputs must match what `gettxoutsetinfo` reports, once the outputs that
+  the node never stores are set apart: a script that starts with
+  `OP_RETURN` or has more than 10,000 bytes, the coinbase of the first
+  block, and the two coinbases of 2010 that a later one replaced (edge
+  case 6). `bench/check/totals_check.c` shares no code with the indexer.
+  It maps the chain from the node's block files, parses every block,
+  checks its merkle root, and sums the outputs that `spenders.dat` leaves
+  unspent. It fails on a spender that no chain allows: before the block
+  of its output, or the transaction of the output itself. It counts apart
+  the spenders before their output in its block, which only a block of
+  Bitcoin Cash has (edge case 8): the files of both chains have the same
+  magic bytes on mainnet and on regtest, so it cannot tell which rule
+  holds. On mainnet at height 978,084, its numbers are those of
+  `gettxoutsetinfo none 978084` of the node, with `coinstatsindex`, to
+  the satoshi:
+
+| | The node and the index |
+|---|---|
+| Hash of the block | `0000000000000000000105d18302f3dae1bd5f77b364c43700dad839a13a8819` |
+| Unspent outputs (`txouts`) | 162,493,261 |
+| Their amount (`total_amount`) | 20,118,785.47272472 BTC |
+| Never stored, up to the block (`total_unspendable_amount`) | 230.15227528 BTC |
+| Block 978,084: the outputs it spends, its coinbase, its other outputs, never stored | 1,741.63904228, 3.13541080, 1,741.62863148 and 0 BTC |
+
+The amount never stored is 50 BTC of the first block, 100 BTC of the
+replaced coinbases, 51.19382624 BTC of unspendable scripts and
+28.95844904 BTC that miners did not claim. The node gives only the sum,
+and it is the subsidies of all the blocks less the amount of the set, so
+it adds no check to the amount. A check of each block adds one: the
+outputs that `spenders.dat` says a block spends are one for each of its
+inputs, and their amounts less its outputs are the fees of `blocks.dat`,
+which come from the undo data. A spender moved to another block leaves
+the totals as they are, and fails this check in both blocks. Every block
+passed it. The address file holds 159,858,066
+of the unspent outputs, 18,401,631.51921205 BTC, and the 2,635,195
+others, 1,717,153.95351267 BTC, have no address.
+
+- **The table of ids against the blocks**: on the regtest chain, the
+  scanner gives each transaction the id that the node gives in
+  `chain.json` (`Scan.RecordCases`), and step 2 writes it at 32 times its
+  number (`Build.ScanSpec`). `bench/check/ids_check.py` shares no code
+  with the indexer: it maps the chain from the node's block files, parses
+  sample blocks (the first and the last, one in each sixteenth of the
+  chain, the three with the most transactions and, on mainnet, the
+  blocks of the two pairs of coinbases with the same id), checks the
+  merkle root of each, and compares the id of each transaction with its
+  record of `ids.dat`. It passes on the regtest index, and fails when one
+  byte of the table is changed. On mainnet at 978,084 it checked 68,445
+  transactions of 24 blocks, the block of 12,239 transactions at 367,853
+  among them, with no failure, and found the same 32 bytes at the two
+  numbers of each pair of coinbases with the same id. It took 4 minutes
+  with the node's files out of the cache.
+- **The answers that read the table of ids**: `countedIndex` pins their
+  reads on regtest (`AnswersSpec`): the 260 transactions of an address
+  are one read of the table and no read of a transaction, a block with
+  every id one read of the table beside its coinbase, the spender of an
+  output one read of the table. `Settled.TxsSpec` pins the runs of
+  numbers that share a read and the refusal of a number past the chain,
+  and `FollowSpec` the ids of numbers on both sides of the last settled
+  block, through the tip layer.
+- **The node of the specs**: the specs of wallet mode, of the log, of a
+  node of the user's and of the node that the indexer runs need a real
+  `bitcoind` of Bitcoin Core on regtest (`withBitcoind` of `Programs`).
+  They take the one of the `PATH`, so a developer's node keeps working;
+  else the one that an earlier run of the tests downloaded into
+  `$XDG_CACHE_HOME/haskoin-indexer-tests` (or
+  `~/.cache/haskoin-indexer-tests`); else they download it there, with
+  the code and the table of releases of the product (`findNode` and
+  `downloadNode` of `Embedded`): the same release, the same SHA-256, and
+  a program kept only once whole. A program of the cache that does not
+  answer `--version` as Bitcoin Core is downloaded again. The specs run
+  in 8 processes at once: a lock file of the cache makes one download,
+  and the others wait, then take its program. A case that gets no node
+  fails when `CI` is `true`, as GitHub sets it, and is pending elsewhere,
+  with the reason: CI can no longer skip these specs in silence. Not a
+  node in a container: the indexer starts, confines and reads the files
+  of its own node, and a container would test a setup that no user runs.
+  Not Nix: CI and many machines have none.
+
+## The trial on testnet4
+
+The first trial on a public chain with payments: testnet4, beside a node
+of Bitcoin Core 32.1 on the same machine, with the release build and the
+option `--net btctest4` alone, which finds the node's files, its RPC and
+its ZeroMQ channel. The chain held 164,068 blocks at the first build,
+14,953,122 transactions and 57,486,719 outputs, in 94 block files and
+13.8 GB. The node's best block was 164,167, so the index took blocks 0
+to 164,067.
+
+**The first build.** Each run started from an empty folder, with the
+node's files dropped from the page cache, while the node ran. The small
+machine is the scope of "The build as one run". There were eight runs on
+each machine, with the ways of `malloc` that "The build as one run"
+compares, which changed neither the times nor the most memory. The load
+average before the runs was 0.7 to 4.1.
+
+| | 24 cores | 4 cores, 8 GB allowed |
+|---|---|---|
+| Map | 0.7 seconds | 1.3 seconds |
+| Reading the blocks (step 2) | 5.4 to 6.8 seconds | 5.9 to 6.1 seconds |
+| The spenders (step 3) | 1.6 to 2.3 seconds | 1.1 to 1.2 seconds |
+| The ids (step 5) | 0.3 to 0.4 seconds | 0.3 seconds |
+| The addresses (step 4) | 1.7 to 1.9 seconds | 2.9 to 3.0 seconds |
+| Whole build | 10.1 to 12.2 seconds | 11.7 to 12.1 seconds |
+| Most memory | 5.0 to 5.4 GiB | 1.35 to 1.47 GiB |
+| Memory of the program after the build | 375 MiB | 241 MiB |
+| Room on the drive at the peak | 2.82 GiB | 2.82 GiB |
+
+The memory after the build is that of the build with one arena, which
+gives back what `malloc` holds free at its end ("The build as one run").
+Three builds at 164,067 wrote the same bytes, on 24 and on 4 cores, and
+so did the two builds of each way of `malloc`, at 164,074 to 164,076.
+The index at 164,067 is 992,266,613 bytes: 431.5 MB of addresses, 229.9
+MB of `spenders.dat`, 179.4 MB of ids, 119.6 MB of `txs.dat`, 29.5 MB of
+`blocks.dat`, and 2.2 MB of the tables of the two sorted files.
+
+**Totals against the node.** At 164,067, `totals_check` gives the
+numbers of `gettxoutsetinfo none 164067` to the satoshi:
+
+| | The node and the index |
+|---|---|
+| Hash of the block | `0000000000eb340809f2101740ce4ba79cf7c391eb5be462d6525205d56e39fa` |
+| Unspent outputs (`txouts`) | 14,304,891 |
+| Their amount (`total_amount`) | 7,256,200.89461911 BTC |
+| Never stored, up to the block (`total_unspendable_amount`) | 947,199.10538089 BTC |
+
+The address file holds 14,293,272 of the unspent outputs,
+7,256,000.72151861 BTC, and the 11,619 others, 200.17310050 BTC, have no
+address. The amount never stored is 50 BTC of the first block,
+946,899.06224078 BTC of unspendable scripts, which testnet4 burns in
+large amounts, and 250.04314011 BTC that miners did not claim.
+
+**Answers against the bytes and the node.** `answers_check.py`, with
+`--network btctest4`, checked 27 blocks from the first one to the last
+settled one: 2,954 transactions against their bytes, 264 inputs and 159
+spenders against the bytes of the other transaction, 30 raw
+transactions, and 25 addresses: no failure. `bench/check/node_check.py`
+asks the running program and the node's RPC: each block of a list
+against `getblock`, each of its transactions against `getblock HASH 3`,
+with the amount and script of each spent output from the node's undo
+data, and 40 addresses that the blocks pay against `scantxoutset`. On 14
+blocks of the settled files and of the tip layer, 2,709 transactions,
+5,002 inputs and 40 addresses: no failure.
+
+**A fold.** A second program served an index built with 242 blocks in
+its tip layer, `first-build --unsettled 242`, so that its second new
+block made a fold of 144 blocks. It folded at the arrival of block
+164,169, and settled the blocks up to 164,069. Its `txs.dat`,
+`spenders.dat` and `blocks.dat` are then those of a first build at
+164,069, byte for byte, and the totals at 164,069 are those of the node.
+The bench `answers` gave the same answers from both indexes for 146
+blocks around the fold with their 9,122 transactions, and for 60 of
+their addresses, and `node_check.py` on 8 blocks on both sides of the
+fold found no failure. The program with one arena ("The build as one
+run") folded 144 blocks at its start, from an index with 250 blocks in
+its tip layer: its flat files are those of a first build at 164,070,
+and it held 374 MiB at most.
+
+**Following.** The program followed the node from 00:32 to 04:05
+on 1 December 2026, through blocks 164,168 to 164,194, and started
+again four times on the built index, for new builds of the program: each
+start read the node's whole mempool, 14 to 77 transactions, within the
+second. Most blocks of testnet4 came every 20 minutes and held the
+coinbase alone. The blocks with transactions came every one to two
+hours, at a higher difficulty, three times with four or five empty
+blocks right behind them in the same two seconds, dated up to 2 hours
+ahead (edge case 20). A watch compared the program with the node:
+every 20 seconds the best block, at each new block the last 30 heights
+by hash, every hour the last 300, and every 10 minutes `/health` and the
+mempool against `getrawmempool`. Every check agreed: the same blocks,
+`/health` 200, no transaction of the node's mempool missing and none left
+over. The node did not reorganise. The program held 329 to 338 MiB after
+each start on the built index, and no more after hours. The program of
+the fold followed beside it from 00:42 to 04:05, and held 328 MiB at the
+end. The node gave the
+version 320100, `/Satoshi:32.1.0/`, so the program wrote no line on it
+(decision 2). `node_check.py` found no failure in two more runs, on
+blocks of the files and of the tip layer: 9 blocks, 357 transactions and
+1,999 inputs, then 3 blocks, 157 transactions and 485 inputs, with 40
+addresses each time.
+
+**A wallet.** A wallet of `hw` held test coins of the user: 100,000 and
+75,020 satoshis to its first address, confirmed at 164,169. Through the
+indexer alone, `hw` synced, and published T1, which paid 30,000 to a new
+address of the wallet and 68,872 of change, for a fee of 1,128 (141 vB ×
+8 sat/vB), then T2, which spent the unconfirmed change of T1: 20,000 and
+47,744 of change, for the same fee. Both confirmed in block 164,181. At
+each stage, unconfirmed and then confirmed, the balances and unspent
+outputs of the five addresses of the wallet were those worked out by
+hand by the rule of haskoin-store, on both programs, and each unspent
+output was unspent at the node. `hw sendall` then sent every coin back to
+the user: 172,764 satoshis less a fee of 2,512 (314 vB × 8 sat/vB),
+170,252 in one output, in transaction
+`4047fc3c8f6935a67b009a5f08698356929ee4fef7fc572e4d79eb0ae6cc2130`,
+confirmed in block 164,190. The node then had none of the outputs of the
+wallet unspent, and `hw` showed no coin. A transaction that the wallet
+had signed before, on an output that the return spent, got 400 and the
+reason of the node: `A node refused the transaction:
+bad-txns-inputs-missingorspent`. Neither the indexer nor `hw` showed it
+afterwards.

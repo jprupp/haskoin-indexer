@@ -83,7 +83,7 @@ kernel does and what it refuses.
   4 cores and 13.5 s on 24, with the pages of these files dropped first.
 - The whole of mainnet (787 GB) takes 3 to 6 minutes and is more than the
   page cache holds, so each such run is a cold run. Its numbers at height
-  978,160 are in `architecture.md`, "What the build takes from the machine".
+  978,160 are in `docs/design/first-build.md`, "What the build takes from the machine".
 
 ## Not checked
 

@@ -20,7 +20,7 @@
 -- number is the double SHA-256 of the transaction: a read of the file of
 -- transactions, a read of the block file, and a hash for each id. On
 -- testnet4 that made three answers slower than haskoin-store, which keeps
--- the ids (@architecture.md@, "Against haskoin-store"): a page of 200,000
+-- the ids (@docs\/design\/http.md@, "Against haskoin-store"): a page of 200,000
 -- transactions of an address, the ids of a large block, and the spenders
 -- of a transaction with many spent outputs.
 --
@@ -43,7 +43,7 @@
 --
 -- For mainnet at height 978,160: 1.49 billion transactions, 47.7 GB. It
 -- is the one file of the index that keeps whole hashes, against the rule
--- that a hash is a short prefix: @architecture.md@, "Why these choices",
+-- that a hash is a short prefix: @docs\/design\/choices.md@, "Why these choices",
 -- says why, and what it costs.
 --
 -- == What is not checked

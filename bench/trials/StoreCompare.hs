@@ -24,7 +24,7 @@
 -- 3. waits until both servers have the best block of the node, and checks
 --    in the log of the indexer that it folded;
 -- 4. asks both servers the same requests ("Trial.Requests") and counts the
---    differences whose cause @architecture.md@ lists ("Trial.Known"); each
+--    differences whose cause @docs\/design\/decisions.md@ lists ("Trial.Known"); each
 --    other one goes to @WORK\/differences.txt@ ("Trial.Compare");
 -- 5. then makes unconfirmed transactions in stages ("Trial.Mempool",
 --    "Trial.Cash.Mempool"), and on Bitcoin Cash blocks across the switch to

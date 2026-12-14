@@ -10,7 +10,7 @@
 -- Portability : POSIX
 --
 -- The tip layer: the summaries of the blocks above the last settled
--- block, in memory (@architecture.md@, "The three layers of an answer").
+-- block, in memory (@docs\/design\/layers.md@, "The three layers of an answer").
 --
 -- == The problem
 --

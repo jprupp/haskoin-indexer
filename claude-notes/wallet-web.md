@@ -2,7 +2,7 @@
 
 What to know before work on the routes of wallet mode, the modules of
 `Haskoin.Indexer.Wallet.Web`, or their specs. The design is in
-`architecture.md`, "The answers of wallet mode"; the routes of the whole
+`docs/design/wallet/answers.md`, "The answers of wallet mode"; the routes of the whole
 index: `web.md`.
 
 ## The code

@@ -41,7 +41,7 @@
  * would repeat the load every N requests: a stretch of costly requests
  * in it would come back as a burst every N / R seconds in an open loop,
  * a beat of the tail that looks like a fault of the server
- * (architecture.md, "The beat of 10 s was in the load"). The first pass
+ * (docs/design/http.md, "The beat of 10 s was in the load"). The first pass
  * is the one order of the tool before 2026-12-05, so that a run shorter
  * than a pass asks what it asked then. With --once, each request is
  * asked once instead, in the order of the file, and the run ends there:

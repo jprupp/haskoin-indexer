@@ -3,7 +3,7 @@
 This folder holds what a real Bitcoin Core node published on its channel
 `sequence` while a script made each change of the mempool and of the chain
 that the indexer follows. The tests of `Haskoin.Indexer.Node.Sequence` read
-these messages, and the module header and `architecture.md` ("The mempool and
+these messages, and the module header and `docs/design/mempool-and-node.md` ("The mempool and
 the node") rest on what they show.
 
 The node was **Bitcoin Core v32.1.0**, on regtest.

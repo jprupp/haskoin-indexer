@@ -5,7 +5,7 @@ What to know before work on the follower of wallet mode
 `.SeenMerges`, `.Course`, `.Pool`, `.TipTxids`, `.Web`), its specs, or a
 trial of it against a node. The wallet index under it: `wallet-store.md`.
 The routes over it: `wallet-web.md`. The node, REST and pruning:
-`wallet.md`, `wallet-rest.md`. The design: architecture.md, "The
+`wallet.md`, `wallet-rest.md`. The design: docs/design/wallet/follower.md, "The
 follower of wallet mode".
 
 ## The specs

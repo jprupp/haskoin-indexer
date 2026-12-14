@@ -19,5 +19,5 @@
 -- files under @Haskoin.Indexer.Node@, the scan of a block and of the
 -- whole chain under @Haskoin.Indexer.Scan@, and the bindings of the kernels in C under
 -- @Haskoin.Indexer.Kernel@. The design, with the modules to come, is
--- in @architecture.md@ at the root of the package.
+-- in the folder @docs\/design@ of the package.
 module Haskoin.Indexer () where

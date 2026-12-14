@@ -19,7 +19,7 @@
 -- until a failure stops it, and folds beside the calls, in a thread of
 -- its own ('foldBeside'): a fold writes for 7 to 13 s on mainnet today,
 -- and longer as the recent files grow, while new blocks and the mempool
--- go on (@architecture.md@, "Following the chain").
+-- go on (@docs\/design\/following-the-chain.md@, "Following the chain").
 --
 -- The timing is a parameter. The program gives the timing of the node
 -- ("Haskoin.Indexer.Follow.Node"): it wakes the follower when the node

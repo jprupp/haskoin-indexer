@@ -56,7 +56,7 @@
 --
 -- K is the count of entries of a group, which the manifest holds. A
 -- larger K makes the file smaller, and makes a question read and walk
--- more bytes. @architecture.md@ gives the measures that chose
+-- more bytes. @docs\/design\/cost-of-questions.md@ gives the measures that chose
 -- 'buildGroupSize'.
 --
 -- == The format
@@ -108,7 +108,7 @@ import Haskoin.Indexer.Node.BlockFiles (File (..))
 import Haskoin.Indexer.Scan.BuildRecord (UndoGroup (..), groupCount)
 
 -- | The count of undo entries of a group in the index that a first build
--- writes: see @architecture.md@ for the measures that chose it. An index
+-- writes: see @docs\/design\/cost-of-questions.md@ for the measures that chose it. An index
 -- keeps the count that it was built with, in its manifest.
 buildGroupSize :: Int
 buildGroupSize = 16

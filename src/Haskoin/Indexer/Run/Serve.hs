@@ -182,7 +182,7 @@ connectionsInTurn started connection = do
 -- on mainnet, by the size of the mempool layer, which the collector
 -- copies). GHC's own major collection after 0.3 s without work frees the
 -- blocks after a burst; this one is for a load with no pause. No setting
--- of Warp reaches the blocks (@architecture.md@, "The cost of each
+-- of Warp reaches the blocks (@docs\/design\/cost-of-questions.md@, "The cost of each
 -- question").
 --
 -- The @stack.yaml@ of this repository links a copy of recv that takes the

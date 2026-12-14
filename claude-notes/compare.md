@@ -3,7 +3,7 @@
 What to know before work on the trial `store-compare` (`bench/trials`),
 its stage of `hw` (`--hw`, `Trial.Hw`), or before a run, on Bitcoin or on
 Bitcoin Cash. The result and its known causes: decision 4 of
-`architecture.md`. What `hw` itself does: `hw.md`.
+`docs/design/decisions.md`. What `hw` itself does: `hw.md`.
 It replaced `bench/check/store_compare.py` and `hw_trial.py`, deleted on
 2026-12-14 (in git history).
 
@@ -36,7 +36,7 @@ It replaced `bench/check/store_compare.py` and `hw_trial.py`, deleted on
   60999): RPC, P2P, unused (Valkey is on a socket), store, indexer,
   ZeroMQ, miner, then for `--hw` wallet mode, the pruned node's RPC and
   its ZeroMQ (+7 to +9, as `hw_trial.py` had them).
-- A difference with a cause that `architecture.md` lists is counted by
+- A difference with a cause that `docs/design/decisions.md` lists is counted by
   `Trial.Known`, the others go to `WORK/differences.txt`
   (`Trial.Compare`), in the format of the Python.
 

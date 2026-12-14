@@ -13,7 +13,7 @@
 -- checked, with what wallet mode needs of it: the ids of its
 -- transactions, the address key and the amount of each output, the
 -- outpoint that each input spends, and the address key and the amount of
--- the output that each input spends (@architecture.md@, "Reading through
+-- the output that each input spends (@docs\/design\/wallet\/rest.md@, "Reading through
 -- REST").
 --
 -- == The problem
@@ -73,7 +73,7 @@
 -- called the kernel once for each script, took 108 ns and allocated about
 -- 1 kB for each output or input. The walk in C takes 48 ns for each, of
 -- which the SHA-256 of the key takes 36: 0.4 to 0.8 ms for a block of
--- Bitcoin of 2017 to 2025, measured alone (@architecture.md@, \"Reading
+-- Bitcoin of 2017 to 2025, measured alone (@docs\/design\/wallet\/rest.md@, \"Reading
 -- through REST\"). That walk in Haskell is now
 -- "Haskoin.Indexer.Wallet.Rest.Reference", the definition that the tests
 -- hold the walk in C to: the same records, and the same refusals with
@@ -340,7 +340,7 @@ checkBytes hash bytes = do
 -- refused before it is read into memory, not after. The inputs of a
 -- block of 32 MB reach that only if they spend 5,500 bytes each on
 -- average, where the spent outputs of both chains are a sixth of the
--- bytes of their blocks (@architecture.md@, \"Reading through REST\").
+-- bytes of their blocks (@docs\/design\/wallet\/rest.md@, \"Reading through REST\").
 largestSpent :: ScannedBlock -> Int
 largestSpent scanned = min largestPlaced (5 * (VS.length txs + 1) + 10300 * VU.sum (VU.drop 1 (fst (txCounts txs))))
   where

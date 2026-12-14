@@ -10,7 +10,7 @@
 -- Portability : POSIX
 --
 -- The join of the base and recent sorted files into a new base
--- (@architecture.md@, "Following the chain").
+-- (@docs\/design\/following-the-chain.md@, "Following the chain").
 --
 -- == The problem
 --

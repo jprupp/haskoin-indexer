@@ -12,7 +12,7 @@
 --
 -- A subscriber of what Bitcoin Core publishes over ZeroMQ: the channel of
 -- @-zmqpubsequence@, which says each change of the mempool and of the
--- best block as it happens (@architecture.md@, "The mempool and the
+-- best block as it happens (@docs\/design\/mempool-and-node.md@, "The mempool and the
 -- node").
 --
 -- == What a node publishes
@@ -35,7 +35,7 @@
 -- <https://rfc.zeromq.org/spec/23/>). That is written here, on the
 -- sockets of the package @network@. The code is a copy of
 -- @Haskoin.Store.NodeZmq@ of haskoin-store, decision 7 of
--- @architecture.md@: a library shared by both would tie the releases of
+-- @docs\/design\/decisions.md@: a library shared by both would tie the releases of
 -- the two packages for about 200 lines.
 module Haskoin.Indexer.Node.Zmq
   ( -- * Where a node publishes

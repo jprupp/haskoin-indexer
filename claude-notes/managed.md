@@ -3,7 +3,7 @@
 What to know before work on the modules of `Haskoin.Indexer.Managed`, on
 `prepareNode` of `Haskoin.Indexer.Run.Node`, on the download of Bitcoin Core or of Bitcoin
 Cash Node, or on a trial of a start with no `--node`. The design, what was rejected and what was
-tried are in `architecture.md`, "The node that the indexer runs".
+tried are in `docs/design/managed-node.md`, "The node that the indexer runs".
 
 ## Tests
 

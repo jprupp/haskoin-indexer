@@ -19,7 +19,7 @@
 -- == The steps
 --
 -- * 'connectBlock': a block that follows the newest one
---   (@architecture.md@, "The wallet index"). It joins the tip layer; its
+--   (@docs\/design\/wallet\/wallet-index.md@, "The wallet index"). It joins the tip layer; its
 --   transactions are read in passes until a pass keeps nothing new and
 --   moves no @u@ ("Haskoin.Indexer.Wallet.Tip"); each pass that makes
 --   addresses enter the window runs 'enterKeys' for all of them before

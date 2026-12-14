@@ -11,7 +11,7 @@ description:    An indexer that answers the questions haskoin-wallet asks its se
                 the routes and the JSON of Haskoin Store. It has no database and keeps no
                 copy of the chain: it reads the block and undo files of a node of Bitcoin
                 Core or of Bitcoin Cash Node on the same machine, and keeps flat arrays and
-                sorted files that say where things are. The design is in architecture.md.
+                sorted files that say where things are. The design is in docs/design.
 category:       Bitcoin, Finance, Network
 copyright:      (c) Haskoin Developers
 license:        MIT
@@ -98,7 +98,30 @@ extra-doc-files:
     docs/running.md
     docs/wallet-mode.md
     CHANGELOG.md
-    architecture.md
+    docs/design/build-order.md
+    docs/design/choices.md
+    docs/design/code.md
+    docs/design/cost-of-questions.md
+    docs/design/decisions.md
+    docs/design/edge-cases.md
+    docs/design/first-build.md
+    docs/design/following-the-chain.md
+    docs/design/http.md
+    docs/design/layers.md
+    docs/design/managed-node.md
+    docs/design/mempool-and-node.md
+    docs/design/README.md
+    docs/design/settled-files.md
+    docs/design/tests.md
+    docs/design/wallet/answers.md
+    docs/design/wallet/follower.md
+    docs/design/wallet/new-first-sync.md
+    docs/design/wallet/node.md
+    docs/design/wallet/program.md
+    docs/design/wallet/README.md
+    docs/design/wallet/rest.md
+    docs/design/wallet/seen-set.md
+    docs/design/wallet/wallet-index.md
 
 library
   exposed-modules:

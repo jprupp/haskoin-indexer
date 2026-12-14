@@ -69,7 +69,7 @@
 -- the reads through the cache took 39.9 and 38.2. On 24 cores, with one
 -- group, the cache held the file for the second pass, and the step took
 -- as long either way, 11.6 and 17.5 seconds against 12.6 and 15.4
--- (@architecture.md@, "Steps 3, 4 and 5 past the cache").
+-- (@docs\/design\/first-build.md@, "Steps 3, 4 and 5 past the cache").
 --
 -- Rejected: one thread that writes the buckets in their order while the
 -- others sort. With 24 cores it was the limit of the step: 8.5 seconds

@@ -11,7 +11,7 @@
 --
 -- The mempool of wallet mode, and its rules: which transactions of the
 -- node's mempool join the mempool layer, which wait as pending entries,
--- and which of them the wallet records (@architecture.md@, "Wallet mode").
+-- and which of them the wallet records (@docs\/design\/wallet\/README.md@, "Wallet mode").
 --
 -- == The problem
 --

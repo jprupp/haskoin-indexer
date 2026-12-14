@@ -45,7 +45,7 @@
 -- same form with longer pushes has no address. So the script of every
 -- output of the record is the script of the address, unless two scripts
 -- share the first 12 bytes of their SHA-256, which takes about 2^48 tries
--- to someone who makes both (@architecture.md@, "Why these choices").
+-- to someone who makes both (@docs\/design\/choices.md@, "Why these choices").
 -- Each output was once checked against its transaction, but that check
 -- compared the same 12 bytes, and found no such pair either.
 --
@@ -54,7 +54,7 @@
 -- gives the whole field, and the wallet tells such an output by its
 -- first byte. Its record has the mark of "Haskoin.Indexer.Scan.Tokens"
 -- in its amount, and only an output with the mark has its transaction
--- read from the node's files, for its field (@architecture.md@, edge case
+-- read from the node's files, for its field (@docs\/design\/edge-cases.md@, edge case
 -- 11).
 module Haskoin.Indexer.Settled.Addresses
   ( Records (..),

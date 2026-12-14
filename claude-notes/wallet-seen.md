@@ -3,7 +3,7 @@
 What to know before work on the modules of `Haskoin.Indexer.Wallet.Seen`
 or the coder in C (`cbits/haskoin_indexer_seen.*`). The benchmark
 `seen-set` has its own file, `seen-set-benchmark.md`. The C header gives the format of a block, `State` the
-manifest and the plan of merges, and `architecture.md`, "The seen set",
+manifest and the plan of merges, and `docs/design/wallet/seen-set.md`, "The seen set",
 says why.
 
 ## Using the modules

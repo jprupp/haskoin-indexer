@@ -253,7 +253,7 @@ scanBlocks bytes places = unsafePerformIO $ do
 -- The kernel is the one of the blocks, so the id and the rules are those
 -- of a scan of the block: a raw transaction is checked and its id is
 -- found without a value for each input and output, which haskoin-core
--- builds to decode it (@architecture.md@, "Against haskoin-store").
+-- builds to decode it (@docs\/design\/http.md@, "Against haskoin-store").
 scanTx :: ByteString -> Either ScanError TxRecord
 scanTx bytes
   -- No transaction has 4 GB: its count of bytes would not fit the kernel

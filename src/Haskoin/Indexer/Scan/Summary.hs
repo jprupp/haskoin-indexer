@@ -10,7 +10,7 @@
 -- Portability : POSIX
 --
 -- What one block changes, from the bytes of the block and of its undo
--- data: the summary of a block of the tip layer (@architecture.md@, "The
+-- data: the summary of a block of the tip layer (@docs\/design\/layers.md@, "The
 -- three layers of an answer").
 --
 -- == The problem

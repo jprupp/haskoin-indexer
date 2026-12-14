@@ -18,7 +18,7 @@
 --
 -- haskoin-wallet talks to its server through the routes of haskoin-store,
 -- and reads its errors as haskoin-store words them (decision 1 of
--- @architecture.md@). So a request must find the same route, and a
+-- @docs\/design\/decisions.md@). So a request must find the same route, and a
 -- request that is wrong must get the same error, as from haskoin-store:
 -- the same status and the same JSON.
 --
@@ -54,7 +54,7 @@
 --   no limit is 100.
 --
 -- The routes are those of the table "What the wallet asks" of
--- @architecture.md@, which haskoin-wallet asks: the paths of the others
+-- @docs\/design\/README.md@, which haskoin-wallet asks: the paths of the others
 -- are not found, whatever their method.
 --
 -- == Where the indexer differs on purpose

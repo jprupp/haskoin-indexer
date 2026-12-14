@@ -10,7 +10,7 @@
 -- Portability : POSIX
 --
 -- The follower of the chain: it keeps the layers of the answers up to
--- date with the chain that the node's files hold (@architecture.md@,
+-- date with the chain that the node's files hold (@docs\/design\/following-the-chain.md@,
 -- "Following the chain").
 --
 -- == What it does
@@ -39,7 +39,7 @@
 --
 -- A fold writes for 10 to 40 s on mainnet: its writing grows with the
 -- recent files, which a join empties about every 14 weeks
--- (@architecture.md@, "Following the chain"). Made in the call, it would
+-- (@docs\/design\/following-the-chain.md@, "Following the chain"). Made in the call, it would
 -- hold the new blocks and the mempool that long. So the program calls
 -- 'followTip', which folds nothing, when the node names a new block, and
 -- 'foldBeside' in a thread of its own: the fold writes without the lock

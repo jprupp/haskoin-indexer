@@ -19,7 +19,7 @@
 -- mainnet, the text of the addresses took 70 to 80% of the time of the
 -- encoding of the large answers: 1.4 µs for each address of the
 -- transactions of a block, and 1.8 µs for each of 200,000 unspent
--- outputs of an address of Base58 (@architecture.md@, "Through HTTP").
+-- outputs of an address of Base58 (@docs\/design\/http.md@, "Through HTTP").
 -- haskoin-core hashes the checksum of Base58 with @crypton@, which has no
 -- code for the SHA instructions of the processor, divides a number of
 -- @Integer@ for its digits, and walks lists of five bits for Bech32.

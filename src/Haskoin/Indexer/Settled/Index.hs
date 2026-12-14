@@ -16,7 +16,7 @@
 -- == The problem
 --
 -- The settled files are the first of the three layers of an answer
--- (@architecture.md@, "The three layers of an answer"). A server asks
+-- (@docs\/design\/layers.md@, "The three layers of an answer"). A server asks
 -- them thousands of questions at once, and a question about a busy
 -- address or a large block reads hundreds of places. The address file
 -- has 49 GB and the file of spenders 16 GB on mainnet: no file but the
@@ -49,7 +49,7 @@
 --
 -- No gate bounds the reads of all questions together. A gate was
 -- measured on mainnet with 100 questions of 135 reads at once
--- (@architecture.md@, "The cost of each question"): every kind of gate
+-- (@docs\/design\/cost-of-questions.md@, "The cost of each question"): every kind of gate
 -- made them slower, from 3 times (a counter with a queue of waiters) to
 -- 100 times (a semaphore of STM, whose release wakes every waiter, on
 -- reads that wait for the drive). Without a gate, the 13,500 reads took
@@ -60,7 +60,7 @@
 --
 -- A file mapped in memory is read with no call of the system. It was
 -- measured against @pread@ on the address file of mainnet
--- (@architecture.md@, "The cost of each question"): with nothing in the
+-- (@docs\/design\/cost-of-questions.md@, "The cost of each question"): with nothing in the
 -- cache, reads of 4 kB at random places were 3 times as slow with one
 -- thread and 10 times as slow with 32, as the system read 64 kB for each
 -- page touched; from the cache, both took less than 10 µs. Two reasons

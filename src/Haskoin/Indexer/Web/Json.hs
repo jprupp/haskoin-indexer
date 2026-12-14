@@ -16,7 +16,7 @@
 -- == The problem
 --
 -- The interface is the one of haskoin-store (decision 1 of
--- @architecture.md@), so an answer must be the bytes that haskoin-store
+-- @docs\/design\/decisions.md@), so an answer must be the bytes that haskoin-store
 -- gives: the same keys in the same order, the same numbers, @null@ and
 -- absent fields, hex and addresses. The encoders of haskoin-core
 -- give them, through the 'Data.Aeson.Encoding.Encoding' of aeson. On
@@ -25,7 +25,7 @@
 -- unspent outputs, most of it for the text of the addresses
 -- ("Haskoin.Indexer.Web.AddressText"). The encoders of this module take
 -- 8 ms and 84 ms, and 23 ms for the unspent outputs since 2026-12-05
--- (@architecture.md@, "Through HTTP").
+-- (@docs\/design\/http.md@, "Through HTTP").
 --
 -- == The design
 --
@@ -257,7 +257,7 @@ txRefsJson = listJson $ \r -> lit "{\"txid\":" <> txHashJson r.txid <> lit ",\"b
 -- only the comparison of each address with the next.
 --
 -- Rejected on 2026-12-05, as slower on a page of many addresses
--- (@architecture.md@, "The JSON of the indexer"): a grouping of the list
+-- (@docs\/design\/http.md@, "The JSON of the indexer"): a grouping of the list
 -- into rows (@groupWith@), which allocated for each output, and a cache
 -- of the previous address alone, which made the bytes of every new one.
 unspentsJson :: Network -> [Unspent] -> Builder

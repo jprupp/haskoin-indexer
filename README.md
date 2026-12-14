@@ -133,8 +133,8 @@ mainnet of Bitcoin Cash, and `--help` lists the options.
 These figures were measured on mainnet in December 2026, with the
 release build, on a machine with a drive of flash. A slower drive or
 fewer cores make the first build longer.
-[`architecture.md`](architecture.md) gives each measure and how it was
-taken.
+[The first build](docs/design/first-build.md) of the design gives each
+measure and how it was taken.
 
 **The first build.** It starts once the node has the chain.
 
@@ -202,7 +202,8 @@ A client that asks for gzip got 60,000 and 33,000.
   what it means.
 - [Using the indexer as a library](docs/library.md): the interface of a
   program that runs a wallet index of its own, as hw does.
-- [architecture.md](architecture.md): the design, for contributors.
+- [The design](docs/design/README.md): how the indexer is made and why,
+  for contributors.
 - [CHANGELOG.md](CHANGELOG.md): the changes of each version.
 
 [Stack]: https://docs.haskellstack.org

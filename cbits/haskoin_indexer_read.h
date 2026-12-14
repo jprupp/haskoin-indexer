@@ -13,7 +13,7 @@
  * and 0.6 to 0.7 s with 24, against 0.075 s and 0.13 to 0.19 s past the
  * cache, and ran at 4.7 GB/s against 7.1 with 4 threads. The scan of 77
  * GB of the node's files took 25 s in place of 36.5 inside 4 cores, and
- * 13.5 s in place of 17.8 on 24 cores: architecture.md, "Reads past the
+ * 13.5 s in place of 17.8 on 24 cores: docs/design/first-build.md, "Reads past the
  * cache of the system". Steps 3, 4 and 5 took 9% to 28% less time
  * inside 4 cores: "Steps 3, 4 and 5 past the cache" there.
  *

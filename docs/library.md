@@ -55,8 +55,8 @@ extra-deps:
 ## GHC and runtime options
 
 This repository's `stack.yaml` builds every package with `-O2`
-(`ghc-options: "$everything": -O2`), and the measures of `architecture.md`
-are of that build. A program that embeds the indexer gives the same, for
+(`ghc-options: "$everything": -O2`), and the measures of the design
+([`design/`](design/README.md)) are of that build. A program that embeds the indexer gives the same, for
 its own packages and for the packages of the indexer.
 
 The program `haskoin-indexer` runs with `-N` (every core) and a time slice

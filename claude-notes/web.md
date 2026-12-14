@@ -3,9 +3,9 @@
 What to know before work on the modules of `Haskoin.Indexer.Web`, the
 program (`app/`, `Haskoin.Indexer.Run`), `Haskoin.Indexer.Follow.Loop`, the scripts `store_*`
 and `load_report.py` of `bench/check/`, or `bench/http_load.py`. The
-design and the results are in `architecture.md`: decisions 1, 4, 6 and
-8, "Through HTTP" with "Against haskoin-store", and "The calls of the
-program" in "Following the chain". A trial of `hw`: `hw.md`. The
+design and the results are in `docs/design/`: decisions 1, 4, 6 and
+8 (`decisions.md`), `http.md` with "Against haskoin-store", and "The calls
+of the program" in `following-the-chain.md`. A trial of `hw`: `hw.md`. The
 comparison of the trial `store-compare`: `compare.md`.
 
 ## haskoin-store as the reference

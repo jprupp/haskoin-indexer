@@ -10,7 +10,7 @@
 -- Portability : POSIX
 --
 -- The layers of an answer, joined: the settled files, the tip layer
--- above them and the mempool layer over both (@architecture.md@, "The
+-- above them and the mempool layer over both (@docs\/design\/layers.md@, "The
 -- three layers of an answer"), the summaries of new blocks, whose inputs
 -- spend outputs of the first two, and the outputs that unconfirmed
 -- transactions spend, which may be in any of the three.
@@ -43,7 +43,7 @@
 -- all the cores, and then each spend record is found: in the settled
 -- files or the tip layer, through 'confirmed', or in a block of the same
 -- call, which a block can spend from, its own block included, before or
--- after the spender (edge case 8 of @architecture.md@). Blocks that are
+-- after the spender (edge case 8 of @docs\/design\/edge-cases.md@). Blocks that are
 -- summarised together are summarised from one value of the layers, so a
 -- start that summarises 100 blocks sorts the records of the tip layer a
 -- few times and not 100 times.

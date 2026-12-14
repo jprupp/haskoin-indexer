@@ -50,7 +50,7 @@
  * and few distinct keys sort at 28 to 90 million records a second. These
  * numbers are from before the fetch ahead and the copies for each record
  * size (haskoin_indexer_sort.c), which sort the largest buckets of step 4
- * of mainnet 4 to 13% faster on 4 cores at once: architecture.md, "The
+ * of mainnet 4 to 13% faster on 4 cores at once: docs/design/code.md, "The
  * kernels in C".
  *
  * Alternatives rejected. qsort of the C library compares through a

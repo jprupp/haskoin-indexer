@@ -11,7 +11,7 @@
 --
 -- The merges of the seen set while the follower of wallet mode reads a
 -- range of blocks: a worker thread writes the file of a step of a merge,
--- while the thread of the steps connects the next blocks (@architecture.md@,
+-- while the thread of the steps connects the next blocks (@docs\/design\/wallet\/follower.md@,
 -- "The follower of wallet mode").
 --
 -- == The problem

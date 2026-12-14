@@ -35,7 +35,7 @@
 -- starts; one read of the block file gives its bytes. 'findTx' first
 -- reads the candidates of an id in the file of ids, and keeps the one
 -- whose id is the one asked: the file holds 8 bytes of each id only
--- (@architecture.md@, edge case 7). 'findRaw' finds it the same way but
+-- (@docs\/design\/edge-cases.md@, edge case 7). 'findRaw' finds it the same way but
 -- keeps its bytes as they are: the scanner kernel checks them and gives
 -- the id, and nothing is decoded.
 --
@@ -264,7 +264,7 @@ txidOf raw tx = decode (doubleSha256 (if hasMarker then encode withoutWitness el
 -- The file of ids gives the numbers of the transactions whose ids start
 -- with the same 8 bytes, newest first, and each is read until one has the
 -- whole id. The newest first: for the two pairs of coinbases of mainnet
--- that have the same id (@architecture.md@, edge case 6), the answer is
+-- that have the same id (@docs\/design\/edge-cases.md@, edge case 6), the answer is
 -- the later one, as in haskoin-store.
 findTx :: Confirmed -> TxHash -> Lookup (Maybe SettledTx)
 findTx = findWith settledTx (\found -> found.txid)
@@ -288,7 +288,7 @@ data RawTx = RawTx
 -- transaction with a witness again to hash it. For a transaction of
 -- 7,607 outputs, 198 kB, on testnet4, the raw transaction takes 0.46 ms
 -- through HTTP, and took 2.8 ms decoded; haskoin-store takes 1.2 ms
--- (@architecture.md@, "Against haskoin-store").
+-- (@docs\/design\/http.md@, "Against haskoin-store").
 findRaw :: Confirmed -> TxHash -> Lookup (Maybe RawTx)
 findRaw = findWith rawTx (\found -> found.txid)
 

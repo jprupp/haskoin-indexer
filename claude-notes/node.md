@@ -3,7 +3,7 @@
 What to know before work on `Node.Rpc`, `Node.Zmq`, `Node.Sequence`,
 `Layers.Mempool`, `Layers.Outputs`, `Follow.Node`, `/health`,
 `POST /transactions`, the options of the program, or a run against a
-node. The design and the measures are in `architecture.md`, "The mempool
+node. The design and the measures are in `docs/design/mempool-and-node.md`, "The mempool
 and the node"; what the node sends in each case is in
 `test/data/sequence/README.md`.
 

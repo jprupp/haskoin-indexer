@@ -15,7 +15,7 @@
 --
 -- The options are few, and named as those of haskoin-store where they
 -- mean the same: @--net@, @--dir@, @--host@, @--port@, @--node-rpc@,
--- @--block-timeout@ and @--tx-timeout@ (decision 6 of @architecture.md@).
+-- @--block-timeout@ and @--tx-timeout@ (decision 6 of @docs\/design\/decisions.md@).
 -- @--net@ takes the networks that "Haskoin.Indexer.Networks" knows, by
 -- their names there, which are those of haskoin-store.
 --

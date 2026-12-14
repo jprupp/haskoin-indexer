@@ -5,7 +5,7 @@ watched window, the tip layer, the wallet store, its folds and its
 journal (`Haskoin.Indexer.Wallet.KeyTable`, `.Window`, `.Tip`, `.Record`,
 `.Journal`, `.Store`, `.Store.Manifest`, `.Store.Small`, `.Index`,
 `.View`), their specs and the benchmark `wallet-index`. Descriptors, the
-node and REST: `wallet.md`. The design: architecture.md, "The wallet
+node and REST: `wallet.md`. The design: docs/design/wallet/wallet-index.md, "The wallet
 index".
 
 ## The specs

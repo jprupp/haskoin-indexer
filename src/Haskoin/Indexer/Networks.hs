@@ -338,7 +338,7 @@ fromBitcoin = Split {height = 478559, block = "000000000000000000651ef99cb9fcbe0
 -- * Mainnet in December 2026, at height 978,160: 897 GB of block and
 --   undo files and 13 GB for the set of unspent outputs; 338 GB at the
 --   peak of the first build, at height 978,084, the table of ids and
---   the inputs of the spenders included (@architecture.md@, "Room on
+--   the inputs of the spenders included (@docs\/design\/first-build.md@, "Room on
 --   the drive").
 -- * testnet4 in December 2026, at height 164,707: 15 GB for the node;
 --   3.7 GB at the peak of the first build, at height 164,538, whose
@@ -351,7 +351,7 @@ fromBitcoin = Split {height = 478559, block = "000000000000000000651ef99cb9fcbe0
 -- * Mainnet in December 2026, at height 980,580: 249 GB of block and
 --   undo files and 5 GB for the set of unspent outputs; 113 GB at the
 --   peak of the first build, at height 980,550, whose index has 41 GB
---   (@architecture.md@, decision 3). That build kept its temporary files
+--   (@docs\/design\/decisions.md@, decision 3). That build kept its temporary files
 --   to its end, so a build that deletes them as it goes takes less.
 -- * testnet4 in December 2026, at height 335,506: 0.5 GB for the node,
 --   counted as 1 GB; 1 GB for the first build.

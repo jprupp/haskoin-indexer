@@ -2,7 +2,7 @@
 
 What to know before work on `Haskoin.Indexer.Layers`, `Haskoin.Indexer.Follow`
 and their modules, or the benchmark `follow`. The design and the measures
-are in `architecture.md`, "The three layers of an answer" and "Following
+are in `docs/design/layers.md`, "The three layers of an answer" and "Following
 the chain"; each module header says why it is built as it is.
 
 ## The regtest chain
@@ -100,7 +100,7 @@ the chain"; each module header says why it is built as it is.
 - A join or a fold on 24 cores is slower than on 4: each collection of
   the runtime stops every core (`+RTS -qn4` takes most of it back: "Why
   the runtime keeps its default options, all but the slice", in
-  `architecture.md`). Time both.
+  `docs/design/choices.md`). Time both.
 
 ## Traps that cost a measure
 

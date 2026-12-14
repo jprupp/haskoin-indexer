@@ -4,7 +4,7 @@ What to know before work on `Haskoin.Indexer.Embedded`, the entries
 `setUpWalletIndex` and `runWalletIndex` of `Haskoin.Indexer.Run`, the
 early bind of the port (`withPort` of `Run.Serve`), or their specs.
 The user documentation is `docs/library.md`; the design is in
-`architecture.md`, "The program in wallet mode".
+`docs/design/wallet/program.md`, "The program in wallet mode".
 
 ## The code
 

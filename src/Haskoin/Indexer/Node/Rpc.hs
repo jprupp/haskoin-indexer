@@ -11,7 +11,7 @@
 -- Portability : POSIX
 --
 -- The calls that the indexer makes to the JSON-RPC of its node
--- (@architecture.md@, "The mempool and the node").
+-- (@docs\/design\/mempool-and-node.md@, "The mempool and the node").
 --
 -- == What it asks
 --

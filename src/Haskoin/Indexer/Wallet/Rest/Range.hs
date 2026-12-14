@@ -12,7 +12,7 @@
 -- The blocks of the node's chain from a height on, read through REST in
 -- the order of the chain, each checked ("Haskoin.Indexer.Wallet.Rest.Block")
 -- and linked to the block before: what the first sync of wallet mode reads,
--- and what it reads again to catch up with its node (@architecture.md@,
+-- and what it reads again to catch up with its node (@docs\/design\/wallet\/rest.md@,
 -- "Reading through REST").
 --
 -- == The problem
