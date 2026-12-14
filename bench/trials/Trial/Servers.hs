@@ -37,13 +37,13 @@ module Trial.Servers
 where
 
 import Control.Concurrent (threadDelay)
-import Control.Exception (SomeException, try)
 import Control.Monad (unless)
 import Data.Aeson (Value (..), decodeStrict)
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.List (isInfixOf)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Haskoin.Indexer.Exceptions (trySync)
 import Haskoin.Indexer.Started (Started (..), startLogged, stopStarted)
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
@@ -135,7 +135,7 @@ storeGroup settings ports net blocks folder asker =
       StoreFromFlake -> (Flake (flakeProgram storeFlake "haskoin-store" "bin/haskoin-store") {builds = BuildsAllowed}, Nothing)
       StoreFromImage reference -> (Registry reference, Just "/bin/haskoin-store")
     -- testbed's probe does not catch the refusal of a server that is not up
-    health = either (const False) (const True) <$> try @SomeException (ask asker FromLoopback ports.store (get "health" "/health"))
+    health = either (const False) (const True) <$> trySync (ask asker FromLoopback ports.store (get "health" "/health"))
 
 -- | The indexer of a run, which starts in the middle of the making of the
 -- chain, and stops at the end of the run.
@@ -191,7 +191,7 @@ stopIndexer indexer = readIORef indexer.running >>= mapM_ stopStarted
 -- | The hash of the best block of a server, if it answers.
 bestHash :: Asker -> Int -> IO (Maybe Text)
 bestHash asker port = do
-  reply <- try @SomeException (ask asker FromLoopback port (get "best" "/block/best?notx=true"))
+  reply <- trySync (ask asker FromLoopback port (get "best" "/block/best?notx=true"))
   pure $ case reply of
     Right r | r.status == 200, Just block <- decodeStrict r.body, Just (String hash) <- maybeField "hash" block -> Just hash
     _ -> Nothing

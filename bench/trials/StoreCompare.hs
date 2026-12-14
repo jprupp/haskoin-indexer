@@ -29,9 +29,12 @@
 -- 5. then makes unconfirmed transactions in stages ("Trial.Mempool",
 --    "Trial.Cash.Mempool"), and on Bitcoin Cash blocks across the switch to
 --    one-minute blocks ("Trial.Cash.FasterBlocks"), and compares again;
--- 6. stops all it started, also on an error or a signal; with @--keep@ it
---    waits first, holding the nodes and the servers for @hw_trial.py@, until
---    @--stop@ or a signal.
+-- 6. with @--hw BIN@, runs haskoin-wallet's @hw@ against the indexer, in
+--    wallet mode, and on Bitcoin on a pruned node ("Trial.Hw"), in the
+--    place of @bench\/check\/hw_trial.py@;
+-- 7. stops all it started, also on an error or a signal; with @--keep@ it
+--    waits first, holding the nodes and the servers, until @--stop@ or a
+--    signal.
 --
 -- With @--reuse@ a WORK of an earlier run is taken again: the chain is not
 -- made again, and the nodes and servers that still answer (those of a run
@@ -39,7 +42,7 @@
 module Main (main) where
 
 import Control.Concurrent (myThreadId, threadDelay, throwTo)
-import Control.Exception (Exception, finally, handle)
+import Control.Exception (Exception (..), asyncExceptionFromException, asyncExceptionToException, finally, handle)
 import Data.Aeson (Value (..))
 import Control.Monad (forever, unless, void, when)
 import Data.List (isInfixOf)
@@ -62,6 +65,7 @@ import Trial.Cash.Mempool (cashMempoolStages)
 import Trial.Chain (chainFacts, makeChain)
 import Trial.Compare (Comparison (..), Servers (..))
 import Trial.Env
+import Trial.Hw (hwStage)
 import Trial.Mempool (mempoolStages)
 import Trial.Nodes (Bitcoind, answers, findBitcoind, minerOptions, nodeOptions, withNode)
 import Trial.Options
@@ -80,11 +84,15 @@ main = do
   handle (\Terminated -> exitWith (ExitFailure 143)) . handle (\(TrialFailure why) -> hPutStrLn stderr why >> exitWith (ExitFailure 1)) $
     if settings.stop then stopKept settings.work else run settings
 
--- | SIGTERM, as an exception of the main thread.
+-- | SIGTERM, as an exception of the main thread. It comes from another
+-- thread, so a step that catches its own failures ('trySync') lets it
+-- through.
 data Terminated = Terminated
   deriving (Show)
 
-instance Exception Terminated
+instance Exception Terminated where
+  toException = asyncExceptionToException
+  fromException = asyncExceptionFromException
 
 -- | A run of the comparison.
 run :: Settings -> IO ()
@@ -110,7 +118,7 @@ run settings = do
     (if cash then withMiner env bitcoind else ($ Nothing)) $ \miner -> do
       storeUp <- isJust <$> bestHash asker ports.store
       (if storeUp then id else withStore settings ports net (nodeFolder </> "regtest" </> "blocks") asker) $
-        (compareAll env fresh miner >> when settings.keep (holdKept env)) `finally` stopIndexer indexer
+        (compareAll env fresh miner >> mapM_ (hwStage env bitcoind) settings.hw >> when settings.keep (holdKept env)) `finally` stopIndexer indexer
 
 -- | Runs an action beside the node that both servers follow: the one that
 -- answers on the port of the run, else one started for the run, which

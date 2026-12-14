@@ -8,7 +8,8 @@
 -- The options are those of @bench\/check\/store_compare.py@, which this
 -- trial replaces, where they still mean something; the ports keep the
 -- scheme of the Python (the node's RPC on the first port, haskoin-store on
--- the fourth, the indexer on the fifth), which @hw_trial.py@ reads.
+-- the fourth, the indexer on the fifth); the stage of @hw@ ("Trial.Hw")
+-- takes the eighth to the tenth.
 module Trial.Options
   ( Settings (..),
     Chain (..),
@@ -44,7 +45,13 @@ data Settings = Settings
     storeMemory :: !String,
     valkeyMemory :: !String,
     -- | the name of the group of the containers, before the first port
-    names :: !String
+    names :: !String,
+    -- | the program @hw@ of the stage of haskoin-wallet ("Trial.Hw"),
+    -- if the run has that stage
+    hw :: !(Maybe FilePath),
+    -- | the image that runs @hw@, or none for one of the libraries that
+    -- it loads ("Trial.Hw.Home")
+    hwImage :: !(Maybe String)
   }
 
 -- | The chain of a run.
@@ -62,8 +69,8 @@ data StoreProgram
 
 -- | The ports of a run, from its first port, in the order of the Python
 -- trial. The second is the node's port for peers. Valkey listens on a
--- socket of its group, so the third is free; @hw_trial.py@ takes the
--- eighth and the ninth.
+-- socket of its group, so the third is free. The last three are those of
+-- the stage of @hw@, as @hw_trial.py@ had them.
 data Ports = Ports
   { rpc :: !Int,
     p2p :: !Int,
@@ -71,12 +78,29 @@ data Ports = Ports
     index :: !Int,
     zmq :: !Int,
     -- | the RPC of the miner of Bitcoin Cash
-    miner :: !Int
+    miner :: !Int,
+    -- | the program in wallet mode, of the stage of @hw@
+    wallet :: !Int,
+    -- | the RPC and the ZeroMQ notifications of the pruned node of that
+    -- stage
+    prunedRpc :: !Int,
+    prunedZmq :: !Int
   }
 
 -- | The ports from the first.
 portsFrom :: Int -> Ports
-portsFrom first = Ports {rpc = first, p2p = first + 1, store = first + 3, index = first + 4, zmq = first + 5, miner = first + 6}
+portsFrom first =
+  Ports
+    { rpc = first,
+      p2p = first + 1,
+      store = first + 3,
+      index = first + 4,
+      zmq = first + 5,
+      miner = first + 6,
+      wallet = first + 7,
+      prunedRpc = first + 8,
+      prunedZmq = first + 9
+    }
 
 -- | The first port by default: below Linux's range of the ports of outgoing
 -- connections (32768 to 60999), where the default of the Python trial,
@@ -90,11 +114,13 @@ readSettings :: IO Settings
 readSettings = do
   settings <- execParser (info (parser <**> helper) (fullDesc <> progDesc description))
   work <- makeAbsolute settings.work
-  pure settings {work}
+  hw <- traverse makeAbsolute settings.hw
+  pure settings {work, hw}
   where
     description =
       "Compares the routes of the indexer with those of haskoin-store 3 on a regtest chain made for it, and on \
-      \unconfirmed transactions of every kind. WORK is a new folder, or that of an earlier run with --reuse."
+      \unconfirmed transactions of every kind; with --hw, then runs haskoin-wallet against the indexer. WORK is a \
+      \new folder, or that of an earlier run with --reuse."
 
 parser :: Parser Settings
 parser =
@@ -112,6 +138,8 @@ parser =
     <*> strOption (long "store-memory" <> metavar "SIZE" <> value "4g" <> showDefault <> help "the memory of haskoin-store")
     <*> strOption (long "valkey-memory" <> metavar "SIZE" <> value "1g" <> showDefault <> help "the memory of Valkey")
     <*> strOption (long "names" <> metavar "PREFIX" <> value "compare" <> showDefault <> help "the name of the group of containers")
+    <*> optional (strOption (long "hw" <> metavar "BIN" <> help "then run haskoin-wallet's hw against the indexer, in wallet mode, and on Bitcoin on a pruned node"))
+    <*> optional (strOption (long "hw-image" <> metavar "IMAGE" <> help "run hw in this image; by default one of the libraries that hw loads"))
   where
     chainOf = eitherReader $ \case
       "btc" -> Right Bitcoin

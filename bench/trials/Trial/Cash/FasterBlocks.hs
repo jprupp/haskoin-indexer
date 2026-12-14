@@ -14,7 +14,8 @@
 -- back 10 blocks at most from a peer (@-maxreorgdepth@), and refuses a
 -- block more than 2 hours ahead of its clock, which follows the blocks.
 -- At the end, the blocks of 2027 leave the chain, for two blocks of today:
--- a later trial on the node, as @hw_trial.py@, mines at the clock of now.
+-- a later stage on the node, as that of @hw@ ("Trial.Hw"), mines at the
+-- clock of now.
 module Trial.Cash.FasterBlocks
   ( fasterBlocksStage,
   )

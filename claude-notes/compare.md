@@ -1,11 +1,11 @@
 # The comparison with haskoin-store on regtest
 
-What to know before work on the trial `store-compare` (`bench/trials`), on
-`bench/check/hw_trial.py`, or before a run of either, on Bitcoin or on
+What to know before work on the trial `store-compare` (`bench/trials`),
+its stage of `hw` (`--hw`, `Trial.Hw`), or before a run, on Bitcoin or on
 Bitcoin Cash. The result and its known causes: decision 4 of
 `architecture.md`. What `hw` itself does: `hw.md`.
-`bench/check/store_compare.py` is the Python that the trial replaces: it
-stays, unused, until the trial has a full run of each chain behind it.
+`bench/check/store_compare.py` and `hw_trial.py` are the Python that the
+trial replaces: they stay until the coordinator deletes them.
 
 ## Building and running it
 
@@ -34,11 +34,23 @@ stays, unused, until the trial has a full run of each chain behind it.
   starts the others: the node's and the store's data are in WORK.
 - Ports from FIRST (default 29201, below Linux's outgoing range 32768 to
   60999): RPC, P2P, unused (Valkey is on a socket), store, indexer,
-  ZeroMQ, miner. `hw_trial.py` adds +7 to +9 and defaults to 39201: give
-  it `--ports` of the run.
+  ZeroMQ, miner, then for `--hw` wallet mode, the pruned node's RPC and
+  its ZeroMQ (+7 to +9, as `hw_trial.py` had them).
 - A difference with a cause that `architecture.md` lists is counted by
   `Trial.Known`, the others go to `WORK/differences.txt`
   (`Trial.Compare`), in the format of the Python.
+
+## The stage of `hw` (`--hw BIN`)
+
+- After the comparison, in the same run: against the whole index, wallet
+  mode, and on Bitcoin wallet mode on a pruned node, one run each, all
+  of `hw_trial.py`'s checks. A failed run prints `failed: STEP: WHY`, the
+  next goes on, and the trial ends with 1. `hw.md`: the image of `hw`.
+- A run of the stage needs the whole comparison before it (about 10
+  minutes): there is no stage alone, as `hw_trial.py` on a kept WORK was.
+- Each read of `WORK/wallet-index.err` starts at the length before the
+  start it checks: `hw_trial.py` read the whole file, so a second run on
+  one WORK found the new first sync of the first at once.
 
 ## What differs from the Python
 

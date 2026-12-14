@@ -856,6 +856,11 @@ benchmark store-compare
       Trial.Chain
       Trial.Compare
       Trial.Env
+      Trial.Hw
+      Trial.Hw.Home
+      Trial.Hw.Run
+      Trial.Hw.Steps
+      Trial.Hw.WalletMode
       Trial.Json
       Trial.Known
       Trial.Mempool

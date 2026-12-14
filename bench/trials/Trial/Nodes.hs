@@ -11,8 +11,8 @@
 -- run of testbed, which stops them. Its data folder is a folder of WORK,
 -- not testbed's private folder, so that a later run takes the chain again
 -- (@--reuse@), and it listens on the fixed ports of the run ('Ports'),
--- which @hw_trial.py@ reads: the port that testbed picks goes unused. It
--- is ready when it says so on its console.
+-- which a run with @--keep@ names: the port that testbed picks goes
+-- unused. It is ready when it says so on its console.
 --
 -- The program is the @bitcoind@ of @--bitcoind DIR@, else that of the
 -- specs for the network ("Haskoin.Indexer.TestBitcoind"): the one of the
@@ -59,7 +59,7 @@ findBitcoind settings = do
 
 -- | The options of the node that both servers follow over its RPC and its
 -- ZeroMQ notifications, all on one address, with its REST interface for
--- wallet mode (@hw_trial.py --wallet-mode@).
+-- wallet mode (the stage of @hw@, "Trial.Hw").
 nodeOptions :: Chain -> Ports -> [String]
 nodeOptions chain ports = common <> own
   where

@@ -15,6 +15,7 @@ module Haskoin.Indexer.Started
     startWith,
     startFrom,
     stopStarted,
+    endStarted,
     terminate,
   )
 where
@@ -22,6 +23,7 @@ where
 import Control.Exception (IOException, try)
 import Control.Monad (void)
 import System.Environment (getEnvironment)
+import System.Exit (ExitCode)
 import System.FilePath ((</>))
 import System.IO (Handle, IOMode (..), withFile)
 import System.Posix.Signals (sigTERM, signalProcess)
@@ -77,10 +79,12 @@ startFrom input program home arguments out err = do
 -- does, with SIGTERM: the indexer then stops the node that it runs. The
 -- end of a case that failed.
 stopStarted :: Started -> IO ()
-stopStarted started =
-  getPid started.process >>= \case
-    Nothing -> pure ()
-    Just pid -> terminate pid >> void (waitForProcess started.process)
+stopStarted = void . endStarted
+
+-- | 'stopStarted', and the exit code of the program: a trial checks that
+-- the program ends well on SIGTERM.
+endStarted :: Started -> IO ExitCode
+endStarted started = getPid started.process >>= mapM_ terminate >> waitForProcess started.process
 
 -- | Sends SIGTERM to a process that a look found running. It may have
 -- ended since, by itself or stopped by the code under test, and been

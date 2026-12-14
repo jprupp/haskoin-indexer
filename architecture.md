@@ -5562,8 +5562,10 @@ shows that it limits the build.
   Bitcoin Cash Node, on the chain of the test data of Bitcoin Cash, with
   each address in every form that haskoin-store reads, five stages that
   move tokens, two of which end with no message of the node, and blocks
-  across the switch to one-minute blocks. `bench/check/hw_trial.py` then runs
-  `hw` against the servers that a run kept. The test suite pins
+  across the switch to one-minute blocks. With `--hw BIN`, the trial
+  then runs `hw` against the indexer, against wallet mode, and on Bitcoin
+  against wallet mode on a pruned node, and syncs the same wallet on the
+  store (`Trial.Hw`; `bench/check/hw_trial.py` before). The test suite pins
   each route on the regtest data (`WebSpec`), and the routes and the loop
   of a follower (`Follow.LoopSpec`): a block of the tip layer, a block
   that joins at a wake, a block that joins during a fold beside the
