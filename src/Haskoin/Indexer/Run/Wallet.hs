@@ -122,6 +122,7 @@ import Data.Version (showVersion)
 import Data.Word (Word64)
 import GHC.Clock (getMonotonicTime)
 import GHC.Conc (getNumProcessors)
+import Haskoin.Indexer.Audience (Audience)
 import Haskoin.Indexer.Build.Drive (freeBytes)
 import Haskoin.Indexer.Exceptions (trySync)
 import Haskoin.Indexer.Follow.Node (BlocksFrom (..), NodeState (..), RunBy (..), newNode, readNodeState)
@@ -257,8 +258,8 @@ accountsOf settings tell = \case
     let new = maybe [] (\again -> (givenAgain kept again).new) given
         left = maybe [] (leftOut kept) given
     -- An account left out stays: see "Haskoin.Indexer.Wallet.Kept"
-    unless (null left) (mapM_ tell.said (lines (leftOutText (labels left))))
-    when (isJust given && null new && null left) (tell.said followedAlready)
+    unless (null left) (mapM_ tell.said (lines (leftOutText tell.audience (labels left))))
+    when (isJust given && null new && null left) (tell.said (followedAlready tell.audience))
     pure Accounts {followed = kept, added = new}
   where
     index = settings.folders.index
@@ -288,7 +289,7 @@ theirNode settings tell questions start accounts folder held = do
   version <- checkedVersion tell network address rpc
   -- At every start: a node loaded from a snapshot lacks the blocks below it
   chainValidation rpc >>= \case
-    Left failure -> refuse (describeRpcFailure address failure)
+    Left failure -> refuse (describeRpcFailure rpc failure)
     Right NotValidated -> refuse (describeKindRefusal settings.advice InBackground)
     Right Validated -> pure ()
   identity <- indexIdFor tell index start
@@ -303,13 +304,13 @@ theirNode settings tell questions start accounts folder held = do
       case facts.node of
         PrunedNode {} -> claimRefusalNow network rpc place >>= mapM_ refuse
         _ -> pure ()
-      askWallet tell questions (firstSync facts)
+      askWallet tell questions (firstSync tell.audience facts)
       free <- freeBytes index
       mapM_ (failWith tell . TooLittleRoom) (walletIndexShortage network index free)
     LaterStart _
       -- Before the question of an add or of a new first sync, whose yes
       -- writes: the follower would refuse the node after it
-      | settings.newSync || not (null accounts.added) -> claimBeforeQuestion tell network rpc address place
+      | settings.newSync || not (null accounts.added) -> claimBeforeQuestion tell network rpc place
       | otherwise -> pure ()
   withPort tell walletHost settings.port $ \socket -> do
     (mode, followed) <- settle settings tell questions start accounts identity (factsWith True)
@@ -322,10 +323,10 @@ theirNode settings tell questions start accounts folder held = do
 -- when it cannot be claimed ("Haskoin.Indexer.Wallet.Node.Claim"). Asked
 -- after the yes, it would refuse a start whose answer had written the
 -- accounts or the next generation already. Reads, and writes nothing.
-claimBeforeQuestion :: Tell -> Network -> Rpc -> RpcAddress -> ClaimPlace -> IO ()
-claimBeforeQuestion tell network rpc address place =
+claimBeforeQuestion :: Tell -> Network -> Rpc -> ClaimPlace -> IO ()
+claimBeforeQuestion tell network rpc place =
   nodeBlocks rpc >>= \case
-    Left failure -> failWith tell (Other (describeRpcFailure address failure))
+    Left failure -> failWith tell (Other (describeRpcFailure rpc failure))
     Right NodeBlocks {pruning = ByHand _} -> claimRefusalNow network rpc place >>= mapM_ (failWith tell . Other)
     Right _ -> pure ()
 
@@ -338,7 +339,7 @@ checkedVersion :: Tell -> Network -> RpcAddress -> Rpc -> IO (Maybe NodeVersion)
 checkedVersion tell network address rpc = do
   version <- startVersion tell network (describeRpcAddress address) rpc
   nodeFacts rpc >>= \case
-    Left failure -> failWith tell (Other (describeRpcFailure address failure))
+    Left failure -> failWith tell (Other (describeRpcFailure rpc failure))
     Right (chain, _) -> mapM_ (failWith tell . Other) (networkRefusal network rpc chain)
   pure version
 
@@ -355,7 +356,7 @@ usersNode :: Tell -> String -> Bool -> Rpc -> RpcAddress -> FilePath -> IO (Node
 usersNode tell advice newSync rpc address folder = do
   let refuse :: String -> IO a
       refuse = failWith tell . Other
-  blocks <- nodeBlocks rpc >>= either (refuse . describeRpcFailure address) pure
+  blocks <- nodeBlocks rpc >>= either (refuse . describeRpcFailure rpc) pure
   rest <-
     bracket (newConnection defaultSettings address.host address.port) closeConnection chainInfo >>= \case
       Right _ -> pure True
@@ -378,7 +379,7 @@ ownNode settings tell questions start accounts held = do
   withPort tell walletHost settings.port $ \socket -> do
     (mode, followed) <- settle settings tell questions start accounts identity (pure (ownFacts settings accounts))
     writer <- newModeWriter index mode
-    let nodeSettings ports = NodeSettings {binary = program, folder, network, ports}
+    let nodeSettings ports = NodeSettings {binary = program, folder, network, ports, audience = tell.audience}
         -- Asked at each start of the node, its starts again included
         reindexing = (\now -> reindexArguments now.reindex) <$> currentMode writer
     when (mode.reindex == Just ReindexWanted) (tell.said "The node of the indexer starts with -reindex: it deletes its blocks, and downloads the whole chain again.")
@@ -388,7 +389,7 @@ ownNode settings tell questions start accounts held = do
       let address = Rpc.rpcAddress linked.rpc
           described = describeRpcAddress address
       version <- checkedVersion tell network address linked.rpc
-      follow settings tell writer followed Linking {rpc = linked.rpc, address, described, version, runBy = RunByIndexer, claimPlace = Nothing, locks = settings.folders.programs </> "locks"} socket held.onSignal
+      follow settings tell writer followed Linking {rpc = linked.rpc, address, described, version, runBy = RunByIndexer tell.audience, claimPlace = Nothing, locks = settings.folders.programs </> "locks"} socket held.onSignal
     either (failWith tell . Other . describeStartFailure) pure ran
 
 -- | The id of the index, and the data folder of the node that the
@@ -401,7 +402,7 @@ preparedNode settings tell questions start accounts locks = do
       index = settings.folders.index
   identity <- indexIdFor tell index start
   let first folder = checkNodeFolder identity network folder >>= nodeQuestion settings tell questions start accounts
-  (identity,) <$> prepareNode settings tell questions locks Preparation {short = \folder -> walletShortage network folder index, first}
+  (identity,) <$> prepareNode settings tell questions locks Preparation {short = \folder -> walletShortage tell.audience network folder index, first}
 
 -- | What the question of a new first sync, or of an account added with a
 -- past, says of the node that the indexer runs.
@@ -421,13 +422,13 @@ ownFacts settings accounts = QuestionFacts {accounts = labels (every accounts), 
 nodeQuestion :: Settings -> Tell -> Questions -> WalletStart -> Accounts -> Either OthersFolder Cleared -> IO Cleared
 nodeQuestion settings tell questions start accounts = \case
   Right cleared -> cleared <$ case start of
-    FirstStart _ -> askWallet tell questions (firstSync (facts IndexersNode))
+    FirstStart _ -> askWallet tell questions (firstSync tell.audience (facts IndexersNode))
     LaterStart _ -> pure ()
   Left others -> do
     size <- filesBytes (blocksPath settings.network others.folder)
     let owner = describeOtherOwner others.owner
         question = case start of
-          FirstStart _ -> firstSync (facts (Question.OthersFolder others.folder owner size))
+          FirstStart _ -> firstSync tell.audience (facts (Question.OthersFolder others.folder owner size))
           LaterStart _ -> nodeFolder others.folder owner size
     -- The one rule: at the terminal only, and without one, say what to do
     agreed others <$ askWallet tell questions question {cannot = NodeFolderOfAnother others.folder owner size, agreedLine = Nothing}
@@ -448,22 +449,25 @@ data Question = Question
     agreedLine :: !(Maybe String)
   }
 
--- | The question before the first sync.
-firstSync :: QuestionFacts -> Question
-firstSync facts = Question (firstSyncQuestion facts) (firstSyncText facts) noFirstSync (Other cannotAskFirstSync) (Just agreedFirstSync)
+-- | The question before the first sync, with the line of a yes in
+-- advance for a reader.
+firstSync :: Audience -> QuestionFacts -> Question
+firstSync audience facts = Question (firstSyncQuestion facts) (firstSyncText facts) noFirstSync (Other cannotAskFirstSync) (Just (agreedFirstSync audience))
 
--- | The question before a new first sync.
-newFirstSync :: QuestionFacts -> Question
-newFirstSync facts = Question (newSyncQuestion facts) (newSyncText facts) noNewSync (Other cannotAskNewSync) (Just agreedNewSync)
+-- | The question before a new first sync, with the line of a yes in
+-- advance for a reader.
+newFirstSync :: Audience -> QuestionFacts -> Question
+newFirstSync audience facts = Question (newSyncQuestion facts) (newSyncText facts) noNewSync (Other cannotAskNewSync) (Just (agreedNewSync audience))
 
 -- | The question of a node folder that holds the blocks of another, at a
 -- later start: 'nodeQuestion' says who may answer it.
 nodeFolder :: FilePath -> String -> Word64 -> Question
 nodeFolder folder owner size = Question (nodeFolderQuestion folder owner size) (nodeFolderText folder owner size) noNodeFolder (NodeFolderOfAnother folder owner size) Nothing
 
--- | The question of accounts that a later start adds.
-adding :: String -> AddFacts -> Question
-adding advice facts = Question (addQuestion advice facts) (addText advice facts) noAdd (Other cannotAskAdd) (Just agreedAdd)
+-- | The question of accounts that a later start adds, with its text for a
+-- reader.
+adding :: Audience -> String -> AddFacts -> Question
+adding audience advice facts = Question (addQuestion advice facts) (addText audience advice facts) noAdd (Other cannotAskAdd) (Just (agreedAdd audience))
 
 -- | Asks a question of wallet mode, and ends the run on any answer but a
 -- yes. With @--yes@, for a question that it may answer, or when no person
@@ -536,8 +540,9 @@ addAccounts settings tell questions mode accounts facts = do
   let added = AddFacts {followed = labels accounts.followed, added = zip (labels accounts.added) paid, sync, running}
       (question, onYes, notAsked) = case sync of
         Just node
-          | addSyncRunning added -> ((adding settings.advice added) {cannot = Other cannotAskAddRunning, agreedLine = Nothing}, (,every accounts) <$> switchGeneration settings tell mode (every accounts) node, cannotAskAddRunning)
-        _ -> (adding settings.advice added, (mode, every accounts) <$ writeKept network generation (every accounts), cannotAskAdd)
+          | addSyncRunning added -> ((adding tell.audience settings.advice added) {cannot = Other notAddedNow, agreedLine = Nothing}, (,every accounts) <$> switchGeneration settings tell mode (every accounts) node, notAddedNow)
+        _ -> (adding tell.audience settings.advice added, (mode, every accounts) <$ writeKept network generation (every accounts), cannotAskAdd)
+      notAddedNow = cannotAskAddRunning tell.audience settings.advice
   yes <- answered tell questions question
   if yes then onYes else (mode, accounts.followed) <$ tell.logged notAsked
 
@@ -552,7 +557,7 @@ indexIdFor tell index = \case
 -- | A new first sync, after its question ('switchGeneration').
 startNewSync :: Settings -> Tell -> Questions -> ModeFile -> [Descriptor] -> QuestionFacts -> IO ModeFile
 startNewSync settings tell questions mode accounts facts = do
-  askWallet tell questions (newFirstSync facts)
+  askWallet tell questions (newFirstSync tell.audience facts)
   switchGeneration settings tell mode accounts facts
 
 -- | The start of a new first sync, once the user said yes: the next

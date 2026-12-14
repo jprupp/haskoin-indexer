@@ -9,6 +9,7 @@ import Data.ByteString.Lazy (ByteString)
 import Data.Maybe (fromJust)
 import Data.Set qualified as Set
 import Data.Text (Text)
+import Haskoin.Indexer.Audience (Audience (..))
 import Haskoin.Indexer.Follow.Node (RunBy (..))
 import Haskoin.Indexer.Hex (blockHash)
 import Haskoin.Indexer.RegtestData (withFolderOf)
@@ -35,7 +36,7 @@ spec = do
     it "says at a start that the indexer prunes a node of the user's that prunes on request" $
       pruneNotice RunByUser PrunesByHand `shouldBe` Just "The node of --node prunes on request (prune=1): the indexer deletes the node's blocks that the index has read and folded."
     it "says nothing of the node that the indexer runs, which it always prunes" $
-      pruneNotice RunByIndexer PrunesByHand `shouldBe` Nothing
+      pruneNotice (RunByIndexer ProgramUser) PrunesByHand `shouldBe` Nothing
     it "says nothing of a node of the user's that keeps its blocks" $
       pruneNotice RunByUser KeepsBlocks `shouldBe` Nothing
   describe "chainFactsOf" $ do
@@ -162,7 +163,7 @@ spec = do
       goneAt RunByUser btcTest4 regtestGenesis "{\"chain\":\"regtest\",\"blocks\":5000,\"size_on_disk\":9000,\"pruned\":true,\"pruneheight\":2002,\"automatic_pruning\":false}"
         `shouldBe` Right Nothing
     it "does not wait for the node that the indexer runs, which it starts with -reindex" $
-      goneAt RunByIndexer btcRegTest regtestGenesis "{\"chain\":\"regtest\",\"blocks\":5000,\"size_on_disk\":9000,\"pruned\":true,\"pruneheight\":2002,\"automatic_pruning\":false}"
+      goneAt (RunByIndexer ProgramUser) btcRegTest regtestGenesis "{\"chain\":\"regtest\",\"blocks\":5000,\"size_on_disk\":9000,\"pruned\":true,\"pruneheight\":2002,\"automatic_pruning\":false}"
         `shouldBe` Right Nothing
     it "does not wait for a pruned node of the user's that holds block 0" $
       goneAt RunByUser btcRegTest regtestGenesis "{\"chain\":\"regtest\",\"blocks\":5000,\"size_on_disk\":9000,\"pruned\":true,\"pruneheight\":0,\"automatic_pruning\":false}"
@@ -263,7 +264,7 @@ spec = do
       let answer = fromJust (decode said)
       chain <- nodeChainOf (String genesis) answer
       blocks <- blocksOf answer
-      nodeAtStart programAdvice network "http://127.0.0.1:18443" (Just 2000) True chain blocks
+      nodeAtStart ProgramUser programAdvice network "http://127.0.0.1:18443" (Just 2000) True chain blocks
     -- The same answers, to a new first sync that has read no block, given
     -- who runs the node
     goneAt :: RunBy -> Network -> Text -> ByteString -> Either String (Maybe Int)

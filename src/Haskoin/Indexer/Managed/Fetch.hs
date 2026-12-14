@@ -79,6 +79,7 @@ import Control.Monad (void)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as L
 import Data.Text qualified as T
+import Haskoin.Indexer.Audience (Audience, byAudience)
 import Haskoin.Indexer.Build.Drive (removeIfThere)
 import Haskoin.Indexer.Kernel.Sha256 (sha256Pieces)
 import Haskoin.Indexer.Managed.Archive (tarFile)
@@ -182,9 +183,16 @@ cannotAskDownload :: Download -> String
 cannotAskDownload download = "The machine has no bitcoind of " <> download.program <> ", and the indexer cannot ask whether to download " <> release download <> ": its standard input is not a terminal. Start the indexer once in a terminal to answer, or install " <> release download <> " yourself and give its program with --bitcoind PATH."
 
 -- | What the indexer says when the program publishes no archive of the
--- release for the architecture of the machine.
-noArchive :: Download -> String -> String
-noArchive download machine = "The indexer knows no archive of " <> release download <> " for this machine (" <> machine <> "). Install " <> release download <> " yourself, and give its program with --bitcoind PATH."
+-- release for the architecture of the machine, for a reader.
+noArchive :: Audience -> Download -> String -> String
+noArchive audience download machine = "The indexer knows no archive of " <> release download <> " for this machine (" <> machine <> "). Install " <> release download <> " yourself" <> installed audience <> "."
+
+-- | How the program of a release that the user installs reaches the
+-- indexer: by @--bitcoind@ for the program; on the @PATH@, where
+-- 'Haskoin.Indexer.Embedded.findNode' looks, for a program that embeds
+-- the indexer.
+installed :: Audience -> String
+installed audience = byAudience audience ", and give its program with --bitcoind PATH" ", with its bitcoind on the PATH"
 
 -- | The program and its release, such as @Bitcoin Core 32.1@.
 release :: Download -> String
@@ -203,10 +211,11 @@ data FetchFailure
     NotKept !FilePath !String
   deriving (Eq, Show)
 
--- | A sentence that says why a download of a release kept no program.
-describeFetchFailure :: Download -> FetchFailure -> String
-describeFetchFailure download = \case
-  NoArchive url why -> "The archive of " <> download.program <> " cannot be downloaded from " <> url <> ": " <> why <> ". Install " <> download.program <> " yourself and give its program with --bitcoind PATH, or try again."
+-- | A sentence that says why a download of a release kept no program, for
+-- a reader.
+describeFetchFailure :: Audience -> Download -> FetchFailure -> String
+describeFetchFailure audience download = \case
+  NoArchive url why -> "The archive of " <> download.program <> " cannot be downloaded from " <> url <> ": " <> why <> ". Install " <> download.program <> " yourself" <> byAudience audience " and give its program with --bitcoind PATH" ", with its bitcoind on the PATH" <> ", or try again."
   WrongHash url expected found -> "The archive from " <> url <> " has the SHA-256 " <> found <> ", and the indexer holds " <> expected <> " for it: it is not the release that the indexer knows. Nothing of it was kept."
   NoProgram url why -> "The archive from " <> url <> " has the right SHA-256, but the indexer cannot take bitcoind out of it: " <> why <> "."
   NotKept path why -> "The indexer cannot write " <> path <> ": " <> why <> "."

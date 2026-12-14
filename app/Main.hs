@@ -26,6 +26,7 @@ module Main (main) where
 
 import Control.Exception (handle)
 import Data.Maybe (fromMaybe)
+import Haskoin.Indexer.Audience (Audience (ProgramUser))
 import Haskoin.Indexer.Managed.Choice (NodeChoice, nodeChoice)
 import Haskoin.Indexer.Options (Options (..), descriptorsSource, readOptions, rpcAddressOf)
 import Haskoin.Indexer.Run (runIndexer)
@@ -52,7 +53,7 @@ main = do
   home <- getHomeDirectory
   choice <- either failWith pure (nodeChoice options)
   logs <- newLog
-  let tell = Tell {said = say, warned = warn, logged = logLine logs}
+  let tell = Tell {said = say, warned = warn, logged = logLine logs, audience = ProgramUser}
       questions = Questions {canAsk = hIsTerminalDevice stdin, yes = options.yes, ask = askLine}
   -- The run has told the sentence of its failure
   handle (\(_ :: RunFailed) -> exitFailure) $

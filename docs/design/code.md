@@ -141,6 +141,7 @@ src/Haskoin/Indexer/
       Ceiling    pure: when the indexer turns the network of a node off, and on again
       Calls      input/output: the calls of the RPC that these decide, and the flag of the mode file
   Embedded      the interface of a program that embeds the indexer, as hw: its calls, settings and failures
+  Audience      pure: who reads a sentence, the user of the program or of a program that embeds the indexer, and so whether it names an option
   Run           a run of the indexer: the lock, the mode of a start, the signals, and what a caller that goes on gets back
   Run/          what the program did, for its terminal or for a program that embeds the indexer
     Settings     what a run uses, the folders that it reads and writes among them, in place of the options

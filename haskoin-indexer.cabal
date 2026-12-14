@@ -127,6 +127,7 @@ library
   exposed-modules:
       Haskoin.Indexer
       Haskoin.Indexer.Answers
+      Haskoin.Indexer.Audience
       Haskoin.Indexer.Build.Addresses
       Haskoin.Indexer.Build.AddressesFiles
       Haskoin.Indexer.Build.AddressesPlan

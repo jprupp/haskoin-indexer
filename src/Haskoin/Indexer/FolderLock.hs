@@ -182,6 +182,7 @@ import Data.ByteString qualified as BS
 import Data.Either (rights)
 import Data.Text qualified as T
 import Data.Text.Encoding (decodeUtf8', encodeUtf8)
+import Haskoin.Indexer.Audience (Audience, byAudience)
 import Foreign.C.Error (Errno, eAGAIN, eBADF, eINTR, eNOLCK, eNOSYS, eOPNOTSUPP, eWOULDBLOCK, errnoToIOError, getErrno)
 import Foreign.C.Types (CInt (..))
 import GHC.IO.Exception (IOException (..))
@@ -406,13 +407,13 @@ readIdentityName name = case break (== '-') name of
 homeLockName :: DeviceID -> FileID -> Guarded -> FilePath
 homeLockName device number guarded = identityName FolderIdentity {device, number} <> "-" <> lockFileName guarded
 
--- | The sentence that refuses a start, given the kind of the folder and
--- the folder.
-describeLockRefusal :: Guarded -> FilePath -> LockRefusal -> String
-describeLockRefusal guarded folder = \case
+-- | The sentence that refuses a start, for a reader, given the kind of the
+-- folder and the folder.
+describeLockRefusal :: Audience -> Guarded -> FilePath -> LockRefusal -> String
+describeLockRefusal audience guarded folder = \case
   HeldElsewhere -> case guarded of
     IndexFolder -> "Another indexer runs on this folder."
-    NodeFolder -> "Another indexer runs the node in " <> folder <> ": two indexers cannot share one node. Give this one another folder for its node with --node-data, or stop the other."
+    NodeFolder -> "Another indexer runs the node in " <> folder <> ": two indexers cannot share one node. " <> byAudience audience "Give this one another folder for its node with --node-data, or stop the other." "Stop the other first."
     TemporaryFolder -> "Another indexer uses the folder " <> folder <> ", as its index or for the temporary files of its first build, and two first builds in one folder delete each other's files. Give this one another folder with --temp, or start it when the other build is done."
     ClaimedNode -> "Another wallet index runs on the node in " <> folder <> ", or a copy of this one. The node deletes its blocks on request (prune=1), and two indexes would each delete the blocks that they have read, which the other may not have read yet. Stop the other first, or give this one a node that keeps its blocks (no prune setting)."
   Unusable path why -> "The indexer cannot use " <> path <> ", which keeps a second indexer off the folder " <> folder <> ": " <> why <> "."

@@ -43,6 +43,7 @@ import Data.List (isPrefixOf)
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import GHC.Stack (HasCallStack)
+import Haskoin.Indexer.Audience (Audience (..))
 import Haskoin.Indexer.Managed.Command (NodeSettings (..))
 import Haskoin.Indexer.Managed.IndexId (newIndexId)
 import Haskoin.Indexer.Managed.Node (NodeEvent (..), NodeFile (..), checkNodeFolder, describeStartFailure, parseNodeFile, runsOn, withManagedNode, withWalletNode)
@@ -161,7 +162,7 @@ withBitcoind action = testBitcoind >>= either endWithout action
 -- gives its own node. The node stops after the case.
 withUserNode :: FilePath -> (LinkedNode -> IO ()) -> IO ()
 withUserNode folder action = withBitcoind $ \binary -> do
-  let settings ports = NodeSettings {binary, folder, network = btcRegTest, ports}
+  let settings ports = NodeSettings {binary, folder, network = btcRegTest, ports, audience = ProgramUser}
   withLinkedNode readiness settings (withManagedNode (const (pure ())) folder) action
     >>= either (expectationFailure . describeStartFailure) pure
 
@@ -171,7 +172,7 @@ withUserNode folder action = withBitcoind $ \binary -> do
 -- with @--node@ does not read.
 withPruningUserNode :: FilePath -> (LinkedNode -> IO ()) -> IO ()
 withPruningUserNode folder action = withBitcoind $ \binary -> do
-  let settings ports = NodeSettings {binary, folder, network = btcRegTest, ports}
+  let settings ports = NodeSettings {binary, folder, network = btcRegTest, ports, audience = ProgramUser}
   index <- newIndexId
   cleared <- checkNodeFolder index btcRegTest folder >>= either (\_ -> fail ("the folder " <> folder <> " is not free for a node")) pure
   withLinkedNode readiness settings (withWalletNode (const (pure ())) cleared (pure [])) action

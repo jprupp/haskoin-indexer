@@ -131,6 +131,15 @@ run at once with `TooFewCores`, before anything starts.
   `~/.bitcoin` or at `~/.haskoin-indexer`.
 - They never end the process, and never write on its standard output or
   standard error.
+- They never name an option of the program `haskoin-indexer` in a line
+  of the log or in a sentence of a failure, since the caller's user
+  cannot give one. Where the program names an option, the sentence says
+  the same fact without it, and what to do in other words when there is
+  something: "the bitcoind given to the indexer" in the place of "the
+  bitcoind of --bitcoind", "Free some room on that drive." in the place
+  of "Free some room, or give folders on other drives with --node-data
+  and --dir.". The one remedy in the caller's own words is a new first
+  sync (`newSyncAdvice`).
 
 ## What a run changes in the process
 
@@ -170,8 +179,9 @@ that connects before is refused, as by a port where nothing listens.
 ## Failures
 
 Each call returns `Either Failure`. `describeFailure` gives the sentence
-of the indexer for a failure, as the program writes it; a caller may
-write its own from the data of the constructor. `needsPerson` is true for
+of the indexer for a failure, as the program writes it but with no
+option of the program; a caller may write its own from the data of the
+constructor. `needsPerson` is true for
 the failures that come again at each start until a person acts: a caller
 gives them an exit code of their own, so that its service manager stops
 starting it again.

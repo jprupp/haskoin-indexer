@@ -128,7 +128,7 @@ import Haskoin.Indexer.Files.Blocks (BlockEntry (..))
 import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds)
 import Haskoin.Indexer.Node.BlockFiles (Place (..))
 import Haskoin.Indexer.Node.Rest.Client (Connection)
-import Haskoin.Indexer.Node.Rpc (Rpc, RpcFailure (..), call, callMany, describeRpcFailure, mempoolIds, rpcAddress)
+import Haskoin.Indexer.Node.Rpc (Rpc, RpcFailure (..), call, callMany, describeRpcFailure, mempoolIds, rpcAudience)
 import Haskoin.Indexer.Wallet.Follow.Course
 import Haskoin.Indexer.Wallet.Follow.SeenMerges (StepFileKept (..), Worker, afterBlock, rangeEnds, withWorker)
 import Haskoin.Indexer.Wallet.Follow.Statement (Disagreement (..), Response (..), disagreementLine, forkIn, forkWindow, namedOf, namedWindow, respond)
@@ -250,10 +250,10 @@ chainFacts rpc = do
   asked <- getMonotonicTime
   answers <- callMany rpc [("getblockchaininfo", []), ("uptime", [])]
   answered <- getMonotonicTime
-  pure $ case first (describeRpcFailure (rpcAddress rpc)) answers of
+  pure $ case first (describeRpcFailure rpc) answers of
     Right [info, seconds] -> do
-      facts <- first (describeRpcFailure (rpcAddress rpc)) info >>= chainFactsOf
-      uptime <- first (describeRpcFailure (rpcAddress rpc)) seconds >>= uptimeOf
+      facts <- first (describeRpcFailure rpc) info >>= chainFactsOf
+      uptime <- first (describeRpcFailure rpc) seconds >>= uptimeOf
       pure (facts, Uptime {seconds = uptime, asked, answered})
     Right _ -> Left "The node gave another count of answers than was asked."
     Left why -> Left why
@@ -265,7 +265,7 @@ nodeUptime rpc = do
   asked <- getMonotonicTime
   answer <- call rpc "uptime" []
   answered <- getMonotonicTime
-  pure ((\seconds -> Uptime {seconds, asked, answered}) <$> (first (describeRpcFailure (rpcAddress rpc)) answer >>= uptimeOf))
+  pure ((\seconds -> Uptime {seconds, asked, answered}) <$> (first (describeRpcFailure rpc) answer >>= uptimeOf))
 
 -- | Reads again a block of the tip layer, for
 -- 'Haskoin.Indexer.Wallet.Index.enterKeys'.
@@ -513,7 +513,7 @@ namedHashes env facts heights = do
   named <- either (throwIO . Retry . describe) (traverse hashAt . zip asked) answers
   maybe (throwIO (OffChain (RpcNames top (lookup top named)))) pure (namedOf facts.best top named)
   where
-    describe = describeRpcFailure (rpcAddress env.rpc)
+    describe = describeRpcFailure env.rpc
     hashAt (height, answer) = case answer of
       Right (String text) | Just hash <- hexToBlockHash text -> pure (height, hash)
       -- The node refuses a height above its chain
@@ -555,7 +555,7 @@ deliver :: Env -> ChainFacts -> IORef (IntMap BlockHash) -> Worker -> BlockHeigh
 deliver env facts named worker height block sorts = do
   stated <- namedHash env facts named (indexHeight height)
   when (block.hash /= stated) $ throwIO (OffChain (OtherBlock (indexHeight height) block.hash stated))
-  when (height == 0) $ mapM_ (throwIO . Lasting) (firstBlockRefusal env.indexNetwork block.hash)
+  when (height == 0) $ mapM_ (throwIO . Lasting) (firstBlockRefusal (rpcAudience env.rpc) env.indexNetwork block.hash)
   follower <- currentState env.context
   () <$ (connectStepWith env.context follower block sorts >>= either (throwIO . Retry) pure)
   when (env.nodeKind == PrunesByHand) $
@@ -575,7 +575,7 @@ pruneAfterFold env = when (env.nodeKind == PrunesByHand) $ do
   answer <- pruneDue env.indexNetwork env.pruneRight env.rpc env.budget (Folded (nodeHeightOf (storeHeight (walletStore follower.wallet))))
   case answer of
     Just (Calls.Pruned bottom) -> currentState env.context >>= \now -> give env.context now {wallet = setPrunedBelow (indexHeight bottom) now.wallet}
-    Just (Calls.CallFailed failure) -> env.context.logLine ("The indexer could not prune the node, and tries again after the next fold: " <> describeRpcFailure (rpcAddress env.rpc) failure)
+    Just (Calls.CallFailed failure) -> env.context.logLine ("The indexer could not prune the node, and tries again after the next fold: " <> describeRpcFailure env.rpc failure)
     _ -> either throwIO pure (pruned answer)
 
 -- | The ceiling, on a node that the indexer prunes: turns its network off

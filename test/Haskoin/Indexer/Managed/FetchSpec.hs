@@ -12,6 +12,7 @@ import Data.ByteString.Lazy qualified as L
 import Data.IORef (modifyIORef, newIORef, readIORef)
 import Data.List (sort)
 import Data.Text qualified as T
+import Haskoin.Indexer.Audience (Audience (..))
 import Haskoin.Indexer.Managed.Fetch
 import Haskoin.Indexer.Managed.Program (Bitcoind (..), Identity (..), Place (..))
 import Haskoin.Indexer.Managed.Release (Archive (..), downloadOf)
@@ -47,7 +48,9 @@ questionSpec = do
       cannotAskDownload core
         `shouldBe` "The machine has no bitcoind of Bitcoin Core, and the indexer cannot ask whether to download Bitcoin Core 32.1: its standard input is not a terminal. Start the indexer once in a terminal to answer, or install Bitcoin Core 32.1 yourself and give its program with --bitcoind PATH."
     it "says that it knows no archive for a machine that the release has none for" $
-      noArchive core "s390x" `shouldBe` "The indexer knows no archive of Bitcoin Core 32.1 for this machine (s390x). Install Bitcoin Core 32.1 yourself, and give its program with --bitcoind PATH."
+      noArchive ProgramUser core "s390x" `shouldBe` "The indexer knows no archive of Bitcoin Core 32.1 for this machine (s390x). Install Bitcoin Core 32.1 yourself, and give its program with --bitcoind PATH."
+    it "tells a program that embeds the indexer, which finds a bitcoind on the PATH, to install it there, and names no option" $
+      noArchive EmbeddingUser core "s390x" `shouldBe` "The indexer knows no archive of Bitcoin Core 32.1 for this machine (s390x). Install Bitcoin Core 32.1 yourself, with its bitcoind on the PATH."
   describe "the question before a download of Bitcoin Cash Node" $ do
     it "says what the indexer would download, from where, how much, where it keeps the program, and the hash that it holds" $
       -- 33,409,630 bytes are 33 MB
@@ -61,7 +64,7 @@ questionSpec = do
       cannotAskDownload cashNode
         `shouldBe` "The machine has no bitcoind of Bitcoin Cash Node, and the indexer cannot ask whether to download Bitcoin Cash Node 29.2.0: its standard input is not a terminal. Start the indexer once in a terminal to answer, or install Bitcoin Cash Node 29.2.0 yourself and give its program with --bitcoind PATH."
     it "says that it knows no archive for Linux on 64-bit RISC-V, for which the release has none" $
-      noArchive cashNode "riscv64" `shouldBe` "The indexer knows no archive of Bitcoin Cash Node 29.2.0 for this machine (riscv64). Install Bitcoin Cash Node 29.2.0 yourself, and give its program with --bitcoind PATH."
+      noArchive ProgramUser cashNode "riscv64" `shouldBe` "The indexer knows no archive of Bitcoin Cash Node 29.2.0 for this machine (riscv64). Install Bitcoin Cash Node 29.2.0 yourself, and give its program with --bitcoind PATH."
     it "keeps the program in a folder of its own, beside the one of Bitcoin Core" $
       (ownBitcoind "/home/u/.haskoin-indexer" cashNode, ownBitcoind "/home/u/.haskoin-indexer" core)
         `shouldBe` ("/home/u/.haskoin-indexer/bitcoin-cash-node-29.2.0/bitcoind", "/home/u/.haskoin-indexer/bitcoin-core-32.1/bitcoind")
@@ -201,11 +204,14 @@ askedVersion line check =
 linesSpec :: Spec
 linesSpec = describe "what the indexer says of a download that kept no program" $ do
   it "gives both hashes of an archive that is not the one expected, and says that nothing was kept" $
-    describeFetchFailure (downloadOf bitcoinCashNode) (WrongHash "https://example.org/a.tar.gz" "aa" "bb")
+    describeFetchFailure ProgramUser (downloadOf bitcoinCashNode) (WrongHash "https://example.org/a.tar.gz" "aa" "bb")
       `shouldBe` "The archive from https://example.org/a.tar.gz has the SHA-256 bb, and the indexer holds aa for it: it is not the release that the indexer knows. Nothing of it was kept."
   it "tells how to go on without a download of Bitcoin Core" $
-    describeFetchFailure (downloadOf bitcoinCore) (NoArchive "https://example.org/a.tar.gz" "the server answered with the status 404")
+    describeFetchFailure ProgramUser (downloadOf bitcoinCore) (NoArchive "https://example.org/a.tar.gz" "the server answered with the status 404")
       `shouldBe` "The archive of Bitcoin Core cannot be downloaded from https://example.org/a.tar.gz: the server answered with the status 404. Install Bitcoin Core yourself and give its program with --bitcoind PATH, or try again."
+  it "tells a program that embeds the indexer how to go on without a download, and names no option" $
+    describeFetchFailure EmbeddingUser (downloadOf bitcoinCore) (NoArchive "https://example.org/a.tar.gz" "the server answered with the status 404")
+      `shouldBe` "The archive of Bitcoin Core cannot be downloaded from https://example.org/a.tar.gz: the server answered with the status 404. Install Bitcoin Core yourself, with its bitcoind on the PATH, or try again."
   it "tells how to go on without a download of Bitcoin Cash Node" $
-    describeFetchFailure (downloadOf bitcoinCashNode) (NoArchive "https://example.org/a.tar.gz" "the server answered with the status 404")
+    describeFetchFailure ProgramUser (downloadOf bitcoinCashNode) (NoArchive "https://example.org/a.tar.gz" "the server answered with the status 404")
       `shouldBe` "The archive of Bitcoin Cash Node cannot be downloaded from https://example.org/a.tar.gz: the server answered with the status 404. Install Bitcoin Cash Node yourself and give its program with --bitcoind PATH, or try again."

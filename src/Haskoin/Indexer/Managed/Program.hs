@@ -61,6 +61,7 @@ where
 import Data.Char (isDigit)
 import Data.List (find, isPrefixOf, partition)
 import Data.Maybe (catMaybes, isJust, listToMaybe)
+import Haskoin.Indexer.Audience (Audience, byAudience, networkNamed)
 import Haskoin.Indexer.Networks (Client (..), NetworkFacts (..), clients, factsOf)
 import Haskoin.Network.Data (Network (..))
 
@@ -131,9 +132,10 @@ data Bitcoind = Bitcoind
 -- downloaded, each when there is one: see the head of the module. 'Left'
 -- with the sentence that refuses the program of @--bitcoind@; else the
 -- lines that say which programs were passed over, and the program, or
--- 'Nothing' when there is none to run, which asks for a download.
-choose :: Network -> Maybe Bitcoind -> Maybe Bitcoind -> Maybe Bitcoind -> Either String ([String], Maybe Bitcoind)
-choose network given onPath downloaded = case given of
+-- 'Nothing' when there is none to run, which asks for a download. The
+-- sentences are for a reader ("Haskoin.Indexer.Audience").
+choose :: Audience -> Network -> Maybe Bitcoind -> Maybe Bitcoind -> Maybe Bitcoind -> Either String ([String], Maybe Bitcoind)
+choose audience network given onPath downloaded = case given of
   Just found -> maybe (Right ([], Just found)) (Left . refusal found) (otherChain network found.identity)
   Nothing ->
     let (passed, kept) = partition (isJust . otherChain network . (.identity)) (catMaybes [onPath, downloaded])
@@ -141,23 +143,24 @@ choose network given onPath downloaded = case given of
   where
     expected = (factsOf network).client
     refusal found (client, version) =
-      "The bitcoind " <> whereFound found.place <> ", " <> found.path <> ", is " <> client.name <> " " <> version <> ", and --net " <> network.name <> " is " <> expected.chain <> ": " <> case found.place of
-        Given -> "give the bitcoind of " <> expected.name <> ", or leave the option out, and the indexer finds or downloads one."
+      "The bitcoind " <> whereFound audience found.place <> ", " <> found.path <> ", is " <> client.name <> " " <> version <> ", and " <> networkNamed audience network <> " is " <> expected.chain <> ": " <> case found.place of
+        Given -> byAudience audience ("give the bitcoind of " <> expected.name <> ", or leave the option out, and the indexer finds or downloads one.") ("give the indexer the bitcoind of " <> expected.name <> ".")
         _ -> "the indexer does not run it."
 
--- | The line that says which program the node of a network runs.
-describeBitcoind :: Network -> Bitcoind -> String
-describeBitcoind network found = case found.identity of
-  Known client version -> "The node of the indexer is " <> client.name <> " " <> version <> ", the bitcoind " <> whereFound found.place <> ": " <> found.path <> "."
+-- | The line that says which program the node of a network runs, for a
+-- reader.
+describeBitcoind :: Audience -> Network -> Bitcoind -> String
+describeBitcoind audience network found = case found.identity of
+  Known client version -> "The node of the indexer is " <> client.name <> " " <> version <> ", the bitcoind " <> whereFound audience found.place <> ": " <> found.path <> "."
   Unknown line ->
-    "The node of the indexer is the bitcoind " <> whereFound found.place <> ": " <> found.path <> ". It does not name itself " <> expected.name <> ": "
+    "The node of the indexer is the bitcoind " <> whereFound audience found.place <> ": " <> found.path <> ". It does not name itself " <> expected.name <> ": "
       <> if null line then "its --version says nothing." else "its --version says \"" <> line <> "\"."
   where
     expected = (factsOf network).client
 
--- | Where a program was found, after "the bitcoind".
-whereFound :: Place -> String
-whereFound = \case
-  Given -> "of --bitcoind"
+-- | Where a program was found, after "the bitcoind", for a reader.
+whereFound :: Audience -> Place -> String
+whereFound audience = \case
+  Given -> byAudience audience "of --bitcoind" "given to the indexer"
   OnPath -> "of the PATH"
   Downloaded -> "that the indexer downloaded"

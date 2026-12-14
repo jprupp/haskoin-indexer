@@ -51,6 +51,7 @@
 module Haskoin.Indexer.Wallet.Node.Network
   ( NodeChain (..),
     nodeChainOf,
+    isChainOf,
     chainRefusal,
     firstBlockRefusal,
   )
@@ -61,6 +62,7 @@ import Data.Aeson.Types (parseEither)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Haskoin.Block.Common (BlockHash, blockHashToHex, headerHash, hexToBlockHash)
+import Haskoin.Indexer.Audience (Audience, byAudience, networkNamed)
 import Haskoin.Indexer.Networks (NetworkFacts (..), factsOf)
 import Haskoin.Network.Data (Network (..))
 
@@ -83,37 +85,44 @@ nodeChainOf hashAnswer info = do
   name <- parseEither (withObject "getblockchaininfo" (.: "chain")) info
   pure NodeChain {first, name}
 
--- | 'Nothing' when a node is a node of the network, given how the program
--- names the node; else the sentence that refuses it. See the head of the
--- module. A proposal: the sentence.
-chainRefusal :: Network -> String -> NodeChain -> Maybe String
-chainRefusal network node chain
-  | chain.first == genesisOf network && chain.name == expected = Nothing
+-- | Whether a node follows the chain of the network: its block 0 and the
+-- name of its chain.
+isChainOf :: Network -> NodeChain -> Bool
+isChainOf network chain = chain.first == genesisOf network && chain.name == (factsOf network).chainName
+
+-- | 'Nothing' when a node is a node of the network, given the reader and
+-- how the program names the node; else the sentence that refuses it. See
+-- the head of the module. A proposal: the sentence.
+chainRefusal :: Audience -> Network -> String -> NodeChain -> Maybe String
+chainRefusal audience network node chain
+  | isChainOf network chain = Nothing
   | otherwise =
       Just
-        ( "The node at " <> node <> " follows the chain \"" <> T.unpack chain.name <> "\" (block 0: " <> hex chain.first <> "), not the chain of --net "
-            <> network.name
+        ( "The node at " <> node <> " follows the chain \"" <> T.unpack chain.name <> "\" (block 0: " <> hex chain.first <> "), not the chain of " <> networkNamed audience network
             <> ", \""
             <> T.unpack expected
             <> "\" (block 0: "
             <> hex (genesisOf network)
-            <> "). "
-            <> advice network
+            <> ")."
+            <> advice audience network
         )
   where
     expected = (factsOf network).chainName
 
 -- | 'Nothing' when a block read as block 0 is the first block of the
--- network; else the sentence that refuses the node. A proposal: the
--- sentence.
-firstBlockRefusal :: Network -> BlockHash -> Maybe String
-firstBlockRefusal network hash
+-- network; else the sentence that refuses the node, for a reader. A
+-- proposal: the sentence.
+firstBlockRefusal :: Audience -> Network -> BlockHash -> Maybe String
+firstBlockRefusal audience network hash
   | hash == genesisOf network = Nothing
-  | otherwise = Just ("The node gave the block " <> hex hash <> " as its block 0, and the block 0 of --net " <> network.name <> " is " <> hex (genesisOf network) <> ": the node follows another network. " <> advice network)
+  | otherwise = Just ("The node gave the block " <> hex hash <> " as its block 0, and the block 0 of " <> networkNamed audience network <> " is " <> hex (genesisOf network) <> ": the node follows another network." <> advice audience network)
 
--- | What the user does about a node of another network.
-advice :: Network -> String
-advice network = "Give the indexer a node of " <> network.name <> " (--node, --node-rpc), or give --net the network of that node."
+-- | What the user does about a node of another network, after a space:
+-- the program gives another node or another network. A program that
+-- embeds the indexer gives neither: the indexer starts its node on the
+-- network of the index, so the sentence says the fact alone.
+advice :: Audience -> Network -> String
+advice audience network = byAudience audience (" Give the indexer a node of " <> network.name <> " (--node, --node-rpc), or give --net the network of that node.") ""
 
 -- | The hash of the first block of a network, as haskoin-core keeps it.
 genesisOf :: Network -> BlockHash

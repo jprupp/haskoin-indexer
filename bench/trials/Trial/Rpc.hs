@@ -83,7 +83,7 @@ callNode rpc method params = attempt rpc method params >>= either quit pure
 attempt :: Rpc -> Text -> [Value] -> IO (Either String Value)
 attempt rpc method params = first refused <$> call rpc method params
   where
-    refused failure = T.unpack method <> ": " <> describeRpcFailure (rpcAddress rpc) failure
+    refused failure = T.unpack method <> ": " <> describeRpcFailure rpc failure
 
 -- | The value of a key of an object, or the end of the run.
 field :: Text -> Value -> Value

@@ -169,19 +169,20 @@ where
 import Control.Concurrent (forkIO, newEmptyMVar, putMVar, readMVar, threadDelay, tryReadMVar)
 import Control.Concurrent.Async (withAsync)
 import Control.Concurrent.STM (TVar, atomically, newTVarIO, readTVarIO, writeTVar)
-import Control.Exception (IOException, bracket, displayException, finally, mask_, onException, try, uninterruptibleMask_)
+import Control.Exception (IOException, SomeException, bracket, displayException, finally, fromException, mask_, onException, try, uninterruptibleMask_)
 import Control.Monad (filterM, unless, when)
 import Data.ByteString.Char8 qualified as C
 import Data.List (sort)
 import Data.Maybe (isJust, listToMaybe)
 import Data.Void (Void)
 import GHC.Clock (getMonotonicTime)
+import Haskoin.Indexer.Audience (Audience, byAudience)
 import Haskoin.Indexer.Build.Drive (writeDurably)
 import Haskoin.Indexer.Exceptions (trySync)
 import Haskoin.Indexer.Managed.Command (NodeSettings (..), Ports (..), nodeArguments, walletArguments)
 import Haskoin.Indexer.Managed.Confine (System (..), confinementFor, describeSystem, probeSystem)
 import Haskoin.Indexer.Managed.IndexId (IndexId, indexIdText, parseIndexId)
-import Haskoin.Indexer.Managed.Spawn (Child (..), Program (..), startChild)
+import Haskoin.Indexer.Managed.Spawn (Child (..), Program (..), describeConfineFailure, startChild)
 import Haskoin.Indexer.Node.BlocksFolder (hasBlockFiles)
 import Haskoin.Indexer.Options (blocksPath)
 import Haskoin.Network.Data (Network (..))
@@ -345,10 +346,10 @@ otherNetworkBlocks network folder = do
     holds blocks = either (\(_ :: IOException) -> False) id <$> try (hasBlockFiles blocks)
 
 -- | Why a start refuses a data folder of the node of a network, given the
--- folder of the blocks of another network that it holds.
-describeOtherNetwork :: Network -> FilePath -> FilePath -> String
-describeOtherNetwork network folder blocks =
-  "The folder " <> folder <> " holds the blocks of a node of another network, in " <> blocks <> ", and none of " <> network.name <> ". The indexer runs its node of " <> network.name <> " in a folder of that network only: give it another folder with --node-data."
+-- folder of the blocks of another network that it holds, for a reader.
+describeOtherNetwork :: Audience -> Network -> FilePath -> FilePath -> String
+describeOtherNetwork audience network folder blocks =
+  "The folder " <> folder <> " holds the blocks of a node of another network, in " <> blocks <> ", and none of " <> network.name <> ". The indexer runs its node of " <> network.name <> " in a folder of that network only: give it another folder" <> byAudience audience " with --node-data." "."
 
 -- | The node of the indexer.
 data ManagedNode = ManagedNode
@@ -593,7 +594,7 @@ alive folder pid = either (\(_ :: IOException) -> False) (runsOn folder) <$> try
 spawn :: Owner -> NodeSettings -> IO [String] -> System -> IO (Either String Child)
 spawn owner settings added system =
   trySync (added >>= \more -> startChild . program more =<< confinementFor system settings.folder settings.binary) >>= \case
-    Left e -> pure (Left (displayException e))
+    Left e -> pure (Left (startFailureOf settings.audience e))
     Right child ->
       (trySync (writeDurably (nodeFilePath settings.folder) (C.pack (renderOwnedNodeFile owner NodeFile {pid = child.pid, ports = settings.ports}))) `onException` stopChild child) >>= \case
         Right () -> pure (Right child)
@@ -606,6 +607,11 @@ spawn owner settings added system =
       WholeIndex -> Program {path = settings.binary, arguments = nodeArguments settings <> more, errors, deathSignal = Nothing, confinement}
       WalletIndex _ -> Program {path = settings.binary, arguments = walletArguments settings <> more, errors, deathSignal = Just sigTERM, confinement}
     errors = errorsPath settings.folder
+
+-- | Why a node did not start, for a reader: a node that cannot be
+-- confined in the reader's words, any other failure as it says itself.
+startFailureOf :: Audience -> SomeException -> String
+startFailureOf audience e = maybe (displayException e) (describeConfineFailure audience) (fromException e)
 
 -- | 'spawn', after a probe of the system: the start of the watch, which
 -- says nothing of the confinement.

@@ -65,6 +65,7 @@ import Control.Concurrent (threadDelay)
 import Data.Aeson (Value, withObject, (.:))
 import Data.Aeson.Types (parseEither)
 import Data.Text qualified as T
+import Haskoin.Indexer.Audience (Audience (ProgramUser))
 import Haskoin.Indexer.Follow.Node (RunBy (..), updateAdvice)
 import Haskoin.Indexer.Managed.Node (Readiness (..))
 import Haskoin.Indexer.Networks (NetworkFacts (..), factsOf)
@@ -140,4 +141,4 @@ awaitChain network rpc tell = go Nothing
 -- | What the indexer says when its node is past its date of expiry
 -- before the first build.
 expiredAtFirstStart :: String
-expiredAtFirstStart = "The node refuses every call of the indexer: its release of Bitcoin Cash Node is past its date of expiry, and the indexer cannot build its index without it. " <> updateAdvice RunByIndexer
+expiredAtFirstStart = "The node refuses every call of the indexer: its release of Bitcoin Cash Node is past its date of expiry, and the indexer cannot build its index without it. " <> updateAdvice (RunByIndexer ProgramUser)

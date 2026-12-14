@@ -24,8 +24,24 @@ data (the port, the folder, the room of a drive); the others carry the
 sentence of the program. The words that tell the user how to start a
 new first sync are a setting (`advice`), which every sentence that
 names the remedy takes: the program gives `start the indexer again with
---new-sync`. Rejected: a copy of the run for the embedded case, which
-would drift from the program that the specs run.
+--new-sync`. The user of such a program cannot give the other options of
+the program either, so the caller also says who reads the lines
+(`Tell.audience`, of type `Audience`): the program's user, whose
+sentences stay word for word, or the user of an embedding, whose
+sentences say the same facts with no option of the program, and a remedy
+in other words where there is one ("give the indexer the bitcoind of
+Bitcoin Core", "Free some room on that drive"). The failures take it in
+`describeFailure`; a sentence made deep in the node's code takes it from
+the settings of the node (`NodeSettings.audience`), its RPC (`readBy`)
+or who runs it (`RunByIndexer audience`). These words are the indexer's,
+not the caller's: what the user of hw can do about a folder or a program
+is hw's affair, and hw has the data of each failure to word its own.
+The sentences of a node of the user's, of the whole index and of the
+refusal of an option are the program's only: an embedding never reaches
+them. Rejected: a copy of the run for the embedded case, which would
+drift from the program that the specs run; and a setting for each
+remedy, which would make the caller word sentences of the indexer that
+it never shows.
 
 **The interface of a program that embeds the indexer.**
 `Haskoin.Indexer.Embedded` is the one module that such a program imports

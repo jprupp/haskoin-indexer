@@ -13,6 +13,7 @@ import Control.Monad (forM_)
 import Data.Aeson (Value (..), decode)
 import Data.Maybe (fromJust)
 import Data.Text (Text)
+import Haskoin.Indexer.Audience (Audience (..))
 import Haskoin.Indexer.Hex (blockHash)
 import Haskoin.Indexer.Wallet.Node.Network
 import Haskoin.Network.Constants (bch, bchRegTest, bchTest4, btc, btcRegTest, btcTest4)
@@ -46,32 +47,38 @@ chainSpec = describe "a node" $ do
     ]
     $ \(network, genesis, chain) ->
       it ("is taken for " <> network.name <> " with the block 0 and the chain name of its nodes") $
-        chainRefusal network node (NodeChain (blockHash genesis) chain) `shouldBe` Nothing
+        chainRefusal ProgramUser network node (NodeChain (blockHash genesis) chain) `shouldBe` Nothing
   it "of regtest is refused for btctest4, with both chains and what to do" $
-    chainRefusal btcTest4 node (NodeChain (blockHash regtestGenesis) "regtest")
+    chainRefusal ProgramUser btcTest4 node (NodeChain (blockHash regtestGenesis) "regtest")
       `shouldBe` Just "The node at http://127.0.0.1:18443 follows the chain \"regtest\" (block 0: 0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206), not the chain of --net btctest4, \"testnet4\" (block 0: 00000000da84f2bafbbc53dee25a72ae507ff4914b867c565be350b0da8bf043). Give the indexer a node of btctest4 (--node, --node-rpc), or give --net the network of that node."
+  it "of regtest is refused for btctest4 with both chains, and no option, for a program that embeds the indexer" $
+    chainRefusal EmbeddingUser btcTest4 node (NodeChain (blockHash regtestGenesis) "regtest")
+      `shouldBe` Just "The node at http://127.0.0.1:18443 follows the chain \"regtest\" (block 0: 0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206), not the chain of the network btctest4, \"testnet4\" (block 0: 00000000da84f2bafbbc53dee25a72ae507ff4914b867c565be350b0da8bf043)."
   it "of Bitcoin mainnet is refused for btcreg" $
-    chainRefusal btcRegTest node (NodeChain (blockHash mainGenesis) "main")
+    chainRefusal ProgramUser btcRegTest node (NodeChain (blockHash mainGenesis) "main")
       `shouldBe` Just "The node at http://127.0.0.1:18443 follows the chain \"main\" (block 0: 000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f), not the chain of --net btcreg, \"regtest\" (block 0: 0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206). Give the indexer a node of btcreg (--node, --node-rpc), or give --net the network of that node."
   -- Bitcoin Cash Node 29.2.0 starts its chipnet from the block 0 of its
   -- testnet4
   it "of the chipnet of Bitcoin Cash Node is refused for bchtest4, which shares its block 0, by the name of its chain" $
-    chainRefusal bchTest4 node (NodeChain (blockHash "000000001dd410c49a788668ce26751718cc797474d3152a5fc073dd44fd9f7b") "chip")
+    chainRefusal ProgramUser bchTest4 node (NodeChain (blockHash "000000001dd410c49a788668ce26751718cc797474d3152a5fc073dd44fd9f7b") "chip")
       `shouldBe` Just "The node at http://127.0.0.1:18443 follows the chain \"chip\" (block 0: 000000001dd410c49a788668ce26751718cc797474d3152a5fc073dd44fd9f7b), not the chain of --net bchtest4, \"test4\" (block 0: 000000001dd410c49a788668ce26751718cc797474d3152a5fc073dd44fd9f7b). Give the indexer a node of bchtest4 (--node, --node-rpc), or give --net the network of that node."
   -- The program of the node tells them apart
   -- ('Haskoin.Indexer.Node.Version.wrongClient')
   it "of Bitcoin regtest is not told from one of Bitcoin Cash regtest by its chain" $
-    chainRefusal bchRegTest node (NodeChain (blockHash regtestGenesis) "regtest") `shouldBe` Nothing
+    chainRefusal ProgramUser bchRegTest node (NodeChain (blockHash regtestGenesis) "regtest") `shouldBe` Nothing
   where
     node = "http://127.0.0.1:18443"
 
 firstBlockSpec :: Spec
 firstBlockSpec = describe "a block read at height 0" $ do
   it "is taken when it is the block 0 of the network" $
-    firstBlockRefusal btcTest4 (blockHash "00000000da84f2bafbbc53dee25a72ae507ff4914b867c565be350b0da8bf043") `shouldBe` Nothing
+    firstBlockRefusal ProgramUser btcTest4 (blockHash "00000000da84f2bafbbc53dee25a72ae507ff4914b867c565be350b0da8bf043") `shouldBe` Nothing
   it "refuses the node when it is the block 0 of another network" $
-    firstBlockRefusal btcTest4 (blockHash regtestGenesis)
+    firstBlockRefusal ProgramUser btcTest4 (blockHash regtestGenesis)
       `shouldBe` Just "The node gave the block 0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206 as its block 0, and the block 0 of --net btctest4 is 00000000da84f2bafbbc53dee25a72ae507ff4914b867c565be350b0da8bf043: the node follows another network. Give the indexer a node of btctest4 (--node, --node-rpc), or give --net the network of that node."
+  it "refuses the node of another network, and names no option, for a program that embeds the indexer" $
+    firstBlockRefusal EmbeddingUser btcTest4 (blockHash regtestGenesis)
+      `shouldBe` Just "The node gave the block 0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206 as its block 0, and the block 0 of the network btctest4 is 00000000da84f2bafbbc53dee25a72ae507ff4914b867c565be350b0da8bf043: the node follows another network."
 
 -- | The block 0 of mainnet, on Bitcoin and Bitcoin Cash.
 mainGenesis :: Text

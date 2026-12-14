@@ -13,6 +13,7 @@ import Control.Exception (IOException, displayException, try)
 import Data.Aeson (Value (..))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.IORef (IORef, newIORef, readIORef)
+import Haskoin.Indexer.Audience (Audience (..))
 import Haskoin.Indexer.Managed.Command (NodeSettings (..), Ports (..))
 import Haskoin.Indexer.Managed.Node
 import Haskoin.Indexer.Managed.Spawn (Call (Restrict), ConfineFailure (..), How (Refused))
@@ -67,8 +68,11 @@ folderSpec = describe "the data folder of the node of a network" $ do
     withFolderOf [] $ \scratch ->
       otherNetworkBlocks btcRegTest (scratch </> "node") `shouldReturn` Nothing
   it "is refused with the network and the blocks of the other" $
-    describeOtherNetwork btcTest4 "/data/node" "/data/node/blocks"
+    describeOtherNetwork ProgramUser btcTest4 "/data/node" "/data/node/blocks"
       `shouldBe` "The folder /data/node holds the blocks of a node of another network, in /data/node/blocks, and none of btctest4. The indexer runs its node of btctest4 in a folder of that network only: give it another folder with --node-data."
+  it "is refused with the network and the blocks of the other, and no option, for a program that embeds the indexer" $
+    describeOtherNetwork EmbeddingUser btcTest4 "/data/node" "/data/node/blocks"
+      `shouldBe` "The folder /data/node holds the blocks of a node of another network, in /data/node/blocks, and none of btctest4. The indexer runs its node of btctest4 in a folder of that network only: give it another folder."
 
 -- | Runs a case on a data folder with an empty block file in each of
 -- these folders of blocks.
@@ -138,7 +142,7 @@ runSpec = describe "the node of the indexer" $ do
       folder <- canonicalizePath scratch
       binary <- canonicalizePath "test/data/managed/fake-node.sh"
       events <- newIORef []
-      let settings ports = NodeSettings {binary, folder, network = btcRegTest, ports}
+      let settings ports = NodeSettings {binary, folder, network = btcRegTest, ports, audience = ProgramUser}
       -- Whatever the kernel: confined, or not with the reason
       _ <- withManagedNode (tellInto events) folder settings (const (pure Ready)) (\_ -> pure ())
       readIORef events >>= (`shouldSatisfy` \case [Starting _, Confining _, Stopping, Stopped] -> True; _ -> False)
@@ -152,7 +156,7 @@ runSpec = describe "the node of the indexer" $ do
     withFolderOf [] $ \scratch -> do
       folder <- canonicalizePath scratch
       binary <- canonicalizePath "test/data/managed/fake-node.sh"
-      let settings ports = NodeSettings {binary, folder, network = btcRegTest, ports}
+      let settings ports = NodeSettings {binary, folder, network = btcRegTest, ports, audience = ProgramUser}
           -- As on a standard output whose reader has ended
           tell = \case
             Stopping -> ioError (userError "the standard output is closed")
@@ -167,7 +171,7 @@ bitcoindSpec = describe "a bitcoind that the indexer runs" $
   it "keeps a regtest chain in its folder, and answers the RPC on the port of the indexer with the cookie of that folder" $
     withBitcoind $ \program -> withFolderOf [] $ \scratch -> do
       folder <- canonicalizePath scratch
-      let settings ports = NodeSettings {binary = program, folder, network = btcRegTest, ports}
+      let settings ports = NodeSettings {binary = program, folder, network = btcRegTest, ports, audience = ProgramUser}
           rpcOf ports = newRpc RpcAddress {host = "127.0.0.1", port = ports.rpc, user = Nothing} (cookiePath btcRegTest folder)
       answer <- withManagedNode (const (pure ())) folder settings (\ports -> readiness =<< rpcOf ports) $ \node -> do
         rpc <- rpcOf (nodePorts node)
@@ -185,5 +189,5 @@ withNode program ready check = withFolderOf [] $ \scratch -> do
   folder <- canonicalizePath scratch
   binary <- if program == "/nowhere/bitcoind" then pure program else canonicalizePath program
   events <- newIORef []
-  let settings ports = NodeSettings {binary, folder, network = btcRegTest, ports}
+  let settings ports = NodeSettings {binary, folder, network = btcRegTest, ports, audience = ProgramUser}
   check folder events (withManagedNode (lifeOnly (tellInto events)) folder settings (const (pure ready)))

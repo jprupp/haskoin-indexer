@@ -123,6 +123,7 @@ import Data.Bifunctor (first)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Word (Word64)
+import Haskoin.Indexer.Audience (Audience (..))
 import Haskoin.Indexer.Exceptions (trySync)
 import Haskoin.Indexer.FolderLock (Guarded (..), LockRefusal (..))
 import Haskoin.Indexer.Managed.Choice (NodeChoice (..))
@@ -269,7 +270,7 @@ roomNeeded network = Room {node = gb need.node, index = gb need.build}
 checkRoom :: Network -> Folders -> IO (Either Failure ())
 checkRoom network folders = do
   node <- makeAbsolute folders.node
-  short <- roomShort network node folders.index (\folder -> walletShortage network folder folders.index)
+  short <- roomShort network node folders.index (\folder -> walletShortage EmbeddingUser network folder folders.index)
   pure (maybe (Right ()) (Left . TooLittleRoom) short)
 
 -- | A program @bitcoind@ that a run can use.
@@ -296,7 +297,7 @@ findNode folders network = do
   let programs = folders.programs
   onPath <- findOnPath programs
   downloaded <- findDownloaded programs (ownBitcoind programs (downloadOf (factsOf network).client))
-  pure $ case choose network Nothing onPath downloaded of
+  pure $ case choose EmbeddingUser network Nothing onPath downloaded of
     Right (_, Just found) -> Just (nodeProgramOf found)
     _ -> Nothing
 
@@ -451,7 +452,7 @@ runSettings settings options accounts =
 -- the log throws ignored: a line must never stop a run
 -- ("Haskoin.Indexer.Run.Caller").
 tellOf :: (Text -> IO ()) -> Tell
-tellOf logLine = Tell {said = told, warned = told, logged = told}
+tellOf logLine = Tell {said = told, warned = told, logged = told, audience = EmbeddingUser}
   where
     told = mapM_ (\line -> () <$ trySync (logLine (Text.pack line))) . lines
 
@@ -470,10 +471,12 @@ caught action =
     Right (Left (RunFailed failure)) -> pure (Left failure)
     Left other -> pure (Left (Other (displayException other)))
 
--- | The indexer's sentence for a failure, as its program writes it; it
--- may hold several lines, as one for each refused account.
+-- | The indexer's sentence for a failure, as its program writes it, but
+-- with no option of the program, which the caller's user cannot give
+-- ("Haskoin.Indexer.Audience"); it may hold several lines, as one for
+-- each refused account.
 describeFailure :: Failure -> Text
-describeFailure = Text.pack . Failure.describeFailure
+describeFailure = Text.pack . Failure.describeFailure EmbeddingUser
 
 -- | Whether a failure comes again at each start until a person acts: the
 -- follower of the index stopped ('WalletStopped'), and its sentence says

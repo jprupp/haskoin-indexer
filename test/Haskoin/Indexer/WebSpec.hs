@@ -26,6 +26,7 @@ import Data.Aeson (Value (..), decode, eitherDecode, encode)
 import Data.Aeson.Encoding (encodingToLazyByteString)
 import Data.ByteString.Lazy qualified as L
 import Data.Text qualified as T
+import Haskoin.Indexer.Audience (Audience (..))
 import Haskoin.Indexer.RegtestIndex
 import Haskoin.Indexer.Layers (confirmed)
 import Haskoin.Indexer.Settled.Index (Failure (..), IndexFile (..))
@@ -370,7 +371,7 @@ healthSpec = describe "health" $ do
       nodeJson (seen following {stage = Expired RunByUser})
         `shouldBe` "{\"type\":\"node\",\"ok\":false,\"degraded\":false,\"text\":\"The node refuses every call of the indexer: its release of Bitcoin Cash Node is past its date of expiry. Update the node. Until the node answers again, the indexer follows no new block or transaction, and answers from those that it saw last.\",\"data\":{\"rpc\":false,\"zmq\":false,\"synced\":true,\"following\":true,\"stop\":null,\"checking\":null,\"reorganising\":false}}"
     it "tells to give a newer bitcoind or to update the indexer when the node that the indexer runs is past its date of expiry" $ \_ ->
-      nodeText (seen following {stage = Expired RunByIndexer})
+      nodeText (seen following {stage = Expired (RunByIndexer ProgramUser)})
         `shouldBe` "The node refuses every call of the indexer: its release of Bitcoin Cash Node is past its date of expiry. Give the indexer the bitcoind of a newer release with --bitcoind PATH, or update the indexer, whose newer releases download a newer Bitcoin Cash Node. Until the node answers again, the indexer follows no new block or transaction, and answers from those that it saw last."
   describe "the check of the blocks" $ do
     it "fails, with no best header and no lag, while the node did not say its best header" $ \_ ->

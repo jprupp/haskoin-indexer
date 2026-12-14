@@ -282,6 +282,7 @@ import Data.Void (Void, absurd)
 import Data.Word (Word32, Word64)
 import GHC.Clock (getMonotonicTime)
 import Haskoin.Block.Common (BlockHash)
+import Haskoin.Indexer.Audience (Audience, byAudience)
 import Haskoin.Indexer.Exceptions (trySync)
 import Haskoin.Indexer.Follow (Follower, changeMempool, readLayers, withLayers)
 import Haskoin.Indexer.Follow.Loop (Timing (..), followSeconds, retrySeconds)
@@ -294,7 +295,7 @@ import Haskoin.Indexer.Node.BlocksFolder (pooled)
 import Haskoin.Indexer.Node.Inbox (Inbox, Kind (..), keptMessages, newInbox, putBack, takeAll, takeNext, tryTake)
 import Haskoin.Indexer.Node.Inbox qualified as Inbox
 import Haskoin.Indexer.Node.Hints (Counters, Heed (..), heedOf, hintTopics, hintsAddress, hintsOf)
-import Haskoin.Indexer.Node.Rpc (NodeFacts (..), Rpc, RpcFailure, Snapshot (..), bestBlockHash, describeRpcAddress, describeRpcFailure, expired, mempoolEntries, mempoolEntriesFirst, mempoolIds, mempoolSnapshot, nodeFacts, nodeVersion, rpcAddress, zmqNotifications)
+import Haskoin.Indexer.Node.Rpc (NodeFacts (..), Rpc, RpcFailure, Snapshot (..), bestBlockHash, describeRpcAddress, describeRpcFailure, expired, mempoolEntries, mempoolEntriesFirst, mempoolIds, mempoolSnapshot, nodeFacts, nodeVersion, rpcAddress, rpcAudience, zmqNotifications)
 import Haskoin.Indexer.Node.Sequence (Change (..), Meaning (..), meaningOf)
 import Haskoin.Indexer.Node.Version (NodeVersion, versionNews, wrongClient)
 import Haskoin.Indexer.Node.Zmq (ZmqError (..), ZmqMessage (..), describeZmqAddress, parseZmqAddress, reachableAddress, subscribe)
@@ -324,8 +325,10 @@ data Node = Node
 data RunBy
   = -- | the user, who gave it with @--node@
     RunByUser
-  | -- | the indexer ("Haskoin.Indexer.Managed.Node")
-    RunByIndexer
+  | -- | the indexer ("Haskoin.Indexer.Managed.Node"), for the reader of
+    -- its sentences: the user of the program, or of a program that
+    -- embeds the indexer ("Haskoin.Indexer.Audience")
+    RunByIndexer !Audience
   deriving (Eq, Show)
 
 -- | The node of a network that answers on an RPC, not followed yet, with
@@ -342,7 +345,13 @@ newNode network rpc version runBy blocksFrom = Node network (factsOf network).cl
 updateAdvice :: RunBy -> String
 updateAdvice = \case
   RunByUser -> "Update the node."
-  RunByIndexer -> "Give the indexer the bitcoind of a newer release with --bitcoind PATH, or update the indexer, whose newer releases download a newer Bitcoin Cash Node."
+  RunByIndexer audience -> "Give the indexer the bitcoind of a newer release" <> newerProgram audience <> ", or update the indexer, whose newer releases download a newer Bitcoin Cash Node."
+
+-- | How the user gives the indexer a newer program for its node: by
+-- @--bitcoind@ for the program; a program that embeds the indexer gives
+-- it in its own way.
+newerProgram :: Audience -> String
+newerProgram audience = byAudience audience " with --bitcoind PATH" ""
 
 -- | The RPC of the node.
 nodeRpc :: Node -> Rpc
@@ -488,7 +497,7 @@ trouble = \case
 failedStage :: Node -> RpcFailure -> Stage
 failedStage node failure
   | node.client.way == HintsWay && expired failure = Expired node.runBy
-  | otherwise = NoRpc (describeRpcFailure (rpcAddress node.rpc) failure)
+  | otherwise = NoRpc (describeRpcFailure node.rpc failure)
 
 -- | What the listening thread heard.
 data Heard
@@ -906,7 +915,7 @@ readEntries request told txids = do
 
 -- | A sentence that says why a request to the RPC gave no answer.
 rpcReason :: Link s -> RpcFailure -> String
-rpcReason link = describeRpcFailure (rpcAddress link.node.rpc)
+rpcReason link = describeRpcFailure link.node.rpc
 
 -- | The list of the mempool of the node that a request gives, and its
 -- best block, which two reads of the best block around the list agree on:
@@ -1386,7 +1395,7 @@ watchFacts :: (String -> IO ()) -> Node -> Maybe NodeVersion -> Maybe Int64 -> I
 watchFacts logLine node before warned = do
   answer <- askFacts node
   version <- either (const Nothing) Just <$> nodeVersion node.rpc
-  case wrongClient (describeRpcAddress (rpcAddress node.rpc)) node.network =<< version of
+  case wrongClient (rpcAudience node.rpc) (describeRpcAddress (rpcAddress node.rpc)) node.network =<< version of
     Just refusal -> pure refusal
     Nothing -> do
       mapM_ logLine (versionNews node.client before =<< version)
@@ -1432,7 +1441,7 @@ expiryNews runBy now expires warned = do
     -- What to do before the date, and after it
     (before, after) = case runBy of
       RunByUser -> ("update the node before then.", ": update the node.")
-      RunByIndexer -> ("before then, give the indexer the bitcoind of a newer release with --bitcoind PATH, or update the indexer, whose newer releases download a newer Bitcoin Cash Node.", ". " <> updateAdvice runBy)
+      RunByIndexer audience -> ("before then, give the indexer the bitcoind of a newer release" <> newerProgram audience <> ", or update the indexer, whose newer releases download a newer Bitcoin Cash Node.", ". " <> updateAdvice runBy)
     left day
       | day == 0 = "in less than a day"
       | day == 1 = "in 1 day"

@@ -4,6 +4,7 @@
 -- asks for.
 module Haskoin.Indexer.Managed.RoomSpec (spec) where
 
+import Haskoin.Indexer.Audience (Audience (..))
 import Haskoin.Indexer.Managed.Room
 import Haskoin.Network.Constants (bch, bchRegTest, bchTest4, btc, btcRegTest, btcTest4)
 import Test.Hspec
@@ -39,10 +40,14 @@ spec = describe "the room for a node of the indexer" $ do
   describe "in wallet mode" $ do
     it "is short on one drive without the room of the pruned node and of the wallet index, 22 and 9 GB on Bitcoin" $
       -- 22 + 9 = 31 GB
-      walletShortOf btc "/d/node" "/d/index" Drives {node = 25000000000, index = 25000000000, same = True}
+      walletShortOf ProgramUser btc "/d/node" "/d/index" Drives {node = 25000000000, index = 25000000000, same = True}
         `shouldBe` Just "The drive of /d/node has 25 GB free. The node of btc needs 22 GB there or more, and the wallet index 9 GB: 31 GB in all. Free some room, or give folders on other drives with --node-data and --dir."
+    it "tells a program that embeds the indexer, which chooses the folders, to free room on the drive, and names no option" $
+      -- 22 + 9 = 31 GB
+      walletShortOf EmbeddingUser btc "/d/node" "/d/index" Drives {node = 25000000000, index = 25000000000, same = True}
+        `shouldBe` Just "The drive of /d/node has 25 GB free. The node of btc needs 22 GB there or more, and the wallet index 9 GB: 31 GB in all. Free some room on that drive."
     it "is enough on one drive with the room of both" $
-      walletShortOf btc "/d/node" "/d/index" Drives {node = 31000000000, index = 31000000000, same = True} `shouldBe` Nothing
+      walletShortOf ProgramUser btc "/d/node" "/d/index" Drives {node = 31000000000, index = 31000000000, same = True} `shouldBe` Nothing
     it "is short with a node of the user's when the drive of the index has less than the wallet index needs" $
       walletIndexShortOf btc "/d/index" 5000000000
         `shouldBe` Just "The drive of /d/index has 5 GB free, and the wallet index needs 9 GB there or more. Free some room, or give a folder on another drive with --dir."
@@ -54,4 +59,4 @@ spec = describe "the room for a node of the indexer" $ do
       walletIndexShortOf bch "/d/index" 5000000000
         `shouldBe` Just "The drive of /d/index has 5 GB free, and the wallet index needs 6 GB there or more. Free some room, or give a folder on another drive with --dir."
     it "is never short on regtest" $
-      (walletShortOf btcRegTest "/d/node" "/d/index" Drives {node = 0, index = 0, same = True}, walletIndexShortOf bchRegTest "/d/index" 0) `shouldBe` (Nothing, Nothing)
+      (walletShortOf ProgramUser btcRegTest "/d/node" "/d/index" Drives {node = 0, index = 0, same = True}, walletIndexShortOf bchRegTest "/d/index" 0) `shouldBe` (Nothing, Nothing)

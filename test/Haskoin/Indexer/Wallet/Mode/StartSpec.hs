@@ -5,6 +5,7 @@
 module Haskoin.Indexer.Wallet.Mode.StartSpec (spec) where
 
 import Data.Maybe (isJust)
+import Haskoin.Indexer.Audience (Audience (..))
 import Haskoin.Indexer.CommandLine (readLine)
 import Haskoin.Indexer.ModeFiles (bits, firstWalletIndex, generation)
 import Haskoin.Indexer.Wallet.Mode.File
@@ -119,7 +120,7 @@ walletOptionsSpec = describe "a start with the options of wallet mode" $ do
   it "takes a new first sync at a later start of wallet mode" $
     startOf (wallet (Right firstWalletIndex)) ((asks Nothing []) {walletOnly = ["--new-sync"], newSync = True}) `shouldBe` WalletStart firstWalletIndex
   it "says why it refuses a new first sync at the first start" $
-    describeRefusal "index" NewSyncAtFirst `shouldBe` "The first start of wallet mode reads the whole chain: --new-sync is for an index that has done so already. Start without it."
+    describeRefusal ProgramUser "index" NewSyncAtFirst `shouldBe` "The first start of wallet mode reads the whole chain: --new-sync is for an index that has done so already. Start without it."
   it "refuses the first start of wallet mode on another address than 127.0.0.1" $
     startOf nothing ((asks (Just Nothing) []) {host = "0.0.0.0"}) `shouldBe` Refused (OtherHost "0.0.0.0")
   it "refuses a later start of wallet mode on another address than 127.0.0.1" $
@@ -130,38 +131,53 @@ walletOptionsSpec = describe "a start with the options of wallet mode" $ do
 sentencesSpec :: Spec
 sentencesSpec = describe "what a refused start says" $ do
   it "says that wallet mode needs a folder of its own" $
-    describeRefusal "/data/index" WholeIndexThere
+    describeRefusal ProgramUser "/data/index" WholeIndexThere
       `shouldBe` "The folder /data/index holds a whole index: wallet mode needs a folder of its own. Give another folder with --dir."
+  it "says that wallet mode needs a folder of its own, and names no option, for a program that embeds the indexer" $
+    describeRefusal EmbeddingUser "/data/index" WholeIndexThere
+      `shouldBe` "The folder /data/index holds a whole index: wallet mode needs a folder of its own."
   it "names both indexes of a folder, and deletes neither" $
-    describeRefusal "/data/index" BothIndexes
+    describeRefusal ProgramUser "/data/index" BothIndexes
       `shouldBe` "The folder /data/index holds both a whole index, in its file manifest, and a wallet index, in its file wallet. The indexer deletes neither: keep the one that you want, or give another folder with --dir."
+  it "names both indexes of a folder, deletes neither, and names no option, for a program that embeds the indexer" $
+    describeRefusal EmbeddingUser "/data/index" BothIndexes
+      `shouldBe` "The folder /data/index holds both a whole index, in its file manifest, and a wallet index, in its file wallet. The indexer deletes neither: keep the one that you want."
   it "gives the reason of a mode file refused, and what to do" $
-    describeRefusal "/data/index" (DamagedModeFile CutShort)
+    describeRefusal ProgramUser "/data/index" (DamagedModeFile CutShort)
       `shouldBe` "The folder /data/index holds a wallet index, and its file wallet is refused: it is cut short: its last line is not end. Another version of the indexer made it, or the file is damaged: start the version that made it, or build a new index in another folder with --dir."
+  it "gives the reason of a mode file refused, and what to do without an option, for a program that embeds the indexer" $
+    describeRefusal EmbeddingUser "/data/index" (DamagedModeFile CutShort)
+      `shouldBe` "The folder /data/index holds a wallet index, and its file wallet is refused: it is cut short: its last line is not end. Another version of the indexer made it, or the file is damaged: start the version that made it, or build a new index."
   it "names both networks" $
-    describeRefusal "/data/index" (OtherNetwork btc btcRegTest)
+    describeRefusal ProgramUser "/data/index" (OtherNetwork btc btcRegTest)
       `shouldBe` "The folder /data/index holds a wallet index of btc, and --net is btcreg: it is the index of another network. Give the folder of an index of btcreg with --dir, or a new folder, or the network of the index with --net."
+  it "names both networks, and no option, for a program that embeds the indexer" $
+    describeRefusal EmbeddingUser "/data/index" (OtherNetwork btc btcRegTest)
+      `shouldBe` "The folder /data/index holds a wallet index of btc, and the network asked is btcreg: it is the index of another network."
   it "names the width of the index" $
-    describeRefusal "/data/index" (OtherWidth (bits 56))
+    describeRefusal ProgramUser "/data/index" (OtherWidth (bits 56))
       `shouldBe` "This index keeps fingerprints of 56 bits, chosen at its first start, and cannot change them. Start without the option, or build a new index in another folder with --dir."
   it "names one option of the whole index" $
-    describeRefusal "/data/index" (WholeOnlyHere ["--temp"])
+    describeRefusal ProgramUser "/data/index" (WholeOnlyHere ["--temp"])
       `shouldBe` "The folder /data/index holds a wallet index, which does not take --temp, an option of the whole index only. Start without it."
   it "names several options of the whole index" $
-    describeRefusal "/data/index" (WholeOnlyAsked ["--build-memory", "--build-cores", "--temp"])
+    describeRefusal ProgramUser "/data/index" (WholeOnlyAsked ["--build-memory", "--build-cores", "--temp"])
       `shouldBe` "Wallet mode does not take --build-memory, --build-cores or --temp, options of the whole index only. Start without them."
   it "names one option of wallet mode given without --wallet" $
-    describeRefusal "/data/index" (WalletOnlyAsked ["--descriptors"])
+    describeRefusal ProgramUser "/data/index" (WalletOnlyAsked ["--descriptors"])
       `shouldBe` "--descriptors is an option of wallet mode, which the first start of an index asks for with --wallet. Give --wallet with it, in a folder of its own, or start without it."
   it "names several options of wallet mode given without --wallet" $
-    describeRefusal "/data/index" (WalletOnlyAsked ["--descriptors", "--fingerprint-bits", "--yes"])
+    describeRefusal ProgramUser "/data/index" (WalletOnlyAsked ["--descriptors", "--fingerprint-bits", "--yes"])
       `shouldBe` "--descriptors, --fingerprint-bits and --yes are options of wallet mode, which the first start of an index asks for with --wallet. Give --wallet with them, in a folder of its own, or start without them."
   it "says how to give the accounts at the first start" $
-    describeRefusal "/data/index" NoAccounts
+    describeRefusal ProgramUser "/data/index" NoAccounts
       `shouldBe` "Wallet mode needs the accounts of the wallet at its first start: give them with --descriptors FILE, a file of descriptors or the file of hw exportwallet, or with --descriptors - on standard input."
   it "names the address asked, and why wallet mode refuses it" $
-    describeRefusal "/data/index" (OtherHost "0.0.0.0")
+    describeRefusal ProgramUser "/data/index" (OtherHost "0.0.0.0")
       `shouldBe` "Wallet mode listens on 127.0.0.1 only, and --host is 0.0.0.0: its answers are those of one wallet, which no other machine may ask. Start without --host."
   it "says why wallet mode needs hard links" $
-    describeRefusal "/media/usb/index" (NoHardLinks "Operation not permitted")
+    describeRefusal ProgramUser "/media/usb/index" (NoHardLinks "Operation not permitted")
       `shouldBe` "The filesystem of /media/usb/index makes no hard link: Operation not permitted. Wallet mode needs hard links: a new first sync links the files of the index into its new folder, rather than copy them. Give a folder on another filesystem with --dir."
+  it "says why wallet mode needs hard links, and names no option, for a program that embeds the indexer" $
+    describeRefusal EmbeddingUser "/media/usb/index" (NoHardLinks "Operation not permitted")
+      `shouldBe` "The filesystem of /media/usb/index makes no hard link: Operation not permitted. Wallet mode needs hard links: a new first sync links the files of the index into its new folder, rather than copy them. The index needs a folder on another filesystem."

@@ -42,6 +42,7 @@ module Haskoin.Indexer.Run.Caller
   )
 where
 
+import Haskoin.Indexer.Audience (Audience)
 -- | Where the lines of a run go, one whole line at a time. The run calls
 -- them from any of its threads: each must take a line at any time, never
 -- hold the run up for long, as the program gives a line up after a
@@ -58,7 +59,13 @@ data Tell = Tell
     warned :: String -> IO (),
     -- | What happens while the indexer serves: the follower, the node,
     -- the requests. The program writes it on its standard error too.
-    logged :: String -> IO ()
+    logged :: String -> IO (),
+    -- | Who reads the lines: the program gives
+    -- 'Haskoin.Indexer.Audience.ProgramUser', whose
+    -- sentences name its options; a program that embeds the indexer
+    -- gives 'Haskoin.Indexer.Audience.EmbeddingUser', whose sentences name none
+    -- ("Haskoin.Indexer.Audience").
+    audience :: Audience
   }
 
 -- | Who answers the questions of a run.

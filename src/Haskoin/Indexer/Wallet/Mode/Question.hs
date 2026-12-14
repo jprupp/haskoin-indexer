@@ -119,6 +119,7 @@ module Haskoin.Indexer.Wallet.Mode.Question
 where
 
 import Data.Word (Word64)
+import Haskoin.Indexer.Audience (Audience (..), byAudience)
 import Haskoin.Indexer.Options (newSyncOption)
 import Haskoin.Indexer.Wallet.Node.Kind (newSyncAdvice)
 
@@ -241,9 +242,10 @@ cannotAskNewSync :: String
 cannotAskNewSync = "The indexer cannot ask whether to start a new first sync: its standard input is not a terminal. Start it once in a terminal to answer, or give --yes with " <> newSyncOption <> " to say yes in advance."
 
 -- | The line of the log after the text of 'newSyncQuestion', when the
--- option said yes in advance.
-agreedNewSync :: String
-agreedNewSync = "The option --yes says yes: the new first sync starts."
+-- option, or the call of a program that embeds the indexer, said yes in
+-- advance.
+agreedNewSync :: Audience -> String
+agreedNewSync audience = byAudience audience "The option --yes says yes: the new first sync starts." "The new first sync starts."
 
 -- | What the question of added accounts says.
 data AddFacts = AddFacts
@@ -270,20 +272,20 @@ addSyncRunning facts = facts.running && any snd facts.added
 -- first sync ('addText'): the text, then the line that waits for the
 -- answer.
 addQuestion :: String -> AddFacts -> String
-addQuestion advice facts = addText advice facts <> "Add " <> these (map fst facts.added) <> again <> "? [y/N] "
+addQuestion advice facts = addText ProgramUser advice facts <> "Add " <> these (map fst facts.added) <> again <> "? [y/N] "
   where
     again = if addSyncRunning facts then ", and start the new first sync again" else ""
 
--- | The text of 'addQuestion', without the line that waits: what the log
--- keeps when the option said yes, or when it cannot ask. The words that
--- start a new first sync are the caller's
+-- | The text of 'addQuestion', without the line that waits, for a reader:
+-- what the log keeps when the option said yes, or when it cannot ask.
+-- The words that start a new first sync are the caller's
 -- ('Haskoin.Indexer.Wallet.Node.Kind.programAdvice' for the program).
-addText :: String -> AddFacts -> String
-addText advice facts =
+addText :: Audience -> String -> AddFacts -> String
+addText audience advice facts =
   unlines $
     ["The index follows " <> these facts.followed <> ":"]
       <> map ("  " <>) facts.followed
-      <> ["--descriptors adds " <> these (map fst facts.added) <> ":"]
+      <> [byAudience audience "--descriptors adds " "This start adds " <> these (map fst facts.added) <> ":"]
       <> map added facts.added
       <> ends
   where
@@ -310,25 +312,31 @@ noAdd = "Nothing was changed. Start without --descriptors to go on with the acco
 cannotAskAdd :: String
 cannotAskAdd = "The indexer cannot ask whether to add these accounts: its standard input is not a terminal. It goes on with the accounts that it follows. Start it once in a terminal to answer, or give --yes to say yes in advance."
 
--- | The line of the log after the text of 'addQuestion', when the option
--- said yes in advance.
-agreedAdd :: String
-agreedAdd = "The option --yes says yes: the accounts are added."
+-- | The line of the log after the text of 'addQuestion', when the option,
+-- or the call of a program that embeds the indexer, said yes in advance.
+agreedAdd :: Audience -> String
+agreedAdd audience = byAudience audience "The option --yes says yes: the accounts are added." "The accounts are added."
 
 -- | What the indexer says when it should ask 'addQuestion' of an add that
 -- starts the new first sync again ('addSyncRunning'), which only the user
--- at the terminal answers: it goes on without the accounts.
-cannotAskAddRunning :: String
-cannotAskAddRunning = "The indexer cannot ask whether to add these accounts and start the new first sync again: its standard input is not a terminal. It goes on with the accounts that it follows. Start it once in a terminal to answer, or give --yes with " <> newSyncOption <> " to say yes in advance."
+-- at the terminal answers: it goes on without the accounts. For a program
+-- that embeds the indexer, given the words that start a new first sync:
+-- the way to add them is a new first sync that the user asks for, whose
+-- start takes every account given.
+cannotAskAddRunning :: Audience -> String -> String
+cannotAskAddRunning audience advice = byAudience audience programWords ("The indexer goes on with the accounts that it follows. Blocks that it read paid these accounts, and a new first sync runs: to add them, that sync starts again from its first block, with every account. To add them, " <> advice <> ".")
+  where
+    programWords = "The indexer cannot ask whether to add these accounts and start the new first sync again: its standard input is not a terminal. It goes on with the accounts that it follows. Start it once in a terminal to answer, or give --yes with " <> newSyncOption <> " to say yes in advance."
 
 -- | What a later start says of the accounts that the index follows and
--- that @--descriptors@ leaves out, given them: the index goes on
--- following them, and how to drop them. Said before any question, so that
--- a user who left an account out to remove it is not misled. A proposal.
-leftOutText :: [String] -> String
-leftOutText accounts =
+-- that @--descriptors@ leaves out, given the reader and them: the index
+-- goes on following them, and how to drop them. Said before any question,
+-- so that a user who left an account out to remove it is not misled. A
+-- proposal.
+leftOutText :: Audience -> [String] -> String
+leftOutText audience accounts =
   unlines $
-    ["--descriptors leaves out " <> these accounts <> ", which the index follows:"]
+    [byAudience audience "--descriptors leaves out " "The accounts given leave out " <> these accounts <> ", which the index follows:"]
       <> map ("  " <>) accounts
       <> ["The index goes on following " <> them <> ": an account cannot be removed from a wallet index. A new index of the other accounts, in another folder, leaves " <> them <> " out, and reads the whole chain."]
   where
@@ -355,9 +363,13 @@ noNodeFolder = "Nothing was started. Give another folder for the node with --nod
 -- | What the indexer says when it should ask whether to run its node in a
 -- folder that holds the blocks of another, at the first start or a later
 -- one, and has no terminal, with or without @--yes@: the folder, what
--- holds it, the bytes of its blocks, and what to do. A proposal.
-cannotAskNodeFolder :: FilePath -> String -> Word64 -> String
-cannotAskNodeFolder folder owner size =
+-- holds it, the bytes of its blocks, and what to do. A proposal. A
+-- program that embeds the indexer asks nothing, and chooses the folder:
+-- its sentence says why the node does not start there.
+cannotAskNodeFolder :: Audience -> FilePath -> String -> Word64 -> String
+cannotAskNodeFolder EmbeddingUser folder owner size =
+  "The indexer does not run its node in " <> folder <> ", which holds " <> owner <> ": the node would delete the blocks of that folder (" <> sizeText size <> "). Give the indexer another folder for its node."
+cannotAskNodeFolder ProgramUser folder owner size =
   "The indexer cannot ask whether to run its node in " <> folder <> ", which holds " <> owner <> ": its standard input is not a terminal. The node would delete the blocks of that folder (" <> sizeText size <> "). Only an answer at a terminal says yes to that; --yes does not. Start the indexer once in a terminal to answer, or give another folder for the node with --node-data, or none for the folder of the index."
 
 -- | The line that names what a node folder holds.
@@ -388,10 +400,10 @@ noFirstSync = "Nothing was started. The indexer starts the first sync after a ye
 cannotAskFirstSync :: String
 cannotAskFirstSync = "The indexer cannot ask whether to start the first sync of wallet mode: its standard input is not a terminal. Start it once in a terminal to answer, or give --yes to say yes in advance."
 
--- | The line of the log after the text of the question, when the option
--- said yes in advance.
-agreedFirstSync :: String
-agreedFirstSync = "The option --yes says yes: the first sync starts."
+-- | The line of the log after the text of the question, when the option,
+-- or the call of a program that embeds the indexer, said yes in advance.
+agreedFirstSync :: Audience -> String
+agreedFirstSync audience = byAudience audience "The option --yes says yes: the first sync starts." "The first sync starts."
 
 -- | "these 4 accounts", or "this account" for one.
 these :: [String] -> String

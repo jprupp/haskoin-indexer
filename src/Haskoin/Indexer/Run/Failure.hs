@@ -33,7 +33,9 @@
 --
 -- The failures that a program that embeds the indexer may word itself
 -- have a constructor with their data; 'describeFailure' gives the
--- sentence of the indexer, word for word what the program writes. The
+-- sentence of the indexer for the reader of the run
+-- ("Haskoin.Indexer.Audience"): word for word what the program writes,
+-- or the same without an option of the program. The
 -- others are 'Other', with that sentence alone. 'needsPerson' marks those
 -- that come again at each start until a person acts.
 module Haskoin.Indexer.Run.Failure
@@ -51,6 +53,7 @@ import Data.List (intercalate)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Word (Word64)
+import Haskoin.Indexer.Audience (Audience (..), byAudience)
 import Haskoin.Indexer.FolderLock (Guarded, LockRefusal, describeLockRefusal)
 import Haskoin.Indexer.Managed.Fetch (FetchFailure, cannotAskDownload, describeFetchFailure, downloadRefused, noArchive)
 import Haskoin.Indexer.Managed.Release (Download)
@@ -125,20 +128,21 @@ data NoProgram
     DownloadRefused
   deriving (Eq, Show)
 
--- | The sentence of a failure, as the program writes it.
-describeFailure :: Failure -> String
-describeFailure = \case
+-- | The sentence of a failure for a reader: as the program writes it, or
+-- without the options of the program.
+describeFailure :: Audience -> Failure -> String
+describeFailure audience = \case
   CannotServe host port _ why -> "Cannot serve on " <> host <> ":" <> show port <> ": " <> why <> "."
   TooLittleRoom short -> short.sentence
   NoNodeProgram download why -> case why of
-    NoArchiveFor machine -> noArchive download machine
+    NoArchiveFor machine -> noArchive audience download machine
     DownloadNotAsked -> cannotAskDownload download
     DownloadRefused -> downloadRefused download
-  CannotRunProgram path -> "The option --bitcoind names no program that this user can run: " <> path <> "."
-  DownloadFailed download why -> describeFetchFailure download why
-  FolderLocked guarded folder why -> describeLockRefusal guarded folder why
-  ModeRefused folder why -> describeRefusal folder why
-  NodeFolderOfAnother folder owner size -> cannotAskNodeFolder folder owner size
+  CannotRunProgram path -> byAudience audience "The option --bitcoind names no program that this user can run: " "The program given for the node is no program that this user can run: " <> path <> "."
+  DownloadFailed download why -> describeFetchFailure audience download why
+  FolderLocked guarded folder why -> describeLockRefusal audience guarded folder why
+  ModeRefused folder why -> describeRefusal audience folder why
+  NodeFolderOfAnother folder owner size -> cannotAskNodeFolder audience folder owner size
   NoWalletIndex folder -> "The folder " <> folder <> " holds no wallet index: set one up there first."
   WalletIndexThere folder -> "The folder " <> folder <> " holds a wallet index already: it is set up."
   AccountsRefused refusals -> intercalate "\n" (map Text.unpack refusals)
@@ -159,21 +163,23 @@ needsPerson = \case
 -- module.
 newtype RunFailed = RunFailed Failure
 
+-- | In the words of the program, which a caller that catches the
+-- exception does not see.
 instance Show RunFailed where
-  show (RunFailed failure) = describeFailure failure
+  show (RunFailed failure) = describeFailure ProgramUser failure
 
 instance Exception RunFailed
 
 -- | Ends a run on a failure: tells its lines where the program wrote them,
 -- then throws t'RunFailed'.
 failWith :: Tell -> Failure -> IO a
-failWith tell failure = mapM_ tell.warned (toldLines failure) >> throwIO (RunFailed failure)
+failWith tell failure = mapM_ tell.warned (toldLines tell.audience failure) >> throwIO (RunFailed failure)
 
 -- | The lines that a run tells of its failure: none for an end of a
 -- follower, which the log has told, and a line for each refused account.
-toldLines :: Failure -> [String]
-toldLines = \case
+toldLines :: Audience -> Failure -> [String]
+toldLines audience = \case
   WalletStopped _ -> []
   ChainNotFollowed _ -> []
   AccountsRefused refusals -> map Text.unpack refusals
-  failure -> [describeFailure failure]
+  failure -> [describeFailure audience failure]

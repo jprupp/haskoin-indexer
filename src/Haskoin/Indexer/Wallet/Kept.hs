@@ -86,6 +86,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
+import Haskoin.Indexer.Audience (Audience, byAudience)
 import Haskoin.Indexer.Build.Drive (writePrivately)
 import Haskoin.Indexer.Wallet.Account (accountId, chainLabel)
 import Haskoin.Indexer.Wallet.Derive (addressKeys, chainScript)
@@ -163,6 +164,6 @@ leftOut kept given = filter ((`Set.notMember` givenIds) . accountId) kept
     givenIds = Set.fromList (map accountId given)
 
 -- | What a later start says when the accounts that it gives are those
--- that the index follows already, no more and no fewer.
-followedAlready :: String
-followedAlready = "The accounts of --descriptors are those that the index follows already."
+-- that the index follows already, no more and no fewer, for a reader.
+followedAlready :: Audience -> String
+followedAlready audience = byAudience audience "The accounts of --descriptors are" "The accounts given are" <> " those that the index follows already."

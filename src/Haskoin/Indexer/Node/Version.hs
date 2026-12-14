@@ -80,6 +80,7 @@ where
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Haskoin.Indexer.Audience (Audience, byAudience, networkNamed)
 import Haskoin.Indexer.Networks (Client (..), NetworkFacts (..), Release (..), clients, factsOf)
 import Haskoin.Network.Data (Network (..))
 
@@ -123,12 +124,14 @@ clientOf agent = case T.splitOn "/" agent of
 
 -- | The sentence that refuses a node of a program that serves another
 -- chain than the network, given how the program names the address of
--- the RPC of the node, or 'Nothing' for any other node.
-wrongClient :: String -> Network -> NodeVersion -> Maybe String
-wrongClient address network version = case clientOf version.agent of
+-- the RPC of the node, or 'Nothing' for any other node. The remedy of
+-- the program names a node of the user's; a program that embeds the
+-- indexer gives it the program of its node.
+wrongClient :: Audience -> String -> Network -> NodeVersion -> Maybe String
+wrongClient audience address network version = case clientOf version.agent of
   Just found
     | found.chain /= expected.chain ->
-        Just ("The node at " <> address <> " is " <> found.name <> " " <> describeVersion found version.number <> ", and --net " <> network.name <> " is " <> expected.chain <> ": give the data folder and the RPC of a node that runs " <> expected.name <> ".")
+        Just ("The node at " <> address <> " is " <> found.name <> " " <> describeVersion found version.number <> ", and " <> networkNamed audience network <> " is " <> expected.chain <> ": " <> byAudience audience "give the data folder and the RPC of a node that runs " "give the indexer the bitcoind of " <> expected.name <> ".")
   _ -> Nothing
   where
     expected = (factsOf network).client

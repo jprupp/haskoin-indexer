@@ -59,6 +59,8 @@ module Haskoin.Indexer.Node.Rpc
     Rpc,
     newRpc,
     rpcAddress,
+    readBy,
+    rpcAudience,
     walletRpc,
     RpcFailure (..),
     describeRpcFailure,
@@ -106,6 +108,7 @@ import Data.Text qualified as T
 import Data.Serialize qualified as Serialize
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash, BlockHeight)
+import Haskoin.Indexer.Audience (Audience (..), byAudience)
 import Haskoin.Indexer.Node.Version (NodeVersion (..))
 import Haskoin.Transaction.Common (Tx, TxHash, txHashToHex)
 import Haskoin.Util (decodeHex, encodeHex)
@@ -191,28 +194,41 @@ data Rpc = Rpc
     manager :: !Manager,
     -- | the path of the requests: @\/@, or that of a wallet of the node
     -- ('walletRpc')
-    path :: !ByteString
+    path :: !ByteString,
+    -- | who reads the sentences of its failures ('describeRpcFailure')
+    audience :: !Audience
   }
 
 -- | The RPC of a node at an address, with the cookie file of its data
--- folder when the address has no user.
+-- folder when the address has no user, whose failures are said in the
+-- words of the program ('readBy').
 newRpc :: RpcAddress -> FilePath -> IO Rpc
 newRpc address cookie = do
   -- 60 s: a request of a thousand transactions on a node that checks a
   -- block takes seconds, and a node that hangs is given up
   manager <- newManager defaultManagerSettings {managerResponseTimeout = responseTimeoutMicro 60000000}
-  pure Rpc {address, credentials = maybe (Cookie cookie) (uncurry Password) address.user, manager, path = "/"}
+  pure Rpc {address, credentials = maybe (Cookie cookie) (uncurry Password) address.user, manager, path = "/", audience = ProgramUser}
 
 -- | Where the RPC answers.
 rpcAddress :: Rpc -> RpcAddress
 rpcAddress rpc = rpc.address
+
+-- | The RPC, with the sentences of its failures for a reader: the RPC of
+-- the node that the indexer runs for a program that embeds it.
+readBy :: Audience -> Rpc -> Rpc
+readBy audience rpc = Rpc {address = rpc.address, credentials = rpc.credentials, manager = rpc.manager, path = rpc.path, audience}
+
+-- | Who reads the sentences of the RPC's failures, and of the node
+-- behind it.
+rpcAudience :: Rpc -> Audience
+rpcAudience rpc = rpc.audience
 
 -- | The RPC of one wallet of the node, by its name: its calls go to the
 -- path @\/wallet\/NAME@, as a node that has several wallets loaded asks
 -- for a call of a wallet. The indexer calls no wallet; a trial of
 -- @bench\/trials@ pays and spends with the wallets of its node.
 walletRpc :: Text -> Rpc -> Rpc
-walletRpc name rpc = Rpc {address = rpc.address, credentials = rpc.credentials, manager = rpc.manager, path = "/wallet/" <> C.pack (T.unpack name)}
+walletRpc name rpc = Rpc {address = rpc.address, credentials = rpc.credentials, manager = rpc.manager, path = "/wallet/" <> C.pack (T.unpack name), audience = rpc.audience}
 
 -- | Why a request gave no answer.
 data RpcFailure
@@ -228,14 +244,19 @@ data RpcFailure
     NodeError !Int !Text
   deriving (Eq, Show)
 
--- | A sentence that says why a request to an address gave no answer.
-describeRpcFailure :: RpcAddress -> RpcFailure -> String
-describeRpcFailure address = \case
+-- | A sentence that says why a request to the RPC gave no answer, for the
+-- reader of the RPC ('readBy'). The remedies of the credentials name
+-- @--node-rpc@ for the program; a program that embeds the indexer gives
+-- no RPC, and its node writes its cookie.
+describeRpcFailure :: Rpc -> RpcFailure -> String
+describeRpcFailure rpc = \case
   Unreachable why -> "The RPC of the node at " <> describeRpcAddress address <> " cannot be reached: " <> why <> "."
-  NoCookie path why -> "The cookie file of the node, " <> path <> ", cannot be read: " <> why <> ". The node writes it when it starts, unless its bitcoin.conf sets rpcpassword: then give --node-rpc http://USER:PASSWORD@HOST:PORT."
-  Unauthorised -> "The RPC of the node at " <> describeRpcAddress address <> " refused the credentials of the indexer: check the user and the password of --node-rpc, or that the cookie file is the node's."
+  NoCookie path why -> "The cookie file of the node, " <> path <> ", cannot be read: " <> why <> ". The node writes it when it starts" <> byAudience rpc.audience ", unless its bitcoin.conf sets rpcpassword: then give --node-rpc http://USER:PASSWORD@HOST:PORT." "."
+  Unauthorised -> "The RPC of the node at " <> describeRpcAddress address <> " refused the credentials of the indexer: " <> byAudience rpc.audience "check the user and the password of --node-rpc, or that the cookie file is the node's." "the cookie file is not the node's."
   Unreadable why -> "The RPC at " <> describeRpcAddress address <> " gave an answer that the indexer cannot read: " <> why <> "."
   NodeError code message -> "The node answered with error " <> show code <> ": " <> T.unpack message <> "."
+  where
+    address = rpc.address
 
 -- | Whether a failure says that the node is a release of Bitcoin Cash
 -- Node past its date of expiry: it then refuses every call but @stop@,

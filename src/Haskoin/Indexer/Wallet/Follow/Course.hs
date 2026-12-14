@@ -160,12 +160,13 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Bifunctor (first)
 import Haskoin.Block.Common (BlockHash, BlockHeight, blockHashToHex)
+import Haskoin.Indexer.Audience (Audience)
 import Haskoin.Indexer.Follow.Node (RunBy (..), inFirstDownload)
 import Haskoin.Indexer.Managed.Sync (ChainState (..), downloaded)
 import Haskoin.Indexer.Node.Rpc (NodeFacts (..))
 import Haskoin.Indexer.Wallet.Index (Wallet, newestHeight)
 import Haskoin.Indexer.Wallet.Node.Kind (KindRefusal (..), NodeBlocks, NodeKind (..), blocksOf, describeKindRefusal, kindOf, newSyncAdvice, SyncNode)
-import Haskoin.Indexer.Wallet.Node.Network (NodeChain, chainRefusal)
+import Haskoin.Indexer.Wallet.Node.Network (NodeChain, chainRefusal, isChainOf)
 import Haskoin.Indexer.Wallet.Store.Small (Carried (..))
 import Haskoin.Network.Data (Network)
 import Numeric (readHex)
@@ -378,10 +379,11 @@ afterLook looks best = case looks of
 -- folded height, whether the node's REST answers, and what
 -- the node says of its chain and of its blocks: the node's kind, or the
 -- sentence that refuses it, the one of the start of the program. A node
--- of another network is refused whatever its kind.
-nodeAtStart :: String -> Network -> String -> Maybe BlockHeight -> Bool -> NodeChain -> NodeBlocks -> Either String NodeKind
-nodeAtStart advice network node folded rest chain blocks =
-  maybe (first (describeKindRefusal advice) (kindOf folded rest blocks)) Left (chainRefusal network node chain)
+-- of another network is refused whatever its kind, in the words of the
+-- reader ("Haskoin.Indexer.Audience").
+nodeAtStart :: Audience -> String -> Network -> String -> Maybe BlockHeight -> Bool -> NodeChain -> NodeBlocks -> Either String NodeKind
+nodeAtStart audience advice network node folded rest chain blocks =
+  maybe (first (describeKindRefusal advice) (kindOf folded rest blocks)) Left (chainRefusal audience network node chain)
 
 -- | The lowest height of the blocks of a pruned node of the user's that
 -- lacks the first blocks of a new first sync, which the follower waits
@@ -391,8 +393,8 @@ nodeAtStart advice network node folded rest chain blocks =
 -- the indexer runs gets @-reindex@ from the indexer, and a start refuses
 -- it if it lacks them.
 blocksGoneAt :: RunBy -> Network -> String -> Maybe BlockHeight -> Bool -> NodeChain -> NodeBlocks -> Maybe Int
-blocksGoneAt runBy network node folded rest chain blocks = case (runBy, chainRefusal network node chain, kindOf folded rest blocks) of
-  (RunByUser, Nothing, Left (FirstBlocksGone lowest)) -> Just (fromIntegral lowest)
+blocksGoneAt runBy network _ folded rest chain blocks = case (runBy, isChainOf network chain, kindOf folded rest blocks) of
+  (RunByUser, True, Left (FirstBlocksGone lowest)) -> Just (fromIntegral lowest)
   _ -> Nothing
 
 -- | The line that a start logs when it may prune a node that the indexer

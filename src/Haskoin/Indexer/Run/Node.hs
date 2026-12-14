@@ -167,7 +167,7 @@ prepareNode settings tell questions locks preparation = do
   given <- forM settings.bitcoind $ findGiven programs >=> either (failWith tell . CannotRunProgram) pure
   onPath <- if isJust given then pure Nothing else findOnPath programs
   downloaded <- if isJust given then pure Nothing else findDownloaded programs kept
-  (passed, chosen) <- either (failWith tell . Other) pure (choose network given onPath downloaded)
+  (passed, chosen) <- either (failWith tell . Other) pure (choose tell.audience network given onPath downloaded)
   -- The signs that the user has a node, only where the caller names the
   -- user's folder of nodes: else the question is never asked
   (files, program) <- case settings.folders.usersNode of
@@ -175,7 +175,7 @@ prepareNode settings tell questions locks preparation = do
     Just theirs -> (,programSign network =<< onPath) <$> filesOf network theirs
   facts <- Facts <$> doesDirectoryExist folder <*> pure files <*> pure program <*> questions.canAsk
   -- Before the lock, which writes a file in the folder
-  mapM_ (failWith tell . Other . describeOtherNetwork network folder) =<< otherNetworkBlocks network folder
+  mapM_ (failWith tell . Other . describeOtherNetwork tell.audience network folder) =<< otherNetworkBlocks network folder
   -- A folder that is there may hold the node of another indexer: locked
   -- before a question or a download. One that is not there is locked
   -- after the questions, which ask whether it is there, so that a start
@@ -226,7 +226,7 @@ tellNode tell event = case event of
 -- one, after a question.
 bitcoindFor :: Tell -> Questions -> FilePath -> Network -> Download -> FilePath -> Maybe Bitcoind -> IO FilePath
 bitcoindFor tell questions programs network download kept = \case
-  Just found -> found.path <$ tell.said (describeBitcoind network found)
+  Just found -> found.path <$ tell.said (describeBitcoind tell.audience network found)
   Nothing -> case archiveFor download arch of
     Nothing -> failWith tell (NoNodeProgram download (NoArchiveFor arch))
     Just archive -> do
@@ -241,7 +241,7 @@ bitcoindFor tell questions programs network download kept = \case
       fetchBitcoind manager archive kept told >>= either (failWith tell . DownloadFailed download) pure
       tell.said ("Its SHA-256 is the one that the indexer holds for this archive: " <> archive.sha256 <> ".")
       identity <- askIdentity programs kept
-      kept <$ tell.said (describeBitcoind network (Bitcoind Downloaded kept identity))
+      kept <$ tell.said (describeBitcoind tell.audience network (Bitcoind Downloaded kept identity))
 
 -- | The sign of the block files of the default folder of the nodes, for
 -- a network: see "Haskoin.Indexer.Managed.Choice". A folder whose files
@@ -278,6 +278,6 @@ startVersion :: Tell -> Network -> String -> Rpc -> IO (Maybe NodeVersion)
 startVersion tell network address rpc =
   timeout 5000000 (nodeVersion rpc) >>= \case
     Just (Right said) -> do
-      mapM_ (failWith tell . Other) (wrongClient address network said)
+      mapM_ (failWith tell . Other) (wrongClient tell.audience address network said)
       Just said <$ mapM_ tell.warned (versionWarning (factsOf network).client said)
     _ -> pure Nothing

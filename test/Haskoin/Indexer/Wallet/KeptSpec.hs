@@ -12,6 +12,7 @@
 -- chain that "Haskoin.Indexer.Wallet.DeriveSpec" gives, which checks it.
 module Haskoin.Indexer.Wallet.KeptSpec (spec) where
 
+import Haskoin.Indexer.Audience (Audience (..))
 import Haskoin.Indexer.Hex (hex)
 import Haskoin.Indexer.RegtestData (withFolderOf)
 import Haskoin.Indexer.Wallet.Descriptor (Descriptor)
@@ -81,3 +82,6 @@ givenSpec = describe "the accounts that a later start gives" $ do
     leftOut [testWpkh, testPkh] [parsed btcRegTest testWpkhVpub] `shouldBe` [testPkh]
   it "leave out none when they give every account of the index, in any form, beside new ones" $
     leftOut [testWpkh] [testPkh, parsed btcRegTest testWpkhVpub] `shouldBe` []
+  it "are named by the option of the program when they are those that the index follows, and as the accounts given for a program that embeds the indexer" $
+    (followedAlready ProgramUser, followedAlready EmbeddingUser)
+      `shouldBe` ("The accounts of --descriptors are those that the index follows already.", "The accounts given are those that the index follows already.")

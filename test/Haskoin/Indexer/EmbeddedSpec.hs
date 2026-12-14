@@ -24,11 +24,14 @@ import Foreign.C.Types (CInt (..))
 import Foreign.Ptr (Ptr, nullPtr)
 import GHC.Conc.Signal (setHandler)
 import Haskoin.Address (addrToText, scriptToAddressBS)
+import Haskoin.Indexer.Audience (Audience (..))
 import Haskoin.Indexer.Embedded
 import Haskoin.Indexer.FolderLock (lockFolder, releaseFolder)
 import Haskoin.Indexer.Hex (hex)
+import Haskoin.Indexer.Managed.Release (downloadOf)
 import Haskoin.Indexer.Managed.Nodes (SystemAction (..), systemAction)
 import Haskoin.Indexer.Programs (eventually, fakeNode, freePort, nodesOn, stopNodeIn, tellInto)
+import Haskoin.Indexer.Networks (bitcoinCore)
 import Haskoin.Indexer.RegtestData (withFolderOf)
 import Haskoin.Indexer.Wallet.Derive (chainScript)
 import Haskoin.Indexer.Wallet.Descriptor (Branch (..), Chain (..), Descriptor (..), accountLabel)
@@ -61,6 +64,7 @@ spec = do
   descriptorSpec
   stateSpec
   adviceSpec
+  optionsSpec
   setUpSpec
   runSpec
 
@@ -155,13 +159,53 @@ adviceSpec = describe "the sentences that name the remedy of a new first sync" $
   it "name the caller's words in the warning of the check wallet of /health" $
     namesAdvice (Text.unpack (refusedWarning hwAdvice 2))
   it "name the caller's words in the lines of the log of an added account that blocks paid before the index followed it" $
-    namesAdvice (addText hwAdvice AddFacts {followed = ["pkh 0d434833/44'/1'/0'"], added = [("wpkh 0d434833/84'/1'/0'", True)], sync = Just QuestionFacts {accounts = ["pkh 0d434833/44'/1'/0'", "wpkh 0d434833/84'/1'/0'"], node = IndexersNode, chain = 1000}, running = False})
+    namesAdvice (addText EmbeddingUser hwAdvice AddFacts {followed = ["pkh 0d434833/44'/1'/0'"], added = [("wpkh 0d434833/84'/1'/0'", True)], sync = Just QuestionFacts {accounts = ["pkh 0d434833/44'/1'/0'", "wpkh 0d434833/84'/1'/0'"], node = IndexersNode, chain = 1000}, running = False})
   it "name the caller's words in the answer of a route that refuses an address" $ do
     -- The first receiving address of the account of 'account'
     let address = either error id (scriptToAddressBS btcRegTest (hex "76a914e4a8e4161606ee0ad6ac5cf3a7490d4bc4e733ba88ac"))
     namesAdvice (maybe "" id (addressRefusal hwAdvice btcRegTest [(address, PastUnknown)]))
   where
     namesAdvice sentence = (hwAdvice `isInfixOf` sentence, "--new-sync" `isInfixOf` sentence) `shouldBe` (True, False)
+
+optionsSpec :: Spec
+optionsSpec = describe "the sentences of the indexer, which name no option of the program, as the caller's user cannot give one" $ do
+  it "name none in the log of a set-up" $
+    withCase $ \c -> do
+      setUp c
+      filter namesOption <$> c.logged `shouldReturn` []
+  it "name none in the log of a run that adds an account" $
+    withCase $ \c -> withOwnHandler $ \_ -> do
+      setUp c
+      _ <- whileRunningWith c [account, otherAccount] (\ended -> raiseSignal sigTERM >> ended)
+      filter namesOption <$> c.logged `shouldReturn` []
+  it "name none in the failure of a program of the node that this user cannot run" $
+    describeFailure (CannotRunProgram "/opt/no-bitcoind")
+      `shouldBe` "The program given for the node is no program that this user can run: /opt/no-bitcoind."
+  it "name none in the failure of a node folder where another indexer runs a node" $
+    describeFailure (FolderLocked NodeFolder "/data/node" HeldElsewhere)
+      `shouldBe` "Another indexer runs the node in /data/node: two indexers cannot share one node. Stop the other first."
+  it "name none in the failure of a folder of a whole index" $
+    describeFailure (ModeRefused "/data/index" WholeIndexThere)
+      `shouldBe` "The folder /data/index holds a whole index: wallet mode needs a folder of its own."
+  it "name none in the failure of a node folder that holds the blocks of another" $
+    -- 9,876,543,210 bytes: about 10 GB
+    describeFailure (NodeFolderOfAnother "/data/node" "the node of a whole index of haskoin-indexer" 9876543210)
+      `shouldBe` "The indexer does not run its node in /data/node, which holds the node of a whole index of haskoin-indexer: the node would delete the blocks of that folder (about 10 GB). Give the indexer another folder for its node."
+  it "name none in the failure of a machine for which the release has no archive" $
+    describeFailure (NoNodeProgram (downloadOf bitcoinCore) (NoArchiveFor "s390x"))
+      `shouldBe` "The indexer knows no archive of Bitcoin Core 32.1 for this machine (s390x). Install Bitcoin Core 32.1 yourself, with its bitcoind on the PATH."
+  it "name none in the failure of a download" $
+    describeFailure (DownloadFailed (downloadOf bitcoinCore) (NoArchive "https://example.org/a.tar.gz" "the server answered with the status 404"))
+      `shouldBe` "The archive of Bitcoin Core cannot be downloaded from https://example.org/a.tar.gz: the server answered with the status 404. Install Bitcoin Core yourself, with its bitcoind on the PATH, or try again."
+
+-- | Whether a line names a long option of the program @haskoin-indexer@,
+-- as a whole word: @--network@ of hw is not @--net@, and @--version@ of
+-- @bitcoind@ is no option of the indexer.
+namesOption :: Text -> Bool
+namesOption line = any ((`elem` options) . optionAt) (Text.words line)
+  where
+    optionAt = Text.takeWhile (\ch -> ch == '-' || ch `elem` ['a' .. 'z']) . Text.dropWhile (/= '-')
+    options = ["--bitcoind", "--block-timeout", "--build-cores", "--build-memory", "--cores", "--descriptors", "--dir", "--fingerprint-bits", "--host", "--net", "--new-sync", "--node", "--node-data", "--node-rpc", "--port", "--temp", "--tx-timeout", "--wallet", "--yes"]
 
 setUpSpec :: Spec
 setUpSpec = describe "setUpWalletIndex" $ do
@@ -257,7 +301,7 @@ runSpec = describe "runWalletIndex" $ do
       _ <- whileRunningWith c [account, otherAccount] (\ended -> raiseSignal sigTERM >> ended)
       lines' <- c.logged
       -- The line of an add, and of nothing else
-      "The option --yes says yes: the accounts are added." `elem` lines' `shouldBe` True
+      "The accounts are added." `elem` lines' `shouldBe` True
   it "refuses a count of cores below 1 at once, before its node starts" $
     withCase $ \c -> do
       setUp c

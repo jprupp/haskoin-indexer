@@ -11,6 +11,7 @@ module Haskoin.Indexer.Managed.NodesSpec (spec) where
 import Control.Exception (finally)
 import Data.IORef (newIORef, readIORef)
 import Data.Text qualified as T
+import Haskoin.Indexer.Audience (Audience (..))
 import Haskoin.Indexer.Managed.Command (NodeSettings (..), Ports (..))
 import Haskoin.Indexer.Managed.Node (NodeFile (..), Readiness (..), parseNodeFile, withManagedNode)
 import Haskoin.Indexer.Managed.Nodes
@@ -34,7 +35,7 @@ rpcSpec = describe "a node of the indexer" $
     withFolderOf [] $ \scratch -> do
       folder <- (</> "node") <$> canonicalizePath scratch
       binary <- canonicalizePath fakeNode
-      let settings ports = NodeSettings {binary, folder, network = btcRegTest, ports}
+      let settings ports = NodeSettings {binary, folder, network = btcRegTest, ports, audience = ProgramUser}
           -- No node writes a cookie here: a call fails on the cookie of its
           -- node's folder before it is sent
           reached node = (,) (rpcAddress node.rpc) . either cookieOf (const Nothing) <$> call node.rpc (T.pack "getblockcount") []

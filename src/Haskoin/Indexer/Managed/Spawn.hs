@@ -71,6 +71,7 @@ module Haskoin.Indexer.Managed.Spawn
     Grant (..),
     Reach (..),
     ConfineFailure (..),
+    describeConfineFailure,
     Probe (..),
     Call (..),
     How (..),
@@ -85,6 +86,7 @@ where
 import Control.Concurrent (MVar, forkOS, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (Exception (..), SomeException, throwIO, toException, try, uninterruptibleMask_)
 import Data.Foldable (for_)
+import Haskoin.Indexer.Audience (Audience (..), byAudience)
 import Foreign.C.Error (Errno (..), errnoToIOError, getErrno)
 import Foreign.C.String (CString, withCString)
 import Foreign.C.Types (CInt (..))
@@ -181,26 +183,32 @@ data How
 data ConfineFailure = ConfineFailure !Call !How
   deriving (Eq, Show)
 
--- | A sentence after "The indexer cannot run PATH: ", or after "The node
--- did not start: ". It names @--node@: a node that the user runs is the
--- way to run one on such a system, and the indexer does not confine it.
+-- | In the words of the program: 'describeConfineFailure'.
 instance Exception ConfineFailure where
-  displayException (ConfineFailure call how) =
-    "it cannot be confined: " <> describeCall <> " " <> describeHow <> ". To run a node yourself instead, give its folder with --node"
-    where
-      describeCall = case call of
-        Query -> "the question of its Landlock ABI"
-        Ruleset -> "landlock_create_ruleset"
-        Rule path -> "the rule of " <> path
-        Privileges -> "prctl(PR_SET_NO_NEW_PRIVS)"
-        Restrict -> "landlock_restrict_self"
-        Filter -> "the filter of Unix sockets"
-        Between -> "the probe of the confinement"
-      describeHow = case how of
-        Refused why -> "failed (" <> why <> ")"
-        Ended signal
-          | signal == sigSYS -> "was ended by a filter of system calls (SIGSYS)"
-          | otherwise -> "was ended by the signal " <> show signal
+  displayException = describeConfineFailure ProgramUser
+
+-- | A sentence after "The indexer cannot run PATH: ", or after "The node
+-- did not start: ", for a reader. The program's names @--node@: a node
+-- that the user runs is the way to run one on such a system, and the
+-- indexer does not confine it. A program that embeds the indexer runs no
+-- node of the user's, so its sentence says the failure alone.
+describeConfineFailure :: Audience -> ConfineFailure -> String
+describeConfineFailure audience (ConfineFailure call how) =
+  "it cannot be confined: " <> describeCall <> " " <> describeHow <> byAudience audience ". To run a node yourself instead, give its folder with --node" ""
+  where
+    describeCall = case call of
+      Query -> "the question of its Landlock ABI"
+      Ruleset -> "landlock_create_ruleset"
+      Rule path -> "the rule of " <> path
+      Privileges -> "prctl(PR_SET_NO_NEW_PRIVS)"
+      Restrict -> "landlock_restrict_self"
+      Filter -> "the filter of Unix sockets"
+      Between -> "the probe of the confinement"
+    describeHow = case how of
+      Refused why -> "failed (" <> why <> ")"
+      Ended signal
+        | signal == sigSYS -> "was ended by a filter of system calls (SIGSYS)"
+        | otherwise -> "was ended by the signal " <> show signal
 
 -- | What 'probeHere' found.
 data Probe = Probe

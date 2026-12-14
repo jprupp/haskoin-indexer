@@ -141,7 +141,7 @@ import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds)
 import Haskoin.Indexer.Layers.Mempool (Coin, Mempool)
 import Haskoin.Indexer.Node.Rest (chainInfo, restIsOff, spentCoins)
 import Haskoin.Indexer.Node.Rest.Client (Connection, closeConnection, defaultSettings, describeFailure, newConnection)
-import Haskoin.Indexer.Node.Rpc (Rpc, describeRpcAddress, describeRpcFailure, mempoolEntries, rpcAddress)
+import Haskoin.Indexer.Node.Rpc (Rpc, describeRpcAddress, describeRpcFailure, mempoolEntries, rpcAddress, rpcAudience)
 import Haskoin.Indexer.Node.Rpc qualified as Rpc (nodeFacts)
 import Haskoin.Indexer.Node.Sequence (Change (..))
 import Haskoin.Indexer.Wallet.Follow.Chain
@@ -383,10 +383,10 @@ startLook settings context runBy claimPlace network rpc asker wallet = do
   let height = storeHeight (walletStore wallet)
       folded = if height >= 0 then Just (fromIntegral height) else Nothing
       described = describeRpcAddress (rpcAddress rpc)
-      decided chain node answers = nodeAtStart settings.advice network described folded answers chain node
+      decided chain node answers = nodeAtStart (rpcAudience rpc) settings.advice network described folded answers chain node
   case (uptime, facts, rest) of
     (Left why, _, _) -> again why
-    (_, Left failure, _) -> again (describeRpcFailure (rpcAddress rpc) failure)
+    (_, Left failure, _) -> again (describeRpcFailure rpc failure)
     (_, Right (chain, node), _)
       | Just lowest <- blocksGoneAt runBy network described folded (isRight rest) chain node ->
           maybe (pure Nothing) othersFile claimPlace >>= \case
@@ -622,4 +622,4 @@ nodeLookups rpc connections = Lookups {coins, stillHeld}
     chunksOf size items = case splitAt size items of
       ([], _) -> []
       (part, rest) -> part : chunksOf size rest
-    stillHeld txids = either (Left . describeRpcFailure (rpcAddress rpc)) (\entries -> Right (Map.fromList [(txid, entry) | (txid, Just entry) <- zip txids entries])) <$> mempoolEntries rpc txids
+    stillHeld txids = either (Left . describeRpcFailure rpc) (\entries -> Right (Map.fromList [(txid, entry) | (txid, Just entry) <- zip txids entries])) <$> mempoolEntries rpc txids

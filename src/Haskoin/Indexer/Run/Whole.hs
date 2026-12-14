@@ -154,7 +154,7 @@ ownNode settings tell questions held = do
   let network = settings.network
       index = settings.folders.index
   (folder, program, ()) <- prepareNode settings tell questions held.locks Preparation {short = \folder -> shortage network folder index, first = \_ -> pure ()}
-  let nodeSettings ports = NodeSettings {binary = program, folder, network, ports}
+  let nodeSettings ports = NodeSettings {binary = program, folder, network, ports, audience = tell.audience}
   ran <- withPort tell settings.host settings.port $ \socket -> withLinkedNode readiness nodeSettings (withManagedNode (tellNode tell) folder) $ \node -> do
     built <- doesFileExist (manifestPath index)
     unless built $ do
@@ -167,7 +167,7 @@ ownNode settings tell questions held = do
       -- The node stops before the run ends, as on any failure here
       (waited, state) <- maybe (failWith tell (Other expiredAtFirstStart)) pure =<< awaitChain network node.rpc waiting
       when waited (tell.said ("The node has the chain: blocks 0 to " <> show state.blocks <> "."))
-    run settings tell folder node.rpc (Rpc.rpcAddress node.rpc) RunByIndexer (Serving socket held.onSignal)
+    run settings tell folder node.rpc (Rpc.rpcAddress node.rpc) (RunByIndexer tell.audience) (Serving socket held.onSignal)
   either (failWith tell . Other . describeStartFailure) pure ran
 
 -- | Builds the index when it has no manifest, and tidies the temporary

@@ -5,6 +5,7 @@ module Haskoin.Indexer.Wallet.Mode.QuestionSpec (spec) where
 
 import Data.List (isInfixOf)
 import Data.Word (Word64)
+import Haskoin.Indexer.Audience (Audience (..))
 import Haskoin.Indexer.Wallet.Mode.Question
 import Haskoin.Indexer.Wallet.Node.Kind (programAdvice)
 import Test.Hspec
@@ -99,7 +100,7 @@ addSpec = describe "the question of accounts that a later start adds" $ do
                  \A new first sync makes them exact: start the indexer again with --new-sync. The node of the indexer deletes its blocks, and needs the whole chain downloaded again: about 812 GB, and as long as the first sync.\n\
                  \Add these 2 accounts? [y/N] "
   it "says the cost of the way out on a node of the user's that keeps its blocks: a read of the chain from it" $
-    addText programAdvice AddFacts {followed = take 1 twoAccounts, added = [("pkh 0d434833/44'/0'/0'", True)], sync = Just QuestionFacts {accounts = twoAccounts, node = KeptNode 50 80, chain = chainBytes}, running = False}
+    addText ProgramUser programAdvice AddFacts {followed = take 1 twoAccounts, added = [("pkh 0d434833/44'/0'/0'", True)], sync = Just QuestionFacts {accounts = twoAccounts, node = KeptNode 50 80, chain = chainBytes}, running = False}
       `shouldBe` "The index follows this account:\n\
                  \  wpkh 0d434833/84'/0'/0'\n\
                  \--descriptors adds this account:\n\
@@ -107,7 +108,7 @@ addSpec = describe "the question of accounts that a later start adds" $ do
                  \Until a new first sync, hw cannot sync a portfolio that holds an account whose addresses are refused: it says that its network is not synced. The accounts that the index follows already are answered as before.\n\
                  \A new first sync makes them exact: start the indexer again with --new-sync. The indexer reads the whole chain again from your node: about 812 GB, about 50 to 80 minutes.\n"
   it "tells, on a node of the user's with prune=1, to start the node again with -reindex for the way out" $
-    addText programAdvice AddFacts {followed = take 1 twoAccounts, added = [("pkh 0d434833/44'/0'/0'", True)], sync = Just QuestionFacts {accounts = twoAccounts, node = PrunedNode "/data/bitcoin" 9876543210, chain = chainBytes}, running = False}
+    addText ProgramUser programAdvice AddFacts {followed = take 1 twoAccounts, added = [("pkh 0d434833/44'/0'/0'", True)], sync = Just QuestionFacts {accounts = twoAccounts, node = PrunedNode "/data/bitcoin" 9876543210, chain = chainBytes}, running = False}
       `shouldBe` "The index follows this account:\n\
                  \  wpkh 0d434833/84'/0'/0'\n\
                  \--descriptors adds this account:\n\
@@ -115,7 +116,7 @@ addSpec = describe "the question of accounts that a later start adds" $ do
                  \Until a new first sync, hw cannot sync a portfolio that holds an account whose addresses are refused: it says that its network is not synced. The accounts that the index follows already are answered as before.\n\
                  \A new first sync makes them exact: start the indexer again with --new-sync. The node in /data/bitcoin has deleted old blocks: start it again with -reindex once the indexer runs. It needs the whole chain downloaded again: about 812 GB, and as long as the first sync.\n"
   it "says nothing of refused addresses when the index lacks none of the history of the accounts added" $
-    addText programAdvice AddFacts {followed = twoAccounts, added = [("pkh 0d434833/44'/0'/0'", False)], sync = Nothing, running = False}
+    addText ProgramUser programAdvice AddFacts {followed = twoAccounts, added = [("pkh 0d434833/44'/0'/0'", False)], sync = Nothing, running = False}
       `shouldBe` "The index follows these 2 accounts:\n\
                  \  wpkh 0d434833/84'/0'/0'\n\
                  \  tr 0d434833/86'/0'/0'\n\
@@ -138,14 +139,29 @@ addSpec = describe "the question of accounts that a later start adds" $ do
                  \  pkh 0d434833/44'/0'/0': the new first sync that runs reads its whole history.\n\
                  \Add this account? [y/N] "
   it "says, without a terminal, that an add that starts the new first sync again needs the terminal or the option of a new first sync" $
-    cannotAskAddRunning
+    cannotAskAddRunning ProgramUser programAdvice
       `shouldBe` "The indexer cannot ask whether to add these accounts and start the new first sync again: its standard input is not a terminal. It goes on with the accounts that it follows. Start it once in a terminal to answer, or give --yes with --new-sync to say yes in advance."
+  it "says to a program that embeds the indexer that an add that starts the new first sync again waits for a new first sync, in the caller's words" $
+    cannotAskAddRunning EmbeddingUser "run hw resyncindexer --network btc"
+      `shouldBe` "The indexer goes on with the accounts that it follows. Blocks that it read paid these accounts, and a new first sync runs: to add them, that sync starts again from its first block, with every account. To add them, run hw resyncindexer --network btc."
   it "says, of accounts that --descriptors leaves out, that the index goes on following them, and how to drop them" $
-    leftOutText twoAccounts
+    leftOutText ProgramUser twoAccounts
       `shouldBe` "--descriptors leaves out these 2 accounts, which the index follows:\n\
                  \  wpkh 0d434833/84'/0'/0'\n\
                  \  tr 0d434833/86'/0'/0'\n\
                  \The index goes on following them: an account cannot be removed from a wallet index. A new index of the other accounts, in another folder, leaves them out, and reads the whole chain.\n"
+  it "says, of accounts that a program that embeds the indexer leaves out, that the index goes on following them, and names no option" $
+    take 1 (lines (leftOutText EmbeddingUser twoAccounts)) `shouldBe` ["The accounts given leave out these 2 accounts, which the index follows:"]
+  it "names, in its text for a program that embeds the indexer, the accounts that the start adds without the option" $
+    -- The third line, after the one followed account
+    take 1 (drop 2 (lines (addText EmbeddingUser programAdvice AddFacts {followed = take 1 twoAccounts, added = [("pkh 0d434833/44'/0'/0'", False)], sync = Nothing, running = False})))
+      `shouldBe` ["This start adds this account:"]
+  it "says yes to the added accounts, for a program that embeds the indexer, whose call is the yes, without the option" $
+    (agreedAdd ProgramUser, agreedAdd EmbeddingUser) `shouldBe` ("The option --yes says yes: the accounts are added.", "The accounts are added.")
+  it "says yes to the first sync, for a program that embeds the indexer, whose call is the yes, without the option" $
+    (agreedFirstSync ProgramUser, agreedFirstSync EmbeddingUser) `shouldBe` ("The option --yes says yes: the first sync starts.", "The first sync starts.")
+  it "says yes to a new first sync, for a program that embeds the indexer, whose call is the yes, without the option" $
+    (agreedNewSync ProgramUser, agreedNewSync EmbeddingUser) `shouldBe` ("The option --yes says yes: the new first sync starts.", "The new first sync starts.")
   it "goes on without the accounts when it cannot ask, and names the option that says yes" $
     cannotAskAdd
       `shouldBe` "The indexer cannot ask whether to add these accounts: its standard input is not a terminal. It goes on with the accounts that it follows. Start it once in a terminal to answer, or give --yes to say yes in advance."
@@ -167,8 +183,12 @@ othersSpec = describe "a node folder that holds the blocks of another" $ do
                  \Run the node of wallet mode in this folder? [y/N] "
   it "names, when it cannot ask, the folder, what holds it and the bytes of its blocks, says that --yes does not answer, and what to do" $
     -- 9,876,543,210 bytes: about 10 GB
-    cannotAskNodeFolder "/data/node" "the node of a whole index of haskoin-indexer" 9876543210
+    cannotAskNodeFolder ProgramUser "/data/node" "the node of a whole index of haskoin-indexer" 9876543210
       `shouldBe` "The indexer cannot ask whether to run its node in /data/node, which holds the node of a whole index of haskoin-indexer: its standard input is not a terminal. The node would delete the blocks of that folder (about 10 GB). Only an answer at a terminal says yes to that; --yes does not. Start the indexer once in a terminal to answer, or give another folder for the node with --node-data, or none for the folder of the index."
+  it "says to a program that embeds the indexer, which asks nothing, why the node does not start in the folder, and names no option" $
+    -- 9,876,543,210 bytes: about 10 GB
+    cannotAskNodeFolder EmbeddingUser "/data/node" "the node of a whole index of haskoin-indexer" 9876543210
+      `shouldBe` "The indexer does not run its node in /data/node, which holds the node of a whole index of haskoin-indexer: the node would delete the blocks of that folder (about 10 GB). Give the indexer another folder for its node."
 
 askingSpec :: Spec
 askingSpec = describe "whether the indexer asks a question" $ do

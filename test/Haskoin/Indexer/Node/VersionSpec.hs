@@ -7,6 +7,7 @@
 -- 29.2.
 module Haskoin.Indexer.Node.VersionSpec (spec) where
 
+import Haskoin.Indexer.Audience (Audience (..))
 import Haskoin.Indexer.Networks (bitcoinCashNode, bitcoinCore)
 import Haskoin.Indexer.Node.Version
 import Haskoin.Network.Constants (bch, bchRegTest, btc, btcRegTest)
@@ -24,20 +25,23 @@ spec = do
 refusalSpec :: Spec
 refusalSpec = describe "the refusal of a node of another chain" $ do
   it "refuses Bitcoin Cash Node 29.2.0 for --net btc, and names the node, the network and the program to run" $
-    wrongClient "http://127.0.0.1:8332" btc cashNode
+    wrongClient ProgramUser "http://127.0.0.1:8332" btc cashNode
       `shouldBe` Just "The node at http://127.0.0.1:8332 is Bitcoin Cash Node 29.2.0, and --net btc is Bitcoin: give the data folder and the RPC of a node that runs Bitcoin Core."
+  it "tells a program that embeds the indexer to give it the bitcoind of the network, and names no option" $
+    wrongClient EmbeddingUser "http://127.0.0.1:8332" btc cashNode
+      `shouldBe` Just "The node at http://127.0.0.1:8332 is Bitcoin Cash Node 29.2.0, and the network btc is Bitcoin: give the indexer the bitcoind of Bitcoin Core."
   it "refuses Bitcoin Cash Node for --net btcreg, with the comments of -uacomment in its user agent" $
-    wrongClient "http://127.0.0.1:18443" btcRegTest NodeVersion {number = 29020000, agent = "/Bitcoin Cash Node:29.2.0(alice)/"}
+    wrongClient ProgramUser "http://127.0.0.1:18443" btcRegTest NodeVersion {number = 29020000, agent = "/Bitcoin Cash Node:29.2.0(alice)/"}
       `shouldBe` Just "The node at http://127.0.0.1:18443 is Bitcoin Cash Node 29.2.0, and --net btcreg is Bitcoin: give the data folder and the RPC of a node that runs Bitcoin Core."
   it "refuses Bitcoin Core 32.1.0 for --net bch" $
-    wrongClient "http://127.0.0.1:8332" bch NodeVersion {number = 320100, agent = "/Satoshi:32.1.0/"}
+    wrongClient ProgramUser "http://127.0.0.1:8332" bch NodeVersion {number = 320100, agent = "/Satoshi:32.1.0/"}
       `shouldBe` Just "The node at http://127.0.0.1:8332 is Bitcoin Core 32.1.0, and --net bch is Bitcoin Cash: give the data folder and the RPC of a node that runs Bitcoin Cash Node."
   it "does not refuse Bitcoin Core for --net btc" $
-    wrongClient "http://127.0.0.1:8332" btc NodeVersion {number = 320100, agent = "/Satoshi:32.1.0/"} `shouldBe` Nothing
+    wrongClient ProgramUser "http://127.0.0.1:8332" btc NodeVersion {number = 320100, agent = "/Satoshi:32.1.0/"} `shouldBe` Nothing
   it "does not refuse another release of Bitcoin Cash Node for --net bchreg" $
-    wrongClient "http://127.0.0.1:18443" bchRegTest NodeVersion {number = 28000100, agent = "/Bitcoin Cash Node:28.0.1/"} `shouldBe` Nothing
+    wrongClient ProgramUser "http://127.0.0.1:18443" bchRegTest NodeVersion {number = 28000100, agent = "/Bitcoin Cash Node:28.0.1/"} `shouldBe` Nothing
   it "does not refuse a program that it does not know, whatever its chain" $
-    wrongClient "http://127.0.0.1:8332" bch NodeVersion {number = 320100, agent = "/Satoshi:32.1.0/Knots:20251110/"} `shouldBe` Nothing
+    wrongClient ProgramUser "http://127.0.0.1:8332" bch NodeVersion {number = 320100, agent = "/Satoshi:32.1.0/Knots:20251110/"} `shouldBe` Nothing
   where
     cashNode = NodeVersion {number = 29020000, agent = "/Bitcoin Cash Node:29.2.0/"}
 

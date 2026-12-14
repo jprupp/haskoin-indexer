@@ -9,10 +9,10 @@ The user documentation is `docs/library.md`; the design is in
 ## The code
 
 - Embedded fills `Run.Settings` (`runSettings`) and gives `canAsk = False,
-  yes = True`: each question then goes where the program goes with
-  `--yes` and no terminal. Its log therefore names the program's options
-  (`--yes`, `--descriptors`, `--bitcoind`): kept on purpose.
-  Only the remedy of a new first sync takes `advice` (`addText`).
+  yes = True`: each question goes where the program goes with `--yes`.
+  A sentence that names an option takes `Tell.audience` ("Audience"); deep
+  in the node, from `NodeSettings.audience`, `readBy` of the RPC or
+  `RunByIndexer`. `namesOption` of `EmbeddedSpec` checks the logs.
 - `givingBack` of `Run` puts back the capabilities, the umask and the
   locks (`Locks` of `Run.Node`, `keepLock`); `untilStopped True` puts the
   signal handlers back (`catchSignals` returns the restore). The program

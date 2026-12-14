@@ -114,6 +114,8 @@ import Data.List (isPrefixOf)
 import Data.Maybe (fromMaybe)
 import GHC.IO.Exception (IOException (..))
 import Haskoin.Indexer.Build.Drive (removeIfThere, syncFolder, writeDurably)
+-- A node of the user's, which only the program follows: its words
+import Haskoin.Indexer.Audience (Audience (ProgramUser))
 import Haskoin.Indexer.FolderLock (Guarded (..), LockRefusal (..), Locked, aloneOf, describeAlone, describeLockRefusal, lockExisting, lockFolderWith)
 import Haskoin.Indexer.Managed.IndexId (IndexId, indexIdText, parseIndexId)
 import Haskoin.Indexer.Wallet.Node.Kind (NodeKind (..))
@@ -296,7 +298,7 @@ holdClaim logLine hold place =
     Nothing ->
       lockFolderWith lockExisting hold.locks ClaimedNode place.folder >>= \case
         Left HeldElsewhere -> Just <$> heldRefusal place
-        Left why -> pure (Just (describeLockRefusal ClaimedNode place.folder why))
+        Left why -> pure (Just (describeLockRefusal ProgramUser ClaimedNode place.folder why))
         Right locked -> Nothing <$ (writeIORef hold.held (Just locked) >> mapM_ (logLine . describeAlone place.folder) (aloneOf locked))
 
 -- | Claims a node of the user's for the running index: the lock of the
@@ -315,7 +317,7 @@ heldRefusal place = sentence <$> readClaimState place
   where
     sentence = \case
       Ours -> "A copy of this wallet index runs on the node in " <> place.folder <> ": the copy has the same id, which " <> claimPath place.folder <> " names. The node deletes its blocks on request (prune=1), and two copies would each delete the blocks that they have read, which the other may not have read yet. Stop the other copy first, or give this one a node that keeps its blocks (no prune setting)."
-      state -> fromMaybe (describeLockRefusal ClaimedNode place.folder HeldElsewhere) (claimRefusal place.folder state)
+      state -> fromMaybe (describeLockRefusal ProgramUser ClaimedNode place.folder HeldElsewhere) (claimRefusal place.folder state)
 
 -- | Why the indexer cannot claim the node in a folder, given the host of
 -- its RPC, the folder of its network's files in that folder, and the

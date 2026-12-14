@@ -441,7 +441,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   until SIGTERM or SIGINT, and puts back the signal handlers, the locks,
   the mask of files and the capabilities that it took. Each returns a
   typed failure; `needsPerson` marks those that come again at each start.
-  The format of the folders does not change ([Using the indexer as a
+  Its log and its failures name no option of the program, which the
+  caller's user cannot give. The format of the folders does not change ([Using the indexer as a
   library](docs/library.md)).
 
 ### Changed

@@ -84,7 +84,7 @@ import Haskoin.Indexer.Follow (Follower, readLayers, withLayers)
 import Haskoin.Indexer.Follow.Node (BlocksFrom (..), Node, NodeState (..), Stage (..), nodeBlocksFrom, nodeNetwork, nodeRpc, readNodeState)
 import Haskoin.Indexer.Layers (Layers (..), confirmed)
 import Haskoin.Indexer.Layers.Mempool (hasTx, newestTime)
-import Haskoin.Indexer.Node.Rpc (Sent (..), describeRpcFailure, rpcAddress, sendTransaction)
+import Haskoin.Indexer.Node.Rpc (Sent (..), describeRpcFailure, sendTransaction)
 import Haskoin.Indexer.Settled.Confirmed (Confirmed (..))
 import Haskoin.Indexer.Settled.Index (Failure, runLookup)
 import Haskoin.Indexer.Settled.Txs (findTx)
@@ -170,7 +170,7 @@ nodeAnswers limits version node =
           Right Taken -> pure Published
           Right InChain -> pure InBlock
           Right (Declined why) -> pure (Refused why)
-          Left failure -> pure (NoNode (describeRpcFailure (rpcAddress (nodeRpc node)) failure))
+          Left failure -> pure (NoNode (describeRpcFailure (nodeRpc node) failure))
     }
 
 -- | What the answers ask of a node, for an indexer of a network and a

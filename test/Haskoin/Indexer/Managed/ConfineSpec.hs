@@ -9,9 +9,10 @@
 module Haskoin.Indexer.Managed.ConfineSpec (spec) where
 
 import Control.Exception (displayException)
+import Haskoin.Indexer.Audience (Audience (..))
 import Haskoin.Indexer.Hex (hex)
 import Haskoin.Indexer.Managed.Confine
-import Haskoin.Indexer.Managed.Spawn (Call (..), ConfineFailure (..), Grant (..), How (..), Probe (..), Reach (..))
+import Haskoin.Indexer.Managed.Spawn (Call (..), ConfineFailure (..), describeConfineFailure, Grant (..), How (..), Probe (..), Reach (..))
 import System.Posix.Signals (sigSYS)
 import Test.Hspec
 
@@ -57,6 +58,9 @@ linesSpec = describe "what the indexer says of the confinement of its node" $ do
   it "names the call that failed and the option of a node of one's own, for a node that does not start" $
     displayException (ConfineFailure Restrict (Refused "Argument list too long"))
       `shouldBe` "it cannot be confined: landlock_restrict_self failed (Argument list too long). To run a node yourself instead, give its folder with --node"
+  it "names the call that failed, and no option, for a program that embeds the indexer, which runs no node of the user's" $
+    describeConfineFailure EmbeddingUser (ConfineFailure Restrict (Refused "Argument list too long"))
+      `shouldBe` "it cannot be confined: landlock_restrict_self failed (Argument list too long)"
   it "names the path of a rule that failed" $
     displayException (ConfineFailure (Rule "/srv/node") (Refused "Permission denied"))
       `shouldBe` "it cannot be confined: the rule of /srv/node failed (Permission denied). To run a node yourself instead, give its folder with --node"

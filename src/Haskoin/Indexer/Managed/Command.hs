@@ -58,6 +58,7 @@ module Haskoin.Indexer.Managed.Command
   )
 where
 
+import Haskoin.Indexer.Audience (Audience)
 import Haskoin.Indexer.Networks (Client (..), NetworkFacts (..), NodeWay (..), OwnNode (..), factsOf)
 import Haskoin.Network.Data (Network)
 
@@ -78,7 +79,11 @@ data NodeSettings = NodeSettings
     -- | the data folder of the node
     folder :: !FilePath,
     network :: !Network,
-    ports :: !Ports
+    ports :: !Ports,
+    -- | who reads the sentences of the node: of its start
+    -- ('Haskoin.Indexer.Managed.Spawn.describeConfineFailure') and of its
+    -- RPC ('Haskoin.Indexer.Node.Rpc.readBy')
+    audience :: !Audience
   }
 
 -- | The arguments of @bitcoind@ for the node of the whole index.

@@ -15,6 +15,7 @@ module Haskoin.Indexer.Follow.NodeSpec (spec) where
 import Control.Concurrent.STM (atomically)
 import Data.ByteString.Short (fromShort, toShort)
 import Data.Map.Strict qualified as Map
+import Haskoin.Indexer.Audience (Audience (..))
 import Haskoin.Indexer.Follow.Node (Cause (..), Comparison (..), NodeState (..), Heard (..), heardKind, NodeWay (..), RunBy (..), Stage (..), applyChanges, atStage, compareWith, expiryNews, loadMempool, mempoolNews, showsLoading, takeJoined, unknownOf)
 import Haskoin.Indexer.Hex (blockHash, hex, txHash)
 import Haskoin.Indexer.Layers.Mempool (Coin (..), Member (..), emptyMempool, hasTx, memberOf, mempoolSize)
@@ -159,11 +160,18 @@ expirySpec = describe "the warning of the node's date of expiry" $ do
     expiryNews RunByUser 1807790401 Nothing Nothing `shouldBe` Nothing
   it "tells, for the node that the indexer runs, to give a newer bitcoind or to update the indexer, before the date" $
     -- 1810382400 - 1807790401 = 2591999 s, 29 days and 86399 s
-    expiryNews RunByIndexer 1807790401 (Just 1810382400) Nothing
+    expiryNews (RunByIndexer ProgramUser) 1807790401 (Just 1810382400) Nothing
       `shouldBe` Just ("The node's release of Bitcoin Cash Node expires in 29 days, on 2027-05-15 at 12:00 UTC: before then, give the indexer the bitcoind of a newer release with --bitcoind PATH, or update the indexer, whose newer releases download a newer Bitcoin Cash Node. After that date the node refuses the calls of the indexer, which then answers from the last state that it saw, and /health fails.", 29)
   it "tells, for the node that the indexer runs, to give a newer bitcoind or to update the indexer, once the date is past" $
-    expiryNews RunByIndexer 1810382401 (Just 1810382400) (Just 0)
+    expiryNews (RunByIndexer ProgramUser) 1810382401 (Just 1810382400) (Just 0)
       `shouldBe` Just ("The node's release of Bitcoin Cash Node expired on 2027-05-15 at 12:00 UTC, and may be out of consensus with the network. Give the indexer the bitcoind of a newer release with --bitcoind PATH, or update the indexer, whose newer releases download a newer Bitcoin Cash Node.", -1)
+  it "tells a program that embeds the indexer to give a newer bitcoind or to update the indexer, before the date, and names no option" $
+    -- 1810382400 - 1807790401 = 2591999 s, 29 days and 86399 s
+    expiryNews (RunByIndexer EmbeddingUser) 1807790401 (Just 1810382400) Nothing
+      `shouldBe` Just ("The node's release of Bitcoin Cash Node expires in 29 days, on 2027-05-15 at 12:00 UTC: before then, give the indexer the bitcoind of a newer release, or update the indexer, whose newer releases download a newer Bitcoin Cash Node. After that date the node refuses the calls of the indexer, which then answers from the last state that it saw, and /health fails.", 29)
+  it "tells a program that embeds the indexer to give a newer bitcoind or to update the indexer, once the date is past, and names no option" $
+    expiryNews (RunByIndexer EmbeddingUser) 1810382401 (Just 1810382400) (Just 0)
+      `shouldBe` Just ("The node's release of Bitcoin Cash Node expired on 2027-05-15 at 12:00 UTC, and may be out of consensus with the network. Give the indexer the bitcoind of a newer release, or update the indexer, whose newer releases download a newer Bitcoin Cash Node.", -1)
 
 joinedSpec :: Spec
 joinedSpec = describe "the head of the queue of the channel, read for blocks that joined the chain in a row" $ do

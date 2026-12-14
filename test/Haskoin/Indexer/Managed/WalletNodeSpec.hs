@@ -21,6 +21,7 @@ import Data.Aeson (Value (..))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.Maybe (fromMaybe)
+import Haskoin.Indexer.Audience (Audience (..))
 import Haskoin.Indexer.Managed.Command (NodeSettings (..), Ports (..))
 import Haskoin.Indexer.Managed.IndexId (IndexId, newIndexId, parseIndexId)
 import Haskoin.Indexer.Managed.Node
@@ -171,7 +172,7 @@ runSpec = describe "the node of wallet mode" $ do
       left <- startChild Program {path = binary, arguments = ["-datadir=" <> folder], errors = folder </> "left", deathSignal = Nothing, confinement = Nothing}
       writeFile (folder </> "indexer-node") (renderOwnedNodeFile (WalletIndex ownIndex) NodeFile {pid = left.pid, ports = Ports {rpc = 44218, notifications = 44219}})
       Right cleared <- checkNodeFolder ownIndex btcRegTest folder
-      let settings ports = NodeSettings {binary, folder, network = btcRegTest, ports}
+      let settings ports = NodeSettings {binary, folder, network = btcRegTest, ports, audience = ProgramUser}
           -- As on a standard output whose reader has ended
           tell = \case
             Stopping -> ioError (userError "the standard output is closed")
@@ -189,7 +190,7 @@ runSpec = describe "the node of wallet mode" $ do
       -- No process runs as a node with the number 1
       writeFile (folder </> "indexer-node") (renderNodeFile NodeFile {pid = 1, ports = Ports {rpc = 44216, notifications = 44217}})
       Left others <- checkNodeFolder ownIndex btcRegTest folder
-      let settings ports = NodeSettings {binary, folder, network = btcRegTest, ports}
+      let settings ports = NodeSettings {binary, folder, network = btcRegTest, ports, audience = ProgramUser}
       inside <- withWalletNode (const (pure ())) (agreed others) (pure []) settings (const (pure Ready)) $ \_ ->
         fmap fst . parseOwnedNodeFile <$> readFile' (folder </> "indexer-node")
       (others.owner, inside) `shouldBe` (AWholeIndex, Right (Just (WalletIndex ownIndex)))
@@ -251,7 +252,7 @@ bitcoindSpec = describe "a bitcoind that wallet mode runs" $ do
         folder <- canonicalizePath scratch
         ownIndex <- newIndexId
         Right cleared <- checkNodeFolder ownIndex btcRegTest (folder </> "node")
-        let settings ports = NodeSettings {binary = program, folder = folder </> "node", network = btcRegTest, ports}
+        let settings ports = NodeSettings {binary = program, folder = folder </> "node", network = btcRegTest, ports, audience = ProgramUser}
             rpcOf ports = newRpc RpcAddress {host = "127.0.0.1", port = ports.rpc, user = Nothing} (cookiePath btcRegTest (folder </> "node"))
         withWalletNode (const (pure ())) cleared (pure []) settings (\ports -> readiness =<< rpcOf ports) $ \node -> do
           rpc <- rpcOf (nodePorts node)
@@ -274,7 +275,7 @@ withWalletFolderAdding added check = withFolderOf [] $ \scratch -> do
   events <- newIORef []
   -- A new folder: no node file, no block file
   Right cleared <- checkNodeFolder ownIndex btcRegTest folder
-  let settings ports = NodeSettings {binary, folder, network = btcRegTest, ports}
+  let settings ports = NodeSettings {binary, folder, network = btcRegTest, ports, audience = ProgramUser}
   check folder ownIndex events (withWalletNode (lifeOnly (tellInto events)) cleared added settings (const (pure Ready)))
 
 -- | The variable of the environment that names, in a process of the
@@ -289,7 +290,7 @@ parentSpec :: String -> Spec
 parentSpec value = it "stands for an indexer that a kill ends" $ do
   let (mode, folder) = drop 1 <$> break (== ' ') value
   binary <- canonicalizePath fakeNode
-  let settings ports = NodeSettings {binary, folder, network = btcRegTest, ports}
+  let settings ports = NodeSettings {binary, folder, network = btcRegTest, ports, audience = ProgramUser}
       ready = writeFile (folder </> "ready") "" >> forever (threadDelay 1000000)
   _ <-
     if mode == "wallet"
@@ -322,4 +323,4 @@ withKilledParent mode check = withFolderOf [] $ \scratch -> do
       Just parentPid <- getPid process
       signalProcess sigKILL parentPid
       _ <- waitForProcess process
-      check folder noted (\ports -> NodeSettings {binary, folder, network = btcRegTest, ports})
+      check folder noted (\ports -> NodeSettings {binary, folder, network = btcRegTest, ports, audience = ProgramUser})

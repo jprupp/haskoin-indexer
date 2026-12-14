@@ -70,6 +70,7 @@ where
 
 import Data.List (intercalate)
 import Data.Maybe (fromMaybe, isJust)
+import Haskoin.Indexer.Audience (Audience, byAudience)
 import Haskoin.Indexer.Options (Options (..), newSyncOption)
 import Haskoin.Indexer.Wallet.Mode.File (ModeFile (..), ModeFileError (..), Width, defaultWidth, describeModeFileError, widthBits)
 import Haskoin.Network.Data (Network (..))
@@ -185,17 +186,23 @@ startOf holds asked = case holds.modeFile of
     | asked.host /= walletHost -> Refused (OtherHost asked.host)
     | otherwise -> FirstWalletStart (fromMaybe defaultWidth asked.width)
 
--- | The sentence of a refusal, given the folder of the index.
-describeRefusal :: FilePath -> Refusal -> String
-describeRefusal folder = \case
-  WholeIndexThere -> "The folder " <> folder <> " holds a whole index: wallet mode needs a folder of its own. Give another folder with --dir."
-  BothIndexes -> "The folder " <> folder <> " holds both a whole index, in its file manifest, and a wallet index, in its file wallet. The indexer deletes neither: keep the one that you want, or give another folder with --dir."
-  DamagedModeFile failure -> "The folder " <> folder <> " holds a wallet index, and its file wallet is refused: " <> describeModeFileError failure <> ". Another version of the indexer made it, or the file is damaged: start the version that made it, or build a new index in another folder with --dir."
-  OtherNetwork index asked -> "The folder " <> folder <> " holds a wallet index of " <> index.name <> ", and --net is " <> asked.name <> ": it is the index of another network. Give the folder of an index of " <> asked.name <> " with --dir, or a new folder, or the network of the index with --net."
+-- | The sentence of a refusal, for a reader, given the folder of the
+-- index. A program that embeds the indexer chooses the folder and the
+-- network itself: its sentences say the fact, and no other folder. The
+-- refusals of options, which such a program never gives, have the words
+-- of the program only.
+describeRefusal :: Audience -> FilePath -> Refusal -> String
+describeRefusal audience folder = \case
+  WholeIndexThere -> "The folder " <> folder <> " holds a whole index: wallet mode needs a folder of its own." <> byAudience audience " Give another folder with --dir." ""
+  BothIndexes -> "The folder " <> folder <> " holds both a whole index, in its file manifest, and a wallet index, in its file wallet. The indexer deletes neither: keep the one that you want" <> byAudience audience ", or give another folder with --dir." "."
+  DamagedModeFile failure -> "The folder " <> folder <> " holds a wallet index, and its file wallet is refused: " <> describeModeFileError failure <> ". Another version of the indexer made it, or the file is damaged: start the version that made it, or build a new index" <> byAudience audience " in another folder with --dir." "."
+  OtherNetwork index asked ->
+    "The folder " <> folder <> " holds a wallet index of " <> index.name <> ", and " <> byAudience audience "--net is " "the network asked is " <> asked.name <> ": it is the index of another network."
+      <> byAudience audience (" Give the folder of an index of " <> asked.name <> " with --dir, or a new folder, or the network of the index with --net.") ""
   OtherWidth width -> "This index keeps fingerprints of " <> show (widthBits width) <> " bits, chosen at its first start, and cannot change them. Start without the option, or build a new index in another folder with --dir."
   WholeOnlyHere options -> "The folder " <> folder <> " holds a wallet index, which does not take " <> wholeOnly options
   WholeOnlyAsked options -> "Wallet mode does not take " <> wholeOnly options
-  NoHardLinks why -> "The filesystem of " <> folder <> " makes no hard link: " <> why <> ". Wallet mode needs hard links: a new first sync links the files of the index into its new folder, rather than copy them. Give a folder on another filesystem with --dir."
+  NoHardLinks why -> "The filesystem of " <> folder <> " makes no hard link: " <> why <> ". Wallet mode needs hard links: a new first sync links the files of the index into its new folder, rather than copy them. " <> byAudience audience "Give a folder on another filesystem with --dir." "The index needs a folder on another filesystem."
   WalletOnlyAsked options -> walletOnly options
   NoAccounts -> "Wallet mode needs the accounts of the wallet at its first start: give them with --descriptors FILE, a file of descriptors or the file of hw exportwallet, or with --descriptors - on standard input."
   NewSyncAtFirst -> "The first start of wallet mode reads the whole chain: " <> newSyncOption <> " is for an index that has done so already. Start without it."

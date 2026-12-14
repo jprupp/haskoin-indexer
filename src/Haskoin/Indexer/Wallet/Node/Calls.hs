@@ -62,7 +62,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word64)
 import Haskoin.Block.Common (BlockHeight)
-import Haskoin.Indexer.Node.Rpc (Rpc, RpcAddress (..), RpcFailure (..), call, callMany, describeRpcAddress, describeRpcFailure, rpcAddress)
+import Haskoin.Indexer.Node.Rpc (Rpc, RpcAddress (..), RpcFailure (..), call, callMany, describeRpcAddress, describeRpcFailure, rpcAddress, rpcAudience)
 import Haskoin.Indexer.Options (cookiePath)
 import Haskoin.Indexer.Wallet.Mode.File (ModeFile (..))
 import Haskoin.Indexer.Wallet.Mode.Folder (ModeWriter, changeMode, currentMode)
@@ -95,7 +95,7 @@ nodeFacts rpc =
 -- network, given its chain
 -- ('Haskoin.Indexer.Wallet.Node.Network.chainRefusal').
 networkRefusal :: Network -> Rpc -> NodeChain -> Maybe String
-networkRefusal network rpc = chainRefusal network (describeRpcAddress (rpcAddress rpc))
+networkRefusal network rpc = chainRefusal (rpcAudience rpc) network (describeRpcAddress (rpcAddress rpc))
 
 -- | Whether the node's chain is validated from its first block, or the
 -- node was loaded from a snapshot that it still validates
@@ -191,7 +191,7 @@ othersClaim network rpc place =
 nodeFolderRefusal :: Network -> Rpc -> ClaimPlace -> IO (Maybe String)
 nodeFolderRefusal network rpc place =
   nodeLogPath rpc >>= \case
-    Left failure -> pure (Just (describeRpcFailure (rpcAddress rpc) failure))
+    Left failure -> pure (Just (describeRpcFailure rpc failure))
     Right logPath -> do
       logged <- canonicalizePath logPath
       networkFolder <- canonicalizePath (takeDirectory (cookiePath network place.folder))
@@ -249,11 +249,11 @@ turnOnIfOff network writer rpc = do
     then pure (Right False)
     else
       nodeFacts rpc >>= \case
-        Left failure -> pure (Left (describeRpcFailure (rpcAddress rpc) failure))
+        Left failure -> pure (Left (describeRpcFailure rpc failure))
         Right (chain, blocks)
           | Just why <- networkRefusal network rpc chain -> pure (Left why)
           | otherwise -> case onAgain blocks.pruning of
-              TurnOnAgain -> bimap (describeRpcFailure (rpcAddress rpc)) (const True) <$> turnOn writer rpc
+              TurnOnAgain -> bimap (describeRpcFailure rpc) (const True) <$> turnOn writer rpc
               ClearOnly -> Right False <$ changeMode writer (const (pure True)) (withOffline False)
 
 -- | The change of the mode file that sets the flag of the node.

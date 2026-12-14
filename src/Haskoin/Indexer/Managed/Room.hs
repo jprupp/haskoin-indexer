@@ -55,6 +55,7 @@ module Haskoin.Indexer.Managed.Room
 where
 
 import Data.Word (Word64)
+import Haskoin.Indexer.Audience (Audience (..), byAudience)
 import Haskoin.Indexer.Networks (Need (..), NetworkFacts (..), OwnNode (..), WalletNode (..), factsOf)
 import Haskoin.Network.Data (Network (..))
 
@@ -101,15 +102,16 @@ data ShortFor
   deriving (Eq, Show)
 
 -- | The drive that lacks room for a first start, given the two folders,
--- or 'Nothing' when the drives have the room of 'needOf'.
+-- or 'Nothing' when the drives have the room of 'needOf'. In the words
+-- of the program, which alone builds a whole index.
 shortage :: Network -> FilePath -> FilePath -> Drives -> Maybe Short
-shortage network = shortFor "the first build of the index" network (needOf network)
+shortage network = shortFor ProgramUser "the first build of the index" network (needOf network)
 
 -- | The drive that lacks room for the first start of wallet mode with
 -- the node that the indexer runs, as 'shortage' finds it, with the room
--- of the pruned node and of the wallet index.
-walletShortage :: Network -> FilePath -> FilePath -> Drives -> Maybe Short
-walletShortage network = shortFor "the wallet index" network (factsOf network).walletNode.room
+-- of the pruned node and of the wallet index, for a reader.
+walletShortage :: Audience -> Network -> FilePath -> FilePath -> Drives -> Maybe Short
+walletShortage audience network = shortFor audience "the wallet index" network (factsOf network).walletNode.room
 
 -- | The drive that lacks room for the first start of wallet mode with a
 -- node that the user runs, given the folder of the index and the bytes
@@ -126,17 +128,17 @@ shortOf :: Network -> FilePath -> FilePath -> Drives -> Maybe String
 shortOf network nodeFolder indexFolder drives = (.sentence) <$> shortage network nodeFolder indexFolder drives
 
 -- | The sentence of 'walletShortage'.
-walletShortOf :: Network -> FilePath -> FilePath -> Drives -> Maybe String
-walletShortOf network nodeFolder indexFolder drives = (.sentence) <$> walletShortage network nodeFolder indexFolder drives
+walletShortOf :: Audience -> Network -> FilePath -> FilePath -> Drives -> Maybe String
+walletShortOf audience network nodeFolder indexFolder drives = (.sentence) <$> walletShortage audience network nodeFolder indexFolder drives
 
 -- | The sentence of 'walletIndexShortage'.
 walletIndexShortOf :: Network -> FilePath -> Word64 -> Maybe String
 walletIndexShortOf network indexFolder free = (.sentence) <$> walletIndexShortage network indexFolder free
 
--- | 'shortage', given what the folder of the index holds, in a few
--- words, and the room needed.
-shortFor :: String -> Network -> Need -> FilePath -> FilePath -> Drives -> Maybe Short
-shortFor what network need nodeFolder indexFolder drives
+-- | 'shortage', given the reader, what the folder of the index holds, in
+-- a few words, and the room needed.
+shortFor :: Audience -> String -> Network -> Need -> FilePath -> FilePath -> Drives -> Maybe Short
+shortFor audience what network need nodeFolder indexFolder drives
   | drives.same, gb drives.node < need.node + need.build =
       Just . Short nodeFolder NodeAndIndex drives.node (bytes (need.node + need.build)) $
         "The drive of " <> nodeFolder <> " has " <> show (gb drives.node) <> " GB free. The node of " <> network.name <> " needs " <> show need.node <> " GB there or more, and " <> what <> " " <> show need.build <> " GB: " <> show (need.node + need.build) <> " GB in all. " <> advice
@@ -148,7 +150,8 @@ shortFor what network need nodeFolder indexFolder drives
         "The drive of " <> indexFolder <> " has " <> show (gb drives.index) <> " GB free, and " <> what <> " needs " <> show need.build <> " GB there or more. " <> advice
   | otherwise = Nothing
   where
-    advice = "Free some room, or give folders on other drives with --node-data and --dir."
+    -- A program that embeds the indexer chooses the folders itself
+    advice = byAudience audience "Free some room, or give folders on other drives with --node-data and --dir." "Free some room on that drive."
 
 -- | Whole gigabytes in bytes.
 bytes :: Word64 -> Word64

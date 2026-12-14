@@ -10,6 +10,7 @@ import Control.Exception (finally)
 import Control.Monad (void, when)
 import Data.Bits ((.&.))
 import Data.Either (isRight)
+import Haskoin.Indexer.Audience (Audience (..))
 import Haskoin.Indexer.FolderLock
 import Haskoin.Indexer.Managed.Command (NodeSettings (..))
 import Haskoin.Indexer.Managed.Node (NodeFile (..), Readiness (..), parseNodeFile, withManagedNode)
@@ -68,18 +69,21 @@ namesSpec = describe "the names of the lock files" $ do
 sentencesSpec :: Spec
 sentencesSpec = describe "what the indexer says of a lock" $ do
   it "says that another indexer runs on the folder of the index" $
-    describeLockRefusal IndexFolder "/data/index" HeldElsewhere `shouldBe` "Another indexer runs on this folder."
+    describeLockRefusal ProgramUser IndexFolder "/data/index" HeldElsewhere `shouldBe` "Another indexer runs on this folder."
   it "says that another indexer runs the node, and how to give this one its own" $
-    describeLockRefusal NodeFolder "/data/node" HeldElsewhere
+    describeLockRefusal ProgramUser NodeFolder "/data/node" HeldElsewhere
       `shouldBe` "Another indexer runs the node in /data/node: two indexers cannot share one node. Give this one another folder for its node with --node-data, or stop the other."
+  it "says that another indexer runs the node, and names no option, for a program that embeds the indexer" $
+    describeLockRefusal EmbeddingUser NodeFolder "/data/node" HeldElsewhere
+      `shouldBe` "Another indexer runs the node in /data/node: two indexers cannot share one node. Stop the other first."
   it "says that another indexer uses the folder of the temporary files, and why two builds cannot share it" $
-    describeLockRefusal TemporaryFolder "/scratch" HeldElsewhere
+    describeLockRefusal ProgramUser TemporaryFolder "/scratch" HeldElsewhere
       `shouldBe` "Another indexer uses the folder /scratch, as its index or for the temporary files of its first build, and two first builds in one folder delete each other's files. Give this one another folder with --temp, or start it when the other build is done."
   it "names the lock file that it cannot use, and the reason of the system" $
-    describeLockRefusal IndexFolder "/data/index" (Unusable "/data/index/lock" "Permission denied")
+    describeLockRefusal ProgramUser IndexFolder "/data/index" (Unusable "/data/index/lock" "Permission denied")
       `shouldBe` "The indexer cannot use /data/index/lock, which keeps a second indexer off the folder /data/index: Permission denied."
   it "names both places, with their reasons, when neither can lock" $
-    describeLockRefusal IndexFolder "/mnt/share/index" (Unlockable "No locks available" "/home/u/.haskoin-indexer/locks/2b-1c-lock" "Not a directory")
+    describeLockRefusal ProgramUser IndexFolder "/mnt/share/index" (Unlockable "No locks available" "/home/u/.haskoin-indexer/locks/2b-1c-lock" "Not a directory")
       `shouldBe` "The indexer cannot lock the folder /mnt/share/index: No locks available. Nor can it lock /home/u/.haskoin-indexer/locks/2b-1c-lock in its place: Not a directory. It does not start without a lock, which keeps a second indexer of this machine off the folder."
   it "says in the log that the lock is in the home folder only, and that it keeps off the indexers of this machine only" $
     describeAlone "/mnt/share/index" (HomeAlone "/home/u/.haskoin-indexer/locks/2b-1c-lock" "No locks available")
@@ -120,7 +124,7 @@ lockSpec = describe "the lock of a folder" $ do
     withPlaces $ \locks folder -> do
       binary <- canonicalizePath "test/data/managed/fake-node.sh"
       Right held <- lockFolder locks NodeFolder folder
-      let settings ports = NodeSettings {binary, folder, network = btcRegTest, ports}
+      let settings ports = NodeSettings {binary, folder, network = btcRegTest, ports, audience = ProgramUser}
       again <- withManagedNode (const (pure ())) folder settings (const (pure Ready)) $ \_ -> do
         releaseFolder held
         isRight <$> lockFolder locks NodeFolder folder
