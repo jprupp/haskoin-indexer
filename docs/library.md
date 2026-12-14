@@ -62,9 +62,21 @@ its own packages and for the packages of the indexer.
 The program `haskoin-indexer` runs with `-N` (every core) and a time slice
 of 1 ms (`-C0.001`, in `package.yaml`). A run of the interface sets the
 count of capabilities itself, to its `cores`, for the time of the run.
-The effect of the time slice and of the other options under the runtime of
-a program that embeds the indexer is measured later: this section will
-give those measures.
+GHC sets the time slice only at the start of a process, so a program that
+embeds the indexer runs it with its own slice: 20 ms, GHC's default, in
+haskoin-wallet. That slice costs nothing measurable. On 2026-12-14, the
+release program ran wallet mode on Bitcoin mainnet with its own slice
+and with `+RTS -C0.02 -RTS`, the same build, two runs each:
+
+| | Slice of 1 ms | Slice of 20 ms |
+|---|---|---|
+| First sync of a wallet, from a node that has the chain | 1,361 s and 1,341 s | 1,371 s and 1,351 s |
+| Largest resident memory of the first sync | 924 MB and 1,019 MB | 989 MB and 947 MB |
+| Mean time of the requests of `hw sync`, 1 client | 3.54 ms | 3.63 ms (+2.4 %) |
+
+The runs of each pair overlap, and the difference of the requests is
+within the spread of their runs, 2 to 5 %. A program that embeds the
+indexer needs no option of the runtime for it.
 
 ## The order of the calls
 

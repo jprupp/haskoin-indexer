@@ -280,6 +280,13 @@ first sync:
 | `bch` | 10 GB | 6 GB |
 | `bchtest4` | 1 GB | 3 GB |
 
+Measured on 2026-12-14 with version 0.1.0: on Bitcoin, a first sync with
+the node that the indexer runs took 19.3 GB for the node and 7.4 GB for
+the wallet index at their peak, 26.7 GB together. On Bitcoin Cash, the
+wallet index of a first sync from a node that has the chain took 1.96 GB
+at its peak. The table keeps room for more: the chains grow, and the
+room of Bitcoin Cash counts full blocks of 32 MB, which are rare today.
+
 With `--node`, the drive of the index needs the room of the wallet index
 only. The wallet index counts the outputs of its newest blocks, up to
 243, in a file of its folder whose name is deleted at once, so that `ls`

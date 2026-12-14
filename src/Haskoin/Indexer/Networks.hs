@@ -382,8 +382,15 @@ fromBitcoin = Split {height = 478559, block = "000000000000000000651ef99cb9fcbe0
 --   7.33 GB at the peak, @blocks.dat@ 0.18 GB, up to 0.75 GB for the
 --   rest, 0.72 GB of key sets: 8.98 GB). The folder of a first sync of
 --   three accounts ended at 7.42 GB, 7.11 GB of it the seen set.
+--   Measured on 2026-12-14, a whole first sync of the node that the
+--   indexer runs, to height 980,124: the node's folder 19.32 GB at its
+--   peak, the wallet index 7.42 GB, 26.67 GB together.
 -- * Bitcoin Cash: the node 10 GB (6.7 + 0.18 + 2.6 + 0.3), the wallet
---   index 6 GB (1.9 + 0.18 + 0.75 + 2.4 = 5.23).
+--   index 6 GB (1.9 + 0.18 + 0.75 + 2.4 = 5.23). Measured on 2026-12-14,
+--   a first sync from a node that has the chain, to height 981,665: the
+--   wallet index 1.96 GB at its peak, its seen set 1.77 GB, its key sets
+--   0.10 GB. The blocks of today are small: the 6 GB keep the room of
+--   full blocks of 32 MB.
 -- * testnet4 of Bitcoin: the node 2 GB (1.6 to 1.9 GB measured at the
 --   peak of three pruned syncs), the wallet index 1 GB (less than 0.1 GB
 --   but for its store, and 0.72 GB of key sets).
