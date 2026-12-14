@@ -27,9 +27,9 @@ extra-source-files:
   - test/data/regtest/generate.py
   - test/data/regtest/*.json
   - test/data/regtest/blocks/*.dat
-  # The same for a Bitcoin Cash Node: test/data/bch-regtest/README.md
+  # The same for a Bitcoin Cash Node, made by the benchmark
+  # cash-test-data: test/data/bch-regtest/README.md
   - test/data/bch-regtest/README.md
-  - test/data/bch-regtest/generate.py
   - test/data/bch-regtest/*.json
   - test/data/bch-regtest/blocks/*.dat
   # What the REST interface of a node says of the chains of the two
@@ -330,6 +330,44 @@ benchmarks:
       - case-insensitive ^>= 1.2.1.0
       # The decoder of an answer in zstd, as a client reads it
       - zstd ^>= 0.1.4.0
+      # The amounts of the node, read as exact decimals
+      - scientific
+  # The generator of the test data of Bitcoin Cash, test/data/bch-regtest,
+  # with two nodes of Bitcoin Cash Node that it runs, and its check:
+  # bench/trials/CashTestData.hs. It makes the chain of store-compare on
+  # Bitcoin Cash. A tool, not a measure: haskell-dev neither builds nor
+  # runs it (test/data/bch-regtest/README.md says how).
+  cash-test-data:
+    main: CashTestData.hs
+    # The helper of the specs that finds a bitcoind, which Trial.Nodes uses
+    source-dirs:
+      - bench/trials
+      - test
+    other-modules:
+      - Haskoin.Indexer.TestBitcoind
+      - Trial.Cash.Chain
+      - Trial.Cash.Kit
+      - Trial.Cash.Scenario
+      - Trial.Cash.TestData
+      - Trial.Cash.TestData.Bytes
+      - Trial.Cash.TestData.Check
+      - Trial.Cash.TestData.Described
+      - Trial.Cash.TestData.Files
+      - Trial.Cash.Tx
+      - Trial.Json
+      - Trial.Nodes
+      - Trial.Options
+      - Trial.Rpc
+    ghc-options:
+      - -threaded
+      - -rtsopts
+      - -with-rtsopts=-N
+    dependencies:
+      - haskoin-indexer
+      # The nodes, and their end with the program (stack.yaml)
+      - testbed
+      # The HMAC of the user of the RPC of Trial.Rpc
+      - crypton ^>= 1.1.5
       # The amounts of the node, read as exact decimals
       - scientific
 tests:

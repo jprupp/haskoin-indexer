@@ -4,7 +4,9 @@
 {-# LANGUAGE OverloadedStrings #-}
 
 -- | The regtest nodes of a trial: the node that both servers follow, and
--- on Bitcoin Cash the miner that builds and checks each block.
+-- on Bitcoin Cash the miner that builds and checks each block. The
+-- generator of the test data of Bitcoin Cash ("Trial.Cash.TestData") runs
+-- its two nodes with it too ('withLoneNode'), on ports that testbed picks.
 --
 -- A node runs for as long as the trial, through testbed's
 -- "Testbed.Process": a trial that is killed leaves its nodes to the next
@@ -24,6 +26,7 @@ module Trial.Nodes
     nodeOptions,
     minerOptions,
     withNode,
+    withLoneNode,
     answers,
   )
 where
@@ -38,6 +41,7 @@ import Haskoin.Indexer.TestBitcoind (testNode)
 import Haskoin.Network.Constants (bchRegTest, btcRegTest)
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
+import Testbed.Address (Address (..))
 import Testbed.Process qualified as P
 import Trial.Options (Chain (..), Ports (..), Settings (..))
 import Trial.Rpc (callNode, field, items, nodeAt, quit, rpcAuth, text)
@@ -93,8 +97,8 @@ nodeOptions chain ports = common <> own
       -- sequence for both servers, and hashblock above for haskoin-store
       Bitcoin -> ["-whitelist=download,noban,mempool,relay@127.0.0.1", "-fixedseeds=0", "-fallbackfee=0.0002", "-zmqpubsequence=" <> notify]
 
--- | The options of the miner of Bitcoin Cash, with no peer, as the miner of
--- the generator of the test data (@test\/data\/bch-regtest\/generate.py@).
+-- | The options of the miner of Bitcoin Cash, with no peer: those of both
+-- nodes of the generator of the test data ("Trial.Cash.TestData").
 minerOptions :: [String]
 minerOptions = "-listen=0" : cashRules
 
@@ -110,18 +114,38 @@ cashRules = ["-upgrade9activationheight=" <> show upgrade9Height, "-expire=0"]
 withNode :: Bitcoind -> String -> FilePath -> Int -> [String] -> IO a -> IO a
 withNode program name folder port options action = do
   createDirectoryIfMissing True folder
-  P.withProcess node (const (nodeAt port folder >>= loadWallets >> action))
+  P.withProcess (nodeProcess program name folder (const port) options) (const (nodeAt port folder >>= loadWallets >> action))
+
+-- | Runs a regtest node of a name in a data folder, with these options,
+-- for the length of an action that gets its RPC. Its RPC is on the port
+-- that testbed hands out, not a port of the run: a node that no other
+-- program needs to find, such as the two nodes of the generator of the
+-- test data ("Trial.Cash.TestData"). It loads no wallet: it may run with
+-- @-disablewallet@.
+withLoneNode :: Bitcoind -> String -> FilePath -> [String] -> (Rpc -> IO a) -> IO a
+withLoneNode program name folder options action = do
+  createDirectoryIfMissing True folder
+  P.withProcess (nodeProcess program name folder placePort options) (\running -> nodeAt (placePort (P.processPlace running)) folder >>= action)
   where
-    node =
-      (P.process name program.path (P.AskVersion ["-version"] program.client))
-        { P.listen = P.ListenOnLoopback,
-          P.arguments = const (base <> options),
-          P.ready = P.ReadyOnLine "init message: Done loading",
-          P.readyWithin = 300,
-          P.stopWithin = 120,
-          P.portTaken = ("Unable to bind" `isInfixOf`)
-        }
-    base =
+    placePort place = case place.address of
+      TcpPort _ port -> port
+      UnixSocket _ -> error "a node on a socket"
+
+-- | The process of a regtest node of a name in a data folder, with its RPC
+-- on the port of its place, and these options. testbed asks its version
+-- first, and refuses a program that is not the client of the chain.
+nodeProcess :: Bitcoind -> String -> FilePath -> (P.Place -> Int) -> [String] -> P.Process
+nodeProcess program name folder portOf options =
+  (P.process name program.path (P.AskVersion ["-version"] program.client))
+    { P.listen = P.ListenOnLoopback,
+      P.arguments = \place -> base (portOf place) <> options,
+      P.ready = P.ReadyOnLine "init message: Done loading",
+      P.readyWithin = 300,
+      P.stopWithin = 120,
+      P.portTaken = ("Unable to bind" `isInfixOf`)
+    }
+  where
+    base port =
       [ "-regtest",
         "-datadir=" <> folder,
         "-rpcport=" <> show port,

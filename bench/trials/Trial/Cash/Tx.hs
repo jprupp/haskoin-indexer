@@ -9,8 +9,9 @@
 -- it asks for, in the order of their ids after the coinbase, as Bitcoin
 -- Cash demands, and finds the proof of work of regtest.
 --
--- A port of the bytes of @test\/data\/bch-regtest\/generate.py@, whose
--- chain the trial makes again: the same coinbases, the same blocks.
+-- The generator of the test data ("Trial.Cash.TestData") builds its
+-- blocks with it too: a change here that moves one byte changes the test
+-- data.
 module Trial.Cash.Tx
   ( -- * Rules of the chain
     upgrade9Height,

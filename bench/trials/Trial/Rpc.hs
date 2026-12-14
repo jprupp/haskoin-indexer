@@ -47,7 +47,7 @@ import Data.Foldable (toList)
 import Data.Scientific (Scientific, floatingOrInteger)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Haskoin.Indexer.Node.Rpc (Rpc, RpcAddress (..), call, describeRpcFailure, newRpc, rpcAddress)
+import Haskoin.Indexer.Node.Rpc (Rpc, RpcAddress (..), call, describeRpcFailure, newRpc)
 import System.FilePath ((</>))
 import Text.Printf (printf)
 

@@ -15,6 +15,7 @@ module Trial.Json
     sameJson,
     dumps,
     dumpsCompact,
+    dumpsIndented,
     textRepr,
     bytesRepr,
   )
@@ -106,6 +107,21 @@ dumps = dumpsWith ", " ": "
 -- bytes of a body of the indexer.
 dumpsCompact :: Json -> Text
 dumpsCompact = dumpsWith "," ":"
+
+-- | The text that Python's @json.dumps(value, indent=1)@ writes: each
+-- item of a list or an object on a line of its own, one space deeper than
+-- its parent; an empty list or object on one line. The JSON files of the
+-- test data of Bitcoin Cash have this form ("Trial.Cash.TestData").
+dumpsIndented :: Json -> Text
+dumpsIndented = go 0
+  where
+    go level = \case
+      JObject pairs | not (null pairs) -> nested level "{" "}" [quoted k <> ": " <> go (level + 1) v | (k, v) <- pairs]
+      JArray items | not (null items) -> nested level "[" "]" (map (go (level + 1)) items)
+      other -> dumps other
+    nested level open close parts =
+      open <> "\n" <> T.intercalate ",\n" (map (indent (level + 1) <>) parts) <> "\n" <> indent level <> close
+    indent n = T.replicate n " "
 
 -- | The text of @json.dumps@ with these separators between items and
 -- after a key.

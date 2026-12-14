@@ -4,11 +4,11 @@
 {-# LANGUAGE OverloadedStrings #-}
 
 -- | The keys, the kinds of output and the signed transactions of the chain
--- of Bitcoin Cash of a trial: a port of @Kit@ of
--- @test\/data\/bch-regtest\/generate.py@.
+-- of Bitcoin Cash of a trial, which is also the chain of the test data
+-- (@test\/data\/bch-regtest@, made by "Trial.Cash.TestData").
 --
 -- The private keys are hashes of fixed texts, so each run makes the same
--- scripts, and the same chain as the test data. The miner derives each
+-- scripts, and the same chain. The miner derives each
 -- public key, address and hash, and signs: the trial holds no elliptic
 -- curve code. Its wallet learns each key (@importprivkey@) only to give
 -- its public key back.

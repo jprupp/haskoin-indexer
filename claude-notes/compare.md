@@ -59,10 +59,12 @@ It replaced `bench/check/store_compare.py` and `hw_trial.py`, deleted on
 - The four addresses spread over the grid were `random.sample(names, 4)`
   with seed 7: now four spread evenly over the sorted names
   (`Trial.Requests.spread`).
-- The chain of Bitcoin Cash is `generate.py` ported (`Trial.Cash.Kit`,
-  `Chain`, `Scenario`): its blocks have the hashes of
-  `test/data/bch-regtest/chain.json` (checked to block 119). A change of
-  the port that changes one hash changes the chain of the test data.
+- The chain of Bitcoin Cash (`Trial.Cash.Kit`, `Chain`, `Scenario`) is
+  also the chain of `test/data/bch-regtest`, which the benchmark
+  `cash-test-data` makes with it (`Trial.Cash.TestData`; its README says
+  how). A change that moves one hash changes the test data: run
+  `cash-test-data --out SCRATCH` and `cmp` its five files with the
+  committed ones. `generate.py`, the Python it was ported from, is gone.
 
 ## Haskoin Store 3
 
@@ -104,6 +106,8 @@ It replaced `bench/check/store_compare.py` and `hw_trial.py`, deleted on
   at its end: a mocked clock makes wallet mode take the node for
   restarted at each look, and the node refuses its own blocks below a
   median time ahead of the clock.
-- The coinbases of `generate.py` claim the whole subsidy, which the node
-  takes: `answers_check.py` and `totals_check.c --cash` name each block
+- testbed runs each node in a private folder as its working folder: a
+  relative `-datadir` fails there ("does not exist"), so pass absolute paths.
+- The coinbases of the chain of the test data claim the whole subsidy,
+  which the node takes: `answers_check.py` and `totals_check.c --cash` name each block
   after the switch as a failure.

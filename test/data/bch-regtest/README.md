@@ -20,8 +20,11 @@ for the rest.
 | `blocks/rev00000.dat` | The one undo file. It is cut, see below | The node |
 | `chain.json` | The 131 blocks of the main chain, heights 0 to 130 | The node, by RPC |
 | `stale.json` | The 6 blocks that are in the block file and not in the main chain | The node, by RPC |
-| `files.json` | Where each block and each undo record is in the files | `generate.py`, from the files |
-| `generate.py` | Makes all the files above, and checks them | |
+| `files.json` | Where each block and each undo record is in the files | The generator, from the files |
+
+The generator is the benchmark `cash-test-data` of the package (see
+[Make the data again](#make-the-data-again)), which makes all the files
+above, and checks them.
 
 The main chain has 409 transactions. The stale blocks have 8. The undo file
 has 133 records: one for each block that the node connected, but the first
@@ -32,11 +35,17 @@ is on disk as the node serialised it.
 
 ## How the data was made
 
-`generate.py` runs two regtest nodes in a temporary folder, a miner and a
+The generator runs two regtest nodes in a temporary folder, a miner and a
 recorder, as `../regtest/generate.py` does. The recorder gets every block by
 `submitheader` and `submitblock`, and its files are the test data.
 
-Bitcoin Cash Node has no `generateblock`, so `generate.py` builds every block
+The chain is the one that the trial `store-compare` makes on Bitcoin Cash:
+the generator is written in Haskell with the trial's code
+(`bench/trials/Trial/Cash`). A change of that code that changes one hash
+changes this data. A first generator in Python, `generate.py`, made the
+data; the Haskell one replaced it, and gives the same bytes in every file.
+
+Bitcoin Cash Node has no `generateblock`, so the generator builds every block
 itself but one: it writes the coinbase, puts the other transactions in the
 order of their ids, computes the merkle root and the proof of work. The miner
 checks each block (`submitblock`) before the recorder gets it. The miner
@@ -72,21 +81,33 @@ Three facts about the files are not what a mainnet node gives:
 
 ## Make the data again
 
-    python3 test/data/bch-regtest/generate.py --bitcoind FILE
+Build the generator, from the root of the repository, with the flags of
+`haskell-dev build`, so that the objects of the library stay:
+
+    stack build --fast --ghc-options=-j8 --bench --no-run-benchmarks haskoin-indexer:bench:cash-test-data
+
+Then run it, from the root of the repository:
+
+    .stack-work/dist/x86_64-linux/ghc-9.12.4/build/cash-test-data/cash-test-data --bitcoind FILE
 
 FILE is the `bitcoind` of Bitcoin Cash Node. The command refuses a node of
-another kind. It needs Python 3 and nothing else, and takes a few seconds.
-It writes this folder again (`--out DIR` for another folder), then checks
-it. It stops both nodes when it ends, also on an error.
+another kind. It takes a few seconds. It writes this folder again (`--out
+DIR` for another folder), then checks it. The two data folders of the
+nodes go in a temporary folder, removed at the end, or in `--workdir DIR`,
+which must not hold them yet. It stops both nodes when it ends, also on an
+error, Ctrl-C or SIGTERM. Run from another folder with no `--out`, it
+refuses to start.
 
 The chain is the same at each run: the private keys, the clock of the nodes
 and the order of the blocks are fixed. With no mask, the block and undo
-files are also the same, byte for byte: two runs of v29.2.0 gave the same
-bytes in every file.
+files are also the same, byte for byte: runs of v29.2.0 gave the same bytes
+in every file, with the generator in Python and with this one.
 
-    python3 test/data/bch-regtest/generate.py --check
+    .stack-work/dist/x86_64-linux/ghc-9.12.4/build/cash-test-data/cash-test-data --check
 
-checks the files that are here, with no node.
+checks the files that are here, with no node. The check reads the files
+with a reader of its own (`Trial.Cash.TestData.Bytes`), never with the
+indexer's: it proves the data that the specs of those readers trust.
 
 ## What the check proves
 
@@ -186,7 +207,7 @@ differences:
 
   `script` is the node's `scriptPubKey.hex`. `token` is the node's
   `tokenData`, as it gave it. `token_prefix` is not from the node:
-  `generate.py` encodes it from `token`, and the check proves it against
+  the generator encodes it from `token`, and the check proves it against
   the bytes of the block and of the undo data. The script field of the
   output, as it is in the block, is `token_prefix` then `script`.
 - `type` is the node's name for the kind of the locking script. A script of
@@ -299,7 +320,7 @@ A Bitcoin Cash block orders its transactions by id, so a transaction can
 spend an output of a transaction after it. The node checks the whole block
 first, then spends: the order of the block does not matter.
 
-Block 117 has three chains. The names come from `generate.py`, which chose
+Block 117 has three chains. The names come from the generator, which chose
 lock times to get both orders:
 
 | Tx | Name | Spends | The spent transaction comes |

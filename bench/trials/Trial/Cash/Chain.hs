@@ -6,14 +6,18 @@
 -- | The blocks of the chain of Bitcoin Cash of a trial: the miner builds
 -- and checks each one, and the node that both servers follow (the
 -- recorder) gets it as a node gets a block from a peer, by
--- @submitheader@ and @submitblock@. A port of @Chain@ of
--- @test\/data\/bch-regtest\/generate.py@.
+-- @submitheader@ and @submitblock@. The generator of the test data
+-- ("Trial.Cash.TestData") makes its chain with it too, and keeps the
+-- recorder's files.
 --
 -- The miner can leave its best chain for another branch ('checkout'), so
 -- the trial can make competing blocks. The recorder is never told which
--- one is valid. After each delivery, the chain runs what its maker asks
--- ('Chain.delivered'): the trial waits there until both servers have the
--- block, so that they see each case, stale blocks included.
+-- one is valid. The chain notes the order in which the recorder got the
+-- blocks and connected them ('Chain.received', 'Chain.connected'), which
+-- the description of the test data needs. After each delivery, the chain
+-- runs what its maker asks ('Chain.delivered'): the trial waits there
+-- until both servers have the block, so that they see each case, stale
+-- blocks included.
 module Trial.Cash.Chain
   ( Mined (..),
     Chain (..),
@@ -80,6 +84,12 @@ data Chain = Chain
     coinbases :: !(IORef (Map Int Coin)),
     -- | where each special case is, by heights
     cases :: !(IORef [([Int], Text)]),
+    -- | the hashes of the blocks that the recorder got, in the order it
+    -- got them
+    received :: !(IORef [Text]),
+    -- | the hashes of the blocks that the recorder connected, in the order
+    -- it first connected them, from the tip where the chain started
+    connected :: !(IORef [Text]),
     -- | what to do once the recorder has blocks: decided before they go
     delivered :: !(IO (IO ()))
   }
@@ -115,7 +125,9 @@ fresh miner recorder kit delivered tip0 time0 = do
   tip <- newIORef tip0
   coinbases <- newIORef Map.empty
   cases <- newIORef []
-  pure Chain {miner, recorder, kit, time, blocks, tip, coinbases, cases, delivered}
+  received <- newIORef []
+  connected <- newIORef [tip0.hash]
+  pure Chain {miner, recorder, kit, time, blocks, tip, coinbases, cases, received, connected, delivered}
 
 -- | Notes a special case of the chain, at the heights of its blocks.
 noteCase :: Chain -> Text -> [Mined] -> IO ()
@@ -212,7 +224,23 @@ deliver chain blocks = do
     answer <- callNode chain.recorder "submitblock" [String (encodeHex block.raw)]
     -- inconclusive: stored, not connected
     unless (answer `elem` [Null, String "inconclusive"]) $ quit ("the recorder refused block " <> show block.height <> ": " <> show answer)
+    modifyIORef' chain.received (<> [block.hash])
+    noteConnected chain
   after
+
+-- | Notes the blocks that just joined the best chain of the recorder: those
+-- from its best block back to one it connected before. A block that the
+-- chain did not make ends the walk.
+noteConnected :: Chain -> IO ()
+noteConnected chain = do
+  best <- text <$> callNode chain.recorder "getbestblockhash" []
+  blocks <- readIORef chain.blocks
+  before <- Set.fromList <$> readIORef chain.connected
+  let walk hash
+        | Set.member hash before = []
+        | Just block <- Map.lookup hash blocks = hash : walk block.previous
+        | otherwise = []
+  modifyIORef' chain.connected (<> reverse (walk best))
 
 -- | Mines one block of the main chain and delivers it.
 extend :: Chain -> Maybe Lock -> [Tx] -> IO Mined

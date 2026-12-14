@@ -3,15 +3,16 @@
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 
--- | The chain of the test data of Bitcoin Cash, step by step: a port of
--- @Scenario@ of @test\/data\/bch-regtest\/generate.py@, whose README lists
--- the same cases. Outputs of every kind of script, tokens of every kind on
+-- | The chain of the test data of Bitcoin Cash (@test\/data\/bch-regtest@),
+-- step by step, whose README lists the same cases: the trial makes it, and
+-- so does the generator of the data ("Trial.Cash.TestData"). Outputs of every kind of script, tokens of every kind on
 -- each kind of script, outputs whose script starts with 0xef before the
 -- tokens came, blocks whose transactions spend a later transaction of the
 -- same block, stale blocks and blocks received out of order.
 --
--- Each step makes the same transactions and blocks as the generator, in
--- the same order, so that the chain is that of the test data.
+-- Each step makes the same transactions and blocks at each run, in the
+-- same order: the files of the test data are the same, byte for byte. A
+-- change that moves one hash changes the test data.
 module Trial.Cash.Scenario
   ( runScenario,
     Output,
