@@ -6,7 +6,7 @@ and `load_report.py` of `bench/check/`, or `bench/http_load.py`. The
 design and the results are in `architecture.md`: decisions 1, 4, 6 and
 8, "Through HTTP" with "Against haskoin-store", and "The calls of the
 program" in "Following the chain". A trial of `hw`: `hw.md`. The
-comparison of `store_compare.py`: `compare.md`.
+comparison of the trial `store-compare`: `compare.md`.
 
 ## haskoin-store as the reference
 
@@ -47,7 +47,7 @@ comparison of `store_compare.py`: `compare.md`.
 ## Timing against haskoin-store
 
 - `store_timing.py` times the servers (`--server NAME URL` each, the first
-  the reference) on real data, or on a WORK of `store_compare.py --keep`
+  the reference) on real data, or on a WORK of `store-compare --keep`
   with `--depth 0`. `--publish WALLET` spends 90 coins: mine between runs.
 - haskoin-store on testnet4: one container with Valkey inside, `--peer
   127.0.0.1:48333 --node-rpc http://COOKIE@127.0.0.1:48332
@@ -64,7 +64,7 @@ comparison of `store_compare.py`: `compare.md`.
   `--quick` (15 minutes on testnet4, two servers), then the full run. The
   same command resumes after a stop. Bytes: `files/WORKLOAD-SERVER-once.csv`.
 - Its pools need 100 addresses of 1 to 1,000 transactions, paid 100
-  blocks or more below the best: a chain of `store_compare.py` had 12.
+  blocks or more below the best: a chain of `store-compare` had 12.
   There, run `store_timing.py` alone.
 - Beside another project's builds, `store_load.py` waits up to 30 minutes
   a run: `--max-other 100 --max-load 1000` let the quick trial run.

@@ -35,4 +35,5 @@ one-minute blocks of Bitcoin Cash".
   10 up, on a chain of rising times: below, `medianTimePast` of
   haskoin-core takes the middle of fewer blocks, the later of two.
 - No released node makes one-minute blocks (Bitcoin Cash Node 29.2.0
-  expires at the upgrade): `store_compare.py` asks nothing about them.
+  expires at the upgrade): the trial `store-compare` makes its own blocks
+  dated after it (`Trial.Cash.FasterBlocks`).

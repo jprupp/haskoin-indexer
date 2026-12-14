@@ -49,7 +49,7 @@
 --
 -- The tests compare each encoder with the encoder of haskoin-core
 -- on generated values, and the routes with a real haskoin-store
--- (@bench\/check\/store_compare.py@). The other answers, the report of
+-- (the trial @store-compare@ of @bench\/trials@). The other answers, the report of
 -- @\/health@ and the errors, are small and keep the encoders of
 -- haskoin-core.
 module Haskoin.Indexer.Web.Json

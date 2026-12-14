@@ -4,8 +4,8 @@ What to know before work on the trial `store-compare` (`bench/trials`),
 its stage of `hw` (`--hw`, `Trial.Hw`), or before a run, on Bitcoin or on
 Bitcoin Cash. The result and its known causes: decision 4 of
 `architecture.md`. What `hw` itself does: `hw.md`.
-`bench/check/store_compare.py` and `hw_trial.py` are the Python that the
-trial replaces: they stay until the coordinator deletes them.
+It replaced `bench/check/store_compare.py` and `hw_trial.py`, deleted on
+2026-12-14 (in git history).
 
 ## Building and running it
 

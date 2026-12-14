@@ -16,8 +16,8 @@
 -- @Haskoin.Store.Web.State@ of the store), which
 -- "Haskoin.Indexer.Web.StoreWireSpec" also compares with the store's own
 -- record of its refusals.
--- @bench\/check\/store_compare.py@ compares every route with a real
--- haskoin-store.
+-- The trial @store-compare@ (@bench\/trials@) compares every route with a
+-- real haskoin-store.
 module Haskoin.Indexer.WebSpec (spec) where
 
 import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar)

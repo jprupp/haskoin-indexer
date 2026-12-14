@@ -23,9 +23,9 @@
 # the node, http://[USER:PASSWORD@]HOST:PORT; without a user, --cookie
 # names its cookie file.
 #
-# Why this script: store_compare.py checks that both servers give the same
-# bytes; this one measures how long each takes, on a chain with real data
-# or on the chain of store_compare.py. bench/http_load.py times the
+# Why this script: the trial store-compare (bench/trials) checks that both
+# servers give the same bytes; this one measures how long each takes, on a
+# chain with real data or on the chain of store-compare --keep. bench/http_load.py times the
 # indexer alone, on the questions of a wallet.
 #
 # The inputs come from the node, and the balances of the server of
@@ -33,7 +33,7 @@
 # run, to ask the same again (in another setting of cores, say). The
 # blocks and transactions are taken from the blocks N or more below the
 # best block (--depth, 100 by default: those that the indexer holds in
-# its files; 0 for the chain of store_compare.py, whose deeper blocks are
+# its files; 0 for the chain of store-compare, whose deeper blocks are
 # empty):
 #
 # - blocks: the newest with the coinbase alone, the one with the most
