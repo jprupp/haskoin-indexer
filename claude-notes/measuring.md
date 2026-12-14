@@ -71,3 +71,11 @@ release build is the one to time (`## Build and test` of `CLAUDE.md`).
   they come at the rhythm of the minor collections. `+RTS -qg` tells the
   start of the parallel collector from another wait. Which requests meet
   them changes with the build, both ways: compare means, not 99th centiles.
+- What holds the memory of a run, with no profiling build: the release
+  program with `+RTS -hT -i5 -SFILE -RTS` (run from a scratch folder: the
+  `.hp` goes to the current one; its times are processor seconds). Live data
+  of `-S` counts a pinned block whole: queued 33-byte ZeroMQ bodies held 2 kB each.
+- Wallet mode behind its own downloading node (step P) in 4 minutes:
+  testnet4, `--node-data DIR --bitcoind ~/.local/bin/bitcoind`, and
+  `[testnet4]` `connect=127.0.0.1:48333` in `DIR/bitcoin.conf`. Compare its
+  peak with `--node ~/.bitcoin` (292 MB on 2026-12-14).

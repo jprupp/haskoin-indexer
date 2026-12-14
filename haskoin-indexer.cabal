@@ -195,6 +195,7 @@ library
       Haskoin.Indexer.Node.ChainMap
       Haskoin.Indexer.Node.HashIndex
       Haskoin.Indexer.Node.Hints
+      Haskoin.Indexer.Node.Inbox
       Haskoin.Indexer.Node.OpenFiles
       Haskoin.Indexer.Node.Rest
       Haskoin.Indexer.Node.Rest.Client
@@ -490,6 +491,7 @@ test-suite spec
       Haskoin.Indexer.Node.ChainMapSpec
       Haskoin.Indexer.Node.HashIndexSpec
       Haskoin.Indexer.Node.HintsSpec
+      Haskoin.Indexer.Node.InboxSpec
       Haskoin.Indexer.Node.OpenFilesSpec
       Haskoin.Indexer.Node.Rest.ClientSpec
       Haskoin.Indexer.Node.RestSpec

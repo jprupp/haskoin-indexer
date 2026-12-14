@@ -1899,7 +1899,9 @@ the channel into a queue as fast as the node writes, so that the node
 drops nothing while the loop follows a block, and it connects again when
 the connection ends. The loop takes the messages up to the next change of
 the chain, makes the changes of the mempool before it with one request
-for the transactions that came, and then follows the block. Each block
+for the transactions that came, and then follows the block; of several
+`C` in a row, the last one only, since the loop reads the node's chain
+up to it anyway. Each block
 takes its transactions out of the mempool, and those that spend what it
 spends, in the same value of the layers. This gives:
 
@@ -1917,6 +1919,25 @@ spends, in the same value of the layers. This gives:
   mempool replaces the old one whole. The messages that came meanwhile
   wait in the queue, and a change below the sequence of the list is in
   it already, so it is skipped.
+- **A queue with a bound** (`Node.Inbox`). The loop reads the queue only
+  at its wakes, and a wake may wait for minutes: while the node of a
+  wallet index downloads the chain, the index reads its blocks in one
+  long catch-up, and the node connects hundreds of blocks a second.
+  Bitcoin Cash Node also says a `hashtx` for each transaction of each
+  block. With no bound, the queue kept a message for each block. A
+  first sync of wallet mode with the indexer's own node held 21 GB on
+  Bitcoin mainnet (2026-12-14), against 1 GB from a node that had the
+  chain: testnet4 showed the queue as the cause, and a run on mainnet
+  with the bound is still to be made. A waiting message held about 2 kB of resident memory, far more
+  than its objects: their bytes are pinned, and a block of pinned memory
+  stays while one of its objects lives. The queue now keeps 20,000
+  messages at most, about 40 MB. Past that it keeps a mark, and drops
+  the messages after it until the loop takes the mark, as the node does
+  for a slow reader. The loop takes the mark for a lost message, and
+  reads the whole mempool again (Bitcoin Cash: compares it): cheap while
+  the node downloads, since its mempool is empty. On testnet4, the first
+  sync with the indexer's own node held at most 309 MB with the bound
+  and 634 MB without, and 292 MB from the user's node.
 
 Two short windows remain, where an answer misses a transaction for a
 moment, and never counts one twice. A transaction in conflict with a new

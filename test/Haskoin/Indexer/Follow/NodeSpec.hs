@@ -7,17 +7,22 @@
 -- from the node, and the mempool that it makes of a whole list of the
 -- node's mempool; and, for a node of Bitcoin Cash, what it asks the node
 -- for after hints, what a comparison with the node's list changes, the
--- stage while it runs, and the warnings of the node's date of expiry.
+-- stage while it runs, the warnings of the node's date of expiry, and
+-- the blocks that joined the chain in a row, taken from the queue of the
+-- channel together.
 module Haskoin.Indexer.Follow.NodeSpec (spec) where
 
+import Control.Concurrent.STM (atomically)
 import Data.ByteString.Short (fromShort, toShort)
 import Data.Map.Strict qualified as Map
-import Haskoin.Indexer.Follow.Node (Cause (..), Comparison (..), NodeState (..), NodeWay (..), RunBy (..), Stage (..), applyChanges, atStage, compareWith, expiryNews, loadMempool, mempoolNews, showsLoading, unknownOf)
-import Haskoin.Indexer.Hex (blockHash, txHash)
+import Haskoin.Indexer.Follow.Node (Cause (..), Comparison (..), NodeState (..), Heard (..), heardKind, NodeWay (..), RunBy (..), Stage (..), applyChanges, atStage, compareWith, expiryNews, loadMempool, mempoolNews, showsLoading, takeJoined, unknownOf)
+import Haskoin.Indexer.Hex (blockHash, hex, txHash)
 import Haskoin.Indexer.Layers.Mempool (Coin (..), Member (..), emptyMempool, hasTx, memberOf, mempoolSize)
 import Haskoin.Indexer.MempoolTxs (Pooled (..), child, doomed, doomedChild, fan, fanA, fanB, fanC, fanD, mempoolOf, mh5cScript, rival, spend)
 import Haskoin.Indexer.RegtestIndex (Regtest (..), withRegtestIndex)
+import Haskoin.Indexer.Node.Inbox (newInbox, put, takeAll)
 import Haskoin.Indexer.Node.Sequence (Change (..))
+import Haskoin.Indexer.Node.Zmq (ZmqMessage (..))
 import Haskoin.Network.Constants (btcRegTest)
 import Haskoin.Transaction.Common (Tx, TxHash)
 import Test.Hspec
@@ -31,6 +36,7 @@ spec = do
   stageSpec
   primedSpec
   expirySpec
+  joinedSpec
 
 changesSpec :: Spec
 changesSpec = describe "the changes of the mempool" $ do
@@ -158,3 +164,37 @@ expirySpec = describe "the warning of the node's date of expiry" $ do
   it "tells, for the node that the indexer runs, to give a newer bitcoind or to update the indexer, once the date is past" $
     expiryNews RunByIndexer 1810382401 (Just 1810382400) (Just 0)
       `shouldBe` Just ("The node's release of Bitcoin Cash Node expired on 2027-05-15 at 12:00 UTC, and may be out of consensus with the network. Give the indexer the bitcoind of a newer release with --bitcoind PATH, or update the indexer, whose newer releases download a newer Bitcoin Cash Node.", -1)
+
+joinedSpec :: Spec
+joinedSpec = describe "the head of the queue of the channel, read for blocks that joined the chain in a row" $ do
+  it "is taken when it says that a block joined, with its counter" $ do
+    (taken, left) <- fromQueue (Just 6) [joined 7]
+    taken `shouldBe` Just (blockHash "0f7ea50a6b7994e6b54395d93be0f4dda0b60107e8cda0584657322ac74f07ae", 7)
+    left `shouldBe` []
+  it "stays in the queue when a transaction came" $ do
+    (taken, left) <- fromQueue (Just 6) [came 7]
+    taken `shouldBe` Nothing
+    left `shouldBe` [7]
+  it "stays in the queue when a message before it was lost, so that the next read finds the loss" $ do
+    -- 6, then 8: message 7 was lost
+    (taken, left) <- fromQueue (Just 6) [joined 8]
+    taken `shouldBe` Nothing
+    left `shouldBe` [8]
+  it "is taken alone: the message after it stays" $ do
+    (taken, left) <- fromQueue (Just 6) [joined 7, joined 8]
+    fmap snd taken `shouldBe` Just 7
+    left `shouldBe` [8]
+  it "takes nothing from an empty queue" $
+    fromQueue (Just 6) [] `shouldReturn` (Nothing, [])
+  where
+    -- The body of a message: the hash in the order in which it is written,
+    -- then the letter of the change (and for a transaction, its sequence)
+    joined counter = ZmqMessage {topic = "sequence", body = hex "0f7ea50a6b7994e6b54395d93be0f4dda0b60107e8cda0584657322ac74f07ae43", counter}
+    came counter = ZmqMessage {topic = "sequence", body = hex "0af1038885c68e0021e4e3e61e25ad023e974050ae086b99b3e3fac1565587a9410100000000000000", counter}
+    -- What one read takes, and the counters of the messages left, in order
+    fromQueue previous messages = do
+      queue <- newInbox heardKind Overflowed 100
+      atomically (mapM_ (put queue . Message) messages)
+      taken <- atomically (takeJoined 0 previous queue)
+      left <- atomically (takeAll queue)
+      pure (taken, [message.counter | Message message <- left])

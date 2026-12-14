@@ -35,8 +35,9 @@
 -- this module gives ('withNodeTiming'). A wake reads the node's messages,
 -- makes the changes of the mempool that come before the next change of
 -- the chain, and then gives the loop the block to follow: the hash of a
--- block that joined the chain, or the best block that the RPC names after
--- one that left it. A block that the layers hold already is not followed
+-- block that joined the chain, the last of those that joined in a row
+-- ('takeJoined'), or the best block that the RPC names after one that
+-- left it. A block that the layers hold already is not followed
 -- again: the best block that the RPC named after a block left may be
 -- ahead of the messages. The follower takes the transactions of each new
 -- block out of the mempool when it publishes it ("Haskoin.Indexer.Follow"),
@@ -243,6 +244,9 @@ module Haskoin.Indexer.Follow.Node
     mempoolNews,
     loadSize,
     loadsAtOnce,
+    Heard (..),
+    heardKind,
+    takeJoined,
 
     -- * Following a node by its hints
     unknownOf,
@@ -259,7 +263,7 @@ where
 import Control.Applicative ((<|>))
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (race, withAsync)
-import Control.Concurrent.STM (TQueue, TVar, atomically, check, flushTQueue, modifyTVar', newTQueueIO, newTVarIO, orElse, readTQueue, readTVar, readTVarIO, registerDelay, tryReadTQueue, writeTQueue, writeTVar)
+import Control.Concurrent.STM (STM, TVar, atomically, check, modifyTVar', newTVarIO, orElse, readTVar, readTVarIO, registerDelay, writeTVar)
 import Control.Exception (displayException, fromException)
 import Control.Monad (forever, guard, unless, when)
 import Data.Bifunctor (first)
@@ -287,6 +291,8 @@ import Haskoin.Indexer.Layers.Outputs (OutputStarts, outputIn, outputStarts)
 import Haskoin.Indexer.Layers.Tip (tipHash)
 import Haskoin.Indexer.Networks (Client (..), NetworkFacts (..), NodeWay (..), factsOf)
 import Haskoin.Indexer.Node.BlocksFolder (pooled)
+import Haskoin.Indexer.Node.Inbox (Inbox, Kind (..), keptMessages, newInbox, putBack, takeAll, takeNext, tryTake)
+import Haskoin.Indexer.Node.Inbox qualified as Inbox
 import Haskoin.Indexer.Node.Hints (Counters, Heed (..), heedOf, hintTopics, hintsAddress, hintsOf)
 import Haskoin.Indexer.Node.Rpc (NodeFacts (..), Rpc, RpcFailure, Snapshot (..), bestBlockHash, describeRpcAddress, describeRpcFailure, expired, mempoolEntries, mempoolEntriesFirst, mempoolIds, mempoolSnapshot, nodeFacts, nodeVersion, rpcAddress, zmqNotifications)
 import Haskoin.Indexer.Node.Sequence (Change (..), Meaning (..), meaningOf)
@@ -494,6 +500,20 @@ data Heard
   | -- | the connection ended, or could not be made, with where the
     -- indexer stands then
     Unlinked !Stage
+  | -- | more messages came than the inbox keeps, and those after this
+    -- mark were dropped until the loop took it ("Haskoin.Indexer.Node.Inbox")
+    Overflowed
+
+-- | What a thing heard is to the bound of the inbox.
+heardKind :: Heard -> Kind
+heardKind = \case
+  Message _ -> Counted
+  Overflowed -> Mark
+  _ -> Signal
+
+-- | Why the mempool is read whole again after an overflow of the inbox.
+overflowReason :: String
+overflowReason = "more than " <> show keptMessages <> " messages of the node waited, and the next ones were dropped"
 
 -- | What the next wake of the loop does.
 data Phase
@@ -615,7 +635,7 @@ data Link s = Link
   { logLine :: !(String -> IO ()),
     node :: !Node,
     keeper :: !(Keeper s),
-    queue :: !(TQueue Heard),
+    queue :: !(Inbox Heard),
     -- | whether the channel is heard
     linked :: !(IORef Bool),
     -- | the counter of the last message heard since the connection
@@ -637,7 +657,7 @@ data Link s = Link
 -- ('wrongClient').
 withNodeTiming :: (String -> IO ()) -> Node -> Keeper s -> (Timing -> IO a) -> IO (Either String a)
 withNodeTiming logLine node keeper action = do
-  queue <- newTQueueIO
+  queue <- newInbox heardKind Overflowed keptMessages
   wakes <- case node.client.way of
     SequenceWay -> do
       link <- Link logLine node keeper queue <$> newIORef False <*> newIORef Nothing <*> newIORef 0 <*> newIORef Messages <*> newIORef Nothing <*> newIORef False
@@ -682,6 +702,8 @@ step link buffered = do
       writeIORef link.linked False
       setStage link stage
       step link []
+    -- The messages after the mark follow none that the loop read
+    Just Overflowed -> writeIORef link.counter Nothing >> lost link overflowReason
     Just (Linked address) -> do
       writeIORef link.linked True
       writeIORef link.counter Nothing
@@ -694,12 +716,42 @@ step link buffered = do
         Lost why -> lost link why
         Known -> step link buffered
         Apply (Connected hash) -> made $ do
-          held <- holdingState link.keeper (\state -> pure (link.keeper.holdsBlock state hash))
-          if held then step link [] else give link (Just hash)
+          latest <- latestJoined link hash
+          held <- holdingState link.keeper (\state -> pure (link.keeper.holdsBlock state latest))
+          if held then step link [] else give link (Just latest)
         Apply (Disconnected _) -> made $ bestBlockHash link.node.rpc >>= either (lost link . rpcReason link) (give link . Just)
         Apply change -> step link (change : buffered)
   where
     made continue = applyRun link (reverse buffered) >>= maybe continue (lost link)
+
+-- | The last block of a run of blocks that joined the chain, given the
+-- first: the messages in a row that wait after it and say that a block
+-- joined are taken, and the loop is given the last block alone. The
+-- loop reads the node's chain up to the block given, so the blocks
+-- before it in the run come with it. One block given for each message
+-- made a round of the loop for each block that the node connected, each
+-- with its calls of the RPC: after a long catch-up behind a node that
+-- downloads the chain, thousands of rounds that read nothing new.
+latestJoined :: Link s -> BlockHash -> IO BlockHash
+latestJoined link hash = do
+  listedAt <- readIORef link.listedAt
+  before <- readIORef link.counter
+  atomically (takeJoined listedAt before link.queue) >>= \case
+    Nothing -> pure hash
+    Just (later, counter) -> writeIORef link.counter (Just counter) >> latestJoined link later
+
+-- | Takes the message at the head of a queue when it says that a block
+-- joined the chain, given the sequence of the list of the mempool and
+-- the counter of the message before it: the block and the counter. Any
+-- other thing heard stays at the head of the queue, also a message
+-- after a lost one, so that the next read finds it.
+takeJoined :: Word64 -> Maybe Word32 -> Inbox Heard -> STM (Maybe (BlockHash, Word32))
+takeJoined listedAt before queue =
+  tryTake queue >>= \case
+    Nothing -> pure Nothing
+    Just (Message message)
+      | Apply (Connected hash) <- meaningOf listedAt before message.counter message.body -> pure (Just (hash, message.counter))
+    Just other -> Nothing <$ putBack queue other
 
 -- | The next thing heard: at once, or 'Nothing', when there are changes to
 -- make; else what comes, waiting for it, and for 'followSeconds' at most
@@ -708,20 +760,21 @@ next :: Link s -> Bool -> IO (Maybe Heard)
 next link idle = do
   linked <- readIORef link.linked
   case (idle, linked) of
-    (False, _) -> atomically (tryReadTQueue link.queue)
-    (True, True) -> Just <$> atomically (readTQueue link.queue)
+    (False, _) -> atomically (tryTake link.queue)
+    (True, True) -> Just <$> atomically (takeNext link.queue)
     (True, False) -> do
       late <- registerDelay (followSeconds * 1000000)
-      atomically ((Just <$> readTQueue link.queue) `orElse` (readTVar late >>= check >> pure Nothing))
+      atomically ((Just <$> takeNext link.queue) `orElse` (readTVar late >>= check >> pure Nothing))
 
 -- | Takes what waits in the queue before the mempool is read whole: the
 -- list holds the changes of the messages, and only the connection
 -- matters.
 drain :: Link s -> IO ()
-drain link = mapM_ take' =<< atomically (flushTQueue link.queue)
+drain link = mapM_ take' =<< atomically (takeAll link.queue)
   where
     take' = \case
       Message _ -> pure ()
+      Overflowed -> pure ()
       Linked _ -> writeIORef link.linked True >> writeIORef link.counter Nothing >> writeIORef link.phase Reload
       Unlinked stage -> writeIORef link.linked False >> writeIORef link.phase Messages >> setStage link stage
 
@@ -1013,7 +1066,7 @@ data Hinted s = Hinted
   { logLine :: !(String -> IO ()),
     node :: !Node,
     keeper :: !(Keeper s),
-    queue :: !(TQueue Heard),
+    queue :: !(Inbox Heard),
     -- | 'Nothing' while the notifications are heard, else where the
     -- indexer stands without them
     unheard :: !(IORef (Maybe Stage)),
@@ -1034,7 +1087,7 @@ data Hinted s = Hinted
 
 -- | The link of the hints way, before anything is heard: the first wake
 -- compares the mempools, which loads the node's.
-newHinted :: (String -> IO ()) -> Node -> Keeper s -> TQueue Heard -> IO (Hinted s)
+newHinted :: (String -> IO ()) -> Node -> Keeper s -> Inbox Heard -> IO (Hinted s)
 newHinted logLine node keeper queue =
   Hinted logLine node keeper queue
     <$> newIORef (Just Starting)
@@ -1118,23 +1171,27 @@ hear :: Hinted s -> IO (Maybe BlockHash)
 hear hinted = do
   heard <- waitHeard hinted
   linkedAgain <- or <$> mapM (connection hinted) heard
-  -- The messages since the last connection: those before it are of
-  -- another one, which the comparison after a connection covers
-  let messages = reverse [message | Message message <- takeWhile (not . isLinked) (reverse heard)]
-  before <- if linkedAgain then pure Map.empty else readIORef hinted.counters
+  -- The messages since the last connection or overflow: those before it
+  -- are of another one, or followed by a gap, which the comparison after
+  -- either covers
+  let messages = reverse [message | Message message <- takeWhile (not . restarts) (reverse heard)]
+      overflowed = any (\case Overflowed -> True; _ -> False) heard
+  before <- if linkedAgain || overflowed then pure Map.empty else readIORef hinted.counters
   let (counters, hints) = hintsOf before messages
   writeIORef hinted.counters counters
   state <- hinted.keeper.current
   if
     | linkedAgain -> compareNow hinted Unknown
+    | overflowed -> noteGap >> compareNow hinted Gap
     | null heard -> isDue hinted >>= \due -> if due then wakeHinted hinted else followBest hinted
     | otherwise -> case heedOf (hinted.keeper.holdsBlock state) hints of
         CompareAfterLoss -> noteGap >> compareNow hinted Gap
         FollowFirst hash -> giveHinted hinted (Just hash)
         LookAt txids -> lookUp hinted txids
   where
-    isLinked = \case
+    restarts = \case
       Linked _ -> True
+      Overflowed -> True
       _ -> False
     noteGap = do
       said <- readIORef hinted.gapSaid
@@ -1150,8 +1207,8 @@ waitHeard hinted = do
   unheard <- isJust <$> readIORef hinted.unheard
   let wait = if unheard then min left (fromIntegral followSeconds) else left
   late <- registerDelay (max 0 (ceiling (wait * 1000000)))
-  first' <- atomically ((Just <$> readTQueue hinted.queue) `orElse` (readTVar late >>= check >> pure Nothing))
-  rest <- atomically (flushTQueue hinted.queue)
+  first' <- atomically ((Just <$> takeNext hinted.queue) `orElse` (readTVar late >>= check >> pure Nothing))
+  rest <- atomically (takeAll hinted.queue)
   pure (maybe rest (: rest) first')
 
 -- | Takes what the listening thread says of the connection, and tells
@@ -1167,7 +1224,7 @@ connection hinted = \case
     writeIORef hinted.unheard (Just stage)
     setNodeStage hinted.logLine hinted.node stage
     pure False
-  Message _ -> pure False
+  _ -> pure False
 
 -- | Looks at the transactions that hints named: those that the layers do
 -- not have ('unknownOf') are asked of the node, and join the mempool if it
@@ -1238,7 +1295,7 @@ unanswered hinted failure = do
         Left again | expired again -> frozen
         _ -> wakeHinted hinted
     dropHeard = do
-      mapM_ (connection hinted) =<< atomically (flushTQueue hinted.queue)
+      mapM_ (connection hinted) =<< atomically (takeAll hinted.queue)
       writeIORef hinted.counters Map.empty
 
 -- | The ids that hints named that the node is asked for: each once, in
@@ -1287,7 +1344,7 @@ compareWith inChain txids mempool =
 -- follower, and the lines of what the follower did meanwhile would come
 -- first. The loop finds the stage set when it reads the end, and writes
 -- nothing again.
-listen :: (String -> IO ()) -> Node -> TQueue Heard -> IO Void
+listen :: (String -> IO ()) -> Node -> Inbox Heard -> IO Void
 listen logLine node queue = forever $ do
   zmqNotifications node.rpc >>= \case
     Left failure -> unlinked (failedStage node failure)
@@ -1306,7 +1363,7 @@ listen logLine node queue = forever $ do
     (topics, addressOf) = case node.client.way of
       SequenceWay -> (["sequence"], maybe (Left NoSequence) Right . lookup "pubsequence")
       HintsWay -> (hintTopics, first NoHints . hintsAddress)
-    tell = atomically . writeTQueue queue
+    tell = atomically . Inbox.put queue
     heard message = when (message.topic `elem` topics) (tell (Message message))
     unlinked stage = setNodeStage logLine node stage >> tell (Unlinked stage) >> seconds followSeconds
     seconds' :: Double -> IO ()

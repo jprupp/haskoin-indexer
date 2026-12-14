@@ -109,7 +109,10 @@ in silence leaves the answers within 30 seconds.
 
 A lost message is normal. The node keeps 1,000 messages at most for the
 indexer, and has no option for more: each block of more than 1,000
-transactions loses some. The indexer then compares its whole mempool,
+transactions loses some. The indexer keeps 20,000 messages at most
+while it reads blocks, and drops the next ones the same way, which a
+block of more than 20,000 transactions causes, and a node that
+downloads the chain. The indexer then compares its whole mempool,
 and `/health` does not fail. The log says it once for each connection to
 the node: `Messages of the node were lost, and the indexer compares its
 whole mempool with the node's. …`
