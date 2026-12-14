@@ -89,8 +89,10 @@ spends, in the same value of the layers. This gives:
   reads the whole mempool again (Bitcoin Cash: compares it): cheap while
   the node downloads, since its mempool is empty. On testnet4, the first
   sync with the indexer's own node held at most 309 MB with the bound
-  and 634 MB without, and 292 MB from the user's node. A run on mainnet
-  with the bound is still to be made.
+  and 634 MB without, and 292 MB from the user's node. On mainnet, the
+  first 20 minutes of the same sync (to height 442,123) held at most
+  633 MB with the bound, where the run without it held 10.4 GB at the
+  same time; the whole sync with the bound is not measured yet.
 
 Two short windows remain, where an answer misses a transaction for a
 moment, and never counts one twice. A transaction in conflict with a new
