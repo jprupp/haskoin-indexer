@@ -97,7 +97,10 @@ indexer needs no option of the runtime for it.
 5. `runWalletIndex`, at each start of the caller's service: it adds the
    accounts given that the index does not follow, starts the node,
    follows the chain and serves on `127.0.0.1`, until SIGTERM or SIGINT.
-6. `indexInUse`, then `deleteWalletIndex` after the user's yes, to delete
+6. `requestNewSync`, when the user asks for a new first sync, whether a
+   run goes on or not: the next start of `runWalletIndex` begins it
+   ([A new first sync](#a-new-first-sync)).
+7. `indexInUse`, then `deleteWalletIndex` after the user's yes, to delete
    the index and its node ([Deleting an index](#deleting-an-index)).
 
 The accounts are output descriptors, which the caller reads with
@@ -119,10 +122,61 @@ other chain of its account in another descriptor of the same list.
 | `log` | Takes each line of the indexer, one whole line at a time, from any thread |
 | `newSyncAdvice` | The words that tell the user how to start a new first sync, in every sentence that names that remedy: the log, the failures, the check `wallet` of `/health`, and the answer of a route that refuses an address |
 
-`runWalletIndex` also takes `RunOptions`: `newSync`, true at the one
-start that begins a new first sync, and `cores`, the cores that answer
+`runWalletIndex` also takes `RunOptions`: `cores`, the cores that answer
 and follow (4 by default, as the program). A `cores` below 1 fails the
-run at once with `TooFewCores`, before anything starts.
+run at once with `TooFewCores`, before anything starts. A new first sync
+is no option of a start: `requestNewSync` asks for it.
+
+## A new first sync
+
+A new first sync reads the whole chain again for every account: the way
+out when the index refuses addresses that a block paid before it watched
+them, or when its follower stopped with `WalletStopped`. The caller asks
+for one with `requestNewSync folders`, and the next start of
+`runWalletIndex` begins it, as a start of the program with `--new-sync`
+and `--yes`. The log of that start says so: "A new first sync of the
+wallet index was requested, and this start begins it.", then the text of
+the question of the program, and "The new first sync starts.".
+
+The index keeps the request itself, in a file of one line of its folder,
+`new-sync-request`: the id of the request, 32 hex digits, new at each
+call, written so that it is whole after a loss of power. The start takes
+the request in the write of the mode file that makes the new first sync
+durable, and records its id there. So:
+
+- every failure of a start before that write leaves the request for the
+  next start: a folder that a run still holds (`FolderLocked`), a drive
+  without the room of the new generation, a write that fails, a signal,
+  a loss of power;
+- no start after that write begins the same new first sync again;
+- two calls before a start ask for one new first sync;
+- a call while a new first sync runs makes the next start begin
+  another, with every account.
+
+The call takes no lock, so that it works while a run holds the folder.
+That run goes on as it is, and ignores the request; the next start takes
+it. No start deletes the file: it stays, a few bytes, until the next call
+replaces it or the index is deleted. A start whose file of the request
+cannot be read, or does not hold one id, fails with `Other` and a
+sentence that names the file.
+
+How hw uses it, in `hw resyncindexer`:
+
+1. Call `requestNewSync`. On a failure, say it, and change nothing else.
+2. Restart the service, or print the command that starts the run by
+   hand. The next start begins the sync; a start that fails before the
+   sync is durable leaves the request, and the service's next start
+   takes it.
+
+hw keeps no mark of its own, and sets nothing in `RunOptions` for the sync.
+Before this call, a caller set `newSync` in `RunOptions` at the one start
+that began the sync, and lost the request at any failure of that start;
+the field is gone.
+
+Its failures: `NoWalletIndex` for a folder with no wallet index;
+`ModeRefused`, as a start gives it, for a folder of a whole index, of
+both, or whose mode file cannot be read; `Other` when the file cannot be
+written, with the reason.
 
 ## What the calls never do
 
@@ -257,17 +311,17 @@ starting it again.
 | `CannotRunProgram path` | `nodeProgram` is no program that the user can run | no |
 | `DownloadFailed download why` | The download kept no program: no archive at the address, another SHA-256, no `bitcoind` in it, or a write that failed | no |
 | `FolderLocked guarded folder why` | Another run holds the folder of the index or of the node, or a folder cannot be locked | no |
-| `ModeRefused folder why` | The folder holds a whole index, both kinds, a wallet index of another network, or one of another format (`DamagedModeFile (OtherFormatVersion v)`); `deleteWalletIndex` on a whole index (`WholeIndexThere`) | no |
+| `ModeRefused folder why` | The folder holds a whole index, both kinds, a wallet index of another network, or one of another format (`DamagedModeFile (OtherFormatVersion v)`); `deleteWalletIndex` on a whole index (`WholeIndexThere`); `requestNewSync` gives it as a start does | no |
 | `NodeFolderOfAnother folder owner bytes` | The node folder holds the blocks of a node of another index | no |
-| `NoWalletIndex folder` | `runWalletIndex` on a folder that is not set up | no |
+| `NoWalletIndex folder` | `runWalletIndex` or `requestNewSync` on a folder that is not set up | no |
 | `WalletIndexThere folder` | `setUpWalletIndex` on a folder set up already | no |
 | `AccountsRefused lines` | The accounts given: no account of the network, or an account with one chain only, with a line for each | no |
 | `TooFewCores count` | `runWalletIndex` with a `cores` below 1 | no |
 | `NodeNotStopped folder pid why` | `deleteWalletIndex` found a node that a killed run left running, and cannot signal it, such as a process of another user; nothing is deleted | no |
 | `DeletionFailed path why` | `deleteWalletIndex` stopped half way at a path that it could not write or delete; a second call finishes | no |
-| `DeletionUnfinished folder` | A start on a folder whose deletion stopped before its end | no |
+| `DeletionUnfinished folder` | A start, or `requestNewSync`, on a folder whose deletion stopped before its end | no |
 | `WalletStopped sentence` | The follower of the index stopped on a failure that lasts: blocks that the node deleted before the index read them, or a fork below the folds; the sentence says what to do, in the words of `newSyncAdvice` | yes |
-| `Other sentence` | Any other failure, with its sentence | no |
+| `Other sentence` | Any other failure, with its sentence: a file of the request of a new first sync that cannot be written, or, at a start, read | no |
 
 ## The node
 

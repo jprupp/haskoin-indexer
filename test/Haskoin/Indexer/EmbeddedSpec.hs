@@ -18,7 +18,7 @@ import Data.Dynamic (toDyn)
 import Data.ByteString qualified as BS
 import Data.Either (isRight)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
-import Data.List (isInfixOf, nub, sort)
+import Data.List (isInfixOf, isPrefixOf, nub, sort)
 import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -37,6 +37,7 @@ import Haskoin.Indexer.Managed.Node qualified as Node
 import Haskoin.Indexer.Managed.Nodes (SystemAction (..), systemAction)
 import Haskoin.Indexer.Managed.Release (downloadOf)
 import Haskoin.Indexer.Managed.Spawn (Child (..), Program (..), startChild)
+import Haskoin.Indexer.ModeFiles (firstWalletFile)
 import Haskoin.Indexer.Programs (eventually, fakeNode, freePort, nodesOn, runsNode, stopNodeIn, tellInto)
 import Haskoin.Indexer.Networks (bitcoinCore)
 import Haskoin.Indexer.RegtestData (withFolderOf)
@@ -57,9 +58,10 @@ import Haskoin.Indexer.Wallet.Web.Refusals (Standing (..), addressRefusal)
 import Haskoin.Network.Constants (bch, bchRegTest, bchTest3, bchTest4, btc, btcRegTest, btcTest4)
 import Haskoin.Network.Data (Network)
 import Network.Socket qualified as Socket
-import System.Directory (canonicalizePath, copyFile, createDirectoryIfMissing, createDirectoryLink, createFileLink, doesFileExist, doesPathExist, findExecutable, listDirectory, removeFile)
+import System.Directory (canonicalizePath, copyFile, createDirectory, createDirectoryIfMissing, createDirectoryLink, createFileLink, doesFileExist, doesPathExist, findExecutable, listDirectory, removeDirectory, removeFile)
 import System.Environment (lookupEnv, setEnv, unsetEnv)
 import System.FilePath ((</>))
+import System.IO (readFile')
 import System.IO.Error (catchIOError)
 import System.Posix.Files (setFileCreationMask)
 import System.Posix.IO (closeFd, createPipe, dup, dupTo, stdInput)
@@ -81,6 +83,7 @@ spec = do
   runSpec
   deleteSpec
   deletionOrderSpec
+  requestSpec
 
 networkSpec :: Spec
 networkSpec = describe "supportedNetwork" $ do
@@ -186,6 +189,12 @@ optionsSpec = describe "the sentences of the indexer, which name no option of th
   it "name none in the log of a set-up" $
     withCase $ \c -> do
       setUp c
+      filter namesOption <$> c.logged `shouldReturn` []
+  it "name none in the log of a run that a request begins a new first sync" $
+    withCase $ \c -> withOwnHandler $ \_ -> do
+      setUp c
+      _ <- requestNewSync c.settings.folders
+      _ <- startAndStop c
       filter namesOption <$> c.logged `shouldReturn` []
   it "name none in the log of a run that adds an account" $
     withCase $ \c -> withOwnHandler $ \_ -> do
@@ -336,7 +345,7 @@ runSpec = describe "runWalletIndex" $ do
     withCase $ \c -> do
       setUp c
       -- A run that went on would wait for the fake node until the timeout
-      result <- timeout 10000000 (runWalletIndex c.settings RunOptions {newSync = False, cores = 0} [])
+      result <- timeout 10000000 (runWalletIndex c.settings RunOptions {cores = 0} [])
       started <- doesFileExist (c.settings.folders.node </> "indexer-node")
       (result, started) `shouldBe` (Just (Left (TooFewCores 0)), False)
 
@@ -508,6 +517,10 @@ deleteSpec = describe "deleteWalletIndex" $ do
     it "leaves a folder that a set-up refuses" $
       withFailedDeletion $ \c _ ->
         setUpWalletIndex c.settings [account] `shouldReturn` Left (DeletionUnfinished c.settings.folders.index)
+    it "leaves a folder where a request of a new first sync is refused, as a start is, and writes no request" $
+      withFailedDeletion $ \c _ -> do
+        result <- requestNewSync c.settings.folders
+        (result,) <$> doesPathExist (c.settings.folders.index </> "new-sync-request") `shouldReturn` (Left (DeletionUnfinished c.settings.folders.index), False)
     it "is finished by a second call" $
       withFailedDeletion $ \c _ -> do
         result <- deleteWalletIndex c.settings.folders ignoreLine
@@ -614,6 +627,139 @@ withFailedDeletion action =
     failed <- deleteWith c removal
     action c failed
 
+requestSpec :: Spec
+requestSpec = describe "requestNewSync" $ do
+  it "refuses a folder that holds no wallet index, and writes nothing" $
+    withCase $ \c -> do
+      result <- requestNewSync c.settings.folders
+      (result,) <$> doesPathExist (indexOf c) `shouldReturn` (Left (NoWalletIndex (indexOf c)), False)
+  it "refuses a folder of a whole index, as a start does" $
+    withCase $ \c -> do
+      createDirectoryIfMissing True (indexOf c)
+      writeFile (indexOf c </> "manifest") ""
+      requestNewSync c.settings.folders `shouldReturn` Left (ModeRefused (indexOf c) WholeIndexThere)
+  it "refuses a folder whose mode file is damaged, as a start does" $
+    withCase $ \c -> do
+      setUp c
+      writeFile (indexOf c </> "wallet") ""
+      requestNewSync c.settings.folders `shouldReturn` Left (ModeRefused (indexOf c) (DamagedModeFile EmptyFile))
+  it "refuses a folder whose mode file is of another version of its format, as a start does" $
+    withCase $ \c -> do
+      createDirectoryIfMissing True (indexOf c)
+      writeFile (indexOf c </> "wallet") "haskoin-indexer-wallet 2\nnetwork btcreg\nend\n"
+      requestNewSync c.settings.folders `shouldReturn` Left (ModeRefused (indexOf c) (DamagedModeFile (OtherFormatVersion "2")))
+  it "records a request while a run holds the folder, and leaves the mode file of that run as it is" $
+    withCase $ \c -> withOwnHandler $ \_ -> do
+      setUp c
+      (result, mode) <- whileRunning c $ \ended -> do
+        result <- requestNewSync c.settings.folders
+        mode <- readFile' (indexOf c </> "wallet")
+        (result, mode) <$ (raiseSignal sigTERM >> ended)
+      (result, mode) `shouldBe` (Right (), firstWalletFile)
+  it "begins no new first sync in the run during which the request is made, and one at the next start" $
+    withCase $ \c -> withOwnHandler $ \_ -> do
+      setUp c
+      _ <- whileRunning c (\ended -> requestNewSync c.settings.folders >> raiseSignal sigTERM >> ended)
+      during <- generations c
+      _ <- startAndStop c
+      (during,) <$> generations c `shouldReturn` (["wallet-1"], ["wallet-2"])
+  it "begins a new first sync at the next start, whose mode file makes the next generation live with the id of the request" $
+    withCase $ \c -> withOwnHandler $ \_ -> do
+      setUp c
+      _ <- requestNewSync c.settings.folders
+      -- Random by design: the id that the call wrote
+      request <- readFile' (indexOf c </> "new-sync-request")
+      _ <- startAndStop c
+      -- The node of the indexer has not answered yet: reindex wanted
+      readFile' (indexOf c </> "wallet")
+        `shouldReturn` ("haskoin-indexer-wallet 1\nnetwork btcreg\nwidth 64\nlive wallet-2\nreindex wanted\nrequest " <> request <> "end\n")
+  it "says in the log that a new first sync was requested" $
+    withCase $ \c -> withOwnHandler $ \_ -> do
+      setUp c
+      _ <- requestNewSync c.settings.folders
+      _ <- startAndStop c
+      lines' <- c.logged
+      "A new first sync of the wallet index was requested, and this start begins it." `elem` lines' `shouldBe` True
+  it "begins no new first sync again at the start after the one that took the request" $
+    withCase $ \c -> withOwnHandler $ \_ -> do
+      setUp c
+      _ <- requestNewSync c.settings.folders
+      _ <- startAndStop c
+      _ <- startAndStop c
+      generations c `shouldReturn` ["wallet-2"]
+  it "begins one new first sync for two requests before a start" $
+    withCase $ \c -> withOwnHandler $ \_ -> do
+      setUp c
+      _ <- requestNewSync c.settings.folders
+      _ <- requestNewSync c.settings.folders
+      _ <- startAndStop c
+      _ <- startAndStop c
+      generations c `shouldReturn` ["wallet-2"]
+  it "keeps the request for the next start when a start is refused for a folder that another holds" $
+    withCase $ \c -> withOwnHandler $ \_ -> do
+      setUp c
+      _ <- requestNewSync c.settings.folders
+      locked <- either (error . show) id <$> lockFolder (c.settings.folders.programs </> "locks") IndexFolder (indexOf c)
+      refused <- runWalletIndex c.settings defaultRunOptions [] `finally` releaseFolder locked
+      _ <- startAndStop c
+      (refused,) <$> generations c `shouldReturn` (Left (FolderLocked IndexFolder (indexOf c) HeldElsewhere), ["wallet-2"])
+  it "keeps the request for the next start when the write of the mode file that would take it fails" $
+    withCase $ \c -> withOwnHandler $ \_ -> do
+      setUp c
+      _ <- requestNewSync c.settings.folders
+      -- The mode file is written under this name first: a folder there
+      -- fails the write, after the next generation is written
+      createDirectory (indexOf c </> "wallet.new")
+      failed <- startAndStop c
+      removeDirectory (indexOf c </> "wallet.new")
+      _ <- startAndStop c
+      let sentence = either (Text.takeWhile (/= ':') . describeFailure) (const "no failure") failed
+      (sentence,) <$> generations c `shouldReturn` (Text.pack ("Cannot start a new first sync in " <> indexOf c), ["wallet-2"])
+  it "begins no new first sync when the mode file holds the id of the request already, as after a crash once the request was taken" $
+    withCase $ \c -> withOwnHandler $ \_ -> do
+      setUp c
+      writeFile (indexOf c </> "new-sync-request") "5f0c2e9a41d3b8c76e1f0a9d2b4c6e83\n"
+      writeFile (indexOf c </> "wallet") "haskoin-indexer-wallet 1\nnetwork btcreg\nwidth 64\nlive wallet-1\nrequest 5f0c2e9a41d3b8c76e1f0a9d2b4c6e83\nend\n"
+      _ <- startAndStop c
+      generations c `shouldReturn` ["wallet-1"]
+  it "begins another new first sync, with every account, for a request made while a new first sync runs" $
+    withCase $ \c -> withOwnHandler $ \_ -> do
+      setUp c
+      _ <- requestNewSync c.settings.folders
+      -- This start adds the second account to the new first sync
+      _ <- whileRunningWith c [account, otherAccount] (\ended -> raiseSignal sigTERM >> ended)
+      _ <- requestNewSync c.settings.folders
+      _ <- startAndStop c
+      kept <- readKept btcRegTest (indexOf c </> "wallet-3")
+      (,map accountLabel <$> kept) <$> generations c `shouldReturn` (["wallet-3"], Right ["pkh [0d434833/44h/1h/0h]", "wpkh [0d434833/84h/1h/0h]"])
+  it "records a request that the folder holds before its set-up as taken, in the first mode file" $
+    withCase $ \c -> do
+      createDirectoryIfMissing True (indexOf c)
+      writeFile (indexOf c </> "new-sync-request") "5f0c2e9a41d3b8c76e1f0a9d2b4c6e83\n"
+      setUp c
+      readFile' (indexOf c </> "wallet") `shouldReturn` "haskoin-indexer-wallet 1\nnetwork btcreg\nwidth 64\nlive wallet-1\nrequest 5f0c2e9a41d3b8c76e1f0a9d2b4c6e83\nend\n"
+  it "fails a start whose file of the request holds no id, with a sentence that names the file" $
+    withCase $ \c -> do
+      setUp c
+      writeFile (indexOf c </> "new-sync-request") "yes\n"
+      runWalletIndex c.settings defaultRunOptions []
+        `shouldReturn` Left (Other ("The file " <> indexOf c </> "new-sync-request, which asks for a new first sync of the wallet index, does not hold the id of a request, 32 hex digits on one line. Delete it; then, if a new first sync is still wanted: run hw resyncindexer --network btcreg."))
+
+-- | The folder of the index of a case.
+indexOf :: Case -> FilePath
+indexOf c = c.settings.folders.index
+
+-- | The generation folders of the index of a case, in the order of their
+-- names.
+generations :: Case -> IO [FilePath]
+generations c = sort . filter ("wallet-" `isPrefixOf`) <$> listDirectory (indexOf c)
+
+-- | One start of the index of a case, with no account given, until it
+-- has started its node, then a stop by SIGTERM: what the run returns.
+-- Inside 'withOwnHandler': a run that ended before takes no signal.
+startAndStop :: Case -> IO (Either Failure ())
+startAndStop c = whileRunning c (\ended -> raiseSignal sigTERM >> ended)
+
 -- | What a case gets: the settings of a wallet index of regtest in a
 -- new scratch folder, with fake-node.sh as the program of its node and
 -- a free port, the lines of its log so far, and the scratch folder.
@@ -690,11 +836,16 @@ whileRunning c = whileRunningWith c []
 
 -- | 'whileRunning', with the accounts given to the run.
 whileRunningWith :: Case -> [Descriptor] -> (IO (Either Failure ()) -> IO a) -> IO a
-whileRunningWith c accounts action =
+whileRunningWith c accounts action = do
+  -- A run before in the case left its node noted
+  earlier <- noted
   withAsync (runWalletIndex c.settings defaultRunOptions accounts) $ \run -> do
-    -- Once the node is noted: the run has caught the signals before
-    eventually 20 ((||) <$> doesFileExist (c.settings.folders.node </> "indexer-node") <*> (not . isNothing <$> poll run))
+    -- Once this run's node is noted: the run has caught the signals before
+    eventually 20 ((||) <$> ((/= earlier) <$> noted) <*> (not . isNothing <$> poll run))
     action (wait run)
+  where
+    file = c.settings.folders.node </> "indexer-node"
+    noted = doesFileExist file >>= \there -> if there then Just <$> readFile' file else pure Nothing
 
 -- | Runs a case with a handler of SIGTERM of its own, which counts the
 -- signals that reach it, and puts the handler before back after it: a

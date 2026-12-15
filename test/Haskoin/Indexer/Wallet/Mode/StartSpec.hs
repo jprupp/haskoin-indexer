@@ -88,7 +88,7 @@ givesOnly options = (asks Nothing []) {walletOnly = options, accounts = "--descr
 -- | The mode file of a wallet index of Bitcoin. The field network is also
 -- one of Asked: the value is built whole.
 ofBitcoin :: ModeFile
-ofBitcoin = ModeFile {network = btc, width = bits 56, live = generation 1, reindex = Nothing, offline = False}
+ofBitcoin = ModeFile {network = btc, width = bits 56, live = generation 1, reindex = Nothing, offline = False, request = Nothing}
 
 askedSpec :: Spec
 askedSpec = describe "what a command line asks" $ do

@@ -68,7 +68,10 @@
 --    folder becomes a wallet index, and the call returns.
 -- 4. 'runWalletIndex', at each start: it follows the chain and serves
 --    until SIGTERM or SIGINT.
--- 5. 'indexInUse', then 'deleteWalletIndex' after a yes of the user,
+-- 5. 'requestNewSync', when the user asks for a new first sync, at any
+--    time, a run going on or not: the next start of 'runWalletIndex'
+--    begins it.
+-- 6. 'indexInUse', then 'deleteWalletIndex' after a yes of the user,
 --    once the caller's service has stopped: the index and its node
 --    folder go, under the locks that a run takes.
 module Haskoin.Indexer.Embedded
@@ -104,6 +107,7 @@ module Haskoin.Indexer.Embedded
     -- * The index
     setUpWalletIndex,
     runWalletIndex,
+    requestNewSync,
     deleteWalletIndex,
     indexInUse,
 
@@ -123,7 +127,7 @@ module Haskoin.Indexer.Embedded
   )
 where
 
-import Control.Exception (displayException, try)
+import Control.Exception (IOException, displayException, try)
 import Data.Bifunctor (first)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -150,8 +154,9 @@ import Haskoin.Indexer.Wallet.Descriptor (Descriptor)
 import Haskoin.Indexer.Wallet.Descriptor qualified as Descriptor
 import Haskoin.Indexer.Wallet.Descriptor.Refusal (refusalText)
 import Haskoin.Indexer.Wallet.Mode.File (ModeFile (..), ModeFileError (..), describeModeFileError)
-import Haskoin.Indexer.Wallet.Mode.Folder (readHolds)
-import Haskoin.Indexer.Wallet.Mode.Start (Asked (..), Holds (..), Refusal (..), walletHost)
+import Haskoin.Indexer.Wallet.Mode.Folder (readHolds, writeRequest)
+import Haskoin.Indexer.Wallet.Mode.Request (requestPath)
+import Haskoin.Indexer.Wallet.Mode.Start (Asked (..), Holds (..), Refusal (..), walletFolder, walletHost)
 import Haskoin.Indexer.Web.Health (BlockLimit (..))
 import Haskoin.Network.Data (Network (..))
 import Network.HTTP.Client.TLS (newTlsManager)
@@ -204,13 +209,11 @@ data Settings = Settings
     newSyncAdvice :: !Text
   }
 
--- | What one start of 'runWalletIndex' does beside its settings.
+-- | What one start of 'runWalletIndex' does beside its settings. A new
+-- first sync is no option of a start: 'requestNewSync' asks for it, and
+-- the folder keeps the request until a start has made it durable.
 data RunOptions = RunOptions
-  { -- | Whether this start begins a new first sync, which reads the whole
-    -- chain again for every account, as @--new-sync@ of the program:
-    -- after the user asked for it.
-    newSync :: !Bool,
-    -- | The cores that answer questions and follow the node, 1 or more
+  { -- | The cores that answer questions and follow the node, 1 or more
     -- ('TooFewCores'), at most those of the machine. The run sets the
     -- capabilities of the runtime of the whole process to that many, and
     -- puts the count before back when it returns: the caller sets the
@@ -218,9 +221,9 @@ data RunOptions = RunOptions
     cores :: !Int
   }
 
--- | No new first sync, and 4 cores, as the program does by default.
+-- | 4 cores, as the program has by default.
 defaultRunOptions :: RunOptions
-defaultRunOptions = RunOptions {newSync = False, cores = 4}
+defaultRunOptions = RunOptions {cores = 4}
 
 -- | What the folder of an index holds.
 data IndexState
@@ -406,6 +409,11 @@ setUpWalletIndex settings accounts = caught (Run.setUpWalletIndex (runSettings s
 --   with a past is not added, the log says why, and the next new first
 --   sync takes it. An account that the index follows and that is not
 --   given stays.
+-- * __A new first sync.__ A start begins one, with every account, when
+--   the folder holds a request of 'requestNewSync' that the index has not
+--   taken, and the log says so. The request is taken in the one write
+--   that makes the new first sync durable: a start that fails before
+--   leaves it for the next start, and no start after begins it again.
 -- * __The process.__ The mask of files of the process is 077 while it
 --   runs, and the capabilities of the runtime are its 'cores'; both are
 --   put back before it returns. It runs alone in the process: see "one
@@ -424,6 +432,56 @@ runWalletIndex settings options accounts
   | otherwise =
       -- No account given: none to add
       caught (Run.runWalletIndex (runSettings settings options (if null accounts then Nothing else Just accounts)) (tellOf settings.log) noQuestions)
+
+-- | Asks for a new first sync of the wallet index of a folder, which
+-- reads the whole chain again for every account: the next start of
+-- 'runWalletIndex' begins it, as a start of the program with
+-- @--new-sync@ and a yes in advance. The index keeps the request in its
+-- folder, in a file of one line, @new-sync-request@ (the id of the
+-- request, new at each call), written so that it is whole after a loss
+-- of power.
+--
+-- * __No lock.__ It takes no lock, so that it works while a run holds
+--   the folder: a caller writes the request, then stops the run and
+--   starts it again. A run that goes on ignores it; the next start
+--   takes it.
+-- * __Kept until it is durable.__ A start takes the request in the
+--   write of its mode file that makes the new first sync durable, and
+--   records its id there. Every failure before that write, such as
+--   'FolderLocked', a drive without the room of the new generation, a
+--   write that fails, a signal or a loss of power, leaves the request
+--   for the next start; no start after
+--   it begins the same new first sync again. The caller keeps no mark of
+--   its own.
+-- * __One sync for two calls.__ Two calls before a start ask for one new
+--   first sync. A call while a new first sync runs makes the next start
+--   begin another, with every account, as an added account with a past
+--   does.
+-- * __The file stays.__ No start deletes the file: a start that deleted
+--   a request that it took could delete one that a call wrote meanwhile.
+--   It stays, a few bytes, until the next call replaces it or the folder
+--   is deleted.
+--
+-- It reads the folder as 'indexState' does, judges it as a start of
+-- wallet mode does, and changes nothing that the process shares.
+-- Failures: 'NoWalletIndex' for a folder with no
+-- wallet index ('NotSetUp'); 'ModeRefused', as a start gives it, for a
+-- folder of a whole index or of both, or a mode file that cannot be
+-- read; 'DeletionUnfinished', as a start gives it, for a folder whose
+-- deletion stopped before its end ('deleteWalletIndex'); 'Other' when
+-- the file cannot be written, with the reason.
+requestNewSync :: Folders -> IO (Either Failure ())
+requestNewSync folders = do
+  let index = folders.index
+  unfinished <- unfinishedDeletion index
+  holds <- readHolds index
+  case walletFolder holds of
+    _ | unfinished -> pure (Left (DeletionUnfinished index))
+    Left refusal -> pure (Left (ModeRefused index refusal))
+    Right Nothing -> pure (Left (NoWalletIndex index))
+    Right (Just _) -> first (Other . unwritten index) <$> try @IOException (writeRequest index)
+  where
+    unwritten index e = "The request of a new first sync cannot be written in " <> requestPath index <> ": " <> displayException e <> "."
 
 -- | Deletes a wallet index: the folder of the index and the node folder,
 -- under the locks that a run takes, given where the lines go, as the
@@ -506,13 +564,14 @@ runSettings settings options accounts =
             wholeOnly = [],
             walletOnly = [],
             accounts = True,
-            -- The run takes it from 'newSync' below: a folder with no
-            -- index is refused for that, not for a new first sync
+            -- A folder with no index is refused for that
+            -- ('NoWalletIndex'), not for a new first sync
             newSync = False,
             host = walletHost
           },
       descriptors = FromCaller <$> accounts,
-      newSync = options.newSync,
+      -- The caller asks for a new first sync with 'requestNewSync'
+      newSync = False,
       advice = Text.unpack settings.newSyncAdvice
     }
 

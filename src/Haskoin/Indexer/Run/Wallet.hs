@@ -58,13 +58,19 @@
 -- either question, as at the first start (@claimBeforeQuestion@): the
 -- follower would refuse it after a yes that had written already.
 --
--- __A new first sync.__ With @--new-sync@, a later
--- start asks its own question, then writes the next generation from the
--- live one ("Haskoin.Indexer.Wallet.NewSync"), with the file of the
--- accounts in it, and makes it live by a rewrite of the mode file: on the
--- node that the indexer runs, with @reindex wanted@. Then it deletes the
--- generation before, and goes on as any start, from the first block. All
--- of it before the node is started: the node that the indexer runs gets
+-- __A new first sync.__ With @--new-sync@, or with a request of a new
+-- first sync in the folder that the index has not taken
+-- ("Haskoin.Indexer.Wallet.Mode.Request"), which a program that embeds
+-- the indexer writes and which the start reads once, after the lock, a
+-- later start asks its own question, then writes the next generation
+-- from the live one ("Haskoin.Indexer.Wallet.NewSync"), with the file of
+-- the accounts in it, and makes it live by a rewrite of the mode file: on
+-- the node that the indexer runs, with @reindex wanted@, and with the id
+-- of the request, which the index has then taken. A failure before that
+-- rewrite leaves the request pending for the next start, and no start
+-- after it takes the request again. Then it deletes the generation
+-- before, and goes on as any start, from the first block. All of it
+-- before the node is started: the node that the indexer runs gets
 -- @-reindex@ at each start while the mode file says @wanted@, and the
 -- field says @started@ as soon as the node answers, so that no later
 -- start, of the program or of the node after an end of its own, downloads
@@ -103,11 +109,13 @@
 -- the code 1, its node stopped.
 module Haskoin.Indexer.Run.Wallet
   ( WalletStart (..),
+    laterStart,
     runWalletMode,
     setUpWalletMode,
   )
 where
 
+import Control.Applicative ((<|>))
 import Control.Concurrent (setNumCapabilities, threadDelay)
 import Control.Concurrent.Async (waitCatch, withAsync)
 import Control.Concurrent.STM (atomically, check, newTVarIO, readTVar, writeTVar)
@@ -159,9 +167,10 @@ import Haskoin.Indexer.Wallet.Index qualified as Index
 import Haskoin.Indexer.Wallet.Input (givenAccounts, inputAccounts, readSource)
 import Haskoin.Indexer.Wallet.Kept (Given (..), chainSettings, followedAlready, givenAgain, leftOut, readKept, writeKept)
 import Haskoin.Indexer.Wallet.Mode.File (ModeFile (..), Reindex (..), Width, firstGeneration, generationFolder, newModeFile, nextGeneration, reindexArguments, seenWidth)
-import Haskoin.Indexer.Wallet.Mode.Folder (ModeWriter, changeMode, currentMode, hardLinksWork, newModeWriter, removeUnnamed, writeModeFile)
+import Haskoin.Indexer.Wallet.Mode.Folder (ModeWriter, changeMode, currentMode, hardLinksWork, newModeWriter, readRequest, removeUnnamed, writeModeFile)
 import Haskoin.Indexer.Wallet.Mode.Question
 import Haskoin.Indexer.Wallet.Mode.Question qualified as Question
+import Haskoin.Indexer.Wallet.Mode.Request (RequestId, pendingRequest, requestPath)
 import Haskoin.Indexer.Wallet.Mode.Start (Refusal (..), walletHost)
 import Haskoin.Indexer.Wallet.NewSync (newGeneration, startFailed)
 import Haskoin.Indexer.Wallet.Node.Calls (chainValidation, claimRefusalNow, networkRefusal, nodeBlocks, nodeFacts, othersClaim)
@@ -188,8 +197,32 @@ data WalletStart
   = -- | the first start, with the width of the fingerprints of the new
     -- index
     FirstStart !Width
-  | -- | a later start, with the mode file of the index
-    LaterStart !ModeFile
+  | -- | a later start, with the mode file of the index, and the request
+    -- of a new first sync that the index has not taken, if any
+    LaterStart !ModeFile !(Maybe RequestId)
+
+-- | A later start of wallet mode, given the mode file of the index, once
+-- the folder of the index is locked: with the request of a new first
+-- sync that the index has not taken ('pendingRequest'). The file of the
+-- request is read here, once: a request written while the run goes on
+-- waits for the next start ("Haskoin.Indexer.Wallet.Mode.Request").
+laterStart :: Settings -> Tell -> ModeFile -> IO WalletStart
+laterStart settings tell mode = LaterStart mode . pendingRequest mode.request <$> requestIn settings tell
+
+-- | The request of a new first sync that the folder of the index holds,
+-- if any; or the run ends with why its file is refused, which is never
+-- taken for no request: that would lose it.
+requestIn :: Settings -> Tell -> IO (Maybe RequestId)
+requestIn settings tell = readRequest index >>= traverse (either refused pure)
+  where
+    index = settings.folders.index
+    refused why = failWith tell (Other ("The file " <> requestPath index <> ", which asks for a new first sync of the wallet index, " <> why <> ". Delete it; then, if a new first sync is still wanted: " <> settings.advice <> "."))
+
+-- | Whether a later start begins a new first sync, given the request
+-- that the index has not taken: one that the start asks for (the
+-- program's @--new-sync@), or that a request asked for before it.
+newSyncAsked :: Settings -> Maybe RequestId -> Bool
+newSyncAsked settings pending = settings.newSync || isJust pending
 
 -- | Runs wallet mode beside the node of the settings, given how the start
 -- begins and what the run holds. Returns when a signal stopped the
@@ -250,7 +283,7 @@ accountsOf settings tell = \case
     given <- maybe (pure []) (readGiven tell settings.network) settings.descriptors
     hardLinksWork index >>= either (failWith tell . ModeRefused index . NoHardLinks) pure
     pure Accounts {followed = given, added = []}
-  LaterStart mode -> do
+  LaterStart mode _ -> do
     removed <- removeUnnamed index mode
     forM_ removed (\name -> tell.said ("Deleted " <> (index </> name) <> ", a folder of the wallet index that it no longer uses."))
     kept <- readKept settings.network (index </> generationFolder mode.live) >>= either (\why -> failWith tell (Other ("The folder " <> index <> " holds a wallet index, and " <> why))) pure
@@ -307,10 +340,10 @@ theirNode settings tell questions start accounts folder held = do
       askWallet tell questions (firstSync tell.audience facts)
       free <- freeBytes index
       mapM_ (failWith tell . TooLittleRoom) (walletIndexShortage network index free)
-    LaterStart _
+    LaterStart _ pending
       -- Before the question of an add or of a new first sync, whose yes
       -- writes: the follower would refuse the node after it
-      | settings.newSync || not (null accounts.added) -> claimBeforeQuestion tell network rpc place
+      | newSyncAsked settings pending || not (null accounts.added) -> claimBeforeQuestion tell network rpc place
       | otherwise -> pure ()
   withPort tell walletHost settings.port $ \socket -> do
     (mode, followed) <- settle settings tell questions start accounts identity (factsWith True)
@@ -423,13 +456,13 @@ nodeQuestion :: Settings -> Tell -> Questions -> WalletStart -> Accounts -> Eith
 nodeQuestion settings tell questions start accounts = \case
   Right cleared -> cleared <$ case start of
     FirstStart _ -> askWallet tell questions (firstSync tell.audience (facts IndexersNode))
-    LaterStart _ -> pure ()
+    LaterStart _ _ -> pure ()
   Left others -> do
     size <- filesBytes (blocksPath settings.network others.folder)
     let owner = describeOtherOwner others.owner
         question = case start of
           FirstStart _ -> firstSync tell.audience (facts (Question.OthersFolder others.folder owner size))
-          LaterStart _ -> nodeFolder others.folder owner size
+          LaterStart _ _ -> nodeFolder others.folder owner size
     -- The one rule: at the terminal only, and without one, say what to do
     agreed others <$ askWallet tell questions question {cannot = NodeFolderOfAnother others.folder owner size, agreedLine = Nothing}
   where
@@ -493,19 +526,25 @@ answered tell questions question = do
 -- question of a new first sync, or of an account added with a past,
 -- says. At the first start, the mode file is written with the file of
 -- the accounts and the id of the index before it, once every question
--- is answered, and before the node starts. A later start with
--- @--new-sync@ starts a new first sync, of the added accounts
--- too; without it, a later start adds them after their question: see the
--- head of the module.
+-- is answered, and before the node starts; a request of a new first
+-- sync that the folder holds already is written in it as taken, so that
+-- no later start takes it. A later start with @--new-sync@, or with a
+-- request that the index has not taken, starts a new first sync, of the
+-- added accounts too; without either, a later start adds them after
+-- their question: see the head of the module.
 settle :: Settings -> Tell -> Questions -> WalletStart -> Accounts -> IndexId -> IO QuestionFacts -> IO (ModeFile, [Descriptor])
 settle settings tell questions start accounts identity facts = case start of
-  LaterStart mode
-    | settings.newSync -> (,every accounts) <$> (startNewSync settings tell questions mode (every accounts) =<< facts)
+  LaterStart mode pending
+    | newSyncAsked settings pending -> do
+        when (isJust pending) (tell.said requestedNewSync)
+        (,every accounts) <$> (startNewSync settings tell questions mode pending (every accounts) =<< facts)
     | null accounts.added -> pure (mode, accounts.followed)
     | otherwise -> addAccounts settings tell questions mode accounts facts
   FirstStart width -> do
+    -- A stray request: one before the set-up, which a request refuses
+    stray <- requestIn settings tell
     let index = settings.folders.index
-        mode = newModeFile settings.network width
+        mode = (newModeFile settings.network width) {request = stray}
         generation = index </> generationFolder firstGeneration
     -- Left by a first start that stopped before the mode file, maybe
     createDirectoryIfMissing False generation
@@ -540,7 +579,9 @@ addAccounts settings tell questions mode accounts facts = do
   let added = AddFacts {followed = labels accounts.followed, added = zip (labels accounts.added) paid, sync, running}
       (question, onYes, notAsked) = case sync of
         Just node
-          | addSyncRunning added -> ((adding tell.audience settings.advice added) {cannot = Other notAddedNow, agreedLine = Nothing}, (,every accounts) <$> switchGeneration settings tell mode (every accounts) node, notAddedNow)
+          -- No request is pending here: 'settle' begins a new first sync
+          -- for one
+          | addSyncRunning added -> ((adding tell.audience settings.advice added) {cannot = Other notAddedNow, agreedLine = Nothing}, (,every accounts) <$> switchGeneration settings tell mode Nothing (every accounts) node, notAddedNow)
         _ -> (adding tell.audience settings.advice added, (mode, every accounts) <$ writeKept network generation (every accounts), cannotAskAdd)
       notAddedNow = cannotAskAddRunning tell.audience settings.advice
   yes <- answered tell questions question
@@ -552,21 +593,31 @@ addAccounts settings tell questions mode accounts facts = do
 indexIdFor :: Tell -> FilePath -> WalletStart -> IO IndexId
 indexIdFor tell index = \case
   FirstStart _ -> newIndexId
-  LaterStart _ -> keptIndexId index >>= either (\why -> failWith tell (Other ("The folder " <> index <> " holds a wallet index, and " <> why <> "."))) pure
+  LaterStart _ _ -> keptIndexId index >>= either (\why -> failWith tell (Other ("The folder " <> index <> " holds a wallet index, and " <> why <> "."))) pure
 
--- | A new first sync, after its question ('switchGeneration').
-startNewSync :: Settings -> Tell -> Questions -> ModeFile -> [Descriptor] -> QuestionFacts -> IO ModeFile
-startNewSync settings tell questions mode accounts facts = do
-  askWallet tell questions (newFirstSync tell.audience facts)
-  switchGeneration settings tell mode accounts facts
+-- | A new first sync, after its question ('switchGeneration'), given
+-- the request that the index has not taken, if any. A no to a request
+-- leaves it: the next start asks again.
+startNewSync :: Settings -> Tell -> Questions -> ModeFile -> Maybe RequestId -> [Descriptor] -> QuestionFacts -> IO ModeFile
+startNewSync settings tell questions mode pending accounts facts = do
+  let question = newFirstSync tell.audience facts
+  askWallet tell questions (maybe question (const question {no = noRequestedSync (requestPath settings.folders.index)}) pending)
+  switchGeneration settings tell mode pending accounts facts
 
--- | The start of a new first sync, once the user said yes: the next
--- generation written, made live by the mode file, and the one before
--- deleted. Its mode file. The run ends when the generation cannot be
--- written: for lack of room, which 'newGeneration' checks before it
--- writes, or a write that fails, which leaves the generation before live.
-switchGeneration :: Settings -> Tell -> ModeFile -> [Descriptor] -> QuestionFacts -> IO ModeFile
-switchGeneration settings tell mode accounts facts = do
+-- | The start of a new first sync, once the user said yes, given the
+-- request that the index has not taken, if any: the next generation
+-- written, made live by the mode file, and the one before deleted. Its
+-- mode file. The run ends when the generation cannot be written: for
+-- lack of room, which 'newGeneration' checks before it writes, or a
+-- write that fails, which leaves the generation before live.
+--
+-- The rewrite of the mode file that makes the next generation live also
+-- takes the request: it writes its id, in the one durable step of the
+-- switch. Every failure before it leaves the id before, and the next
+-- start finds the request pending again; every start after it finds the
+-- ids equal ("Haskoin.Indexer.Wallet.Mode.Request").
+switchGeneration :: Settings -> Tell -> ModeFile -> Maybe RequestId -> [Descriptor] -> QuestionFacts -> IO ModeFile
+switchGeneration settings tell mode pending accounts facts = do
   let network = settings.network
       index = settings.folders.index
       next = nextGeneration mode.live
@@ -575,7 +626,7 @@ switchGeneration settings tell mode accounts facts = do
       kinds = walletSettings (addressKinds network)
       cannot :: String -> IO a
       cannot why = failWith tell (Other ("Cannot start a new first sync in " <> index <> ": " <> why <> "."))
-      changed = mode {live = next, reindex = if facts.node == IndexersNode then Just ReindexWanted else Nothing}
+      changed = mode {live = next, reindex = if facts.node == IndexersNode then Just ReindexWanted else Nothing, request = pending <|> mode.request}
   tell.said ("Starting a new first sync of the wallet index in " <> after <> ".")
   written <- try @IOException $ do
     newGeneration kinds (seenWidth mode.width) before after (chainSettings network accounts) >>= either cannot pure

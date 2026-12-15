@@ -100,6 +100,8 @@ module Haskoin.Indexer.Wallet.Mode.Question
     noNewSync,
     cannotAskNewSync,
     agreedNewSync,
+    requestedNewSync,
+    noRequestedSync,
     AddFacts (..),
     addSyncRunning,
     addQuestion,
@@ -246,6 +248,19 @@ cannotAskNewSync = "The indexer cannot ask whether to start a new first sync: it
 -- advance.
 agreedNewSync :: Audience -> String
 agreedNewSync audience = byAudience audience "The option --yes says yes: the new first sync starts." "The new first sync starts."
+
+-- | The line of the log of a later start that a request of a new first
+-- sync begins ("Haskoin.Indexer.Wallet.Mode.Request"), before the
+-- question of the new first sync. It names no option: a program that
+-- embeds the indexer makes the request.
+requestedNewSync :: String
+requestedNewSync = "A new first sync of the wallet index was requested, and this start begins it."
+
+-- | What the indexer says after an answer to 'newSyncQuestion' that is
+-- not a yes, at a start that a request began, given the file of the
+-- request: no start deletes the request, so the next start asks again.
+noRequestedSync :: FilePath -> String
+noRequestedSync file = "Nothing was changed. The request of a new first sync in " <> file <> " stays, and the next start asks again: delete that file to go on with the index as it is."
 
 -- | What the question of added accounts says.
 data AddFacts = AddFacts

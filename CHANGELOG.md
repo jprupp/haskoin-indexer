@@ -451,6 +451,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   every start refuses a folder whose deletion stopped half way, and a
   second call finishes it ([Deleting an
   index](docs/library.md#deleting-an-index)).
+- `requestNewSync` of `Haskoin.Indexer.Embedded` asks for a new first sync
+  of a wallet index, also while a run holds its folder: the index keeps
+  the request (the file `new-sync-request`) until a start has made the
+  sync durable, and records the request that it took in its mode file
+  (the field `request`), so that no failure loses it and no start begins
+  it twice. It replaces the field `newSync` of `RunOptions`.
 
 ### Changed
 - The build of `stack.yaml` uses the resolver of haskoin-core

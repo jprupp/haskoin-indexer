@@ -21,8 +21,9 @@
 -- remembers its network. It must also hold the few states of wallet mode
 -- that outlive a process: the generation of the index that answers,
 -- whether the node that the indexer runs still needs @-reindex@ for a new
--- first sync, and whether the indexer turned the node's network off. A
--- start reads them all in one place, before it starts a node.
+-- first sync, whether the indexer turned the node's network off, and the
+-- last request of a new first sync that the index took. A start reads
+-- them all in one place, before it starts a node.
 --
 -- == The format
 --
@@ -31,7 +32,8 @@
 -- format and its version, one field on each line, a name and a value
 -- with one space between them, and a last line @end@. During a new first
 -- sync on the node that the indexer runs, whose network the indexer
--- turned off, for example:
+-- turned off, which a request of a program that embeds the indexer
+-- began, for example:
 --
 -- > haskoin-indexer-wallet 1
 -- > network btc
@@ -39,6 +41,7 @@
 -- > live wallet-8
 -- > reindex started
 -- > offline first
+-- > request 5f0c2e9a41d3b8c76e1f0a9d2b4c6e83
 -- > end
 --
 -- The fields, each with its values and what its absence means:
@@ -63,6 +66,11 @@
 --   the node that the index follows, to turn it on again at the next
 --   start. Absent: the indexer turned no network off. The value names
 --   the node of the index, the one node that the indexer acts on.
+-- * @request@: the id of the last request of a new first sync that the
+--   index took, 32 hex digits in lower case
+--   ("Haskoin.Indexer.Wallet.Mode.Request"): written by the rewrite that
+--   makes the generation of the new first sync live, so that no later
+--   start takes the same request again. Absent: the index took none.
 --
 -- == The rules of the frame
 --
@@ -126,6 +134,7 @@ import Data.List (intercalate, stripPrefix)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust)
 import Haskoin.Indexer.Networks (knownNetworks, networkNamed)
+import Haskoin.Indexer.Wallet.Mode.Request (RequestId, parseRequestId, requestIdText)
 import Haskoin.Indexer.Wallet.Seen.Coder qualified as Coder
 import Haskoin.Network.Data (Network (..))
 import System.FilePath ((</>))
@@ -142,7 +151,10 @@ data ModeFile = ModeFile
     reindex :: !(Maybe Reindex),
     -- | whether the indexer turned off the network of the node that the
     -- index follows
-    offline :: !Bool
+    offline :: !Bool,
+    -- | the id of the last request of a new first sync that the index
+    -- took ("Haskoin.Indexer.Wallet.Mode.Request")
+    request :: !(Maybe RequestId)
   }
   deriving (Eq, Show)
 
@@ -166,7 +178,7 @@ reindexArguments reindex = ["-reindex" | reindex == Just ReindexWanted]
 -- generation, and nothing else.
 newModeFile :: Network -> Width -> ModeFile
 newModeFile network width =
-  ModeFile {network, width, live = firstGeneration, reindex = Nothing, offline = False}
+  ModeFile {network, width, live = firstGeneration, reindex = Nothing, offline = False, request = Nothing}
 
 -- | The mode file of a folder: its file @wallet@.
 modeFilePath :: FilePath -> FilePath
@@ -247,7 +259,7 @@ lastLine = "end"
 
 -- | The fields, in the order of the file.
 knownFields :: [String]
-knownFields = ["network", "width", "live", "reindex", "offline"]
+knownFields = ["network", "width", "live", "reindex", "offline", "request"]
 
 -- | The text of a mode file: its first line, its fields, then its last
 -- line.
@@ -262,6 +274,7 @@ fieldLines mode =
   [("network", mode.network.name), ("width", show (widthBits mode.width)), ("live", generationFolder mode.live)]
     <> maybe [] (\state -> [("reindex", reindexValue state)]) mode.reindex
     <> [("offline", offlineValue) | mode.offline]
+    <> maybe [] (\taken -> [("request", requestIdText taken)]) mode.request
 
 -- | Why a mode file is refused.
 data ModeFileError
@@ -306,6 +319,7 @@ describeModeFileError = \case
       "width" -> oneOf ["48", "56", "64", "72", "80", "88", "96"]
       "reindex" -> oneOf ["wanted", "started"]
       "offline" -> offlineValue
+      "request" -> "32 hex digits in lower case"
       -- live
       _ -> "wallet- and a number from 1"
     oneOf values = intercalate ", " (init values) <> " or " <> last values
@@ -335,7 +349,8 @@ parseModeFile text = do
   live <- required "live" generationNamed
   reindex <- optional "reindex" (`lookup` [(reindexValue state, state) | state <- [ReindexWanted, ReindexStarted]])
   offline <- optional "offline" (\value -> if value == offlineValue then Just () else Nothing)
-  pure ModeFile {network, width, live, reindex, offline = isJust offline}
+  request <- optional "request" parseRequestId
+  pure ModeFile {network, width, live, reindex, offline = isJust offline, request}
   where
     addField seen line = case break (== ' ') line of
       (name, ' ' : value)

@@ -62,6 +62,7 @@ module Haskoin.Indexer.Wallet.Mode.Start
     askedOf,
     Start (..),
     startOf,
+    walletFolder,
     Refusal (..),
     describeRefusal,
     walletHost,
@@ -69,7 +70,7 @@ module Haskoin.Indexer.Wallet.Mode.Start
 where
 
 import Data.List (intercalate)
-import Data.Maybe (fromMaybe, isJust)
+import Data.Maybe (fromMaybe, isJust, isNothing)
 import Haskoin.Indexer.Audience (Audience, byAudience)
 import Haskoin.Indexer.Options (Options (..), newSyncOption)
 import Haskoin.Indexer.Wallet.Mode.File (ModeFile (..), ModeFileError (..), Width, defaultWidth, describeModeFileError, widthBits)
@@ -168,23 +169,38 @@ data Refusal
 -- | What a start does, from what the folder holds and what the start
 -- asks: see the head of the module.
 startOf :: Holds -> Asked -> Start
-startOf holds asked = case holds.modeFile of
-  Just _ | holds.manifest -> Refused BothIndexes
-  Just (Left failure) -> Refused (DamagedModeFile failure)
-  Just (Right mode)
-    | mode.network.name /= asked.network.name -> Refused (OtherNetwork mode.network asked.network)
-    | not (null asked.wholeOnly) -> Refused (WholeOnlyHere asked.wholeOnly)
-    | Just width <- asked.width, width /= mode.width -> Refused (OtherWidth mode.width)
-    | asked.host /= walletHost -> Refused (OtherHost asked.host)
-    | otherwise -> WalletStart mode
+startOf holds asked
+  | isNothing holds.modeFile, not asked.wallet = if null asked.walletOnly then WholeIndex else Refused (WalletOnlyAsked asked.walletOnly)
+  | otherwise = either Refused (maybe firstStart laterStart) (walletFolder holds)
+  where
+    laterStart mode
+      | mode.network.name /= asked.network.name = Refused (OtherNetwork mode.network asked.network)
+      | not (null asked.wholeOnly) = Refused (WholeOnlyHere asked.wholeOnly)
+      | Just width <- asked.width, width /= mode.width = Refused (OtherWidth mode.width)
+      | asked.host /= walletHost = Refused (OtherHost asked.host)
+      | otherwise = WalletStart mode
+    firstStart
+      | not (null asked.wholeOnly) = Refused (WholeOnlyAsked asked.wholeOnly)
+      | not asked.accounts = Refused NoAccounts
+      | asked.newSync = Refused NewSyncAtFirst
+      | asked.host /= walletHost = Refused (OtherHost asked.host)
+      | otherwise = FirstWalletStart (fromMaybe defaultWidth asked.width)
+
+-- | What a folder holds for wallet mode, whatever a start asks: the mode
+-- file of a wallet index, 'Nothing' for a folder of no index, or why
+-- wallet mode is refused there (both indexes, a mode file that cannot
+-- be read, a whole index). The judgement that 'startOf' makes of the
+-- folder of every start of wallet mode, and that a request of a new
+-- first sync makes before it writes
+-- ("Haskoin.Indexer.Embedded.requestNewSync").
+walletFolder :: Holds -> Either Refusal (Maybe ModeFile)
+walletFolder holds = case holds.modeFile of
+  Just _ | holds.manifest -> Left BothIndexes
+  Just (Left failure) -> Left (DamagedModeFile failure)
+  Just (Right mode) -> Right (Just mode)
   Nothing
-    | not asked.wallet -> if null asked.walletOnly then WholeIndex else Refused (WalletOnlyAsked asked.walletOnly)
-    | holds.manifest -> Refused WholeIndexThere
-    | not (null asked.wholeOnly) -> Refused (WholeOnlyAsked asked.wholeOnly)
-    | not asked.accounts -> Refused NoAccounts
-    | asked.newSync -> Refused NewSyncAtFirst
-    | asked.host /= walletHost -> Refused (OtherHost asked.host)
-    | otherwise -> FirstWalletStart (fromMaybe defaultWidth asked.width)
+    | holds.manifest -> Left WholeIndexThere
+    | otherwise -> Right Nothing
 
 -- | The sentence of a refusal, for a reader, given the folder of the
 -- index. A program that embeds the indexer chooses the folder and the

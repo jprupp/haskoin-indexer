@@ -56,7 +56,10 @@ question (`canAsk` false, `yes` true), and turns the exception of a
 failure into a returned `Failure`. Two entries of `Run` serve it, beside
 the program's `runIndexer`: `setUpWalletIndex`, the first start of a
 wallet index up to the writes of `settle`, which starts no node and
-takes no port, and `runWalletIndex`, a later start only. Each gives the
+takes no port, and `runWalletIndex`, a later start only. A third call,
+`requestNewSync`, writes a request of a new first sync in the folder,
+with no lock, which the next start takes ("A new first sync", "The
+request"). Each entry of `Run` gives the
 process back what the run took, since the caller goes on after it: the
 locks of the folders, kept in the `Locks` of the run and released at its
 end; the handlers of SIGINT and SIGTERM that the process had, which

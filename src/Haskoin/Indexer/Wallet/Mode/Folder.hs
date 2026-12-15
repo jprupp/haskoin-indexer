@@ -10,9 +10,11 @@
 -- Portability : POSIX
 --
 -- The input and output of the folder of a wallet index at a start: what
--- the folder holds, the mode file read and written, and the test that its
--- filesystem makes hard links. The meaning of the bytes is pure, in
--- "Haskoin.Indexer.Wallet.Mode.File", and so is what a start does with
+-- the folder holds, the mode file read and written, the request of a new
+-- first sync read and written, and the test that its filesystem makes
+-- hard links. The meaning of the bytes is pure, in
+-- "Haskoin.Indexer.Wallet.Mode.File" and
+-- "Haskoin.Indexer.Wallet.Mode.Request", and so is what a start does with
 -- them, in "Haskoin.Indexer.Wallet.Mode.Start".
 --
 -- __One write at a time.__ The start and the follower of wallet mode
@@ -27,7 +29,9 @@
 --
 -- __Durable.__ The file is written under another name, synced, then
 -- renamed ("Haskoin.Indexer.Build.Drive.writeDurably"): a loss of power
--- leaves the file before the change or after it, whole.
+-- leaves the file before the change or after it, whole. So is the file
+-- of a request of a new first sync ("Haskoin.Indexer.Wallet.Mode.Request"),
+-- which a caller writes with no lock, and a start reads once.
 --
 -- __Hard links.__ A new first sync links the files of the seen set of
 -- the generation before into its own folder, rather than copy gigabytes
@@ -40,6 +44,7 @@ module Haskoin.Indexer.Wallet.Mode.Folder
   ( -- * What the folder holds
     readHolds,
     readModeFile,
+    readRequest,
 
     -- * Writes
     writeModeFile,
@@ -47,6 +52,7 @@ module Haskoin.Indexer.Wallet.Mode.Folder
     newModeWriter,
     currentMode,
     changeMode,
+    writeRequest,
 
     -- * Generations
     removeUnnamed,
@@ -63,9 +69,11 @@ import Control.Monad (forM_, when)
 import Data.ByteString.Char8 qualified as C
 import Data.List (sort)
 import GHC.IO.Exception (IOException (..))
-import Haskoin.Indexer.Build.Drive (removeIfThere, writeDurably)
+import Haskoin.Indexer.Build.Drive (removeIfThere, writeDurably, writePrivately)
 import Haskoin.Indexer.Files.Manifest (manifestPath)
+import Haskoin.Indexer.Managed.IndexId (randomHex)
 import Haskoin.Indexer.Wallet.Mode.File (ModeFile (..), ModeFileError (..), generationNamed, modeFilePath, parseModeFile, renderModeFile)
+import Haskoin.Indexer.Wallet.Mode.Request (RequestId (..), parseRequest, renderRequest, requestPath)
 import Haskoin.Indexer.Wallet.Mode.Start (Holds (..))
 import System.Directory (doesFileExist, doesPathExist, listDirectory, removeDirectoryRecursive)
 import System.FilePath ((</>))
@@ -87,6 +95,30 @@ readModeFile folder = do
     else Just . either (Left . Unreadable . (.ioe_description)) (parseModeFile . C.unpack) <$> try @IOException (C.readFile path)
   where
     path = modeFilePath folder
+
+-- | The request of a new first sync that the folder of an index holds,
+-- or why its file is refused, as a clause that follows "its file PATH";
+-- 'Nothing' when the folder has none. As for the mode file, anything at
+-- its path counts as there: what cannot be read is refused, never taken
+-- for no request.
+readRequest :: FilePath -> IO (Maybe (Either String RequestId))
+readRequest folder = do
+  there <- doesPathExist path
+  if not there
+    then pure Nothing
+    else Just . either cannotRead holdsOne <$> try @IOException (C.readFile path)
+  where
+    path = requestPath folder
+    cannotRead e = Left ("cannot be read: " <> e.ioe_description)
+    holdsOne = maybe (Left "does not hold the id of a request, 32 hex digits on one line") Right . parseRequest . C.unpack
+
+-- | Writes a new request of a new first sync in the folder of an index,
+-- in the place of the one before: a new id, whole after a loss of power,
+-- and its owner's only, as every file of the index, whatever the mask
+-- of the process. It takes no lock: see
+-- "Haskoin.Indexer.Wallet.Mode.Request".
+writeRequest :: FilePath -> IO ()
+writeRequest folder = randomHex >>= writePrivately (requestPath folder) . C.pack . renderRequest . RequestId
 
 -- | Writes the mode file of a folder, whole after a loss of power: the
 -- first write, at the first start, and each change of 'changeMode'.

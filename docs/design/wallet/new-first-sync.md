@@ -11,7 +11,8 @@ account with transactions, added to an index, needs the same read. The
 sync runs in the folder of the index, with its one node: the index stops
 answering for the time of the sync ("Rejected" below says why).
 
-**The switch.** `--new-sync`, at a later start, asks its
+**The switch.** `--new-sync`, or a request of a program that embeds
+the indexer ("The request" below), at a later start, asks its
 question (`Wallet.Mode.Question.newSyncQuestion`: the accounts, what the
 sync costs on this kind of node, and that `hw` cannot sync until it
 ends), then, before the node starts:
@@ -25,7 +26,8 @@ ends), then, before the node starts:
 2. The file of the accounts goes into it, of mode 0600 from its
    temporary file on (`Build.Drive.writePrivately`).
 3. A rewrite of the mode file names it live, with `reindex wanted` on
-   the node that the indexer runs: that write is the commit.
+   the node that the indexer runs, and with the id of the request that
+   the start takes, if any: that write is the commit.
 4. The old generation is deleted. Each start deletes the generation
    folders that the mode file does not name
    (`Wallet.Mode.Folder.removeUnnamed`), so a stop at any step leaves
@@ -52,6 +54,51 @@ address whose only use was in a block that the old generation had not
 folded, or in its mempool, may enter the window late, during the sync.
 It is then refused, as any address whose key the seen set holds when it
 enters; never answered without its past (`Wallet.NewSyncSpec`).
+
+**The request.** A program that embeds the indexer asks for a new first
+sync at one moment (`hw resyncindexer`), and the next start begins it
+(`Embedded.requestNewSync`). The sync is durable only at the commit, so
+a request that the caller kept itself, and dropped as the start began,
+was lost at every failure before it: a folder that a run which had not
+stopped yet still held, the room of step 1, a write that failed, a
+signal, a loss of power. The service then started again on the old
+index, and its refused addresses stayed refused. The index keeps the
+request instead (`Wallet.Mode.Request`):
+
+- `requestNewSync` writes the file `new-sync-request` of the folder of
+  the index: one line, the id of the request, the 32 hex digits of 16
+  random bytes, new at each call, under another name, synced, then
+  renamed. It takes no lock, so that the caller writes it while a run
+  holds the folder, then restarts the run.
+- The mode file keeps the id of the last request that the index took,
+  in its field `request`, and the commit writes it.
+- A start reads the file once, after the lock of the folder. The request
+  is pending when the file is there and its id differs from the one of
+  the mode file (`pendingRequest`, pure). A pending request makes the
+  start a new first sync, as `--new-sync` does, and the log says that it
+  was requested.
+
+So every failure before the commit leaves the old id in the mode file,
+and the next start finds the request pending again; every start after
+the commit finds the ids equal, and begins nothing. Two requests before
+a start are one sync: the second id replaces the first. A request made
+during a run waits for the next start, since the run read the file at
+its start only. A request made while a new first sync runs has a new id,
+and the next start begins another, with every account, as an added
+account with a past does. A file that cannot be read, or does not hold
+one id, fails the start with a sentence that names it: taken for no
+request, it would lose one. A first start that finds a request file
+(stray: `requestNewSync` refuses a folder with no wallet index) writes
+its id in the first mode file, so that it never becomes pending.
+
+Rejected: the deletion of a request once the mode file holds its id, as
+a start's clean-up. The request takes no lock, so a start that deleted
+the file could delete a request written between its read and its
+deletion, unseen: the fault that the file is for. The file stays, a few
+bytes, until the next request replaces it or the index is deleted. A
+request under the lock of the folder: it would fail while the run that
+the caller is about to restart holds the folder. A mark that the caller
+deletes once the sync is durable: only the indexer knows that moment.
 
 **`-reindex`, once.** The node that the indexer runs has deleted the
 blocks, and gives them again only with `-reindex`, which downloads them.

@@ -6,6 +6,7 @@ module Haskoin.Indexer.Wallet.Mode.FileSpec (spec) where
 
 import Haskoin.Indexer.ModeFiles (bits, firstWalletFile, firstWalletIndex, generation)
 import Haskoin.Indexer.Wallet.Mode.File
+import Haskoin.Indexer.Wallet.Mode.Request (RequestId (..))
 import Haskoin.Indexer.Wallet.Seen.Coder qualified as Coder
 import Haskoin.Network.Constants (btc, btcRegTest)
 import Test.Hspec
@@ -18,10 +19,11 @@ spec = do
   partsSpec
   reindexSpec
 
--- | A file with every field: generation 7 is a new first sync that the
--- node has started, and the indexer turned the node's network off.
+-- | A file with every field: generation 7 is a new first sync that a
+-- request began and the node has started, and the indexer turned the
+-- node's network off.
 fullFile :: String
-fullFile = "haskoin-indexer-wallet 1\nnetwork btc\nwidth 64\nlive wallet-7\nreindex started\noffline first\nend\n"
+fullFile = "haskoin-indexer-wallet 1\nnetwork btc\nwidth 64\nlive wallet-7\nreindex started\noffline first\nrequest 5f0c2e9a41d3b8c76e1f0a9d2b4c6e83\nend\n"
 
 -- | What 'fullFile' says.
 fullMode :: ModeFile
@@ -31,7 +33,8 @@ fullMode =
       width = bits 64,
       live = generation 7,
       reindex = Just ReindexStarted,
-      offline = True
+      offline = True,
+      request = Just (RequestId "5f0c2e9a41d3b8c76e1f0a9d2b4c6e83")
     }
 
 writeSpec :: Spec
@@ -46,6 +49,9 @@ writeSpec = describe "the mode file that a start writes" $ do
   it "holds reindex wanted after live, during a new first sync that the node has not started" $
     renderModeFile firstWalletIndex {live = generation 2, reindex = Just ReindexWanted}
       `shouldBe` "haskoin-indexer-wallet 1\nnetwork btcreg\nwidth 64\nlive wallet-2\nreindex wanted\nend\n"
+  it "holds the id of the request of a new first sync that the index took, last" $
+    renderModeFile firstWalletIndex {live = generation 2, reindex = Just ReindexWanted, request = Just (RequestId "5f0c2e9a41d3b8c76e1f0a9d2b4c6e83")}
+      `shouldBe` "haskoin-indexer-wallet 1\nnetwork btcreg\nwidth 64\nlive wallet-2\nreindex wanted\nrequest 5f0c2e9a41d3b8c76e1f0a9d2b4c6e83\nend\n"
 
 readSpec :: Spec
 readSpec = describe "a mode file read" $ do
@@ -56,6 +62,12 @@ readSpec = describe "a mode file read" $ do
   it "reads offline first as the node's network that the indexer turned off" $
     parseModeFile "haskoin-indexer-wallet 1\nnetwork btcreg\nwidth 64\nlive wallet-1\noffline first\nend\n"
       `shouldBe` Right firstWalletIndex {offline = True}
+  it "reads the id of the request of a new first sync that the index took" $
+    parseModeFile "haskoin-indexer-wallet 1\nnetwork btcreg\nwidth 64\nlive wallet-2\nrequest 5f0c2e9a41d3b8c76e1f0a9d2b4c6e83\nend\n"
+      `shouldBe` Right firstWalletIndex {live = generation 2, request = Just (RequestId "5f0c2e9a41d3b8c76e1f0a9d2b4c6e83")}
+  it "reads a file of every field but request, as the indexer wrote before the field, as one of an index that took no request" $
+    parseModeFile "haskoin-indexer-wallet 1\nnetwork btc\nwidth 64\nlive wallet-7\nreindex started\noffline first\nend\n"
+      `shouldBe` Right fullMode {request = Nothing}
   it "reads reindex started, after the node answered with the option" $
     parseModeFile "haskoin-indexer-wallet 1\nnetwork btcreg\nwidth 64\nlive wallet-2\nreindex started\nend\n"
       `shouldBe` Right firstWalletIndex {live = generation 2, reindex = Just ReindexStarted}
@@ -105,6 +117,12 @@ refusalSpec = describe "a mode file refused" $ do
   it "is a second node offline, which the indexer never runs" $
     refusal (fields ["network btcreg", "width 56", "live wallet-1", "offline first second"])
       `shouldBe` "its field offline is \"first second\", where first is expected"
+  it "is the id of a request in upper case, which would give one request two ids" $
+    refusal (fields ["network btcreg", "width 64", "live wallet-2", "request 5F0C2E9A41D3B8C76E1F0A9D2B4C6E83"])
+      `shouldBe` "its field request is \"5F0C2E9A41D3B8C76E1F0A9D2B4C6E83\", where 32 hex digits in lower case is expected"
+  it "is the id of a request of 31 hex digits" $
+    refusal (fields ["network btcreg", "width 64", "live wallet-2", "request 5f0c2e9a41d3b8c76e1f0a9d2b4c6e8"])
+      `shouldBe` "its field request is \"5f0c2e9a41d3b8c76e1f0a9d2b4c6e8\", where 32 hex digits in lower case is expected"
   it "is reindex with another word than wanted or started" $
     refusal (fields ["network btcreg", "width 56", "live wallet-2", "reindex yes"]) `shouldBe` "its field reindex is \"yes\", where wanted or started is expected"
   where

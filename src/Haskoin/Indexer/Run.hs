@@ -39,8 +39,10 @@
 -- before a node is chosen or started, since the node of the whole index
 -- keeps every block, and the node of wallet mode deletes them. A start
 -- that asks for another mode than the folder holds is refused with its
--- reason. The lock lasts until the process ends: nothing closes its
--- descriptors.
+-- reason. A later start of wallet mode then reads the request of a new
+-- first sync that the folder may hold ("Haskoin.Indexer.Wallet.Mode.Request"),
+-- once: a request written during the run waits for the next start. The
+-- lock lasts until the process ends: nothing closes its descriptors.
 --
 -- == Stopping
 --
@@ -78,7 +80,7 @@ import Haskoin.Indexer.Run.Delete (unfinishedDeletion)
 import Haskoin.Indexer.Run.Failure (Failure (..), failWith)
 import Haskoin.Indexer.Run.Node (Held (..), Locks, keepLock, newLocks, releaseLocks)
 import Haskoin.Indexer.Run.Settings (Folders (..), Settings (..))
-import Haskoin.Indexer.Run.Wallet (WalletStart (..), runWalletMode, setUpWalletMode)
+import Haskoin.Indexer.Run.Wallet (WalletStart (..), laterStart, runWalletMode, setUpWalletMode)
 import Haskoin.Indexer.Run.Whole (runWholeIndex)
 import Haskoin.Indexer.Wallet.Mode.Folder (readHolds)
 import Haskoin.Indexer.Wallet.Mode.Start (Refusal (..), Start (..), startOf)
@@ -106,7 +108,7 @@ setUpWalletIndex :: Settings -> Tell -> Questions -> IO ()
 setUpWalletIndex settings tell questions = givingBack $ \locks ->
   startIn settings tell locks >>= \case
     Just (FirstStart width) -> setUpWalletMode settings tell questions width locks
-    Just (LaterStart _) -> failWith tell (WalletIndexThere settings.folders.index)
+    Just (LaterStart _ _) -> failWith tell (WalletIndexThere settings.folders.index)
     Nothing -> failWith tell (ModeRefused settings.folders.index WholeIndexThere)
 
 -- | A later start of a wallet index, for a caller that goes on: it runs
@@ -118,12 +120,14 @@ runWalletIndex :: Settings -> Tell -> Questions -> IO ()
 runWalletIndex settings tell questions = givingBack $ \locks -> do
   start <- startIn settings tell locks
   case start of
-    Just (LaterStart _) -> pure ()
+    Just (LaterStart _ _) -> pure ()
     _ -> failWith tell (NoWalletIndex settings.folders.index)
   untilStopped True settings tell questions locks start
 
 -- | Locks the folder of the index for the run, then reads how the run
--- starts: 'Nothing' for the whole index.
+-- starts: 'Nothing' for the whole index. A later start of wallet mode
+-- also reads, under the lock, the request of a new first sync that the
+-- index has not taken ('laterStart').
 startIn :: Settings -> Tell -> Locks -> IO (Maybe WalletStart)
 startIn settings tell locks = do
   let index = settings.folders.index
@@ -139,7 +143,7 @@ startIn settings tell locks = do
     Refused why -> failWith tell (ModeRefused index why)
     WholeIndex -> pure Nothing
     FirstWalletStart width -> pure (Just (FirstStart width))
-    WalletStart file -> pure (Just (LaterStart file))
+    WalletStart file -> Just <$> laterStart settings tell file
 
 -- | Runs a mode until a signal stops it, given whether it puts back the
 -- handlers of the signals that the process had before, the locks of the

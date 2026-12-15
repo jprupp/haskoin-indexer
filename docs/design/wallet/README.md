@@ -121,11 +121,13 @@ The file `wallet` of the folder of a wallet index says that the folder
 is one, and holds every state of the index that a start must know: its
 network, the width of its fingerprints, the generation that answers,
 whether the node that the indexer runs still needs `-reindex` for a new
-first sync, and whether the indexer turned the node's network off. A
-start reads them in one place, before it starts a node. The code is
+first sync, whether the indexer turned the node's network off, and the
+last request of a new first sync that the index took. A start reads them
+in one place, before it starts a node. The code is
 `Haskoin.Indexer.Wallet.Mode.File`, whose header lists each field, its
 values and what its absence means. An example, during a new first sync
-on the node that the indexer runs, whose network the indexer turned off:
+on the node that the indexer runs, whose network the indexer turned off,
+which a request of a program that embeds the indexer began:
 
 ```
 haskoin-indexer-wallet 1
@@ -134,6 +136,7 @@ width 64
 live wallet-8
 reindex started
 offline first
+request 5f0c2e9a41d3b8c76e1f0a9d2b4c6e83
 end
 ```
 
@@ -150,9 +153,9 @@ end
   the old one. A version that adds a field gives its absence the meaning
   of the state before it: a newer program reads an older file as it is.
 - **Each field is acted on.** A start acts on every field that it reads:
-  `offline` by the calls of "Driving the node", `reindex` by "A new first
-  sync". The value of `offline` is `first`, the node of the
-  index: the indexer runs no other node.
+  `offline` by the calls of "Driving the node", `reindex` and `request`
+  by "A new first sync". The value of `offline` is `first`, the node of
+  the index: the indexer runs no other node.
 - **One write at a time.** The start and the follower change the file,
   each its own fields. Each change
   takes the fields as the last change left them, under a lock in memory,

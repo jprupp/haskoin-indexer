@@ -57,6 +57,7 @@ module Haskoin.Indexer.Managed.IndexId
     indexIdText,
     parseIndexId,
     newIndexId,
+    randomHex,
     indexIdPath,
     writeIndexId,
     keptIndexId,
@@ -97,7 +98,13 @@ parseIndexId text
 
 -- | A new id: 16 bytes of the random source of the system.
 newIndexId :: IO IndexId
-newIndexId = IndexId . LC.unpack . toLazyByteString . byteStringHex <$> withBinaryFile "/dev/urandom" ReadMode (`BS.hGet` 16)
+newIndexId = IndexId <$> randomHex
+
+-- | 16 bytes of the random source of the system, as 32 hex digits in
+-- lower case: a new id of an index, and of a request of a new first sync
+-- ("Haskoin.Indexer.Wallet.Mode.Request").
+randomHex :: IO String
+randomHex = LC.unpack . toLazyByteString . byteStringHex <$> withBinaryFile "/dev/urandom" ReadMode (`BS.hGet` 16)
 
 -- | The file of the id, in the folder of the index.
 indexIdPath :: FilePath -> FilePath

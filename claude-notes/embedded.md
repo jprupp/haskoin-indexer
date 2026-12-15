@@ -83,6 +83,14 @@ The user documentation is `docs/library.md`; the design is in
   run waits until a signal. `withOwnHandler` installs a SIGTERM handler of
   the spec first: a `raiseSignal sigTERM` before the run catches it would
   kill the whole spec binary. `whileRunning` waits for `indexer-node`.
+- Two runs in one case: a stopped run leaves `indexer-node`, so
+  `whileRunningWith` waits for its text to change. Waiting for the file
+  alone sent SIGTERM to `withOwnHandler` before the second run caught it,
+  and the spec hung on a run that never stopped (`startAndStop`).
+- A failure inside `switchGeneration` before the write of the mode file:
+  a folder `wallet.new` in the index folder (the temporary name of
+  `writeDurably`) fails that write after the next generation is written.
+  The room check of `newGeneration` has no seam.
 - Standard input: `withLineOnInput` puts a pipe that holds `y\n` and has
   ended on fd 0 (`dupTo`), and reads what is left after the call.
 - `findNode` with no `bitcoind` on the `PATH`: `withPathOfTools`, a folder

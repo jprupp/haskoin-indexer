@@ -236,8 +236,9 @@ The wallet index has the node's chain, up to block 1, and follows the node.
 
 | File | What it holds |
 |---|---|
-| `wallet` | The mode of the folder: the network, the width of the fingerprints, the folder `wallet-N` in use, and whether its node still has to start with `-reindex` |
+| `wallet` | The mode of the folder: the network, the width of the fingerprints, the folder `wallet-N` in use, whether its node still has to start with `-reindex`, and the id of the last request of a new first sync that the index took |
 | `index-id` | The id of the index: 32 hex digits, chosen at random at the first start. The node file of its node names it |
+| `new-sync-request` | Only in the folder of a program that embeds the indexer, such as hw, once it asked for a new first sync: the id of its last request. The next start begins the sync, unless the file `wallet` holds that id ([Using the indexer as a library](library.md#a-new-first-sync)) |
 | `wallet-N` | The wallet index: the accounts (its file `descriptors`, one descriptor a line with its checksum), the history of the accounts, the addresses that it watches, and the fingerprints of every address that the chain has paid. A new first sync writes `wallet-N+1`, then deletes `wallet-N` |
 | `node` | The files of the node that the indexer runs, unless `--node-data` gives another folder |
 | `deleting` | Only while a program that embeds the indexer deletes the index, or after such a deletion that stopped before its end: every start refuses the folder while it is there. Delete the folder |

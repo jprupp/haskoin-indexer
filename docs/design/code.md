@@ -132,7 +132,8 @@ src/Haskoin/Indexer/
     Mode/
       File       pure: the mode file, its fields, its frame and its refusals
       Start      pure: the mode of a start, or why it is refused
-      Folder     input/output: the mode file read and written, one change at a time, the test of hard links
+      Request    pure: a request of a new first sync, its file, and whether a start has taken it
+      Folder     input/output: the mode file read and written, one change at a time, the request of a new first sync, the test of hard links
       Question   pure: the question before the first sync, and the one of a node folder of another
     Kept         input/output: the accounts that the index keeps, and the chains that it follows of them
     Node/

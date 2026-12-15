@@ -103,7 +103,9 @@ data Settings = Settings
     asked :: !Asked,
     -- | where the accounts of wallet mode come from, if given
     descriptors :: !(Maybe AccountsFrom),
-    -- | whether a new first sync of a wallet index starts in its folder
+    -- | whether this start begins a new first sync of a wallet index in
+    -- its folder, as the program's @--new-sync@ asks; a request in the
+    -- folder begins one too ("Haskoin.Indexer.Wallet.Mode.Request")
     newSync :: !Bool,
     -- | The words that tell the user how to start a new first sync, in
     -- every sentence that names the remedy: the log, the failures, the
