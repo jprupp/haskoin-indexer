@@ -129,6 +129,13 @@ cites them by number. An open one starts with "Open."
      0.9 s with the start of its container). On testnet4 a wallet synced,
      published two payments, the second on the unconfirmed change of the
      first, and sent every coin back ("The trial on testnet4").
+   - Run twice on 2026-12-15 against haskoin-store cc09fef (indexer
+     a3eb679): the chain had 133 differences on Bitcoin (56,189 and
+     56,181 requests) and 987 on Bitcoin Cash (58,200), all with a known
+     cause, once the form bound of the store (below) joined the cause of
+     more than 5,000 items. The mempool stages gave 3 differences on
+     Bitcoin, and 402 then 446 on Bitcoin Cash: the 44 more were the
+     second of a transaction given back by a reorganisation (below).
 
    The causes of the differences. The trial counts each apart, and
    `Trial.Known` holds them. Three causes of the result above are gone
@@ -215,11 +222,15 @@ cites them by number. An open one starts with "Open."
      Haskoin Store 3 refuses more than 5,000 of any, in the same words
      (`addresses exceeded: 5001 > 5000`, the indexer with its own
      bound). A form is read up to 80 bytes for each item that it may
-     name, 16 MB; more is refused with 413. Haskoin Store reads a form of
-     a million addresses whole.
+     name, 16 MB; more is refused with 413. Haskoin Store 3 reads a form
+     up to 1,284,096 bytes, two lists of its 5,000 items at 128 bytes an
+     item and 4,096 spare (`maxFormBytes` of its `Web.State`, since
+     cc09fef), and refuses a longer one with 413 `request-too-large`
+     before it counts the items: a form of 200,001 addresses gets 413
+     there, and 400 `addresses exceeded: 200001 > 200000` in the indexer.
    - The errors of Haskoin Store 3, its bytes: the store's own record of
      its refusals, on the routes that the indexer serves, is asked of the
-     indexer by `Haskoin.Indexer.Web.StoreWireSpec` (426 requests, of
+     indexer by `Haskoin.Indexer.Web.StoreWireSpec` (448 requests, of
      Bitcoin Core and of Bitcoin Cash Node).
    - Haskoin Store 3 admits a request (429 when it is full) before it
      parses the parameters; the indexer refuses a wrong request with 400

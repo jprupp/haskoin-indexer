@@ -48,8 +48,12 @@ knownCause cash stale request store index = fst <$> find snd causes
           \haskoin-store that the indexer does not have, of its database and its fleet",
           get && path == "/health" && alike && sameHealth store.body index.body
         ),
+        -- The store refuses more than 5,000 items with 400, and a form
+        -- longer than its 5,000 items can be (@maxFormBytes@ of its
+        -- @Web.State@) with 413 before it counts them.
         ( "a request of more than 5,000 items, which the indexer answers up to 200,000",
-          store.status == 400 && " > 5000\"" `B.isInfixOf` store.body && (index.status == 200 || " > 200000\"" `B.isInfixOf` index.body)
+          (store.status == 400 && " > 5000\"" `B.isInfixOf` store.body || store.status == 413 && "\"request-too-large\"" `B.isInfixOf` store.body)
+            && (index.status == 200 || " > 200000\"" `B.isInfixOf` index.body)
         ),
         ( "a transaction that a reorganisation gave back to the mempool of Bitcoin Cash Node, which haskoin-store 3.0.0 \
           \gives the second that it first entered, and the node and the indexer the second of its return",

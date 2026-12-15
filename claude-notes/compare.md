@@ -28,6 +28,9 @@ It replaced `bench/check/store_compare.py` and `hw_trial.py`, deleted on
   digest: `ghcr.io/jprupp/haskoin-pod-btcreg@sha256:0de23ceb…` and
   `-bchreg@sha256:b2c8b827…` (the full digests: haskoin-wallet's
   `regtest/images`). Valkey always comes from the flake, from its cache.
+- A new pin of `storeFlake`: check its 40 digits against
+  `git -C ../haskoin-store rev-parse`; no build or spec reads it, and a
+  wrong one stops the run at once (Nix: HTTP 422, "No commit found").
 - `--keep`: the trial stays alive and holds the nodes, Valkey, the store
   and the indexer (testbed ends them with it); `--stop` sends SIGTERM to
   the pid in `WORK/trial.pid`. `--reuse` asks what still answers, and
