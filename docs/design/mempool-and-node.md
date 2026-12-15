@@ -92,7 +92,9 @@ spends, in the same value of the layers. This gives:
   and 634 MB without, and 292 MB from the user's node. On mainnet, the
   first 20 minutes of the same sync (to height 442,123) held at most
   633 MB with the bound, where the run without it held 10.4 GB at the
-  same time; the whole sync with the bound is not measured yet.
+  same time. The whole sync with the bound held at most 895 MB
+  (2026-12-15, to height 980,233), as much as a sync from a node that
+  has the chain.
 
 Two short windows remain, where an answer misses a transaction for a
 moment, and never counts one twice. A transaction in conflict with a new

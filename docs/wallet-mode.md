@@ -73,7 +73,10 @@ chain once the download is over. With `--node`, on a node of Bitcoin
 mainnet that keeps its blocks, the first sync of three accounts read
 980,000 blocks in 23 minutes, and the program held 950 MB of memory at
 most (on 2026-12-12, on a machine of 24 cores; the index uses about two
-of them for this work). On regtest, a node of a new chain has
+of them for this work). With the node that the indexer runs, which
+downloaded the chain from a node on the same machine, the first sync
+took 3 hours 17 minutes, and the program held 895 MB at most (on
+2026-12-15). On regtest, a node of a new chain has
 no chain to download, and the index has its chain at once, as above.
 haskoin-wallet does not sync with the indexer meanwhile: `hw sync` says
 `The store at URL says it is not healthy: it is building its database`,
