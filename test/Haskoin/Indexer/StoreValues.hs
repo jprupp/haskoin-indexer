@@ -1,5 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE OverloadedStrings #-}
 
 -- | Generated values of the answers, of the types of haskoin-store-data,
 -- for the properties that compare the encoders of the indexer
@@ -12,6 +13,11 @@
 -- in the mempool, replaceable or not, and empty lists. An address is one
 -- that the network has a text for, as the answers give: the address of a
 -- script, or none.
+--
+-- The reports of @\/health@ hold checks of every type, in each of their
+-- three states, with every field that may be @null@ absent or not, the
+-- largest and the smallest numbers, and texts that JSON escapes: a
+-- quote, a backslash, control characters, and characters outside ASCII.
 module Haskoin.Indexer.StoreValues
   ( networks,
     transactionOf,
@@ -21,13 +27,31 @@ module Haskoin.Indexer.StoreValues
     blockDataOf,
     leadingZeros,
     fewOf,
+    healthReportOf,
+    checkOf,
+    serviceOf,
+    preparationOf,
+    nodeOf,
+    blocksOf,
+    mempoolOf,
+    walletOf,
+    databaseOf,
+    fleetOf,
+    pricesOf,
+    textOf,
   )
 where
 
+import Data.Aeson (Value (..), object, (.=))
+import Data.Aeson.Key qualified as Key
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Maybe (fromMaybe)
 import Data.Serialize (decode, encode)
+import Data.Int (Int64)
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Vector qualified as V
 import Data.Word (Word32, Word64)
 import Haskoin.Address (Address, scriptToAddressBS)
 import Haskoin.Crypto.Hash (Hash160)
@@ -35,7 +59,7 @@ import Haskoin.Network.Constants (allNets)
 import Haskoin.Network.Data (Network)
 import Haskoin.Script.CashToken (encodeTokenPrefix)
 import Haskoin.Script.Standard (encodeOutput)
-import Haskoin.Store.Data (Balance (..), BlockData (..), BlockRef (..), Spender (..), StoreInput (..), StoreOutput (..), Transaction (..), TxRef (..), Unspent (..))
+import Haskoin.Store.Data (Balance (..), BlockData (..), BlockRef (..), BlocksHealth (..), Check (..), DatabaseHealth (..), DatabaseWrites (..), Detail (..), FleetHealth (..), Health (..), MempoolHealth (..), NodeHealth (..), PreparationHealth (..), PriceHealth (..), PriceService (..), ServiceHealth (..), Spender (..), StoreInput (..), StoreOutput (..), Transaction (..), TxRef (..), Unspent (..))
 import Haskoin.Transaction.Common (OutPoint (..))
 import Haskoin.Util (eitherToMaybe)
 import Haskoin.Util.Arbitrary.Address (arbitraryAddress)
@@ -180,3 +204,127 @@ leadingZeros = do
   zeros <- chooseInt (0, 20)
   rest <- vector (20 - zeros)
   either error pure (decode (B.replicate zeros 0 <> B.pack rest))
+
+-- | A report of @\/health@: a text, and none to 6 checks of any type.
+healthReportOf :: Gen Health
+healthReportOf = do
+  text <- textOf
+  checks <- fewOf (checkOf (oneof [serviceOf, preparationOf, nodeOf, blocksOf, mempoolOf, walletOf, databaseOf, fleetOf, pricesOf]))
+  pure Health {text, checks}
+
+-- | A check of a type: passing, degraded or failing, with any text.
+checkOf :: Gen Detail -> Gen Check
+checkOf detail = do
+  status <- elements [minBound .. maxBound]
+  text <- textOf
+  Check status text <$> detail
+
+-- | The data of the check @service@, at any second.
+serviceOf :: Gen Detail
+serviceOf = do
+  version <- textOf
+  net <- textOf
+  time <- amount
+  pure (ServiceDetail ServiceHealth {version, net, time})
+
+-- | The data of the check @preparation@, in any phase.
+preparationOf :: Gen Detail
+preparationOf = do
+  phase <- elements [minBound .. maxBound]
+  rpc <- arbitrary
+  synced <- arbitrary
+  headers <- maybeOf boundedOf
+  blocks <- maybeOf boundedOf
+  index <- maybeOf boundedOf
+  step <- maybeOf textOf
+  problem <- maybeOf textOf
+  rebuild <- maybeOf textOf
+  pure (PreparationDetail PreparationHealth {phase, rpc, synced, headers, blocks, index, step, problem, rebuild})
+
+-- | The data of the check @node@: following, stopped with a reason, or
+-- checking its chain.
+nodeOf :: Gen Detail
+nodeOf = do
+  rpc <- arbitrary
+  zmq <- arbitrary
+  synced <- arbitrary
+  stop <- maybeOf textOf
+  checking <- maybeOf ((,) <$> boundedOf <*> boundedOf)
+  reorganising <- arbitrary
+  pure (NodeDetail NodeHealth {rpc, zmq, synced, stop, checking, reorganising})
+
+-- | The data of the check @blocks@: with a best header or none, above or
+-- below the best block, and with a limit of its age or none.
+blocksOf :: Gen Detail
+blocksOf = do
+  headers <- maybeOf boundedOf
+  blocks <- boundedOf
+  maxLag <- boundedOf
+  age <- boundedOf
+  maxAge <- maybeOf amount
+  pure (BlocksDetail BlocksHealth {headers, blocks, maxLag, age, maxAge})
+
+-- | The data of the check @mempool@.
+mempoolOf :: Gen Detail
+mempoolOf = do
+  synced <- arbitrary
+  primed <- arbitrary
+  restoring <- arbitrary
+  dirty <- arbitrary
+  known <- boundedOf
+  held <- boundedOf
+  pending <- boundedOf
+  maxPending <- boundedOf
+  age <- boundedOf
+  maxAge <- boundedOf
+  pure (MempoolDetail MempoolHealth {synced, primed, restoring, dirty, known, held, pending, maxPending, age, maxAge})
+
+-- | A check of a type that haskoin-core does not know, as the check
+-- @wallet@ of wallet mode: an object of a few fields, some of them
+-- objects or lists, with keys in no order.
+walletOf :: Gen Detail
+walletOf = OtherDetail <$> textOf <*> objectOf (2 :: Int)
+  where
+    objectOf depth = object <$> fewOf ((.=) <$> (Key.fromText <$> textOf) <*> valueOf depth)
+    valueOf depth =
+      oneof $
+        [String <$> textOf, Number . fromIntegral <$> (boundedOf :: Gen Int64), Bool <$> arbitrary, pure Null]
+          <> [oneof [objectOf (depth - 1), Array . V.fromList <$> fewOf (valueOf (depth - 1))] | depth > 0]
+
+-- | The data of the check @database@, which the indexer never makes.
+databaseOf :: Gen Detail
+databaseOf = do
+  writes <- maybeOf (elements [WritesFlowing, WritesDelayed, WritesStopped])
+  pendingCompaction <- maybeOf amount
+  delayedWriteRate <- maybeOf amount
+  compactions <- maybeOf boundedOf
+  flushes <- maybeOf boundedOf
+  memtables <- maybeOf boundedOf
+  size <- maybeOf amount
+  liveData <- maybeOf amount
+  errors <- maybeOf amount
+  pure (DatabaseDetail DatabaseHealth {writes, pendingCompaction, delayedWriteRate, compactions, flushes, memtables, size, liveData, errors})
+
+-- | The data of the check @fleet@, which the indexer never makes.
+fleetOf :: Gen Detail
+fleetOf = FleetDetail <$> (FleetHealth <$> arbitrary <*> arbitrary <*> arbitrary <*> arbitrary)
+
+-- | The data of the check @prices@, which the indexer never makes.
+pricesOf :: Gen Detail
+pricesOf = PricesDetail <$> (PriceHealth <$> service <*> service)
+  where
+    service = oneof [pure PriceNotAsked, PriceUp <$> boundedOf, PriceDown <$> maybeOf boundedOf]
+
+-- | A text that JSON may have to escape: letters, a quote, a backslash,
+-- control characters from 0 to 31 and 127, characters outside ASCII of
+-- two, three and four bytes of UTF-8, and any character.
+textOf :: Gen Text
+textOf = T.pack <$> listOf (frequency [(4, elements "aZ09 .:/<>&'"), (2, elements "\"\\\n\r\t\b\f\0\31\127"), (2, elements "é€😀\x2028\xfeff"), (1, arbitrary)])
+
+-- | A number of a bounded type: 0, the smallest, the largest, or any.
+boundedOf :: (Arbitrary a, Bounded a, Integral a) => Gen a
+boundedOf = oneof [pure 0, pure minBound, pure maxBound, arbitrary, arbitraryBoundedIntegral]
+
+-- | A value or none.
+maybeOf :: Gen a -> Gen (Maybe a)
+maybeOf value = oneof [pure Nothing, Just <$> value]

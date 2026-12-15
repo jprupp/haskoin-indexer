@@ -98,6 +98,11 @@ already the cheapest. The largest resident memory of the server stayed
 near 1.15 GB with both encoders. In one run with the statistics of the
 runtime, the new encoders allocated 18% less (38.6 GB against 47.3 GB).
 
+`Web.Json` writes the report of `/health` too since 2026-12-15, in 1.04
+µs in place of 2.68: see [The mempool and the node](mempool-and-node.md).
+The errors and the answer of a publication keep the encoders of
+haskoin-core: they are small and rare.
+
 ## Against haskoin-store
 
 What does a user of `hw` gain or lose when the indexer answers in the

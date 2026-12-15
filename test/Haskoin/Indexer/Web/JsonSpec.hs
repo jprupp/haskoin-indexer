@@ -5,7 +5,8 @@
 -- | The JSON of the answers: an example of each case that the JSON writes
 -- apart, written out, and the bytes of the encoders of haskoin-store-data,
 -- which give the JSON of haskoin-store, on generated values of each
--- network.
+-- network; for the report of @\/health@, on generated reports with
+-- checks of every type.
 --
 -- The examples take the coinbase of block 240 and the block itself from
 -- the regtest chain (@test\/data\/regtest\/chain.json@), with inputs and
@@ -29,7 +30,7 @@ import Haskoin.Indexer.StoreValues
 import Haskoin.Indexer.Web.Json
 import Haskoin.Network.Constants (bch, bchRegTest, btc, btcRegTest)
 import Haskoin.Network.Data (Network)
-import Haskoin.Store.Data (Balance (..), BlockData (..), BlockRef (..), Spender (..), StoreInput (..), StoreOutput (..), Transaction (..), TxRef (..), Unspent (..))
+import Haskoin.Store.Data (Balance (..), BlockData (..), BlockRef (..), BlocksHealth (..), Check (..), CheckStatus (..), Detail (..), Health (..), ServiceHealth (..), Spender (..), StoreInput (..), StoreOutput (..), Transaction (..), TxRef (..), Unspent (..))
 import Haskoin.Transaction.Common (OutPoint (..), TxHash (..))
 import Haskoin.Util.Marshal (marshalEncoding)
 import Test.Hspec
@@ -123,6 +124,37 @@ spec = do
   describe "blocksJson" $
     sameAsStore "list . marshalEncoding" (const blockDataOf) blocksJson (list . marshalEncoding)
 
+  describe "healthJson" $ do
+    it "escapes a quote, a backslash, a new line and a control character in a text, as aeson does" $
+      json (healthJson Health {text = "a \"b\" c\\d\ne\1", checks = []})
+        `shouldBe` "{\"ok\":true,\"degraded\":false,\"text\":\"a \\\"b\\\" c\\\\d\\ne\\u0001\",\"checks\":[]}"
+    it "writes characters outside ASCII as they are, in UTF-8" $
+      -- é is c3 a9, € is e2 82 ac, 😀 is f0 9f 98 80
+      json (healthJson Health {text = "é€😀", checks = []})
+        `shouldBe` "{\"ok\":true,\"degraded\":false,\"text\":\"\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80\",\"checks\":[]}"
+    it "writes -1 for the max-age of a check of the blocks with no limit, and null for an unknown best header and its lag" $
+      json (healthJson Health {text = "", checks = [Check Failing "" (BlocksDetail BlocksHealth {headers = Nothing, blocks = 240, maxLag = 3, age = 600, maxAge = Nothing})]})
+        `shouldBe` "{\"ok\":false,\"degraded\":false,\"text\":\"\",\"checks\":[{\"type\":\"blocks\",\"ok\":false,\"degraded\":false,\"text\":\"\",\"data\":{\"headers\":null,\"blocks\":240,\"lag\":null,\"max-lag\":3,\"age\":600,\"max-age\":-1}}]}"
+    it "writes the max-age of a check of the blocks with a limit, and a negative lag for a best block above the best header" $
+      -- 238 - 240 = -2
+      json (healthJson Health {text = "", checks = [Check Passing "" (BlocksDetail BlocksHealth {headers = Just 238, blocks = 240, maxLag = 3, age = 600, maxAge = Just 14400})]})
+        `shouldBe` "{\"ok\":true,\"degraded\":false,\"text\":\"\",\"checks\":[{\"type\":\"blocks\",\"ok\":true,\"degraded\":false,\"text\":\"\",\"data\":{\"headers\":238,\"blocks\":240,\"lag\":-2,\"max-lag\":3,\"age\":600,\"max-age\":14400}}]}"
+    it "writes a report degraded, not failing, when one check is degraded and none fails" $
+      json (healthJson Health {text = "", checks = [Check Passing "" (ServiceDetail ServiceHealth {version = "0.1.0", net = "btc", time = 0}), Check Degraded "" (ServiceDetail ServiceHealth {version = "0.1.0", net = "btc", time = 0})]})
+        `shouldBe` "{\"ok\":true,\"degraded\":true,\"text\":\"\",\"checks\":[{\"type\":\"service\",\"ok\":true,\"degraded\":false,\"text\":\"\",\"data\":{\"version\":\"0.1.0\",\"net\":\"btc\",\"time\":\"1970-01-01T00:00:00Z\"}},{\"type\":\"service\",\"ok\":true,\"degraded\":true,\"text\":\"\",\"data\":{\"version\":\"0.1.0\",\"net\":\"btc\",\"time\":\"1970-01-01T00:00:00Z\"}}]}"
+    sameAsCore "service" serviceOf
+    sameAsCore "preparation" preparationOf
+    sameAsCore "node" nodeOf
+    sameAsCore "blocks" blocksOf
+    sameAsCore "mempool" mempoolOf
+    sameAsCore "of a type that haskoin-core does not know, as the check wallet of wallet mode," walletOf
+    sameAsCore "database, which the indexer never makes," databaseOf
+    sameAsCore "fleet, which the indexer never makes," fleetOf
+    sameAsCore "prices, which the indexer never makes," pricesOf
+    modifyMaxSuccess (const 300) . prop "gives the bytes of toEncoding of haskoin-core, for any report of none to 6 checks of any type" $
+      forAll healthReportOf $ \report ->
+        json (healthJson report) === encodingToLazyByteString (toEncoding report)
+
 -- | The bytes of a builder.
 json :: Builder -> L.ByteString
 json = toLazyByteString
@@ -135,6 +167,16 @@ sameAsStore name values ours theirs =
     forAll (elements networks) $ \network ->
       forAll (fewOf (values network)) $ \items ->
         json (ours network items) === encodingToLazyByteString (theirs network items)
+
+-- | The property that 'healthJson' gives the bytes of @toEncoding@ of
+-- haskoin-core for a report of one check of a type, passing, degraded or
+-- failing.
+sameAsCore :: String -> Gen Detail -> Spec
+sameAsCore name detail =
+  modifyMaxSuccess (const 300) . prop ("gives the bytes of toEncoding of haskoin-core, for a report of a check " <> name <> " in any state") $
+    forAll (checkOf detail) $ \check ->
+      let report = Health {text = "", checks = [check]}
+       in json (healthJson report) === encodingToLazyByteString (toEncoding report)
 
 -- | The coinbase of block 240 of the regtest chain, with the inputs and
 -- the outputs of an example.

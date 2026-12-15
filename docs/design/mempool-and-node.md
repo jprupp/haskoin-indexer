@@ -188,20 +188,29 @@ each check is the one that haskoin-core judges from its data
 indexer's own, since those of haskoin-core name Haskoin Store, its
 database and its fleet.
 
-The report is written by the encoder of haskoin-core, whole. From
-2026-12-13 to 2026-12-15 the indexer wrote the object of the report and
-the check `service` itself: the encoder of haskoin-core then wrote the
-time of the check `service` with `formatTime` of the library `time`, which
-reads its format at each call, 2.9 µs and 22.9 kB allocated of the 7.7 µs
-of a report. The indexer wrote the same text from the calendar of that
-library (`toGregorian`) in 0.4 µs: a whole answer of the application,
+The report is written by the indexer (`healthJson` of `Web.Json`), as
+the other answers of the routes, with the bytes of the encoder of
+haskoin-core: the encoding alone of a healthy report of 1,052 bytes took
+1.04 µs and 16.0 kB allocated, against 2.68 µs and 35.9 kB for
+haskoin-core (`-O2`, one core, 2026-12-15). Its texts are escaped by
+aeson's own writer of a string: a copy with no escape at all took only
+0.1 µs less. The time of the check `service` comes from the calendar of
+the library `time` (`toGregorian`), as in haskoin-core.
+
+From 2026-12-13 to 2026-12-15 the indexer wrote only the object of the
+report and the check `service`, with aeson: the encoder of haskoin-core
+then wrote the time of the check `service` with `formatTime` of the
+library `time`, which reads its format at each call, 2.9 µs and 22.9 kB
+allocated of the 7.7 µs of a report. A whole answer of the application,
 called in the process with no server, took 3.8 µs and 49.1 kB, against
 8.3 µs and 67.0 kB (release build, one core, quiet machine, 2026-12-13).
-haskoin-core 4801127a writes that time from the same calendar (its
-`isoTime`), so the indexer's copy is gone; the whole answer was not timed
-again. The specs pin whole answers as literals, and the time of the
-check `service` across leap days, ends of years, centuries that are no
-leap years and the year 10000.
+haskoin-core 4801127a writes that time from the calendar (its
+`isoTime`), and that copy was then slower than haskoin-core. The whole
+answer was not timed again. The specs compare `healthJson` with
+haskoin-core on generated reports of every type of check and on the
+reports of every stage of the node at 2,011 times that cross leap days,
+ends of years, centuries that are no leap years and the year 10000; they
+pin whole answers as literals.
 
 - `service`: the version, the network, the time.
 - `node`: `rpc`, the node answered the last time that the indexer asked

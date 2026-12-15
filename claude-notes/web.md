@@ -110,11 +110,11 @@ comparison of the trial `store-compare`: `compare.md`.
   `listOf` took 134 s: `fewOf` of `StoreValues` bounds each list to 6.
 - `/health` is `Health` of haskoin-core's `Haskoin.Store.Data`: build each
   check with its judge (`nodeCheck`, `blocksCheck`, `mempoolCheck`), its text
-  with `worded`; the healthy text is ours (`reportOf`): core's speaks of a
-  store. `max-age` is `Maybe` (`-1` on the wire): none on regtest.
-- What a mode adds to `/health` is a `Course` for `followChecks`, or a
-  check of its own type (`OtherDetail`): its data is a `Value`, so aeson
-  sorts its keys. A spec pins the bytes: `encode` the report or a check.
+  with `worded`; the healthy text is ours (`reportOf`). A mode adds a
+  `Course` for `followChecks`, or an `OtherDetail` (a `Value`: sorted keys).
+- The route writes it with `healthJson` of `Web.Json`, not core's encoder:
+  a new field or check type of haskoin-core goes there too. `JsonSpec`
+  (`healthReportOf`, `checkOf` of `StoreValues`) and `WebSpec` compare both.
 - An answer that the client must see as its error, not a 500 with a line
   in the log: a case of `Failure` (`Refusal`), mapped in
   `Application.failureResponse` alone. `Follow.Loop.lasting` must list it.

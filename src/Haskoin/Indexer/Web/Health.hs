@@ -25,7 +25,7 @@
 --
 -- == The answer
 --
--- The answer is that type, in the JSON of the encoder of haskoin-core,
+-- The answer is that type, in the bytes of the encoder of haskoin-core,
 -- which is the one of Haskoin Store ("The bytes of the answer" below).
 -- Each state of the indexer is said with the check and the data that Haskoin Store uses for the same
 -- state, and the indexer leaves out the checks of what it does not have:
@@ -104,18 +104,22 @@
 --
 -- == The bytes of the answer
 --
--- The answer is the encoder of haskoin-core (@toEncoding@), whole. The
--- indexer once wrote the object of the report and the check @service@
--- itself, because that encoder wrote the time of the check @service@
--- with @formatTime@ of the library @time@, which reads its format at each
--- call: 2.9 µs of the 7.7 µs that a report took to make and to write
--- (2026-12-13). The copy wrote it from the calendar of the same library
--- (@toGregorian@) in 0.4 µs. haskoin-core now writes it the same way
--- (its @isoTime@), so the copy is gone: on a healthy report of 1,052
--- bytes, the encoder of haskoin-core took 2.69 µs and 35.9 kB, the copy
--- 2.85 µs and 37.1 kB (the encoding alone, release build, one core,
--- 2026-12-15). The specs pin whole answers of the route as literals, the
--- time of the check @service@ included.
+-- 'Haskoin.Indexer.Web.Json.healthJson' writes the report, as the other
+-- answers of the routes: the bytes of @toEncoding@ of haskoin-core, in
+-- 1.04 µs in place of 2.68 on a healthy report of 1,052 bytes (the head
+-- of that module has the measure, and why the texts and the time are
+-- written as they are). The indexer once wrote the object of the report
+-- and the check @service@ with the 'Data.Aeson.Encoding.Encoding' of
+-- aeson, and left the other checks to haskoin-core, because its encoder
+-- wrote the time with @formatTime@ (2.9 µs of the 7.7 µs of a report,
+-- 2026-12-13); haskoin-core 4801127a writes it from the calendar
+-- (@isoTime@), and that copy was then slower than haskoin-core: 2.73 µs.
+-- The specs compare 'Haskoin.Indexer.Web.Json.healthJson' with
+-- haskoin-core on the reports of every stage of the node, with and
+-- without what wallet mode adds, at 2,011 times that cross leap days,
+-- ends of years, centuries that are no leap years and the year 10000,
+-- and on generated reports of every type of check; and they pin whole
+-- answers of the route as literals.
 --
 -- == The limit of the age of the best block
 --

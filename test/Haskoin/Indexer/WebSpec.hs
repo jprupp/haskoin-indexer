@@ -23,6 +23,8 @@ module Haskoin.Indexer.WebSpec (spec) where
 import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar)
 import Control.Monad (void)
 import Data.Aeson (Value (..), decode, eitherDecode, encode)
+import Data.ByteString.Builder (toLazyByteString)
+import Data.ByteString.Char8 qualified as C
 import Data.ByteString.Lazy qualified as L
 import Data.Text qualified as T
 import Haskoin.Indexer.Audience (Audience (..))
@@ -33,10 +35,11 @@ import Haskoin.Indexer.Follow.Node (BlocksFrom (..), NodeState (..), NodeWay (..
 import Haskoin.Indexer.Node.Rpc (NodeFacts (..))
 import Haskoin.Indexer.Web.Answers (Answers (..), NodeAnswers (..), Publication (..), lastBlockAtOrBefore, layerAnswers)
 import Haskoin.Indexer.Web.Health (BlockLimit (..), Course (..), HealthLimits (..), Moment (..), Tips (..), blockTimeoutOf, defaultHealthLimits, followChecks, healthOf, onCourse, reportOf, serviceCheckOf)
+import Haskoin.Indexer.Web.Json (healthJson)
 import Haskoin.Indexer.Web.Limits (WebLimits (..), defaultLimits)
 import Haskoin.Indexer.WebCalls
 import Haskoin.Network.Constants (bch, bchRegTest, btc, btcRegTest)
-import Haskoin.Store.Data (Check (..), Detail (..), Health (..))
+import Haskoin.Store.Data (Check (..), Health (..))
 import Network.Wai (Application)
 import Test.Hspec
 
@@ -489,12 +492,30 @@ healthSpec = describe "health" $ do
     it "writes the largest time that a report can hold" $ \_ ->
       -- 2^64 - 1 seconds
       timeAt 18446744073709551615 `shouldBe` "584554051223-11-09T07:00:15Z"
+  describe "the bytes of the answer, against the encoder of haskoin-core" $ do
+    it "writes the bytes of haskoin-core for the report of every stage of the whole index, at 2,011 times" $ \_ ->
+      [(stage, now) | stage <- everyStage, now <- manyTimes, differs (healthOf (seen following {stage}) {now} tips)] `shouldBe` []
+    it "writes the bytes of haskoin-core for the checks that wallet mode adds, in every stage, at 2,011 times" $ \_ ->
+      [ (stage, now)
+      | stage <- everyStage,
+        course <- [onCourse {reading = Just (14, 20)}, onCourse {stopped = Just "The node at http://127.0.0.1:18443 is of another chain."}, onCourse {poolLeftOut = True}, onCourse {chainApart = True}, onCourse {poolHeld = Just 1}],
+        now <- manyTimes,
+        let moment = (viaRest following {stage}) {now},
+        differs (reportOf (serviceCheckOf moment : followChecks moment course tips))
+      ]
+        `shouldBe` []
   where
     -- The time that the check service of a report at a second writes in
-    -- its data, or "" when it writes none
-    timeAt now = case (serviceCheckOf (seen following) {now}).detail of
-      ServiceDetail service | Just [String time] <- fieldOf "time" (encode service) -> time
-      _ -> ""
+    -- its data, in the bytes of the answer, or "" when it writes none
+    timeAt now = C.takeWhile (/= '"') (C.drop 8 (snd (C.breakSubstring "\"time\":\"" (L.toStrict (toLazyByteString (healthJson (reportOf [serviceCheckOf (seen following) {now}])))))))
+    -- Whether the answer and the encoder of haskoin-core write a report in
+    -- other bytes
+    differs report = toLazyByteString (healthJson report) /= encode report
+    -- The times of the specs above, then 2,000 times 7,919,471 seconds
+    -- apart, about 92 days, from the moment of the reports: 500 years,
+    -- with every month, 2100, 2200 and 2300, which are no leap years, and
+    -- 2400, which is one
+    manyTimes = [0, 86399, 951782400, 1709251199, 1798761599, 1798761600, 4107542399, 4107542400, 253402300799, 253402300800, 18446744073709551615] <> take 2000 [1750150000, 1758069471 ..]
     -- The moment of the reports, 2025-06-17 08:46:40 UTC, with a state of
     -- the node: of an indexer of the whole index, on regtest unless a
     -- network is given, and of wallet mode

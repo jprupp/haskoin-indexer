@@ -32,13 +32,13 @@
 -- Each answer is a 'Builder' of the bytes of its JSON. The keys are
 -- copied as bytes, with their quotes, colons and commas, from literals
 -- of 'ByteString', not of 'Builder', which bytestring writes one byte at
--- a time. No string is escaped: the strings of these answers are hex,
--- ids and addresses, whose characters are letters, digits and the colon
--- of CashAddr, which JSON writes as they are. The numbers are the decimal writers of bytestring,
--- which aeson uses too. An id is written in hex from its bytes, in
--- reverse, as haskoin-core writes it; a script in hex as bytestring
--- writes it. The unspent outputs of one address in a row share the
--- string of their address, made once ('unspentsJson').
+-- a time. The strings of the large answers are not escaped: they are
+-- hex, ids and addresses, whose characters are letters, digits and the
+-- colon of CashAddr, which JSON writes as they are. The numbers are the
+-- decimal writers of bytestring, which aeson uses too. An id is written
+-- in hex from its bytes, in reverse, as haskoin-core writes it; a script
+-- in hex as bytestring writes it. The unspent outputs of one address in
+-- a row share the string of their address, made once ('unspentsJson').
 --
 -- Each field is a step of the 'Builder', which checks the room left in
 -- the buffer. The fields of an object written as one step instead, after
@@ -47,11 +47,43 @@
 -- longer. A transaction of testnet4 took 3.0 µs, of which 1.1 µs for the
 -- text of its addresses.
 --
+-- == The report of @\/health@
+--
+-- The report is small, but a monitor or a load balancer may ask for it
+-- many times a second, so it is written here too ('healthJson'), so that
+-- every answer of a route that the indexer builds is written alike.
+-- The encoding alone, on a healthy report of 1,052 bytes (@-O2@, one
+-- core, 2026-12-15): 1.04 µs and 16.0 kB allocated, against 2.68 µs and
+-- 35.9 kB for @toEncoding@ of haskoin-core.
+--
+-- Its texts are sentences, and some carry the words of a failure from
+-- the node, so each is escaped by aeson's own writer of a string
+-- (@textJson@). Each part measured alone, with a builder of its own: the
+-- texts of that report took 0.32 µs so, and 0.22 µs copied with no
+-- escape at all, so a writer of our own could gain 0.1 µs at most. The
+-- time of the check @service@ comes from the calendar of the library
+-- @time@ ('toGregorian'), as in haskoin-core: its date took 0.27 µs. A
+-- calendar written here took half the time of that one on 2026-12-13:
+-- too little a gain for a second calendar to keep right. Aeson
+-- also writes what the indexer does not shape itself: the data of a
+-- check of another type (the check @wallet@ of wallet mode, a 'Data.Aeson.Value'
+-- whose keys aeson sorts), and of the checks that the indexer never
+-- makes (@database@, @fleet@, @prices@).
+--
+-- == What keeps the encoders of haskoin-core
+--
+-- The errors (@encodeError@ of haskoin-core, through
+-- "Haskoin.Indexer.Web.Application") and the answer of a publication of
+-- a transaction. They are small, rare, and their bytes are those of
+-- haskoin-store by construction; a copy here would be a second layout to
+-- keep right for no gain that a client sees. The tokens of an output of
+-- Bitcoin Cash are rare too, and are left to aeson (@tokenJson@).
+--
 -- The tests compare each encoder with the encoder of haskoin-core
--- on generated values, and the routes with a real haskoin-store
--- (the trial @store-compare@ of @bench\/trials@). The other answers, the report of
--- @\/health@ and the errors, are small and keep the encoders of
--- haskoin-core.
+-- on generated values, the report of @\/health@ on reports of every
+-- check type in each state and on the reports of every stage of the
+-- node at 2,011 times, and the routes with a real haskoin-store
+-- (the trial @store-compare@ of @bench\/trials@).
 module Haskoin.Indexer.Web.Json
   ( blockJson,
     blocksJson,
@@ -60,20 +92,25 @@ module Haskoin.Indexer.Web.Json
     txRefsJson,
     unspentsJson,
     rawTxsJson,
+    healthJson,
   )
 where
 
-import Data.Aeson (toEncoding)
+import Data.Aeson (ToJSON, toEncoding)
 import Data.Aeson.Encoding (fromEncoding)
+import Data.Aeson.Encoding qualified as E (text)
 import Data.ByteString (ByteString)
-import Data.ByteString.Builder (Builder, byteString, byteStringHex, integerDec, word32Dec, word64Dec)
+import Data.ByteString.Builder (Builder, byteString, byteStringHex, char7, int64Dec, intDec, integerDec, word32Dec, word64Dec)
 import Data.ByteString.Short (ShortByteString)
 import Data.Maybe (isJust)
+import Data.Text (Text)
+import Data.Time.Calendar (Day (ModifiedJulianDay), toGregorian)
+import Data.Word (Word64)
 import Haskoin.Address (Address)
 import Haskoin.Block.Common (BlockHash (..), BlockHeader (..), headerHash)
 import Haskoin.Indexer.Web.AddressText (addressJson, addressJsonBytes)
 import Haskoin.Network.Data (Network (..))
-import Haskoin.Store.Data (Balance (..), BlockData (..), BlockRef (..), Spender (..), StoreInput (..), StoreOutput (..), Transaction (..), TxRef (..), Unspent (..), scriptTokens)
+import Haskoin.Store.Data (Balance (..), BlockData (..), BlockRef (..), BlocksHealth (..), Check (..), Detail (..), Health (..), MempoolHealth (..), NodeHealth (..), PreparationHealth (..), PreparePhase (..), ServiceHealth (..), Spender (..), StoreInput (..), StoreOutput (..), Transaction (..), TxRef (..), Unspent (..), blocksLag, checkType, following, scriptTokens)
 import Haskoin.Transaction.Common (OutPoint (..), TxHash (..))
 import Haskoin.Util (hexEncodingReversed)
 
@@ -208,7 +245,7 @@ outputJson network o =
     <> lit ",\"spent\":"
     <> boolJson (isJust o.spender)
     <> lit ",\"spender\":"
-    <> maybe (lit "null") spenderJson o.spender
+    <> maybeJson spenderJson o.spender
     <> tokenJson network o.script
     <> lit "}"
 
@@ -275,7 +312,7 @@ unspentsJson network = listJson id . outputs
     row made address = \case
       u : rest | u.address == address -> unspentJson network made u : row made address rest
       others -> outputs others
-    madeOnce = maybe (lit "null") (\a -> let bytes = addressJsonBytes network a in byteString bytes)
+    madeOnce = maybeJson (\a -> let bytes = addressJsonBytes network a in byteString bytes)
 
 -- | An unspent output, with the JSON of its address.
 unspentJson :: Network -> Builder -> Unspent -> Builder
@@ -295,15 +332,213 @@ unspentJson network address u =
     <> tokenJson network u.script
     <> lit "}"
 
+-- | The report of @\/health@ ("Haskoin.Indexer.Web.Health"): the bytes
+-- of @toEncoding@ of haskoin-core, written straight into the buffer.
+--
+-- A report is small, but a monitor may ask for one many times a second,
+-- and the encoder of haskoin-core goes through the pairs of aeson for
+-- every field of every check. Unlike the other answers, a report holds
+-- sentences, and some carry the words of a failure from the node: each
+-- text is escaped by aeson (@textJson@).
+healthJson :: Health -> Builder
+healthJson h =
+  lit "{\"ok\":"
+    <> boolJson h.ok
+    <> lit ",\"degraded\":"
+    <> boolJson h.degraded
+    <> lit ",\"text\":"
+    <> textJson h.text
+    <> lit ",\"checks\":"
+    <> listJson checkJson h.checks
+    <> lit "}"
+
+-- | A check of a report: its type, its state, its text and its data.
+checkJson :: Check -> Builder
+checkJson c =
+  lit "{\"type\":"
+    <> kind
+    <> lit ",\"ok\":"
+    <> boolJson c.ok
+    <> lit ",\"degraded\":"
+    <> boolJson c.degraded
+    <> lit ",\"text\":"
+    <> textJson c.text
+    <> lit ",\"data\":"
+    <> body
+    <> lit "}"
+  where
+    (kind, body) = case c.detail of
+      ServiceDetail s -> (lit "\"service\"", serviceJson s)
+      PreparationDetail p -> (lit "\"preparation\"", preparationJson p)
+      NodeDetail n -> (lit "\"node\"", nodeJson n)
+      BlocksDetail b -> (lit "\"blocks\"", blocksHealthJson b)
+      MempoolDetail m -> (lit "\"mempool\"", mempoolJson m)
+      -- The check of wallet mode: data of its own, which aeson writes
+      OtherDetail named value -> (textJson named, aesonJson value)
+      -- Checks that the indexer never makes: no database, no fleet and no
+      -- price service
+      other@(DatabaseDetail d) -> (textJson (checkType other), aesonJson d)
+      other@(FleetDetail f) -> (textJson (checkType other), aesonJson f)
+      other@(PricesDetail p) -> (textJson (checkType other), aesonJson p)
+
+-- | The data of the check @service@.
+serviceJson :: ServiceHealth -> Builder
+serviceJson s =
+  lit "{\"version\":"
+    <> textJson s.version
+    <> lit ",\"net\":"
+    <> textJson s.net
+    <> lit ",\"time\":"
+    <> isoTimeJson s.time
+    <> lit "}"
+
+-- | Seconds since 1970 as an ISO 8601 time in UTC, to the second, between
+-- quotes: the text of @isoTime@ of haskoin-core, such as
+-- @\"2026-12-15T10:00:00Z\"@, from the same calendar ('toGregorian'). The
+-- year needs no padding: no time of a 'Word64' is before 1970. A year
+-- past 9999 is written with all its digits, as haskoin-core does.
+isoTimeJson :: Word64 -> Builder
+isoTimeJson seconds =
+  char7 '"'
+    <> integerDec year
+    <> char7 '-'
+    <> twoDigits month
+    <> char7 '-'
+    <> twoDigits day
+    <> char7 'T'
+    <> twoDigits (fromIntegral hours)
+    <> char7 ':'
+    <> twoDigits (fromIntegral (inHour `div` 60))
+    <> char7 ':'
+    <> twoDigits (fromIntegral (inHour `mod` 60))
+    <> lit "Z\""
+  where
+    (days, inDay) = seconds `divMod` 86400
+    (hours, inHour) = inDay `divMod` 3600
+    -- 1970-01-01 is the day 40587 of the Modified Julian calendar
+    (year, month, day) = toGregorian (ModifiedJulianDay (toInteger days + 40587))
+
+-- | A number from 0 to 99 in two digits.
+twoDigits :: Int -> Builder
+twoDigits n = char7 (toEnum (48 + n `div` 10)) <> char7 (toEnum (48 + n `mod` 10))
+
+-- | The data of the check @preparation@, of wallet mode.
+preparationJson :: PreparationHealth -> Builder
+preparationJson p =
+  lit "{\"phase\":"
+    <> phaseJson p.phase
+    <> lit ",\"rpc\":"
+    <> boolJson p.rpc
+    <> lit ",\"synced\":"
+    <> boolJson p.synced
+    <> lit ",\"headers\":"
+    <> maybeJson word32Dec p.headers
+    <> lit ",\"blocks\":"
+    <> maybeJson word32Dec p.blocks
+    <> lit ",\"index\":"
+    <> maybeJson word32Dec p.index
+    <> lit ",\"step\":"
+    <> maybeJson textJson p.step
+    <> lit ",\"problem\":"
+    <> maybeJson textJson p.problem
+    <> lit ",\"rebuild\":"
+    <> maybeJson textJson p.rebuild
+    <> lit "}"
+
+-- | The name of a phase of the preparation, as haskoin-core writes it.
+phaseJson :: PreparePhase -> Builder
+phaseJson = \case
+  PrepareStarting -> lit "\"starting\""
+  PrepareAsking -> lit "\"asking\""
+  PrepareWaitingForNode -> lit "\"waiting-for-node\""
+  PrepareWaitingForDownload -> lit "\"waiting-for-download\""
+  PrepareWaitingForIndex -> lit "\"waiting-for-index\""
+  PrepareBootstrap -> lit "\"bootstrap\""
+
+-- | The data of the check @node@.
+nodeJson :: NodeHealth -> Builder
+nodeJson n =
+  lit "{\"rpc\":"
+    <> boolJson n.rpc
+    <> lit ",\"zmq\":"
+    <> boolJson n.zmq
+    <> lit ",\"synced\":"
+    <> boolJson n.synced
+    <> lit ",\"following\":"
+    <> boolJson (following n)
+    <> lit ",\"stop\":"
+    <> maybeJson textJson n.stop
+    <> lit ",\"checking\":"
+    <> maybeJson (\(done, total) -> lit "{\"done\":" <> intDec done <> lit ",\"total\":" <> intDec total <> lit "}") n.checking
+    <> lit ",\"reorganising\":"
+    <> boolJson n.reorganising
+    <> lit "}"
+
+-- | The data of the check @blocks@: @-1@ for a @max-age@ of no limit.
+blocksHealthJson :: BlocksHealth -> Builder
+blocksHealthJson b =
+  lit "{\"headers\":"
+    <> maybeJson word32Dec b.headers
+    <> lit ",\"blocks\":"
+    <> word32Dec b.blocks
+    <> lit ",\"lag\":"
+    <> maybeJson integerDec (blocksLag b)
+    <> lit ",\"max-lag\":"
+    <> word32Dec b.maxLag
+    <> lit ",\"age\":"
+    <> int64Dec b.age
+    <> lit ",\"max-age\":"
+    <> maybe (lit "-1") word64Dec b.maxAge
+    <> lit "}"
+
+-- | The data of the check @mempool@.
+mempoolJson :: MempoolHealth -> Builder
+mempoolJson m =
+  lit "{\"synced\":"
+    <> boolJson m.synced
+    <> lit ",\"primed\":"
+    <> boolJson m.primed
+    <> lit ",\"restoring\":"
+    <> boolJson m.restoring
+    <> lit ",\"dirty\":"
+    <> boolJson m.dirty
+    <> lit ",\"known\":"
+    <> word32Dec m.known
+    <> lit ",\"held\":"
+    <> word32Dec m.held
+    <> lit ",\"pending\":"
+    <> word32Dec m.pending
+    <> lit ",\"max-pending\":"
+    <> word32Dec m.maxPending
+    <> lit ",\"age\":"
+    <> int64Dec m.age
+    <> lit ",\"max-age\":"
+    <> int64Dec m.maxAge
+    <> lit "}"
+
+-- | A text as a string of JSON, escaped as aeson escapes it: a quote, a
+-- backslash and the control characters, with the rest in UTF-8.
+textJson :: Text -> Builder
+textJson = fromEncoding . E.text
+
+-- | A value as aeson writes it, for what this module does not write
+-- itself.
+aesonJson :: (ToJSON a) => a -> Builder
+aesonJson = fromEncoding . toEncoding
+
+-- | A value that may be absent, or @null@.
+maybeJson :: (a -> Builder) -> Maybe a -> Builder
+maybeJson = maybe (lit "null")
+
 -- | The address of a script, or @null@ for a script without one.
 maybeAddressJson :: Network -> Maybe Address -> Builder
-maybeAddressJson network = maybe (lit "null") (addressJson network)
+maybeAddressJson network = maybeJson (addressJson network)
 
 -- | The CashTokens of an output script, on the networks of Bitcoin Cash
 -- only, as haskoin-core writes them: rare, and left to aeson.
 tokenJson :: Network -> ByteString -> Builder
 tokenJson network script
-  | isJust network.cashAddrPrefix = lit ",\"token\":" <> fromEncoding (toEncoding (scriptTokens network script))
+  | isJust network.cashAddrPrefix = lit ",\"token\":" <> aesonJson (scriptTokens network script)
   | otherwise = mempty
 
 -- | A list in JSON, of items each written by a function.
