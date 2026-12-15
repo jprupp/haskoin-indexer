@@ -25,8 +25,9 @@ import Haskoin.Indexer.RegtestData
 import Haskoin.Indexer.RegtestReads
 import Haskoin.Network.Constants (bch, bchRegTest, bchTest4, btc, btcRegTest, btcTest4)
 import Haskoin.Util (encodeHex)
-import System.Directory (removeFile)
+import System.Directory (removeFile, renameFile)
 import System.FilePath ((</>))
+import System.IO (IOMode (ReadWriteMode), SeekMode (AbsoluteSeek), hSeek, withBinaryFile)
 import System.IO.Error (isDoesNotExistError)
 import Test.Hspec
 
@@ -100,6 +101,24 @@ spec = do
         readUndoPart folder (Place 0 0 4) `shouldReturn` "0123"
         removeFile path
         readUndoPart folder (Place 0 0 4) `shouldThrow` isDoesNotExistError
+    it "reads the new bytes of a file that the node wrote again in place after a read of it, as a reindex does its undo files" $
+      withTenBytes $ \folder path -> do
+        readUndoPart folder (Place 0 0 4) `shouldReturn` "0123"
+        -- The node opens the file for update and writes from byte 0: the same file
+        withBinaryFile path ReadWriteMode $ \handle -> hSeek handle AbsoluteSeek 0 >> BS.hPut handle "ABCDEFGHIJ"
+        readUndoPart folder (Place 0 0 4) `shouldReturn` "ABCD"
+    it "reads the new bytes of a file that another file replaced by its name after a read of it" $
+      withTenBytes $ \folder path -> do
+        readUndoPart folder (Place 0 0 4) `shouldReturn` "0123"
+        BS.writeFile (path <> ".new") "ABCDEFGHIJ"
+        renameFile (path <> ".new") path
+        readUndoPart folder (Place 0 0 4) `shouldReturn` "ABCD"
+    it "throws when the place passes the new end of a file cut shorter after a read of it" $
+      withTenBytes $ \folder path -> do
+        readUndoPart folder (Place 0 6 4) `shouldReturn` "6789"
+        -- Cut to 3 bytes: bytes 6 to 9 no longer exist
+        BS.writeFile path "abc"
+        readUndoPart folder (Place 0 6 4) `shouldThrow` anyIOException
     it "unmasks the bytes with the key of the folder, from their place in the file" $
       withFolderOf [] $ \path -> do
         -- Key 01 02 03 04 05 06 07 08 from byte 0: bytes 2 to 5 of a file
