@@ -61,7 +61,7 @@ import Trial.Rpc (maybeField, quit, storePassword, storeUser)
 -- the store on the first run of a machine, as no binary cache holds it;
 -- Valkey comes from the cache of nixpkgs.
 storeFlake :: String
-storeFlake = "github:jprupp/haskoin-store/cc09fef9b8731e837f8e769b5115e05dde3f45"
+storeFlake = "github:jprupp/haskoin-store/cc09fef939b8731e837f8e769b5115e05dde3f45"
 
 -- | Runs Valkey and haskoin-store for the length of an action, on the
 -- network of a run (@btcreg@, @bchreg@), following the node whose blocks
