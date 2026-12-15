@@ -51,10 +51,16 @@
 -- process ends, however it ends, @kill -9@ included: nothing that a dead
 -- process left can keep a folder locked, and the file stays, empty, for
 -- the next start. That is why the indexer never writes a file of its
--- process number instead. It never deletes the lock file of a folder,
--- and deletes a file of the home folder only as 'sweepLocks' does: a
--- start that deleted a file that another process holds would lock a new
--- file beside it. The descriptor is an t'Fd', which no collection of the heap closes,
+-- process number instead. A start never deletes the lock file of a
+-- folder, and deletes a file of the home folder only as 'sweepLocks'
+-- does: a start that deleted a file that another process holds would
+-- lock a new file beside it. Only the deletion of a wallet index
+-- ("Haskoin.Indexer.Run.Delete") deletes the lock file of a folder, its
+-- own, which it holds, last, when the folder holds nothing else: while
+-- the folder is there, a start meets the file of the home folder, which
+-- the deletion holds, and the file of the folder is the one guard left
+-- only when the home folder cannot lock. That module's head says what
+-- window stays then. The descriptor is an t'Fd', which no collection of the heap closes,
 -- and is closed when the process runs another program (@O_CLOEXEC@);
 -- "Haskoin.Indexer.Managed.Node" also starts the node with every other
 -- descriptor closed. So a node that outlives a killed indexer holds no
@@ -134,7 +140,9 @@
 -- __Who takes it.__ The run of the indexer ("Haskoin.Indexer.Run"): the
 -- program's, which holds the locks until its process ends, and the run
 -- of a program that embeds the indexer, which releases them before it
--- returns. The rest of the library, its benchmarks and the tests use
+-- returns; and the deletion of a wallet index, which takes them as a
+-- start does, but makes no folder ('lockFolderThere'), and holds them
+-- until both folders are gone. The rest of the library, its benchmarks and the tests use
 -- folders of their own, and a lock there would add a file to the folders
 -- whose bytes the tests compare. The file @lock@ is not a
 -- file of the index: no manifest names it, and no step of the index lists
@@ -147,6 +155,7 @@ module Haskoin.Indexer.FolderLock
     LockRefusal (..),
     lockFolder,
     lockFolderWith,
+    lockFolderThere,
     releaseFolder,
     aloneOf,
     sameFolder,
@@ -270,10 +279,23 @@ lockFolder = lockFolderWith lockFile
 -- test of a filesystem that cannot lock needs no such filesystem. The
 -- file of the home folder is locked by 'lockFile'.
 lockFolderWith :: (FilePath -> IO (Either LockFailure FileLock)) -> FilePath -> Guarded -> FilePath -> IO (Either LockRefusal Locked)
-lockFolderWith lockInFolder locks guarded folder = do
+lockFolderWith = lockFolderBy folderIdentity
+
+-- | Takes the locks of a folder that is there, as 'lockFolder' does, but
+-- makes neither the folder nor the folder of its lock file: a folder
+-- that is not there is 'Unusable'. The folder of the locks in the home
+-- folder is made, as by 'lockFolder'. For the deletion of a wallet index
+-- ("Haskoin.Indexer.Run.Delete"), which must never make again a folder
+-- that it deletes, or that a deletion before it deleted.
+lockFolderThere :: FilePath -> Guarded -> FilePath -> IO (Either LockRefusal Locked)
+lockFolderThere = lockFolderBy (fmap identityOf . getFileStatus) (lockFileMaking (pure ()))
+
+-- | 'lockFolderWith', given how to read the identity of the folder.
+lockFolderBy :: (FilePath -> IO FolderIdentity) -> (FilePath -> IO (Either LockFailure FileLock)) -> FilePath -> Guarded -> FilePath -> IO (Either LockRefusal Locked)
+lockFolderBy identify lockInFolder locks guarded folder = do
   sweepLocks locks
-  -- Made first, so that two first starts read one identity
-  try @IOException (folderIdentity folder) >>= \case
+  -- Made first by a start, so that two first starts read one identity
+  try @IOException (identify folder) >>= \case
     Left e -> pure (Left (Unusable folder e.ioe_description))
     Right identity -> do
       let home = locks </> homeLockName identity.device identity.number guarded
@@ -448,9 +470,14 @@ data LockFailure
 -- the module. The file is made with mode 0600, and its folder when
 -- missing.
 lockFile :: FilePath -> IO (Either LockFailure FileLock)
-lockFile path = attempt (3 :: Int)
+lockFile path = lockFileMaking (createDirectoryIfMissing True (takeDirectory path)) path
+
+-- | 'lockFile', given what makes the folder of the file before each
+-- open: nothing for a folder that must be there ('lockFolderThere').
+lockFileMaking :: IO () -> FilePath -> IO (Either LockFailure FileLock)
+lockFileMaking makeFolder path = attempt (3 :: Int)
   where
-    open = createDirectoryIfMissing True (takeDirectory path) >> openFd path ReadWrite defaultFileFlags {creat = Just (unionFileModes ownerReadMode ownerWriteMode), cloexec = True}
+    open = makeFolder >> openFd path ReadWrite defaultFileFlags {creat = Just (unionFileModes ownerReadMode ownerWriteMode), cloexec = True}
     -- A sweep may delete the file between its open and its lock: the lock
     -- then holds a file that no path names, and is taken again on the new
     -- file. Each time needs another sweep that finds the file stale, so a

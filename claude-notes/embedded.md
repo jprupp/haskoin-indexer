@@ -2,7 +2,8 @@
 
 What to know before work on `Haskoin.Indexer.Embedded`, the entries
 `setUpWalletIndex` and `runWalletIndex` of `Haskoin.Indexer.Run`, the
-early bind of the port (`withPort` of `Run.Serve`), or their specs.
+deletion of a wallet index (`Run.Delete`), the early bind of the port
+(`withPort` of `Run.Serve`), or their specs.
 The user documentation is `docs/library.md`; the design is in
 `docs/design/wallet/program.md`, "The program in wallet mode".
 
@@ -56,8 +57,28 @@ The user documentation is `docs/library.md`; the design is in
   GHC does (`withRuntimeInterrupt`: `setHandler` + `stg_sig_install` -5).
   The spec process's SIGINT is no longer GHC's by the time it runs.
 
+## The deletion (`Run.Delete`)
+
+- `deleteWalletIndex` and `indexInUse` of Embedded wrap `Run.Delete`, which
+  throws `RunFailed` as a run does; `caught` turns it into `Left`. Its
+  steps and the window left are in the module head; the marker `deleting`
+  is refused by `startIn` of `Run` and read by `indexState`.
+- A spec of the order of the removals: `deleteWith` of `EmbeddedSpec`
+  gives the internal call an injected `Removal`. With a home that locks,
+  the lock of the home refuses every start, whatever the order: the case
+  that proves "lock file last" makes `programs/locks` a file first.
+- In the injected step, try only the lock of a folder that is there:
+  `lockFolder` makes a folder that the deletion has removed, and the
+  `rmdir` of its parent then fails.
+- A node left running whose wait never ends: `sh -c "trap '' TERM; ..."
+  -datadir=FOLDER`, started by `withLeft`; `$0` is in `/proc/PID/cmdline`,
+  so `runsOn` takes it for a node. `timeout` then interrupts the wait.
+
 ## Tests (`EmbeddedSpec`)
 
+- `withHwCase`: the node folder inside the folder of the index, as hw;
+  `withCase` puts them side by side. Import `Managed.Node` qualified:
+  its `WalletIndex` and `WholeIndex` (of `Owner`) clash with `IndexState`.
 - A run in the spec process: `fake-node.sh` never answers its RPC, so the
   run waits until a signal. `withOwnHandler` installs a SIGTERM handler of
   the spec first: a `raiseSignal sigTERM` before the run catches it would

@@ -240,6 +240,7 @@ The wallet index has the node's chain, up to block 1, and follows the node.
 | `index-id` | The id of the index: 32 hex digits, chosen at random at the first start. The node file of its node names it |
 | `wallet-N` | The wallet index: the accounts (its file `descriptors`, one descriptor a line with its checksum), the history of the accounts, the addresses that it watches, and the fingerprints of every address that the chain has paid. A new first sync writes `wallet-N+1`, then deletes `wallet-N` |
 | `node` | The files of the node that the indexer runs, unless `--node-data` gives another folder |
+| `deleting` | Only while a program that embeds the indexer deletes the index, or after such a deletion that stopped before its end: every start refuses the folder while it is there. Delete the folder |
 
 The folder and its files are its owner's only (mode 700 and 600), as
 `~/.hw`: they give every address of the wallet. On testnet4, at the end

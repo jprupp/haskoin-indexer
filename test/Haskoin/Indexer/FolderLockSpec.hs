@@ -18,7 +18,7 @@ import Haskoin.Indexer.OpenedFiles (closeOpenIn)
 import Haskoin.Indexer.Programs (Started (..), eventually, fakeNode, readUntil, runsNode, startIndexer, stopNodeIn, stopStarted, withProgram)
 import Haskoin.Indexer.RegtestData (withFolderOf)
 import Haskoin.Network.Constants (btcRegTest)
-import System.Directory (canonicalizePath, createDirectory, createDirectoryIfMissing, doesFileExist, findExecutable, listDirectory, removeDirectoryRecursive)
+import System.Directory (canonicalizePath, createDirectory, createDirectoryIfMissing, doesDirectoryExist, doesFileExist, findExecutable, listDirectory, removeDirectoryRecursive)
 import System.Exit (ExitCode (..))
 import System.FilePath (takeDirectory, (</>))
 import System.Posix.Files (createSymbolicLink, fileMode, getFileStatus, nullFileMode, ownerExecuteMode, ownerReadMode, setFileMode, unionFileModes)
@@ -129,6 +129,14 @@ lockSpec = describe "the lock of a folder" $ do
         releaseFolder held
         isRight <$> lockFolder locks NodeFolder folder
       again `shouldBe` Right True
+  it "is refused to a deletion while a start holds it, as to a second start" $
+    withPlaces $ \locks index -> do
+      Right _ <- lockFolder locks IndexFolder index
+      void <$> lockFolderThere locks IndexFolder index `shouldReturn` Left HeldElsewhere
+  it "is refused to a deletion, which makes no folder, for a folder that is not there" $
+    withPlaces $ \locks index -> do
+      result <- void <$> lockFolderThere locks NodeFolder index
+      (result,) <$> doesDirectoryExist index `shouldReturn` (Left (Unusable index "No such file or directory"), False)
   it "of one folder leaves another folder free" $
     withPlaces $ \locks index -> do
       Right _ <- lockFolder locks IndexFolder index
@@ -262,6 +270,18 @@ programSpec = describe "a start of the program" $ do
           `shouldReturn` (ExitFailure 1, "", "Another indexer runs on this folder.\n")
         (,,) <$> listDirectory index <*> (length <$> listDirectory locks) <*> listDirectory (scratch </> "node")
           `shouldReturn` (["lock"], 1, [])
+  it "is refused, once it holds the lock, on a folder whose deletion stopped before its end, and says to delete the folder" $
+    withProgram $ \program scratch -> do
+      let index = scratch </> "index"
+      createDirectoryIfMissing True index
+      createDirectory (scratch </> "node")
+      -- The marker that a deletion of a program that embeds the indexer
+      -- writes first, and deletes last
+      writeFile (index </> "deleting") ""
+      start <- startIndexer program (scratch </> "home") scratch "start" ["--net", "btcreg", "--dir", index, "--node", scratch </> "node"]
+      code <- waitForProcess start.process
+      (,,) code <$> readFile' start.output <*> readFile' start.errors
+        `shouldReturn` (ExitFailure 1, "", "A deletion of the index in " <> index <> " stopped before its end: the folder holds a part of the index only, which no start uses. Delete the folder " <> index <> ".\n")
   it "writes nothing in the data folder of a node of the user's, which it does not lock" $
     withProgram $ \program scratch -> do
       createDirectory (scratch </> "node")

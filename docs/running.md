@@ -168,8 +168,10 @@ neither, it does not start.
 The system releases the locks when the program ends, however it ends:
 after a `kill -9`, the next start takes them, and the node that still
 runs ([Its stop, and what happens when it ends](managed-node.md#its-stop-and-what-happens-when-it-ends)). The node holds no
-lock. The indexer never deletes the lock file of a folder: a `--temp`
-folder keeps its file `lock` after the build, and so stays. In
+lock. The program never deletes the lock file of a folder: a `--temp`
+folder keeps its file `lock` after the build, and so stays. Only a
+program that embeds the indexer deletes one, as the last file of a
+wallet index that it deletes ([Deleting an index](library.md#deleting-an-index)). In
 `~/.haskoin-indexer/locks`, each start deletes the files of the folders
 that are gone, and of folders deleted and made again, which have new
 files: only files that no indexer holds. A start makes the folder of

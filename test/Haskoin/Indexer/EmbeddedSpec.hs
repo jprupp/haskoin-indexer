@@ -3,23 +3,26 @@
 {-# LANGUAGE OverloadedStrings #-}
 
 -- | The interface of a program that embeds the indexer
--- ("Haskoin.Indexer.Embedded"), as hw calls it: section 6 of the request
--- of hw. The calls that set up and run an index run fake-node.sh in the
+-- ("Haskoin.Indexer.Embedded"), as hw calls it: sections 6 and 10.1 of
+-- the requests of hw. The calls that set up and run an index run fake-node.sh in the
 -- place of @bitcoind@ (@test\/data\/managed@), which never answers its
 -- RPC: a run waits for its node until a signal stops it.
 module Haskoin.Indexer.EmbeddedSpec (spec) where
 
+import Control.Concurrent (readMVar)
 import Control.Concurrent.Async (poll, wait, withAsync)
-import Control.Exception (bracket, finally)
+import Control.Exception (IOException, bracket, finally, try)
+import Control.Monad (forM_, when)
 import Data.ByteString (ByteString)
 import Data.Dynamic (toDyn)
 import Data.ByteString qualified as BS
 import Data.Either (isRight)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
-import Data.List (isInfixOf)
+import Data.List (isInfixOf, nub, sort)
 import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Foreign.C.Error (eACCES, errnoToIOError)
 import Foreign.C.Types (CInt (..))
 import Foreign.Ptr (Ptr, nullPtr)
 import GHC.Conc.Signal (setHandler)
@@ -28,11 +31,20 @@ import Haskoin.Indexer.Audience (Audience (..))
 import Haskoin.Indexer.Embedded
 import Haskoin.Indexer.FolderLock (lockFolder, releaseFolder)
 import Haskoin.Indexer.Hex (hex)
-import Haskoin.Indexer.Managed.Release (downloadOf)
+import Haskoin.Indexer.Managed.Command (Ports (..))
+import Haskoin.Indexer.Managed.IndexId (newIndexId)
+import Haskoin.Indexer.Managed.Node qualified as Node
 import Haskoin.Indexer.Managed.Nodes (SystemAction (..), systemAction)
-import Haskoin.Indexer.Programs (eventually, fakeNode, freePort, nodesOn, stopNodeIn, tellInto)
+import Haskoin.Indexer.Managed.Release (downloadOf)
+import Haskoin.Indexer.Managed.Spawn (Child (..), Program (..), startChild)
+import Haskoin.Indexer.Programs (eventually, fakeNode, freePort, nodesOn, runsNode, stopNodeIn, tellInto)
 import Haskoin.Indexer.Networks (bitcoinCore)
 import Haskoin.Indexer.RegtestData (withFolderOf)
+import Haskoin.Indexer.Run.Caller (Tell (..))
+import Haskoin.Indexer.Run.Delete (Emptied (..), Removal, deletionPlan, removeEntry)
+import Haskoin.Indexer.Run.Delete qualified as Delete
+import Haskoin.Indexer.Run.Failure (RunFailed (..))
+import Haskoin.Indexer.Run.Settings qualified as Run
 import Haskoin.Indexer.Wallet.Derive (chainScript)
 import Haskoin.Indexer.Wallet.Descriptor (Branch (..), Chain (..), Descriptor (..), accountLabel)
 import Haskoin.Indexer.Wallet.Follow.Course (blocksGoneEnd, deepForkLine)
@@ -45,14 +57,14 @@ import Haskoin.Indexer.Wallet.Web.Refusals (Standing (..), addressRefusal)
 import Haskoin.Network.Constants (bch, bchRegTest, bchTest3, bchTest4, btc, btcRegTest, btcTest4)
 import Haskoin.Network.Data (Network)
 import Network.Socket qualified as Socket
-import System.Directory (canonicalizePath, copyFile, createDirectoryIfMissing, createFileLink, doesFileExist, findExecutable, listDirectory, removeFile)
+import System.Directory (canonicalizePath, copyFile, createDirectoryIfMissing, createDirectoryLink, createFileLink, doesFileExist, doesPathExist, findExecutable, listDirectory, removeFile)
 import System.Environment (lookupEnv, setEnv, unsetEnv)
 import System.FilePath ((</>))
 import System.IO.Error (catchIOError)
 import System.Posix.Files (setFileCreationMask)
 import System.Posix.IO (closeFd, createPipe, dup, dupTo, stdInput)
 import System.Posix.IO.ByteString (fdRead, fdWrite)
-import System.Posix.Signals (Handler (..), installHandler, raiseSignal, sigINT, sigTERM)
+import System.Posix.Signals (Handler (..), installHandler, raiseSignal, sigINT, sigKILL, sigTERM, signalProcess)
 import System.Timeout (timeout)
 import Test.Hspec
 
@@ -67,6 +79,8 @@ spec = do
   optionsSpec
   setUpSpec
   runSpec
+  deleteSpec
+  deletionOrderSpec
 
 networkSpec :: Spec
 networkSpec = describe "supportedNetwork" $ do
@@ -194,6 +208,22 @@ optionsSpec = describe "the sentences of the indexer, which name no option of th
   it "name none in the failure of a machine for which the release has no archive" $
     describeFailure (NoNodeProgram (downloadOf bitcoinCore) (NoArchiveFor "s390x"))
       `shouldBe` "The indexer knows no archive of Bitcoin Core 32.1 for this machine (s390x). Install Bitcoin Core 32.1 yourself, with its bitcoind on the PATH."
+  it "name none in the failure of a node left running that the deletion of the index cannot stop" $
+    describeFailure (NodeNotStopped "/data/index/node" 4242 "Operation not permitted")
+      `shouldBe` "The indexer cannot stop the node that an earlier run started with its files in /data/index/node, the process 4242: Operation not permitted. The index is not deleted: stop that process first."
+  it "name none in the failure of a deletion that stopped half way" $
+    describeFailure (DeletionFailed "/data/index/wallet-1" "Permission denied")
+      `shouldBe` "The deletion of the index stopped at /data/index/wallet-1: Permission denied. Delete the index again once the cause is gone."
+  it "name none in the failure of a start on a folder whose deletion stopped before its end" $
+    describeFailure (DeletionUnfinished "/data/index")
+      `shouldBe` "A deletion of the index in /data/index stopped before its end: the folder holds a part of the index only, which no start uses. Delete the index again to finish it."
+  it "name none in the log of a deletion that stops a node left running" $
+    withHwCase $ \c -> do
+      setUp c
+      told <- newIORef []
+      result <- withLeftNode c (timeout 30000000 (deleteWalletIndex c.settings.folders (tellInto told)))
+      lines' <- readIORef told
+      (result, filter namesOption lines') `shouldBe` (Just (Right ()), [])
   it "name none in the failure of a download" $
     describeFailure (DownloadFailed (downloadOf bitcoinCore) (NoArchive "https://example.org/a.tar.gz" "the server answered with the status 404"))
       `shouldBe` "The archive of Bitcoin Core cannot be downloaded from https://example.org/a.tar.gz: the server answered with the status 404. Install Bitcoin Core yourself, with its bitcoind on the PATH, or try again."
@@ -310,6 +340,280 @@ runSpec = describe "runWalletIndex" $ do
       started <- doesFileExist (c.settings.folders.node </> "indexer-node")
       (result, started) `shouldBe` (Just (Left (TooFewCores 0)), False)
 
+deleteSpec :: Spec
+deleteSpec = describe "deleteWalletIndex" $ do
+  it "deletes a wallet index and the node folder inside it, as hw lays them out, and leaves the programs folder" $
+    withHwCase $ \c -> do
+      setUp c
+      result <- deleteWalletIndex c.settings.folders ignoreLine
+      (result,) <$> listDirectory c.scratch `shouldReturn` (Right (), ["programs"])
+  it "deletes a node folder beside the folder of the index too" $
+    withCase $ \c -> do
+      setUp c
+      result <- deleteWalletIndex c.settings.folders ignoreLine
+      (result,) <$> listDirectory c.scratch `shouldReturn` (Right (), ["programs"])
+  it "deletes a folder whose mode file is of another version of its format" $
+    withHwCase $ \c -> do
+      withModeFile c "haskoin-indexer-wallet 2\nnetwork btcreg\nend\n"
+      result <- deleteWalletIndex c.settings.folders ignoreLine
+      (result,) <$> doesPathExist c.settings.folders.index `shouldReturn` (Right (), False)
+  it "deletes a folder whose mode file is damaged" $
+    withHwCase $ \c -> do
+      withModeFile c "not a mode file\n"
+      result <- deleteWalletIndex c.settings.folders ignoreLine
+      (result,) <$> doesPathExist c.settings.folders.index `shouldReturn` (Right (), False)
+  it "deletes a set-up that stopped before its mode file" $
+    withHwCase $ \c -> do
+      setUp c
+      removeFile (c.settings.folders.index </> "wallet")
+      result <- deleteWalletIndex c.settings.folders ignoreLine
+      (result,) <$> doesPathExist c.settings.folders.index `shouldReturn` (Right (), False)
+  it "deletes a node folder alone, when the folder of the index is not there" $
+    withCase $ \c -> do
+      withBlockFile c
+      result <- deleteWalletIndex c.settings.folders ignoreLine
+      (result,) <$> doesPathExist c.settings.folders.node `shouldReturn` (Right (), False)
+  it "makes nothing when neither folder is there, not even the programs folder" $
+    withHwCase $ \c -> do
+      result <- deleteWalletIndex c.settings.folders ignoreLine
+      (result,) <$> listDirectory c.scratch `shouldReturn` (Right (), [])
+  it "refuses a folder of a whole index, and deletes nothing" $
+    withHwCase $ \c -> do
+      createDirectoryIfMissing True c.settings.folders.index
+      writeFile (c.settings.folders.index </> "manifest") ""
+      result <- deleteWalletIndex c.settings.folders ignoreLine
+      (result,) <$> doesFileExist (c.settings.folders.index </> "manifest") `shouldReturn` (Left (ModeRefused c.settings.folders.index WholeIndexThere), True)
+  it "removes a link in the folder, and not the folder that it names" $
+    withHwCase $ \c -> do
+      setUp c
+      let outside = c.scratch </> "outside"
+      createDirectoryIfMissing True outside
+      writeFile (outside </> "kept") ""
+      createDirectoryLink outside (c.settings.folders.index </> "link")
+      result <- deleteWalletIndex c.settings.folders ignoreLine
+      (result,) <$> listDirectory outside `shouldReturn` (Right (), ["kept"])
+  it "deletes the folder that a path given as a link names, then the link" $
+    withHwCase $ \c -> do
+      let elsewhere = c.scratch </> "elsewhere"
+      createDirectoryIfMissing True elsewhere
+      createDirectoryLink elsewhere c.settings.folders.index
+      setUp c
+      result <- deleteWalletIndex c.settings.folders ignoreLine
+      (result,) <$> listDirectory c.scratch `shouldReturn` (Right (), ["programs"])
+  it "deletes the files of the locks of the folders that it deleted from the programs folder" $
+    withHwCase $ \c -> do
+      setUp c
+      result <- deleteWalletIndex c.settings.folders ignoreLine
+      (result,) <$> listDirectory (c.settings.folders.programs </> "locks") `shouldReturn` (Right (), [])
+  it "is refused while another process holds the lock of the folder of the index, and deletes nothing" $
+    withHwCase $ \c -> do
+      setUp c
+      result <- whileLocked c IndexFolder c.settings.folders.index (deleteWalletIndex c.settings.folders ignoreLine)
+      (result,) <$> doesFileExist (c.settings.folders.index </> "wallet") `shouldReturn` (Left (FolderLocked IndexFolder c.settings.folders.index HeldElsewhere), True)
+  it "is refused while another process holds the lock of the node folder, and deletes nothing" $
+    withHwCase $ \c -> do
+      setUp c
+      result <- whileLocked c NodeFolder c.settings.folders.node (deleteWalletIndex c.settings.folders ignoreLine)
+      (result,) <$> doesFileExist (c.settings.folders.index </> "wallet") `shouldReturn` (Left (FolderLocked NodeFolder c.settings.folders.node HeldElsewhere), True)
+  it "leaves both folders unlocked when the lock of the node folder refuses it" $
+    withHwCase $ \c -> do
+      setUp c
+      _ <- whileLocked c NodeFolder c.settings.folders.node (deleteWalletIndex c.settings.folders ignoreLine)
+      (,) <$> canLock c IndexFolder c.settings.folders.index <*> canLock c NodeFolder c.settings.folders.node `shouldReturn` (True, True)
+  it "is refused while a run holds the index, and deletes nothing" $
+    withHwCase $ \c -> withOwnHandler $ \_ -> do
+      setUp c
+      result <- whileRunning c $ \ended -> do
+        refused <- deleteWalletIndex c.settings.folders ignoreLine
+        refused <$ (raiseSignal sigTERM >> ended)
+      (result,) <$> doesFileExist (c.settings.folders.index </> "wallet") `shouldReturn` (Left (FolderLocked IndexFolder c.settings.folders.index HeldElsewhere), True)
+  it "stops a node that a killed run left running on the node folder, then deletes both folders" $
+    withHwCase $ \c -> do
+      setUp c
+      (result, running) <- withLeft c c.settings.nodeProgram ["-datadir=" <> c.settings.folders.node] $ \left -> do
+        result <- timeout 30000000 (deleteWalletIndex c.settings.folders ignoreLine)
+        (result,) <$> runsNode c.settings.folders.node left.pid
+      (result, running) `shouldBe` (Just (Right ()), False)
+      doesPathExist c.settings.folders.index `shouldReturn` False
+  it "says in the log that it stops a node left running, and when it has stopped" $
+    withHwCase $ \c -> do
+      setUp c
+      told <- newIORef []
+      _ <- withLeftNode c (timeout 30000000 (deleteWalletIndex c.settings.folders (tellInto told)))
+      readIORef told
+        `shouldReturn` [ "A node that an earlier run of the indexer started still runs, with its files in " <> Text.pack c.settings.folders.node <> ": the indexer stops it before it deletes the index.",
+                         "Stopping the node, which writes its data to the drive first: this can take minutes.",
+                         "The node has stopped."
+                       ]
+  it "deletes nothing, and leaves both folders unlocked, when the caller interrupts its wait for a node left running" $
+    withHwCase $ \c -> do
+      setUp c
+      held <- sort <$> listDirectory c.settings.folders.index
+      Just shell <- findExecutable "sh"
+      -- A node that ignores SIGTERM: the wait for its end has no end
+      result <- withLeft c shell ["-c", "trap '' TERM; while :; do sleep 0.1; done", "-datadir=" <> c.settings.folders.node] $ \_ ->
+        timeout 2000000 (deleteWalletIndex c.settings.folders ignoreLine)
+      left <- sort <$> listDirectory c.settings.folders.index
+      unlocked <- (,) <$> canLock c IndexFolder c.settings.folders.index <*> canLock c NodeFolder c.settings.folders.node
+      (result, left == held, unlocked) `shouldBe` (Nothing, True, (True, True))
+  it "is refused to a start at its first removal, and just before each lock file goes" $
+    withHwCase $ \c -> do
+      setUp c
+      -- A file of the node, so that the first removal is not that of a
+      -- lock file
+      withBlockFile c
+      tried <- newIORef []
+      first <- newIORef True
+      let index = c.settings.folders.index
+          node = c.settings.folders.node
+          try' moment (guarded, folder) = tryLock c guarded folder >>= \locked -> tellInto tried (moment, guarded, locked)
+          check path = do
+            isFirst <- atomicModifyIORef' first (False,)
+            when isFirst (mapM_ (try' "first removal") [(IndexFolder, index), (NodeFolder, node)])
+            -- Only the folder that holds the lock file: the other may be gone
+            when (path == node </> "indexer-lock") (try' "indexer-lock" (NodeFolder, node))
+            when (path == index </> "lock") (try' "lock" (IndexFolder, index))
+      result <- deleteWith c (\path -> check path >> removeEntry path)
+      (result,) <$> readIORef tried
+        `shouldReturn` ( Right (),
+                         [ ("first removal" :: String, IndexFolder, Left HeldElsewhere),
+                           ("first removal", NodeFolder, Left HeldElsewhere),
+                           ("indexer-lock", NodeFolder, Left HeldElsewhere),
+                           ("lock", IndexFolder, Left HeldElsewhere)
+                         ]
+                       )
+  it "is refused to a start at each removal in a folder but that of the folder itself, when the programs folder cannot lock" $
+    withHwCase $ \c -> do
+      -- A file where the folder of the locks should be: no lock there
+      createDirectoryIfMissing True c.settings.folders.programs
+      writeFile (c.settings.folders.programs </> "locks") ""
+      setUp c
+      tried <- newIORef []
+      let check path = forM_ [(IndexFolder, c.settings.folders.index), (NodeFolder, c.settings.folders.node)] $ \(guarded, folder) -> do
+            there <- doesPathExist folder
+            -- The removal of the folder itself is the one window left
+            when (there && path /= folder) (tryLock c guarded folder >>= tellInto tried)
+      result <- deleteWith c (\path -> check path >> removeEntry path)
+      (result,) . nub <$> readIORef tried `shouldReturn` (Right (), [Left HeldElsewhere])
+  describe "after a failure half way" $ do
+    it "names the path that could not be removed, and the reason of the system" $
+      withFailedDeletion $ \c failed ->
+        failed `shouldBe` Left (DeletionFailed (c.settings.folders.index </> "index-id") "Permission denied")
+    it "leaves a folder that indexState calls damaged" $
+      withFailedDeletion $ \c _ ->
+        indexState c.settings.folders.index `shouldReturn` Damaged "a deletion of the index stopped before its end: delete the index again to finish it"
+    it "leaves a folder that a run refuses" $
+      withFailedDeletion $ \c _ ->
+        runWalletIndex c.settings defaultRunOptions [] `shouldReturn` Left (DeletionUnfinished c.settings.folders.index)
+    it "leaves a folder that a set-up refuses" $
+      withFailedDeletion $ \c _ ->
+        setUpWalletIndex c.settings [account] `shouldReturn` Left (DeletionUnfinished c.settings.folders.index)
+    it "is finished by a second call" $
+      withFailedDeletion $ \c _ -> do
+        result <- deleteWalletIndex c.settings.folders ignoreLine
+        (result,) <$> listDirectory c.scratch `shouldReturn` (Right (), ["programs"])
+  describe "indexInUse" $ do
+    it "gives the failure of a start while a run holds the index, and nothing once the run has ended" $
+      withHwCase $ \c -> withOwnHandler $ \_ -> do
+        setUp c
+        during <- whileRunning c $ \ended -> do
+          inUse <- indexInUse c.settings.folders
+          inUse <$ (raiseSignal sigTERM >> ended)
+        ended <- indexInUse c.settings.folders
+        (during, ended) `shouldBe` (Just (FolderLocked IndexFolder c.settings.folders.index HeldElsewhere), Nothing)
+    it "makes nothing when neither folder is there" $
+      withHwCase $ \c -> do
+        inUse <- indexInUse c.settings.folders
+        (inUse,) <$> listDirectory c.scratch `shouldReturn` (Nothing, [])
+
+deletionOrderSpec :: Spec
+deletionOrderSpec = describe "the order of the folders of a deletion" $ do
+  it "empties the node folder inside the folder of the index first, each with its marker and lock files last" $
+    deletionPlan (Just "/home/u/.hw/indexer/btc") (Just "/home/u/.hw/indexer/btc/node")
+      `shouldBe` [Emptied "/home/u/.hw/indexer/btc/node" ["indexer-lock"], Emptied "/home/u/.hw/indexer/btc" ["deleting", "lock"]]
+  it "empties the folder of the index first when it is inside the node folder" $
+    deletionPlan (Just "/data/node/index") (Just "/data/node")
+      `shouldBe` [Emptied "/data/node/index" ["deleting", "lock"], Emptied "/data/node" ["indexer-lock"]]
+  it "empties the node folder first when neither folder is inside the other" $
+    deletionPlan (Just "/data/index") (Just "/data/node")
+      `shouldBe` [Emptied "/data/node" ["indexer-lock"], Emptied "/data/index" ["deleting", "lock"]]
+  it "does not take a folder whose name starts with the name of the other for a folder inside it" $
+    deletionPlan (Just "/data/node2") (Just "/data/node")
+      `shouldBe` [Emptied "/data/node" ["indexer-lock"], Emptied "/data/node2" ["deleting", "lock"]]
+  it "empties a folder that is both the folder of the index and the node folder once, with every marker and lock file last" $
+    deletionPlan (Just "/data/both") (Just "/data/both") `shouldBe` [Emptied "/data/both" ["deleting", "lock", "indexer-lock"]]
+  it "empties only the folders that are there" $
+    deletionPlan Nothing (Just "/data/node") `shouldBe` [Emptied "/data/node" ["indexer-lock"]]
+
+-- | A log that takes no line.
+ignoreLine :: Text -> IO ()
+ignoreLine _ = pure ()
+
+-- | Makes the folder of the index of a case with a mode file of these
+-- bytes, and nothing else.
+withModeFile :: Case -> String -> IO ()
+withModeFile c bytes = do
+  createDirectoryIfMissing True c.settings.folders.index
+  writeFile (c.settings.folders.index </> "wallet") bytes
+
+-- | Puts an empty block file of regtest in the node folder of a case, as
+-- a node writes its files.
+withBlockFile :: Case -> IO ()
+withBlockFile c = do
+  let blocks = c.settings.folders.node </> "regtest" </> "blocks"
+  createDirectoryIfMissing True blocks
+  writeFile (blocks </> "blk00000.dat") ""
+
+-- | Runs an action while this process holds the lock of a folder of a
+-- case, as another run would; the lock is released after it.
+whileLocked :: Case -> Guarded -> FilePath -> IO a -> IO a
+whileLocked c guarded folder action = do
+  Right held <- lockFolder (c.settings.folders.programs </> "locks") guarded folder
+  action `finally` releaseFolder held
+
+-- | Runs an action beside a process that a killed run left running on
+-- the node folder of a case, as its node: started apart with the
+-- program and the arguments given, and noted in the file @indexer-node@
+-- of the folder. The process is killed after the action if it still
+-- runs, and waited for.
+withLeft :: Case -> FilePath -> [String] -> (Child -> IO a) -> IO a
+withLeft c program arguments action = do
+  let node = c.settings.folders.node
+  createDirectoryIfMissing True node
+  index <- newIndexId
+  left <- startChild Program {path = program, arguments, errors = c.scratch </> "left.err", deathSignal = Nothing, confinement = Nothing}
+  writeFile (node </> "indexer-node") (Node.renderOwnedNodeFile (Node.WalletIndex index) (Node.NodeFile left.pid (Ports 44218 44219)))
+  action left `finally` do
+    -- A child that has ended may be reaped already
+    _ <- try @IOException (signalProcess sigKILL left.pid)
+    readMVar left.ended
+
+-- | 'withLeft' of fake-node.sh, which stops on SIGTERM, as a node does.
+withLeftNode :: Case -> IO a -> IO a
+withLeftNode c action = withLeft c c.settings.nodeProgram ["-datadir=" <> c.settings.folders.node] (const action)
+
+-- | The deletion of the folders of a case with a removal of the test in
+-- the place of 'removeEntry', and its failure, if any.
+deleteWith :: Case -> Removal -> IO (Either Failure ())
+deleteWith c removal = either (\(RunFailed failure) -> Left failure) Right <$> try (Delete.deleteWalletIndex removal folders quiet)
+  where
+    folders = Run.Folders {index = c.settings.folders.index, node = Just c.settings.folders.node, programs = c.settings.folders.programs, usersNode = Nothing}
+    quiet = Tell {said = \_ -> pure (), warned = \_ -> pure (), logged = \_ -> pure (), audience = EmbeddingUser}
+
+-- | Runs a case on the folders of hw, set up, whose deletion failed half
+-- way: the removal of the file @index-id@ refused, as the system refuses
+-- a file of a folder that this user cannot write; with that failure.
+withFailedDeletion :: (Case -> Either Failure () -> IO a) -> IO a
+withFailedDeletion action =
+  withHwCase $ \c -> do
+    setUp c
+    let refused = c.settings.folders.index </> "index-id"
+        removal path
+          | path == refused = ioError (errnoToIOError "removeLink" eACCES Nothing (Just path))
+          | otherwise = removeEntry path
+    failed <- deleteWith c removal
+    action c failed
+
 -- | What a case gets: the settings of a wallet index of regtest in a
 -- new scratch folder, with fake-node.sh as the program of its node and
 -- a free port, the lines of its log so far, and the scratch folder.
@@ -319,16 +623,26 @@ data Case = Case
     scratch :: FilePath
   }
 
--- | Runs a case on a new scratch folder, and stops a node that the case
--- left on its node folder after it.
+-- | Runs a case on a new scratch folder, with the folder of the index,
+-- the node folder and the programs folder side by side in it, and stops
+-- a node that the case left on its node folder after it.
 withCase :: (Case -> IO a) -> IO a
-withCase action =
+withCase = withCaseOf (\scratch -> Folders {index = scratch </> "index", node = scratch </> "node", programs = scratch </> "programs"})
+
+-- | 'withCase' with the folders of hw: the node folder inside the folder
+-- of the index, @~\/.hw\/indexer\/NET\/node@.
+withHwCase :: (Case -> IO a) -> IO a
+withHwCase = withCaseOf (\scratch -> Folders {index = scratch </> "index", node = scratch </> "index" </> "node", programs = scratch </> "programs"})
+
+-- | 'withCase', given the folders in the scratch folder, from the root.
+withCaseOf :: (FilePath -> Folders) -> (Case -> IO a) -> IO a
+withCaseOf foldersIn action =
   withFolderOf [] $ \raw -> do
     scratch <- canonicalizePath raw
     fake <- canonicalizePath fakeNode
     port <- freePort
     told <- newIORef []
-    let folders = Folders {index = scratch </> "index", node = scratch </> "node", programs = scratch </> "programs"}
+    let folders = foldersIn scratch
         settings = Settings {network = btcRegTest, folders, port, nodeProgram = fake, log = tellInto told, newSyncAdvice = Text.pack hwAdvice}
     action Case {settings, logged = readIORef told, scratch} `finally` stopNodeIn folders.node
 
@@ -361,10 +675,12 @@ firstAddress network descriptor = do
 -- | Whether this process can lock a folder now, as a run does: the lock
 -- is released at once.
 canLock :: Case -> Guarded -> FilePath -> IO Bool
-canLock c guarded folder =
-  lockFolder (c.settings.folders.programs </> "locks") guarded folder >>= \case
-    Right locked -> True <$ releaseFolder locked
-    Left _ -> pure False
+canLock c guarded folder = isRight <$> tryLock c guarded folder
+
+-- | The lock of a folder as a start takes it now, or why it is refused:
+-- the lock is released at once.
+tryLock :: Case -> Guarded -> FilePath -> IO (Either LockRefusal ())
+tryLock c guarded folder = lockFolder (c.settings.folders.programs </> "locks") guarded folder >>= traverse releaseFolder
 
 -- | Runs a case beside a run of the index with no account given, once
 -- the run has started its node; the case gets the wait for the end of

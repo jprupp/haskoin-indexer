@@ -97,6 +97,8 @@ indexer needs no option of the runtime for it.
 5. `runWalletIndex`, at each start of the caller's service: it adds the
    accounts given that the index does not follow, starts the node,
    follows the chain and serves on `127.0.0.1`, until SIGTERM or SIGINT.
+6. `indexInUse`, then `deleteWalletIndex` after the user's yes, to delete
+   the index and its node ([Deleting an index](#deleting-an-index)).
 
 The accounts are output descriptors, which the caller reads with
 `parseDescriptor`: the form that `hw portfolios -v` shows,
@@ -169,6 +171,67 @@ handlers, mask or count. The other calls change nothing of the process.
 A run that fails returns its failure, even when SIGTERM or SIGINT comes
 while it stops its node after the failure.
 
+## Deleting an index
+
+`deleteWalletIndex folders log` deletes the folder of the index and the
+node folder under the locks that a run takes, so that no run can start
+on them, or hold them, while they go. `log` takes its lines, as the `log`
+of the settings: the wait for a node left running can take minutes, and
+the log says why. A folder that is not there is skipped; when neither
+is there, the call returns `Right ()` and writes nothing, not even in
+`folders.programs`.
+
+In order, it:
+
+1. takes the locks of both folders, as a start takes them, but makes no
+   folder. A run that holds one, a run that starts, or a run that stops
+   its node: `FolderLocked`, the failure of a start, and nothing changes;
+2. refuses a folder that holds a whole index (`ModeRefused` with
+   `WholeIndexThere`), which it never deletes. Anything else is deleted:
+   a wallet index, one of another format (`OtherFormat`), a damaged one
+   (`Damaged`), a set-up that stopped, a node folder alone;
+3. stops a node that a killed run left running in the node folder (its
+   file `indexer-node`), with SIGTERM, and waits for its end with no
+   limit, as a start does. A node that it cannot signal, such as a
+   process of another user, fails the call with `NodeNotStopped`, and
+   nothing is deleted;
+4. writes the file `deleting` in the folder of the index. Until the
+   deletion ends, every start refuses the folder (`DeletionUnfinished`),
+   and `indexState` says `Damaged`;
+5. deletes the node folder, then the folder of the index, or the inner
+   one first, each with its lock file last. A link is removed, never what
+   it names; a folder given as a link goes, then the link. A folder of
+   another filesystem inside them, such as a mount, is not entered: the
+   call fails there with `DeletionFailed`;
+6. releases the locks, and deletes the lock files of the folders deleted
+   from `folders.programs`. Nothing else of that folder changes.
+
+A write or a removal that fails half way, such as a file of a folder
+that the user cannot write, fails the call with `DeletionFailed`, the
+path and the reason of the system. The file `deleting` stays, so no
+start uses the half that is left, and a second call, once the cause is
+gone, finishes the deletion. An asynchronous exception, such as a
+timeout of the caller, while the call waits for a node deletes nothing;
+later, it leaves the file `deleting`, as a failure does. The locks are
+released on every way out.
+
+`indexInUse folders` tries the same locks, makes no folder, and
+releases them at once: `Just` the `FolderLocked` that a start would get,
+else `Nothing`. It is a hint for a question to the user, which also sees
+a run that starts or stops: only the locks that `deleteWalletIndex`
+holds make the deletion safe.
+
+hw deletes an index so:
+
+1. `indexInUse`, so that the user is not asked when a run holds the
+   index;
+2. its question to the user;
+3. `systemctl --user disable --now` on its service, which waits until
+   the run has stopped its node;
+4. `deleteWalletIndex`; on `FolderLocked`, a run that the user started
+   by hand holds the index, and nothing is deleted;
+5. the removal of the unit file of the service.
+
 ## The port, before the node
 
 A run takes its port before it starts its node: a port where a server
@@ -193,13 +256,16 @@ starting it again.
 | `NoNodeProgram download why` | No archive of the release for this machine (`NoArchiveFor`) | no |
 | `CannotRunProgram path` | `nodeProgram` is no program that the user can run | no |
 | `DownloadFailed download why` | The download kept no program: no archive at the address, another SHA-256, no `bitcoind` in it, or a write that failed | no |
-| `FolderLocked guarded folder why` | Another run holds the folder of the index or of the node | no |
-| `ModeRefused folder why` | The folder holds a whole index, both kinds, a wallet index of another network, or one of another format (`DamagedModeFile (OtherFormatVersion v)`) | no |
+| `FolderLocked guarded folder why` | Another run holds the folder of the index or of the node, or a folder cannot be locked | no |
+| `ModeRefused folder why` | The folder holds a whole index, both kinds, a wallet index of another network, or one of another format (`DamagedModeFile (OtherFormatVersion v)`); `deleteWalletIndex` on a whole index (`WholeIndexThere`) | no |
 | `NodeFolderOfAnother folder owner bytes` | The node folder holds the blocks of a node of another index | no |
 | `NoWalletIndex folder` | `runWalletIndex` on a folder that is not set up | no |
 | `WalletIndexThere folder` | `setUpWalletIndex` on a folder set up already | no |
 | `AccountsRefused lines` | The accounts given: no account of the network, or an account with one chain only, with a line for each | no |
 | `TooFewCores count` | `runWalletIndex` with a `cores` below 1 | no |
+| `NodeNotStopped folder pid why` | `deleteWalletIndex` found a node that a killed run left running, and cannot signal it, such as a process of another user; nothing is deleted | no |
+| `DeletionFailed path why` | `deleteWalletIndex` stopped half way at a path that it could not write or delete; a second call finishes | no |
+| `DeletionUnfinished folder` | A start on a folder whose deletion stopped before its end | no |
 | `WalletStopped sentence` | The follower of the index stopped on a failure that lasts: blocks that the node deleted before the index read them, or a fork below the folds; the sentence says what to do, in the words of `newSyncAdvice` | yes |
 | `Other sentence` | Any other failure, with its sentence | no |
 

@@ -29,8 +29,13 @@
 -- == The start
 --
 -- Before anything else uses the folder of the index, the run locks it
--- ("Haskoin.Indexer.FolderLock"), then reads the mode of the index from
--- it ("Haskoin.Indexer.Wallet.Mode.Start"): before any question, and
+-- ("Haskoin.Indexer.FolderLock"). It then refuses a folder that holds the
+-- marker of a deletion that stopped before its end
+-- ("Haskoin.Indexer.Run.Delete"), in both modes, with a sentence that
+-- says what to do: the folder holds a part of an index only, which a
+-- start would read as a wallet index with files missing, or build on.
+-- Then it reads the mode of the index from the folder
+-- ("Haskoin.Indexer.Wallet.Mode.Start"): before any question, and
 -- before a node is chosen or started, since the node of the whole index
 -- keeps every block, and the node of wallet mode deletes them. A start
 -- that asks for another mode than the folder holds is refused with its
@@ -69,6 +74,7 @@ import Haskoin.Indexer.FolderLock (Guarded (..))
 import Haskoin.Indexer.Managed.Nodes (catchSignals, newSignals, quiet)
 import Haskoin.Indexer.Managed.Nodes qualified as Nodes
 import Haskoin.Indexer.Run.Caller (Questions, Tell (..))
+import Haskoin.Indexer.Run.Delete (unfinishedDeletion)
 import Haskoin.Indexer.Run.Failure (Failure (..), failWith)
 import Haskoin.Indexer.Run.Node (Held (..), Locks, keepLock, newLocks, releaseLocks)
 import Haskoin.Indexer.Run.Settings (Folders (..), Settings (..))
@@ -123,6 +129,9 @@ startIn settings tell locks = do
   let index = settings.folders.index
   -- Before anything else uses the folder
   keepLock locks tell settings.folders.programs IndexFolder index
+  -- Before anything reads the folder: it holds a part of an index only
+  unfinished <- unfinishedDeletion index
+  when unfinished (failWith tell (DeletionUnfinished index))
   -- Before the node is chosen: the node of the whole index keeps every
   -- block
   holds <- readHolds index

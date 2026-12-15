@@ -68,6 +68,9 @@
 --    folder becomes a wallet index, and the call returns.
 -- 4. 'runWalletIndex', at each start: it follows the chain and serves
 --    until SIGTERM or SIGINT.
+-- 5. 'indexInUse', then 'deleteWalletIndex' after a yes of the user,
+--    once the caller's service has stopped: the index and its node
+--    folder go, under the locks that a run takes.
 module Haskoin.Indexer.Embedded
   ( -- * Networks
     supportedNetwork,
@@ -101,6 +104,8 @@ module Haskoin.Indexer.Embedded
     -- * The index
     setUpWalletIndex,
     runWalletIndex,
+    deleteWalletIndex,
+    indexInUse,
 
     -- * Failures
     Failure (..),
@@ -134,6 +139,8 @@ import Haskoin.Indexer.Managed.Room (Short (..), ShortFor (..), walletShortage)
 import Haskoin.Indexer.Networks (Need (..), NetworkFacts (..), WalletNode (..), factsOf, knownNetworks)
 import Haskoin.Indexer.Run qualified as Run
 import Haskoin.Indexer.Run.Caller (Questions (..), Tell (..))
+import Haskoin.Indexer.Run.Delete (removeEntry, unfinishedDeletion)
+import Haskoin.Indexer.Run.Delete qualified as Delete
 import Haskoin.Indexer.Run.Failure (Failure (..), NoProgram (..), RunFailed (..))
 import Haskoin.Indexer.Run.Failure qualified as Failure
 import Haskoin.Indexer.Run.Node (roomShort)
@@ -232,17 +239,23 @@ data IndexState
     Damaged !Text
   deriving (Eq, Show)
 
--- | What the folder of an index holds. It reads two files of the folder
--- at most, writes nothing, and takes no lock: a run may hold the folder.
+-- | What the folder of an index holds. It reads three files of the
+-- folder at most, writes nothing, and takes no lock: a run may hold the
+-- folder. A folder whose deletion stopped before its end
+-- ('deleteWalletIndex') is 'Damaged', whatever else it holds.
 indexState :: FilePath -> IO IndexState
-indexState folder = do
-  holds <- readHolds folder
-  pure $ case holds.modeFile of
-    _ | holds.manifest -> WholeIndex
-    Nothing -> NotSetUp
-    Just (Right mode) -> WalletIndex mode.network
-    Just (Left (OtherFormatVersion version)) -> OtherFormat (Text.pack version)
-    Just (Left failure) -> Damaged (Text.pack (describeModeFileError failure))
+indexState folder = stateOf <$> unfinishedDeletion folder <*> readHolds folder
+
+-- | What the folder of an index holds, given whether a deletion of it
+-- stopped before its end, and its files.
+stateOf :: Bool -> Holds -> IndexState
+stateOf unfinished holds = case holds.modeFile of
+  _ | unfinished -> Damaged (Text.pack "a deletion of the index stopped before its end: delete the index again to finish it")
+  _ | holds.manifest -> WholeIndex
+  Nothing -> NotSetUp
+  Just (Right mode) -> WalletIndex mode.network
+  Just (Left (OtherFormatVersion version)) -> OtherFormat (Text.pack version)
+  Just (Left failure) -> Damaged (Text.pack (describeModeFileError failure))
 
 -- | The room that the first sync of a wallet index takes at its peak, in
 -- bytes of a billion to the GB, as measured on each network.
@@ -412,13 +425,67 @@ runWalletIndex settings options accounts
       -- No account given: none to add
       caught (Run.runWalletIndex (runSettings settings options (if null accounts then Nothing else Just accounts)) (tellOf settings.log) noQuestions)
 
+-- | Deletes a wallet index: the folder of the index and the node folder,
+-- under the locks that a run takes, given where the lines go, as the
+-- @log@ of the t'Settings': one whole line at a time, and what it throws
+-- ignored. The wait for a node that a killed run left running can take
+-- minutes, and the log says why it waits. A folder that is not there is
+-- skipped; neither there is 'Right', with nothing written.
+--
+-- In order: the locks of both folders, as a start takes them; a node
+-- left running on the node folder, stopped with SIGTERM and waited for
+-- with no limit; a marker file in the folder of the index, which every
+-- start refuses, and 'indexState' calls 'Damaged', until the deletion
+-- ends; the node folder, then the folder of the index, each with its
+-- lock file last; then the files of the locks of the folders deleted,
+-- in the programs folder. It works on any folder but a whole index: a
+-- wallet index, one of another format, a damaged one, a set-up that
+-- stopped, a node folder alone. A link is removed, never what it names;
+-- a folder given as a link goes, then the link.
+--
+-- * __Locks.__ It holds the locks of both folders until both are gone,
+--   and releases them on every way out, an asynchronous exception
+--   included: a start during the deletion is refused.
+-- * __Failures.__ 'FolderLocked', the failure of a start, when a run
+--   holds a folder, or when a folder cannot be locked: nothing changes.
+--   'ModeRefused' with 'WholeIndexThere' for a folder of a whole index,
+--   which is never deleted. 'NodeNotStopped' when a node left running
+--   cannot be signalled, such as a process of another user: nothing is
+--   deleted. 'DeletionFailed' with the path and the reason of the
+--   system when a write or a removal fails half way: a start refuses the
+--   folder ('DeletionUnfinished'), and a second call, once the cause is
+--   gone, finishes the deletion.
+-- * __Interrupted.__ An asynchronous exception, such as a timeout of
+--   the caller, during the wait for a node left running deletes
+--   nothing; later, it leaves the marker, as a failure does.
+--
+-- It changes nothing that the process shares, and may run beside the
+-- other calls; a run of the same folders in this process or another is
+-- refused by the locks.
+deleteWalletIndex :: Folders -> (Text -> IO ()) -> IO (Either Failure ())
+deleteWalletIndex folders logLine = caught (Delete.deleteWalletIndex removeEntry (runFolders folders) (tellOf logLine))
+
+-- | Whether a run holds the folder of the index or the node folder:
+-- 'Just' the failure that a start would get then ('FolderLocked'), or
+-- that a folder cannot be locked, else 'Nothing'. It takes the locks of
+-- 'deleteWalletIndex' and releases them at once, makes no folder, and
+-- writes no line. A hint, for a question to the user before a
+-- deletion: a run may start right after it, and only the locks that
+-- 'deleteWalletIndex' holds make the deletion safe.
+indexInUse :: Folders -> IO (Maybe Failure)
+indexInUse folders = either Just (const Nothing) <$> caught (Delete.tryLocks (runFolders folders) (tellOf (\_ -> pure ())))
+
+-- | The folders of a run, for the folders of a caller.
+runFolders :: Folders -> Run.Folders
+runFolders folders = Run.Folders {index = folders.index, node = Just folders.node, programs = folders.programs, usersNode = Nothing}
+
 -- | The settings of a run of the program, for a wallet index of a caller,
 -- with the accounts given, if any.
 runSettings :: Settings -> RunOptions -> Maybe [Descriptor] -> Run.Settings
 runSettings settings options accounts =
   Run.Settings
     { network = settings.network,
-      folders = Run.Folders {index = settings.folders.index, node = Just settings.folders.node, programs = settings.folders.programs, usersNode = Nothing},
+      folders = runFolders settings.folders,
       choice = OwnNode,
       nodeRpc = Left "The indexer runs its own node.",
       bitcoind = Just settings.nodeProgram,

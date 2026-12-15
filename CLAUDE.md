@@ -91,7 +91,7 @@ Read a file before any work on what its line names.
 - `claude-notes/web.md`: routes, `Web`, the gate, compression, `app/` and `Run`, timing and load against haskoin-store.
 - `claude-notes/compare.md`: the trial `store-compare` (`bench/trials`), its stage `--hw`, and their runs; `cash-test-data`, the maker of `test/data/bch-regtest`.
 - `claude-notes/hw.md`: a trial of `hw` against the indexer.
-- `claude-notes/embedded.md`: `Haskoin.Indexer.Embedded`, the entries of `Run` for a caller that goes on, the early bind of the port, `EmbeddedSpec`.
+- `claude-notes/embedded.md`: `Haskoin.Indexer.Embedded`, the entries of `Run` for a caller that goes on, the deletion of a wallet index (`Run.Delete`), the early bind of the port, `EmbeddedSpec`.
 - `claude-notes/managed.md`: the node the indexer runs, `Managed`, node downloads, a start with no `--node`, a spec that runs the program.
 - `claude-notes/node.md`: RPC, ZeroMQ, the mempool layer, `Follow.Node`, `/health`, publishing, program options, a run against a node.
 - `claude-notes/wallet.md`: wallet mode, `Wallet`, descriptors, the export of `hw`, a pruned regtest node.

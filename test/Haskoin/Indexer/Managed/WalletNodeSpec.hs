@@ -121,6 +121,12 @@ linesSpec = describe "what wallet mode says of its node" $ do
   it "says that it stops a node left from before, and starts it again" $
     describeNodeEvent (LeftBefore "/data/node")
       `shouldBe` "A node that an earlier run of the indexer started still runs, with its files in /data/node: the indexer stops it, and starts it again."
+  it "says that it stops a node left from before it deletes the index" $
+    describeNodeEvent (LeftBeforeDeletion "/data/index/node")
+      `shouldBe` "A node that an earlier run of the indexer started still runs, with its files in /data/index/node: the indexer stops it before it deletes the index."
+  it "says that it cannot stop a node left from before, with its process and the reason of the system" $
+    describeStartFailure (LeftNotStopped "/data/node" 4242 "Operation not permitted")
+      `shouldBe` "The indexer cannot stop the node that an earlier run started with its files in /data/node, the process 4242: Operation not permitted. Stop that process first."
   it "names the node of a whole index" $
     describeOtherOwner AWholeIndex `shouldBe` "the node of a whole index of haskoin-indexer"
   it "names another wallet index by its id, and the file that holds it" $

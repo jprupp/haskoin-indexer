@@ -106,7 +106,10 @@
 -- __No adoption.__ A node that a wallet index left from before is either
 -- stopping (it got its signal) or was started without the signal. The
 -- start stops it (SIGTERM, then a wait for its end, as a stop does), and
--- starts its own; after a crash, that costs one start of the node.
+-- starts its own; after a crash, that costs one start of the node. The
+-- deletion of a wallet index stops it the same way ('stopLeftNode'). A
+-- node that cannot be signalled, such as a process of another user,
+-- fails the start ('LeftNotStopped'): the wait for it would never end.
 --
 -- __Whose folder.__ The node file of wallet mode has two more lines,
 -- @mode wallet@ and @index@ with the id of the index, which a copy of
@@ -145,6 +148,8 @@ module Haskoin.Indexer.Managed.Node
 
     -- * The node of wallet mode
     withWalletNode,
+    stopLeftNode,
+    describeNotStopped,
     Cleared,
     OthersFolder (..),
     OtherOwner (..),
@@ -176,6 +181,7 @@ import Data.List (sort)
 import Data.Maybe (isJust, listToMaybe)
 import Data.Void (Void)
 import GHC.Clock (getMonotonicTime)
+import GHC.IO.Exception (IOException (..))
 import Haskoin.Indexer.Audience (Audience, byAudience)
 import Haskoin.Indexer.Build.Drive (writeDurably)
 import Haskoin.Indexer.Exceptions (trySync)
@@ -391,6 +397,10 @@ data NodeEvent
   | -- | in wallet mode, a node that an earlier run left runs on this
     -- data folder: the indexer stops it, and starts it again
     LeftBefore !FilePath
+  | -- | a node that an earlier run of a wallet index left runs on this
+    -- data folder: the indexer stops it, then deletes the index
+    -- ("Haskoin.Indexer.Run.Delete")
+    LeftBeforeDeletion !FilePath
   deriving (Eq, Show)
 
 -- | The line of an event.
@@ -406,6 +416,7 @@ describeNodeEvent = \case
   Stopping -> "Stopping the node, which writes its data to the drive first: this can take minutes."
   Stopped -> "The node has stopped."
   LeftBefore folder -> "A node that an earlier run of the indexer started still runs, with its files in " <> folder <> ": the indexer stops it, and starts it again."
+  LeftBeforeDeletion folder -> "A node that an earlier run of the indexer started still runs, with its files in " <> folder <> ": the indexer stops it before it deletes the index."
 
 -- | Why the node did not start.
 data StartFailure
@@ -416,6 +427,10 @@ data StartFailure
   | -- | the node ended before its RPC answered, with the last line of
     -- its errors
     EndedAtStart !(Maybe String)
+  | -- | a node that an earlier run left on the data folder could not be
+    -- stopped: the folder, its process, and the reason of the system
+    -- ('stopLeftNode')
+    LeftNotStopped !FilePath !ProcessID !String
   deriving (Eq, Show)
 
 -- | Whether the RPC of the node answers.
@@ -433,6 +448,14 @@ describeStartFailure = \case
   NoProgram path why -> "The indexer cannot run " <> path <> ": " <> why <> "."
   NoFolder path why -> "The indexer cannot use the folder " <> path <> " for its node: " <> why <> "."
   EndedAtStart why -> "The node ended as it started" <> maybe "." (\line -> ", and said: " <> line) why
+  LeftNotStopped folder pid why -> describeNotStopped folder pid why <> " Stop that process first."
+
+-- | The sentence that says that a node that an earlier run left running
+-- was not stopped, given its data folder, its process and the reason of
+-- the system.
+describeNotStopped :: FilePath -> ProcessID -> String -> String
+describeNotStopped folder pid why =
+  "The indexer cannot stop the node that an earlier run started with its files in " <> folder <> ", the process " <> show pid <> ": " <> why <> "."
 
 -- | Runs an action beside the node of the indexer, on a data folder and
 -- with a program: the node that runs there already, or one that it
@@ -487,7 +510,7 @@ withNodeOf owner added tell folder settingsWith ready action = do
             tell (Found folder)
             Right . ManagedNode owner (settingsWith file.ports) added <$> newTVarIO running
           Nothing -> fresh
-      WalletIndex _ -> stopLeft >> fresh
+      WalletIndex _ -> stopLeftNode tell (LeftBefore folder) folder >>= either (\(pid, why) -> pure (Left (LeftNotStopped folder pid why))) (const fresh)
     fresh = do
       ports <- portsFor owner folder
       let settings = settingsWith ports
@@ -503,19 +526,6 @@ withNodeOf owner added tell folder settingsWith ready action = do
     told = \case
       CannotConfine {} -> False
       _ -> True
-    -- Not the indexer's child: the end is seen in /proc, as for a node
-    -- taken again. With no limit, as a stop
-    stopLeft =
-      notedIn owner folder >>= mapM_ (\file -> do
-        there <- alive folder file.pid
-        when there $ do
-          tell (LeftBefore folder)
-          -- As in the stop below, the line does not hold the stop
-          tell Stopping `finally` do
-            _ <- try (signalProcess sigTERM file.pid) :: IO (Either IOException ())
-            let wait = alive folder file.pid >>= \still -> when still (threadDelay 500000 >> wait)
-            wait
-          tell Stopped)
     stop node = do
       running <- readTVarIO node.running
       over <- hasEnded node.settings.folder running
@@ -530,6 +540,52 @@ withNodeOf owner added tell folder settingsWith ready action = do
           -- indexer would leave a node that still writes its files
           uninterruptibleMask_ (readMVar running.ended)
         tell Stopped
+
+-- | Stops the node that an earlier run of a wallet index left running on
+-- a data folder: the one that the file @indexer-node@ names, in either
+-- form, when its process still runs on that folder. Given what to tell,
+-- and the line told when there is such a node; the lines of the stop
+-- follow. The start of wallet mode stops it before it starts its own,
+-- and the deletion of a wallet index before it deletes anything.
+--
+-- SIGTERM, then a wait for the end with no limit, as a stop: the node
+-- writes its cache first. Not the indexer's child, its end is seen in
+-- @\/proc@, as for a node taken again. The wait ends at an asynchronous
+-- exception, the node signalled. A process that ended before its signal
+-- needs none. 'Left', with the process and the reason of the system,
+-- when the signal cannot be sent to a process that still runs, such as
+-- one of another user (@EPERM@): a wait then would never end.
+stopLeftNode :: (NodeEvent -> IO ()) -> NodeEvent -> FilePath -> IO (Either (ProcessID, String) ())
+stopLeftNode tell found folder =
+  readNodeFile anyNodeFile folder >>= \case
+    Nothing -> pure (Right ())
+    Just file -> do
+      there <- alive folder file.pid
+      if not there
+        then pure (Right ())
+        else do
+          tell found
+          terminateLeft folder file.pid >>= \case
+            Just why -> pure (Left (file.pid, why))
+            Nothing -> do
+              -- As in the stop of 'withNodeOf', the line does not hold
+              -- the stop
+              tell Stopping `finally` waitGone folder file.pid
+              Right () <$ tell Stopped
+
+-- | Sends SIGTERM to a node left running on a data folder: the reason of
+-- the system when the signal cannot be sent to a process that still runs
+-- there. A process that ended between the two needed none.
+terminateLeft :: FilePath -> ProcessID -> IO (Maybe String)
+terminateLeft folder pid =
+  try @IOException (signalProcess sigTERM pid) >>= \case
+    Right () -> pure Nothing
+    Left e -> (\still -> if still then Just e.ioe_description else Nothing) <$> alive folder pid
+
+-- | Waits until a process no longer runs as a node on a data folder, with
+-- no limit.
+waitGone :: FilePath -> ProcessID -> IO ()
+waitGone folder pid = alive folder pid >>= \still -> when still (threadDelay 500000 >> waitGone folder pid)
 
 -- | Whether a node has ended: the thread that waits for its process has
 -- seen it end, or the process no longer runs as a node on the data
@@ -561,21 +617,25 @@ adopted folder = do
         then pure Nothing
         else do
           ended <- newEmptyMVar
-          let wait = do
-                still <- alive folder file.pid
-                if still then threadDelay 500000 >> wait else putMVar ended ()
-          _ <- forkIO wait
+          _ <- forkIO (waitGone folder file.pid >> putMVar ended ())
           pure (Just (file, Child {pid = file.pid, ended}))
 
 -- | What the file @indexer-node@ of a data folder says, if it is there
 -- and whole, as an owner reads it: the whole index reads only its own
 -- form ('parseNodeFile'), wallet mode both.
 notedIn :: Owner -> FilePath -> IO (Maybe NodeFile)
-notedIn owner folder = either (\(_ :: IOException) -> Nothing) parse <$> try (readFile (nodeFilePath folder))
-  where
-    parse = case owner of
-      WholeIndex -> parseNodeFile
-      WalletIndex _ -> fmap snd . parseOwnedNodeFile
+notedIn = \case
+  WholeIndex -> readNodeFile parseNodeFile
+  WalletIndex _ -> readNodeFile anyNodeFile
+
+-- | What the file @indexer-node@ of a data folder says, if it is there,
+-- by a reader of its lines.
+readNodeFile :: (String -> Maybe NodeFile) -> FilePath -> IO (Maybe NodeFile)
+readNodeFile parse folder = either (\(_ :: IOException) -> Nothing) parse <$> try (readFile (nodeFilePath folder))
+
+-- | What a file @indexer-node@ of either mode says, without its owner.
+anyNodeFile :: String -> Maybe NodeFile
+anyNodeFile = fmap snd . parseOwnedNodeFile
 
 -- | Whether a process runs, as a node on a data folder.
 alive :: FilePath -> ProcessID -> IO Bool

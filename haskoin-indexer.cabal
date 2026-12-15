@@ -231,6 +231,7 @@ library
       Haskoin.Indexer.Options
       Haskoin.Indexer.Run
       Haskoin.Indexer.Run.Caller
+      Haskoin.Indexer.Run.Delete
       Haskoin.Indexer.Run.Failure
       Haskoin.Indexer.Run.Node
       Haskoin.Indexer.Run.Progress

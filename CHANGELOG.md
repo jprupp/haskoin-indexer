@@ -445,6 +445,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   Its log and its failures name no option of the program, which the
   caller's user cannot give. The format of the folders does not change ([Using the indexer as a
   library](docs/library.md)).
+- `deleteWalletIndex` and `indexInUse` of `Haskoin.Indexer.Embedded`: the
+  deletion of a wallet index and of its node folder under the locks that
+  a run takes, after a stop of a node that a killed run left running;
+  every start refuses a folder whose deletion stopped half way, and a
+  second call finishes it ([Deleting an
+  index](docs/library.md#deleting-an-index)).
 
 ### Changed
 - The build of `stack.yaml` uses the resolver of haskoin-core

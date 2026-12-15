@@ -41,16 +41,19 @@
 -- holds them until its process ends, as the locks of its process; a run
 -- whose caller goes on after it releases them before it returns
 -- ("Haskoin.Indexer.Run"), so that a later run of the same process takes
--- the folders again.
+-- the folders again. The deletion of a wallet index keeps them the same
+-- way, taken with no folder made ('keepLockThere').
 module Haskoin.Indexer.Run.Node
   ( holdLock,
     Locks,
     newLocks,
     keepLock,
+    keepLockThere,
     releaseLocks,
     Held (..),
     Preparation (..),
     prepareNode,
+    canonicalFolder,
     roomShort,
     tellNode,
     startVersion,
@@ -60,9 +63,9 @@ where
 import Control.Exception (uninterruptibleMask_)
 import Control.Monad (forM, unless, void, when, (>=>))
 import Data.IORef (IORef, atomicModifyIORef', newIORef)
-import Data.Maybe (fromMaybe, isJust)
+import Data.Maybe (isJust)
 import Haskoin.Indexer.Build.Drive (freeBytes)
-import Haskoin.Indexer.FolderLock (Guarded (..), LockRefusal, Locked, aloneOf, describeAlone, lockFolder, releaseFolder)
+import Haskoin.Indexer.FolderLock (Guarded (..), LockRefusal, Locked, aloneOf, describeAlone, lockFolder, lockFolderThere, releaseFolder)
 import Haskoin.Indexer.Managed.Answer (saysYes, saysYesOrNothing)
 import Haskoin.Indexer.Managed.Choice (Facts (..), FirstStart (..), Sign, cannotAsk, filesSign, programSign, question, refusal, startOrAsk)
 import Haskoin.Indexer.Managed.Confine (System (..))
@@ -78,7 +81,7 @@ import Haskoin.Indexer.Node.Version (NodeVersion, versionWarning, wrongClient)
 import Haskoin.Indexer.Options (blocksPath)
 import Haskoin.Indexer.Run.Caller (Questions (..), Tell (..), askedAnswer)
 import Haskoin.Indexer.Run.Failure (Failure (..), NoProgram (..), failWith)
-import Haskoin.Indexer.Run.Settings (Folders (..), Settings (..))
+import Haskoin.Indexer.Run.Settings (Folders (..), Settings (..), nodeFolder)
 import Haskoin.Network.Data (Network (..))
 import Network.HTTP.Client.TLS (newTlsManager)
 import System.Directory (canonicalizePath, doesDirectoryExist, makeAbsolute)
@@ -118,9 +121,18 @@ newLocks = Locks <$> newIORef []
 -- does not wait (the system's lock is tried, not waited for), and the
 -- lines of the caller come after it.
 keepLock :: Locks -> Tell -> FilePath -> Guarded -> FilePath -> IO ()
-keepLock (Locks kept) tell programs guarded folder = do
+keepLock = keepLockBy lockFolder
+
+-- | 'keepLock' of a folder that is there, which is never made
+-- ('lockFolderThere'): for the deletion of a wallet index.
+keepLockThere :: Locks -> Tell -> FilePath -> Guarded -> FilePath -> IO ()
+keepLockThere = keepLockBy lockFolderThere
+
+-- | 'keepLock', given how the lock of a folder is taken.
+keepLockBy :: (FilePath -> Guarded -> FilePath -> IO (Either LockRefusal Locked)) -> Locks -> Tell -> FilePath -> Guarded -> FilePath -> IO ()
+keepLockBy lockWith (Locks kept) tell programs guarded folder = do
   taken <- uninterruptibleMask_ $ do
-    taken <- lockFolder (programs </> "locks") guarded folder
+    taken <- lockWith (programs </> "locks") guarded folder
     taken <$ mapM_ (\locked -> atomicModifyIORef' kept (\others -> (locked : others, ()))) taken
   void (lockedOrFail tell guarded folder taken)
 
@@ -155,10 +167,7 @@ prepareNode :: Settings -> Tell -> Questions -> Locks -> Preparation a -> IO (Fi
 prepareNode settings tell questions locks preparation = do
   let index = settings.folders.index
       programs = settings.folders.programs
-  -- One spelling of the path, from the root, with no link: bitcoind
-  -- needs a path from the root, and the indexer finds its node again by
-  -- this path among the arguments of the process
-  folder <- dropTrailingPathSeparator <$> canonicalizePath (fromMaybe (index </> "node") settings.folders.node)
+  folder <- canonicalFolder (nodeFolder settings.folders)
   let network = settings.network
       download = downloadOf (factsOf network).client
       kept = ownBitcoind programs download
@@ -195,6 +204,14 @@ prepareNode settings tell questions locks preparation = do
   -- Before the node is found or started
   unless facts.started (keepLock locks tell programs NodeFolder folder)
   pure (folder, path, firstDone)
+
+-- | One spelling of the path of a folder, from the root, with no link
+-- and no separator at its end: @bitcoind@ needs a path from the root, and
+-- the indexer finds its node again by this path among the arguments of
+-- the process ('Haskoin.Indexer.Managed.Node.runsOn'). A folder that is
+-- not there has the spelling that it would have once made.
+canonicalFolder :: FilePath -> IO FilePath
+canonicalFolder folder = dropTrailingPathSeparator <$> canonicalizePath folder
 
 -- | The drive that lacks room for the first start of a node, given the
 -- network, the data folder of the node, the folder of the index and the

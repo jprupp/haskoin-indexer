@@ -56,12 +56,14 @@ import Data.Word (Word64)
 import Haskoin.Indexer.Audience (Audience (..), byAudience)
 import Haskoin.Indexer.FolderLock (Guarded, LockRefusal, describeLockRefusal)
 import Haskoin.Indexer.Managed.Fetch (FetchFailure, cannotAskDownload, describeFetchFailure, downloadRefused, noArchive)
+import Haskoin.Indexer.Managed.Node (describeNotStopped)
 import Haskoin.Indexer.Managed.Release (Download)
 import Haskoin.Indexer.Managed.Room (Short (..))
 import Haskoin.Indexer.Run.Caller (Tell (..))
 import Haskoin.Indexer.Wallet.Follow (Ended (..), describeEnded)
 import Haskoin.Indexer.Wallet.Mode.Question (cannotAskNodeFolder)
 import Haskoin.Indexer.Wallet.Mode.Start (Refusal, describeRefusal)
+import System.Posix.Types (ProcessID)
 
 -- | Why a run ended before a stop was asked.
 data Failure
@@ -107,6 +109,19 @@ data Failure
     -- count given ("Haskoin.Indexer.Embedded"). The program never fails
     -- so: its option @--cores@ refuses such a count.
     TooFewCores !Int
+  | -- | The deletion of a wallet index found a node that an earlier run
+    -- left running on the node folder, and cannot stop it: the folder,
+    -- the process, and the reason of the system, such as a process of
+    -- another user. Nothing was deleted ("Haskoin.Indexer.Run.Delete").
+    NodeNotStopped !FilePath !ProcessID !String
+  | -- | The deletion of a wallet index stopped at a path that it could
+    -- not write or delete: the path, and the reason of the system. A
+    -- second deletion finishes it ("Haskoin.Indexer.Run.Delete").
+    DeletionFailed !FilePath !String
+  | -- | The folder of the index holds the marker of a deletion that
+    -- stopped before its end, and holds a part of an index only: every
+    -- start refuses it. The folder ("Haskoin.Indexer.Run.Delete").
+    DeletionUnfinished !FilePath
   | -- | The follower of the wallet index ended on a failure that lasts,
     -- with its sentence, which the log has told already.
     WalletStopped !String
@@ -147,6 +162,11 @@ describeFailure audience = \case
   WalletIndexThere folder -> "The folder " <> folder <> " holds a wallet index already: it is set up."
   AccountsRefused refusals -> intercalate "\n" (map Text.unpack refusals)
   TooFewCores count -> "A run of the indexer needs 1 core or more: " <> show count <> " was given."
+  NodeNotStopped folder pid why -> describeNotStopped folder pid why <> " The index is not deleted: stop that process first."
+  DeletionFailed path why -> "The deletion of the index stopped at " <> path <> ": " <> why <> ". Delete the index again once the cause is gone."
+  DeletionUnfinished folder ->
+    "A deletion of the index in " <> folder <> " stopped before its end: the folder holds a part of the index only, which no start uses. "
+      <> byAudience audience ("Delete the folder " <> folder <> ".") "Delete the index again to finish it."
   WalletStopped why -> describeEnded (EndedFor why)
   ChainNotFollowed line -> line
   Other sentence -> sentence

@@ -78,7 +78,11 @@ failure. So the end of the run disarms it, or waits for it and takes it
 what the whole process shares, and a process makes one at a time.
 Rejected: a refusal of a second call at once, by a flag of the process:
 it would also refuse a second run on the folder of a running one, which
-the lock refuses with the reason that a caller words. The accounts come
+the lock refuses with the reason that a caller words. A third entry,
+`Run.Delete`, deletes a wallet index and its node folder under the locks
+of a run, after it has stopped a node that a killed run left there
+([Deleting a wallet index](../README.md#deleting-a-wallet-index)); it
+changes nothing that the process shares. The accounts come
 from the caller as descriptors (`FromCaller`), which the run merges into
 accounts as it merges the lines of a file (`givenAccounts`). Rejected:
 the mode of each file given at its write, in the place of the mask: it
@@ -117,7 +121,9 @@ first start, and a start that forgot `--wallet` must not build a whole
 index and download an unpruned chain. Wallet mode listens on 127.0.0.1
 only, and refuses another `--host`: its answers are those of one wallet.
 
-**The order of a first start.** The lock, then the mode file, then the
+**The order of a first start.** The lock, then the marker of a deletion
+that stopped before its end (the file `deleting`), which refuses the
+start, then the mode file, then the
 accounts, read and checked, then the test of hard links. Then what the
 node is: with `--node`, its `getblockchaininfo` and its REST, and the
 refusals of `Wallet.Node.Kind`, before any question; with the node of the

@@ -45,7 +45,10 @@ repair.
 `indexer-node` with two more lines, `mode wallet` and the id of the
 index (`renderOwnedNodeFile`). Its start never takes a node over: a node
 that still runs from an earlier start of the same index is stopped with
-SIGTERM, then started again with the death signal. In a folder whose
+SIGTERM, then started again with the death signal (`stopLeftNode`, which
+the deletion of a wallet index uses too). A node that cannot be
+signalled, such as a process of another user, fails the start: a wait
+for it would never end. In a folder whose
 node file is another index's, of the whole index or of another wallet
 index, or that holds block files and no node file, the start touches no
 node, and returns that fact (`checkNodeFolder`) for its caller to ask

@@ -43,6 +43,7 @@ It prints these on its standard error, and ends with the exit code 1:
 | Line | Why |
 |---|---|
 | `Another indexer runs on this folder.` | Another indexer of this machine runs on the folder of the index: [One indexer on a folder](running.md#one-indexer-on-a-folder) |
+| `A deletion of the index in DIR stopped before its end: the folder holds a part of the index only, which no start uses. Delete the folder DIR.` | A start on a folder that holds the file `deleting`: a program that embeds the indexer started to delete the index there, and stopped before its end ([Deleting an index](library.md#deleting-an-index)) |
 | `Another indexer runs the node in DIR: two indexers cannot share one node. Give this one another folder for its node with --node-data, or stop the other.` | Another indexer runs its node in the data folder of the node of this one |
 | `Another indexer uses the folder DIR, as its index or for the temporary files of its first build, and two first builds in one folder delete each other's files. Give this one another folder with --temp, or start it when the other build is done.` | The folder of `--temp` is in use |
 | `The indexer cannot use PATH, which keeps a second indexer off the folder DIR: WHY.` | The lock file of a folder cannot be made or opened, such as a file `lock` of another user, or a folder that cannot be made |
@@ -191,6 +192,7 @@ error that says why it does not start, and what to do. Among them:
 | `Wallet mode needs the accounts of the wallet at its first start: …` | `--wallet` with no `--descriptors` |
 | `FILE is open to other users (mode MODE), and it holds the keys of the wallet: …` | The file of `--descriptors` is not its owner's only |
 | `The folder DIR holds a whole index: wallet mode needs a folder of its own. Give another folder with --dir.` | `--wallet` on the folder of a whole index |
+| `The indexer cannot stop the node that an earlier run started with its files in DIR, the process PID: WHY. Stop that process first.` | A start of wallet mode finds the node that an earlier run left running, and cannot send it SIGTERM, such as a process of another user |
 | `The folder DIR holds a wallet index, which does not take …` | An option of the whole index, on the folder of a wallet index |
 | `Nothing was changed. Start without --descriptors to go on with the accounts that the index follows.` | The answer to the question of added accounts was not a yes |
 | `Nothing was changed. Start without --new-sync to go on with the index as it is.` | The answer to the question of a new first sync was not a yes |

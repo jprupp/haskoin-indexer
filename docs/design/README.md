@@ -11,7 +11,7 @@ heading that explains it.
 
 | File | What it covers |
 | --- | --- |
-| This file | The summary, what the wallet asks, the principles, the words used, one indexer on a folder |
+| This file | The summary, what the wallet asks, the principles, the words used, one indexer on a folder, the deletion of a wallet index |
 | [settled-files.md](settled-files.md) | The files of the index for the blocks 100 or more below the best one |
 | [layers.md](layers.md) | The three layers of an answer: settled files, tip layer, mempool |
 | [first-build.md](first-build.md) | The first build: its steps, the machine it takes, its cost |
@@ -218,9 +218,11 @@ a step before it writes it again.
 - **The lock of the system.** `flock(LOCK_EX | LOCK_NB)` on a file of mode
   0600. The system releases it when the process ends, however it ends:
   after a `kill -9`, the next start takes it. So no file of a process
-  number, which a dead process leaves behind, and the lock file of a
-  folder is never deleted: a start that deleted a file that another
-  process holds would lock a new file beside it. The descriptor is closed when the process
+  number, which a dead process leaves behind, and a start never deletes
+  the lock file of a folder: a start that deleted a file that another
+  process holds would lock a new file beside it. Only the deletion of a
+  wallet index deletes it, last, under its own lock ("Deleting a wallet
+  index", below). The descriptor is closed when the process
   runs another program, and the node is started with every other
   descriptor closed: a node that outlives a killed indexer holds no lock.
 - **Two places, both at every start.** Some filesystems cannot lock, such
@@ -264,6 +266,56 @@ a step before it writes it again.
 The library, the benchmarks and the tests take no lock: they use folders
 of their own, and the folders whose bytes the tests compare would hold
 one more file.
+
+### Deleting a wallet index
+
+A program that embeds the indexer deletes a wallet index and its node
+folder through the indexer, under the locks of a run
+(`Haskoin.Indexer.Run.Delete`, whose header gives the steps). `hw`
+deleted the folder after a check that nothing answered on the port of
+the indexer, which misses a run that holds the locks and does not serve
+yet, or no longer: one that starts, one that stops its node, one that a
+user started by hand beside a service. A lock is two files, and a copy
+of their rule in `hw` could drift from this one.
+
+- **The locks of a start, with no folder made.** The folder of the index,
+  then the node folder, in both places. A lock held, or that cannot be
+  taken, refuses the deletion with the failure of a start, and nothing
+  changes. A folder that is not there is skipped, never made.
+- **A whole index is never deleted.** It costs hours to build, and a
+  program that embeds the indexer never makes one. Anything else is: a
+  wallet index of any version, a damaged one, a set-up that stopped, a
+  node folder alone.
+- **A node left running** by a killed run is stopped and waited for, as
+  the start of wallet mode stops it, before anything is deleted. One that
+  cannot be signalled, such as a process of another user, refuses the
+  deletion.
+- **A marker before the first removal.** The file `deleting` of the
+  folder of the index, written whole before anything is deleted, and
+  removed just before the lock file. Every start refuses a folder that
+  holds it, the program's included, right after the lock of the index
+  folder. Without it, a deletion that stopped half way left a folder that
+  a later start read as a wallet index with files missing, or as no
+  index, with leftovers that a set-up built on. A second deletion
+  finishes the work.
+- **The lock file last.** The inner folder first, the node folder inside
+  the folder of the index in `hw`. In each folder, everything but its lock
+  file and the marker, then the marker, then the lock file, then the
+  folder. While the folder is there, a start computes the same name of
+  its file in the home folder, from the device and the number of file of
+  the folder, and the deletion holds that file: the start is refused.
+  When the home folder cannot lock, the lock file in the folder is the
+  only guard, so it goes last. One window stays, in that case only:
+  between the removal of the lock file and that of the folder, a start may
+  lock a new file in the empty folder. The removal of the folder then
+  fails, and the deletion returns the failure; that start finds no index.
+- **The files of the home folder** of the folders deleted go at once: the
+  deletion sweeps them ("The files of folders that are gone") after it
+  has released its locks.
+- **Rejected:** a deletion of the lock file first, which would let a start
+  lock a new file in a folder half deleted when the home folder cannot
+  lock; and a check of the port, the way of `hw`, which sees only a run
+  that serves.
 
 Two behaviours of a start change with the locks: a start makes the
 folder of the index and its file `lock` before a check that may then

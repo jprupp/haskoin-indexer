@@ -22,10 +22,12 @@
 module Haskoin.Indexer.Run.Settings
   ( Settings (..),
     Folders (..),
+    nodeFolder,
     AccountsFrom (..),
   )
 where
 
+import Data.Maybe (fromMaybe)
 import Data.Word (Word64)
 import Haskoin.Indexer.Managed.Choice (NodeChoice)
 import Haskoin.Indexer.Node.Rpc (RpcAddress)
@@ -34,6 +36,7 @@ import Haskoin.Indexer.Wallet.Input (Source)
 import Haskoin.Indexer.Wallet.Mode.Start (Asked)
 import Haskoin.Indexer.Web.Health (BlockLimit)
 import Haskoin.Network.Data (Network)
+import System.FilePath ((</>))
 
 -- | The folders of a run, which are all that it reads and writes, but the
 -- node's folder of the user's in 'usersNode' and the folder of a node of
@@ -57,6 +60,11 @@ data Folders = Folders
     -- never asked.
     usersNode :: !(Maybe FilePath)
   }
+
+-- | The data folder of the node that the indexer runs: the one given, or
+-- the folder @node@ of the index.
+nodeFolder :: Folders -> FilePath
+nodeFolder folders = fromMaybe (folders.index </> "node") folders.node
 
 -- | What a run uses.
 data Settings = Settings
