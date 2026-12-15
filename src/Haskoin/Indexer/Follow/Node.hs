@@ -421,12 +421,13 @@ pendingTxs state = case state.stage of
   _ -> 0
 
 -- | Whether a node of a network is in its first download, given what it
--- said of itself: it does not have the chain of its network yet. On
--- regtest the first download counts with a peer only: a node of a new
--- chain, with no peer, says that it downloads until a block is mined, and
--- has no chain to get.
+-- said of itself: it does not have the chain of its network yet. Never on
+-- regtest, as @nodeSynced@ of Haskoin Store judges it: there the flag of
+-- the node says only that its best block is more than a day old, and
+-- there is no network to be behind. A node of a new regtest chain says
+-- that it downloads until a block is mined.
 inFirstDownload :: Network -> NodeFacts -> Bool
-inFirstDownload network facts = facts.initial && (not (factsOf network).regtest || facts.connections > 0)
+inFirstDownload network facts = facts.initial && not (factsOf network).regtest
 
 -- | Where the indexer reads the node's new blocks, which the sentences of
 -- its troubles say ('describeStage'). The whole index reads the node's

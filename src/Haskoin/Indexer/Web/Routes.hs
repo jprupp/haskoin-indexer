@@ -57,20 +57,16 @@
 -- @docs\/design\/README.md@, which haskoin-wallet asks: the paths of the others
 -- are not found, whatever their method.
 --
+-- @OPTIONS@ is a method like any other, in both servers: the 405 of a
+-- method that the path does not have, or 404.
+--
 -- == Where the indexer differs on purpose
 --
--- * @Allow@ names only the methods that the indexer answers on the path.
---   Haskoin Store adds @OPTIONS@, which it answers for the pages of other
---   web sites with 204 on any path; the indexer answers no page of another
---   site (see "Haskoin.Indexer.Web.Application"), so an @OPTIONS@ request
---   gets the 405 of any method that the path does not have, or 404.
 -- * The bounds of the items that a request names are those of the
 --   answers: 200,000 addresses, or heights without the ids of the
 --   transactions of each block, and 5,000 ids of transactions, or heights
 --   with those ids. Haskoin Store refuses more than 5,000 of any, its own
 --   bound; the messages are the same, with the bound of each.
--- * A height of 2^32 or more has no block. Haskoin Store cuts a height to
---   32 bits, so that 2^32 is block 0.
 module Haskoin.Indexer.Web.Routes
   ( -- * Questions
     Question (..),
@@ -273,7 +269,8 @@ route method path accepts parse = Route {method, pattern = map segment (filter (
 txList :: Parsing -> Either Except TxList
 txList p = maybe EveryTx (\(NoTx noTx) -> if noTx then CoinbaseOnly else EveryTx) <$> optional p
 
--- | The blocks at heights. A height of more than 32 bits has no block.
+-- | The blocks at heights. A height of more than 32 bits has no block, as
+-- in Haskoin Store (@blocksAtHeight@ of its @Web.State@).
 -- The heights are bounded as short items without the ids of the
 -- transactions, and as full items with them, once both parameters
 -- parsed.

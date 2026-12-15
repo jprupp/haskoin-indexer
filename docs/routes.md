@@ -62,11 +62,9 @@ header `Allow` and in the body:
 {"error":"method-not-allowed","message":"Method not allowed: the path has GET, HEAD, POST","allow":["GET","HEAD","POST"]}
 ```
 
-Haskoin Store lists `OPTIONS` there too, since it answers the request
-that a browser sends before a page of another site asks it something.
-The indexer answers no page of another site, so it names only the
-methods that it answers, and an `OPTIONS` request gets that 405, or 404
-on another path.
+An `OPTIONS` request gets that 405 too, or 404 on another path, as from
+Haskoin Store: neither server answers the request that a browser sends
+before a page of another site asks it something.
 
 A client of another machine, which reaches the server when it listens with
 `--host`, gets the answers compressed as Haskoin Store 3 compresses them,
@@ -101,7 +99,7 @@ lines broken here:
 
 ```json
 {"ok":true,"degraded":false,
- "text":"Healthy. The index has every block up to the best header of the node, at height 240. Its best block is 600 seconds old, and may be 14400 seconds old.",
+ "text":"Healthy. The index has every block up to the best header of the node, at height 240. Its best block is 600 seconds old, with no limit.",
  "checks":[
   {"type":"service","ok":true,"degraded":false,
    "text":"haskoin-indexer 0.1.0 on btcreg.",
@@ -110,8 +108,8 @@ lines broken here:
    "text":"The indexer follows the node's mempool and blocks.",
    "data":{"rpc":true,"zmq":true,"synced":true,"following":true,"stop":null,"checking":null,"reorganising":false}},
   {"type":"blocks","ok":true,"degraded":false,
-   "text":"The index has every block up to the best header of the node, at height 240. Its best block is 600 seconds old, and may be 14400 seconds old.",
-   "data":{"headers":240,"blocks":240,"lag":0,"max-lag":3,"age":600,"max-age":14400}},
+   "text":"The index has every block up to the best header of the node, at height 240. Its best block is 600 seconds old, with no limit.",
+   "data":{"headers":240,"blocks":240,"lag":0,"max-lag":3,"age":600,"max-age":-1}},
   {"type":"mempool","ok":true,"degraded":false,
    "text":"The indexer has the node's mempool.",
    "data":{"synced":true,"primed":true,"restoring":false,"dirty":false,"known":0,"held":0,"pending":0,"max-pending":10000,"age":600,"max-age":1800}}]}
@@ -121,16 +119,15 @@ lines broken here:
 |---|---|---|
 | `service` | never | The version of the indexer, its network and the time. haskoin-wallet reads the network there |
 | `node` | the node did not answer its RPC the last time that the indexer asked (`rpc`); the indexer does not hear the node's notifications (`zmq`); the node is in its first download (`synced`); in wallet mode, the indexer reads the blocks of a start (`checking`), or its follower ended (`stop`) | The text is the line of the log for the trouble ([Messages](messages.md)) |
-| `blocks` | the index is more than 3 blocks below the node's best header; the best block is older than `--block-timeout`; the node did not say its best header yet (`headers` is `null`) | The two heights, their difference and the age of the best block, with their limits |
+| `blocks` | the index is more than 3 blocks below the node's best header; the best block is older than `--block-timeout` (by default, the limit of the network, and none on regtest); the node did not say its best header yet (`headers` is `null`) | The two heights, their difference and the age of the best block, with their limits; `max-age` is `-1` for no limit |
 | `mempool` | never. It is degraded when no transaction or block came for `--tx-timeout`, or more than 10,000 transactions are still to read | `synced` says whether the indexer has the node's whole mempool, `primed` whether it had it once since its start, `restoring` whether the answers may lack transactions of the node's mempool ([below](#what-haskoin-wallet-does-with-the-report)), `pending` the transactions still to read, `held` those that spend outputs that the indexer does not have |
 | `preparation` | always: wallet mode answers it, in the place of `node`, `blocks` and `mempool`, until its first sync, or a new first sync, has ended | `phase` is `bootstrap` while the index reads the chain, `waiting-for-download` while it waits for the node's download, `waiting-for-node` while the node has not answered; `step` says how far the sync is, in the words of the refusals ([What wallet mode answers](wallet-mode.md#what-wallet-mode-answers)) |
 | `wallet` | never: wallet mode adds it. It is degraded while the index refuses addresses, or its follower waits for the node | `refused-addresses`; `height`, the height of the index's newest block in every state, `null` before its first block; and `first-sync`: the heights of the index and of the node while the index reads the node's chain by height |
 
 The indexer has no database, no fleet and no price service, so it has no
 check of the types `database`, `fleet` and `prices` of Haskoin Store. A
-regtest node with no peer counts as past its first download, where
-Haskoin Store takes the node's word and fails on a new regtest chain.
-Unlike Haskoin Store, the indexer does not count the age of a block that
+regtest node counts as past its first download, as in Haskoin Store: its
+flag says only that its best block is more than a day old. Unlike Haskoin Store, the indexer does not count the age of a block that
 is dated ahead of the clock from when it first heard of it: its age is 0
 until the clock passes its date.
 
@@ -204,7 +201,8 @@ A report with several checks that fail gets each reason, joined with
 The first four are the defaults of haskoin-store. Haskoin Store 3 refuses
 more than 5,000 items named in one request, with the same words; the
 indexer keeps the bounds of its answers, since a wallet of many
-addresses asks them all at once.
+addresses asks them all at once. For the same reason its bound of a form
+is larger than the store's, 1,284,096 bytes.
 
 Of the 100 requests answered at once, a request about one item (one
 transaction, one address, a page of at most 100 items) runs as soon as

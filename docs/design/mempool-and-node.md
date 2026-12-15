@@ -188,21 +188,20 @@ each check is the one that haskoin-core judges from its data
 indexer's own, since those of haskoin-core name Haskoin Store, its
 database and its fleet.
 
-The indexer writes the object of the report and the check `service` itself
-(`Web.Health.reportEncoding`), and leaves every other check to the encoder
-of haskoin-core. That encoder writes the time of the check `service` with
-`formatTime` of the library `time`, which reads its format at each call:
-2.9 µs and 22.9 kB allocated of the 7.7 µs of a report. The indexer writes
-the same text from the calendar of that library (`toGregorian`) in 0.4 µs.
-A whole answer of the application, called in the process with no server,
-takes 3.8 µs and 49.1 kB, against 8.3 µs and 67.0 kB with the encoder of
-haskoin-core (release build, one core, quiet machine, 2026-12-13).
-Calendar arithmetic of the indexer's own took 0.2 µs in place of 0.4, too
-little for a second calendar to keep right. The specs compare the two
-encoders on the reports of every stage of the node at 2,011 times, across
-leap days, ends of years, centuries that are no leap years and the year
-10000, and pin whole answers as literals: a field that haskoin-core adds
-fails them.
+The report is written by the encoder of haskoin-core, whole. From
+2026-12-13 to 2026-12-15 the indexer wrote the object of the report and
+the check `service` itself: the encoder of haskoin-core then wrote the
+time of the check `service` with `formatTime` of the library `time`, which
+reads its format at each call, 2.9 µs and 22.9 kB allocated of the 7.7 µs
+of a report. The indexer wrote the same text from the calendar of that
+library (`toGregorian`) in 0.4 µs: a whole answer of the application,
+called in the process with no server, took 3.8 µs and 49.1 kB, against
+8.3 µs and 67.0 kB (release build, one core, quiet machine, 2026-12-13).
+haskoin-core 4801127a writes that time from the same calendar (its
+`isoTime`), so the indexer's copy is gone; the whole answer was not timed
+again. The specs pin whole answers as literals, and the time of the
+check `service` across leap days, ends of years, centuries that are no
+leap years and the year 10000.
 
 - `service`: the version, the network, the time.
 - `node`: `rpc`, the node answered the last time that the indexer asked
@@ -257,23 +256,29 @@ What the indexer does not copy from Haskoin Store 3, and why:
   them, and the rules of the format ask a reader to need no check.
 - No check of the node's peers, as Haskoin Store 3: a node with no peer
   shows in its best block, which gets old.
-- `synced` of a regtest node with no peer is true: it has no chain to
-  get (`Follow.Node.inFirstDownload`). Haskoin Store takes the node's
-  `initialblockdownload` alone, which a node of a new regtest chain
-  gives as true until a block is mined, and on an old chain for ever.
 - The age of the best block is never negative, as in Haskoin Store,
   which also counts the age of a block dated ahead of the clock from
   when it first heard of it. The indexer does not keep that time: a
   node that stops getting blocks after one dated ahead fails the check
   up to 2 hours later than there.
-- The text of a healthy report is the text of the check of the blocks.
-  The sentence of haskoin-core says that the server has every block up
-  to the node's best header, which is false 1 to 3 blocks below it.
+- The text of a healthy report is the text of the check of the blocks,
+  then those of the mempool when it is not synced or may lack
+  transactions. The sentences of haskoin-core speak of a store, and of a
+  reorganisation as the one reason that the mempool may lack
+  transactions.
+
+`synced` of a regtest node is true, as in Haskoin Store since 2026-12-13
+(`nodeSynced`; `Follow.Node.inFirstDownload`): the node's
+`initialblockdownload` says only that its best block is more than a day
+old, and a node of a new regtest chain gives it as true until a block is
+mined. Before, the indexer took it on regtest from a node with peers.
 
 The limit of the age of the best block follows the network, with the
-figures of Haskoin Store, unless `--block-timeout` gives one: 4 hours
-on Bitcoin, 8 hours on Bitcoin Cash, and 90 minutes on Bitcoin Cash
-once its blocks are one minute apart, in May 2027. The report takes
+figures of Haskoin Store, unless `--block-timeout` gives one, or `-1`
+for no limit: 4 hours on Bitcoin, 8 hours on Bitcoin Cash, and 90
+minutes on Bitcoin Cash once its blocks are one minute apart, in May
+2027. On regtest there is none, as in Haskoin Store: its blocks come only
+when asked for. With no limit, `max-age` is `-1`. The report takes
 that switch from the layers, which hold it for the subsidy of a block
 too ("The one-minute blocks of Bitcoin Cash"): it reads no block.
 

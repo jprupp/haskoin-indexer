@@ -197,12 +197,14 @@ subsidies app target = fieldOf "subsidy" . (.body) <$> get app target
 
 -- | The check of the blocks of @\/health@ for the layers of an index of a
 -- network whose node follows, level with the index, 600 seconds after
--- block 130 of the chain of Bitcoin Cash Node, dated 1,750,081,600.
+-- block 130 of the chain of Bitcoin Cash Node, dated 1,750,081,600. The
+-- limits are those of the main network of Bitcoin Cash: regtest has no
+-- limit of its own, and the layers say whether the chain switched.
 blocksCheck :: Regtest -> IO L.ByteString
 blocksCheck regtest = (\health -> encode (health.checks !! 2)) <$> (layerAnswers node regtest.layers).health
   where
     node = NodeAnswers {moment = pure moment, send = withoutNode.send}
-    moment = Moment {from = FromBlockFiles, limits = defaultHealthLimits, network = regtest.index.network, version = "0.1.0", now = 1750082200, node = following}
+    moment = Moment {from = FromBlockFiles, limits = defaultHealthLimits, network = bch, version = "0.1.0", now = 1750082200, node = following}
     following = NodeState {stage = Following, facts = Just NodeFacts {connections = 8, headers = 130, initial = False}, held = 0, primed = True}
 
 -- | What an index says of its chain at one moment.

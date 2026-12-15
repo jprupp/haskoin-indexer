@@ -55,13 +55,13 @@ import Trial.Options (Ports (..), Settings (..), StoreProgram (..))
 import Trial.Rpc (maybeField, quit, storePassword, storeUser)
 
 -- | The flake of haskoin-store that gives the store and Valkey, at one
--- commit: haskoin-store 3.0.0 on haskoin-core a5176e1, the commit that
--- this package pins. At this commit haskoin-store fixed the bound of
--- testbed that kept the flake of the commit before from building the
--- store. Nix builds the store on the first run of a machine, as no
--- binary cache holds it; Valkey comes from the cache of nixpkgs.
+-- commit: the head of its master on 2026-12-15, on haskoin-core 69feb02f,
+-- whose source is that of 4801127a, the commit that this package pins,
+-- and on the warpy-server and testbed that this package pins. Nix builds
+-- the store on the first run of a machine, as no binary cache holds it;
+-- Valkey comes from the cache of nixpkgs.
 storeFlake :: String
-storeFlake = "github:jprupp/haskoin-store/154efffbd041fb2d0d37d78a2bce4513f06d667b"
+storeFlake = "github:jprupp/haskoin-store/cc09fef9b8731e837f8e769b5115e05dde3f45"
 
 -- | Runs Valkey and haskoin-store for the length of an action, on the
 -- network of a run (@btcreg@, @bchreg@), following the node whose blocks

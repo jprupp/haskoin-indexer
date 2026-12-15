@@ -29,11 +29,11 @@ extra-deps:
       - .
       - vendor/recv-0.1.2
   - git: https://github.com/jprupp/haskoin-core.git
-    commit: 8ecc31fe5b45d66af2793cbfaf92f75d3dd1ea27
+    commit: 4801127ab19443ba9cdbde8bfa563a4d08a3fbf2
   - git: https://github.com/jprupp/warpy.git
     commit: ecf9999aa5687b0750b343c04104128814e901d2
   - git: https://github.com/jprupp/warpy-server.git
-    commit: 4eb6fc9b570a7d900afddfa8bd51842a5dec18ff
+    commit: ee69c8fe046daecc19893d2b0f2980248484face
   - git: https://github.com/jprupp/secp256k1-haskell.git
     commit: 86f03dbf5494f6be22ba083a9ee38788076dace3
   - time-manager-0.4.2

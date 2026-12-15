@@ -145,6 +145,7 @@ import Haskoin.Indexer.Wallet.Descriptor.Refusal (refusalText)
 import Haskoin.Indexer.Wallet.Mode.File (ModeFile (..), ModeFileError (..), describeModeFileError)
 import Haskoin.Indexer.Wallet.Mode.Folder (readHolds)
 import Haskoin.Indexer.Wallet.Mode.Start (Asked (..), Holds (..), Refusal (..), walletHost)
+import Haskoin.Indexer.Web.Health (BlockLimit (..))
 import Haskoin.Network.Data (Network (..))
 import Network.HTTP.Client.TLS (newTlsManager)
 import System.Directory (makeAbsolute)
@@ -427,7 +428,7 @@ runSettings settings options accounts =
       buildMemory = Nothing,
       buildCores = Nothing,
       cores = options.cores,
-      blockTimeout = Nothing,
+      blockTimeout = ChainLimit,
       -- The default of the program's --tx-timeout
       txTimeout = 30 * 60,
       asked =

@@ -16,15 +16,15 @@ packages:
     commit: 86f03dbf5494f6be22ba083a9ee38788076dace3
     git: https://github.com/jprupp/secp256k1-haskell.git
 - completed:
-    commit: 8ecc31fe5b45d66af2793cbfaf92f75d3dd1ea27
+    commit: 4801127ab19443ba9cdbde8bfa563a4d08a3fbf2
     git: https://github.com/jprupp/haskoin-core.git
     name: haskoin-core
     pantry-tree:
-      sha256: 12791e1b6212e7e2bb2b24c6c404ef88b264bd966cbef0784006af98e349941c
+      sha256: 88c3e9e50b318a96886aef5ae2cb298bd48650cbf52aa9ef94fbd4a2feb86a0a
       size: 18046
     version: 4.0.0
   original:
-    commit: 8ecc31fe5b45d66af2793cbfaf92f75d3dd1ea27
+    commit: 4801127ab19443ba9cdbde8bfa563a4d08a3fbf2
     git: https://github.com/jprupp/haskoin-core.git
 - completed:
     commit: ecf9999aa5687b0750b343c04104128814e901d2
@@ -38,15 +38,15 @@ packages:
     commit: ecf9999aa5687b0750b343c04104128814e901d2
     git: https://github.com/jprupp/warpy.git
 - completed:
-    commit: 4eb6fc9b570a7d900afddfa8bd51842a5dec18ff
+    commit: ee69c8fe046daecc19893d2b0f2980248484face
     git: https://github.com/jprupp/warpy-server.git
     name: warpy-server
     pantry-tree:
-      sha256: 86a98d89650bf545e194595071115952e9f146115195d93dd66d416c3066d0e1
+      sha256: 6709e74d011b9384debbf939707bfaa7a0c8a7cf4409416a44d587cc7237bac6
       size: 2308
     version: 0.1.0
   original:
-    commit: 4eb6fc9b570a7d900afddfa8bd51842a5dec18ff
+    commit: ee69c8fe046daecc19893d2b0f2980248484face
     git: https://github.com/jprupp/warpy-server.git
 - completed:
     hackage: time-manager-0.4.2@sha256:18b4b2304eca880948a42e6bc677ae0a7fcba6afdef8522d0125f202bca19087,1550
@@ -56,15 +56,15 @@ packages:
   original:
     hackage: time-manager-0.4.2
 - completed:
-    commit: 2321f238ed11d565167f5d54f65b644fae88f215
+    commit: 972bdf57ac959c61ed60fdf07fcb6f3e12a8846f
     git: https://github.com/jprupp/testbed.git
     name: testbed
     pantry-tree:
-      sha256: 946efcc9f5287108b2ba684a4c1ae6a370f20a8070d221fcfe13c6a993ca040b
-      size: 1783
+      sha256: 9e45898af41e7f06e076282c34177076f88e8b5da045d246c5660f4ffae32ea5
+      size: 1859
     version: 0.2.0
   original:
-    commit: 2321f238ed11d565167f5d54f65b644fae88f215
+    commit: 972bdf57ac959c61ed60fdf07fcb6f3e12a8846f
     git: https://github.com/jprupp/testbed.git
 snapshots:
 - completed:

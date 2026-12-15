@@ -75,10 +75,11 @@ once the node no longer downloads it (`Course.nodeDownloads`): the node
 says that its first download is over (`initialblockdownload`, which
 `/health` asks every 10 seconds with the peers), and it has no header
 more than 3 blocks above the index, the most that `/health` allows. On
-regtest the first download counts only with a peer: a node of a new
-chain, with no peer, says that it downloads until a block is mined, and
-has nothing to get. Until then the log says why, then how far the index
-has read every 30 seconds, by the rule of a new first sync that waits
+regtest the flag of the first download does not count, as in Haskoin
+Store: a node of a new chain says that it downloads until a block is
+mined, and the flag says only that the best block is more than a day
+old; the headers still count. Until then the log says why, then how far
+the index has read every 30 seconds, by the rule of a new first sync that waits
 (`Course.syncWaitLine`), and the line that the index has the node's
 chain comes once the download is over. Unlike a first build, the index
 does not wait for the download to read: the follower reads each block

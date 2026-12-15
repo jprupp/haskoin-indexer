@@ -16,8 +16,9 @@ comparison of the trial `store-compare`: `compare.md`.
   `encodeError` of haskoin-core (`Haskoin/Store/Api/Errors.hs`).
 - The store's record of its refusals: `test/data/wire/*.txt` of the store,
   made by `wireTest` of its `IntegrationSpec`. `test/data/store-wire/` keeps
-  the lines of the served routes; to refresh, filter the store's files by
-  path again and keep the header (`Web.StoreWireSpec` says what `*` is).
+  the records (request line, then its answer line) whose path, empty
+  segments left out, matches a route of `Web.Routes`, query ignored; keep
+  the header, with the new commit (`Web.StoreWireSpec` says what `*` is).
 - Compression: the header of `Warpy.Compression` has the rules (source:
   `../warpy-server`, at the commit of `stack.yaml`), its
   `CompressionSpec.hs` and the store's `askEncoded` the cases.
@@ -68,8 +69,6 @@ comparison of the trial `store-compare`: `compare.md`.
   There, run `store_timing.py` alone.
 - Beside another project's builds, `store_load.py` waits up to 30 minutes
   a run: `--max-other 100 --max-load 1000` let the quick trial run.
-- Series before 2026-12-05 repeat one order a pass: their peaks of the p99
-  every N / R s (pool of N, R a second) are the load's, not the server's.
 - The indexer compresses nothing for a loopback client: measure it from
   another address of this machine to 127.0.0.1 (`store_load.py --source`).
   `store_load.c` asks gzip alone: for zstd, change its header in a copy.
@@ -111,9 +110,8 @@ comparison of the trial `store-compare`: `compare.md`.
   `listOf` took 134 s: `fewOf` of `StoreValues` bounds each list to 6.
 - `/health` is `Health` of haskoin-core's `Haskoin.Store.Data`: build each
   check with its judge (`nodeCheck`, `blocksCheck`, `mempoolCheck`), its text
-  with `worded`; its sentence when all pass (`healthOf`) is wrong 1 to 3
-  blocks behind: `reportOf`.
-  Its `toEncoding` pays 3 µs of `formatTime` a report: `reportEncoding`.
+  with `worded`; the healthy text is ours (`reportOf`): core's speaks of a
+  store. `max-age` is `Maybe` (`-1` on the wire): none on regtest.
 - What a mode adds to `/health` is a `Course` for `followChecks`, or a
   check of its own type (`OtherDetail`): its data is a `Value`, so aeson
   sorts its keys. A spec pins the bytes: `encode` the report or a check.

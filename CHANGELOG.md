@@ -391,8 +391,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   that it refuses and the height of the index in every state. Every answer has `Cache-Control: no-store`. Without
   `--block-timeout`, the limit of the age of the best block is the one
   of Haskoin Store for the network: 4 hours on Bitcoin, 8 hours on
-  Bitcoin Cash, and 90 minutes there once its blocks are one minute
-  apart.
+  Bitcoin Cash, 90 minutes there once its blocks are one minute apart,
+  and none on regtest; `--block-timeout -1` gives no limit on any
+  network, and `max-age` is then `-1`. A regtest node counts as past its
+  first download, as in Haskoin Store.
 - `restoring` of the check `mempool` of `/health` is true whenever the
   answers may lack a transaction of the node's mempool: while the whole
   mempool is read, while transactions are held, and in wallet mode while
@@ -411,8 +413,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   writes; the answer names it in CashAddr, as Haskoin Store 3 does.
 - The errors of Haskoin Store 3, so that haskoin-wallet reads both
   servers alike: a method that a path does not have gets 405 with the
-  methods of the path in `Allow` (without the `OPTIONS` of the store,
-  since the indexer answers no page of another site); an unknown
+  methods of the path in `Allow`, and `OPTIONS` is such a method; an unknown
   parameter names only the parameters that the route does not take; too
   many items named are refused in the store's words (`addresses
   exceeded: 200001 > 200000`), with the indexer's bounds; and every

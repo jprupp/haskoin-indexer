@@ -88,6 +88,10 @@ defaultLimits =
 -- for each item that a request may name, 16 MB with the default bounds.
 -- An address of Bitcoin has 62 characters at most and an id 64, and a
 -- comma between two takes 3 bytes in a form. Without 'maxItems', 16 MB.
+-- Haskoin Store bounds a form too (its @maxFormBytes@), at 1,284,096
+-- bytes, from its bound of 5,000 items: a body between the two bounds is
+-- refused with 413 there and read here, where a request may name 200,000
+-- addresses.
 formBytes :: WebLimits -> Int
 formBytes limits
   | limits.maxItems == 0 = 16000000

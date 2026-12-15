@@ -31,7 +31,6 @@ import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as T
-import Network.HTTP.Types (parseQuery)
 import Trial.Ask (Reply (..), Request (..), contentCoding)
 import Trial.Json
 
@@ -41,17 +40,13 @@ import Trial.Json
 knownCause :: Bool -> [Text] -> Request -> Reply -> Reply -> Maybe Text
 knownCause cash stale request store index = fst <$> find snd causes
   where
-    (path, query) = C.break (== '?') request.target
-    params = [(name, value) | (name, Just value) <- parseQuery query, not (B.null value)]
+    path = C.takeWhile (/= '?') request.target
     get = request.method == "GET"
     alike = store.status == index.status && store.compared == index.compared
     causes =
       [ ( "the facts of /health that are of each server: its version, the moment, the ages, the texts, and the checks of \
           \haskoin-store that the indexer does not have, of its database and its fleet",
           get && path == "/health" && alike && sameHealth store.body index.body
-        ),
-        ( "OPTIONS, which haskoin-store answers for the pages of other sites and names among the methods of a path, and the indexer does not",
-          request.method == "OPTIONS" || store.status == 405 && withoutOptions store == index
         ),
         ( "a request of more than 5,000 items, which the indexer answers up to 200,000",
           store.status == 400 && " > 5000\"" `B.isInfixOf` store.body && (index.status == 200 || " > 200000\"" `B.isInfixOf` index.body)
@@ -62,9 +57,6 @@ knownCause cash stale request store index = fst <$> find snd causes
         ),
         ( "an answer that the indexer does not compress for a client of the loopback",
           request.kind == "compression, loopback" && isJust (contentCoding store) && isNothing (contentCoding index)
-        ),
-        ( "a number of 2^32 or more, which haskoin-store cuts to 32 bits",
-          any (\(name, value) -> name `elem` ["offset", "heights"] && C.all (`elem` ['0' .. '9']) value && read (C.unpack value) >= (2 ^ (32 :: Int) :: Integer)) params
         ),
         ( "a block of another branch, which the indexer does not know",
           any ((`B.isInfixOf` request.target) . T.encodeUtf8) stale || path == "/block/heights" && mainChainOnly store `sameMainChain` mainChainOnly index
@@ -94,20 +86,6 @@ silentCause =
 sameHealth :: ByteString -> ByteString -> Bool
 sameHealth store index = maybe False (\(a, b) -> sameJson (viewJson a) (viewJson b)) (healthViews store index)
 
--- | A refusal 405 of haskoin-store as the indexer gives it: without
--- OPTIONS among the methods of the path, in Allow and in the body.
-withoutOptions :: Reply -> Reply
-withoutOptions reply
-  | B.null reply.body = reply {compared = headers}
-  | otherwise = reply {body = maybe reply.body (T.encodeUtf8 . dumpsCompact . rewritten) (decodeJson reply.body), compared = headers}
-  where
-    allow = filter (`notElem` ["OPTIONS", ""]) (splitOn ", " (fromMaybe "" (lookup "Allow" reply.compared)))
-    headers = [(name, if name == "Allow" then B.intercalate ", " allow else value) | (name, value) <- reply.compared]
-    methods = map T.decodeUtf8 allow
-    rewritten json =
-      setKey "allow" (JArray (map JString methods)) $
-        setKey "message" (JString ("Method not allowed: the path has " <> T.intercalate ", " methods)) json
-
 -- | An object with a key set: in its place if it has it, else last, as
 -- Python's @{**object, key: value}@.
 setKey :: Text -> Json -> Json -> Json
@@ -116,13 +94,6 @@ setKey key value = \case
     | any ((== key) . fst) pairs -> JObject [(k, if k == key then value else v) | (k, v) <- pairs]
     | otherwise -> JObject (pairs <> [(key, value)])
   other -> other
-
--- | The parts of a text between a separator.
-splitOn :: ByteString -> ByteString -> [ByteString]
-splitOn separator whole = case B.breakSubstring separator whole of
-  (before, after)
-    | B.null after -> [before]
-    | otherwise -> before : splitOn separator (B.drop (B.length separator) after)
 
 -- | Whether two bodies differ only in seconds of the mempool, each earlier
 -- in haskoin-store's: the time of a transaction that a reorganisation gave
@@ -214,8 +185,7 @@ viewJson view = JArray [view.ok, view.degraded, JObject [(name, JArray [c.ok, c.
 -- | What two answers of /health in the format of Haskoin Store 3 must
 -- agree on, one view of each: the state of the report, and of each check
 -- that both have, its state and each field of its data that both have,
--- but the facts of each server ('ownFacts'), and the @held@ of a store
--- that counts more than it has on their way ('uncountedHeld'). The texts
+-- but the facts of each server ('ownFacts'). The texts
 -- are each server's own words. 'Nothing' when one is not such a report.
 healthViews :: ByteString -> ByteString -> Maybe (HealthView, HealthView)
 healthViews storeBody indexBody = do
@@ -223,10 +193,9 @@ healthViews storeBody indexBody = do
   index <- decodeJson indexBody
   storeChecks <- checksOf store
   indexChecks <- checksOf index
-  let leftOut = ownFacts <> [("mempool", "held") | uncountedHeld storeChecks]
-      shared = [name | (name, _) <- storeChecks, isJust (lookup name indexChecks)]
+  let shared = [name | (name, _) <- storeChecks, isJust (lookup name indexChecks)]
       dataOf checks name = maybe [] objectPairs (lookup name checks >>= lookupKey "data")
-      fieldsOf name = [field | (field, _) <- dataOf storeChecks name, isJust (lookup field (dataOf indexChecks name)), (name, field) `notElem` leftOut]
+      fieldsOf name = [field | (field, _) <- dataOf storeChecks name, isJust (lookup field (dataOf indexChecks name)), (name, field) `notElem` ownFacts]
       view health checks =
         HealthView
           { ok = keyOr "ok" health,
@@ -246,24 +215,6 @@ healthViews storeBody indexBody = do
     checksOf health = case lookupKey "checks" health of
       Just (JArray checks) -> Just [(name, check) | check <- checks, Just (JString name) <- [lookupKey "type" check]]
       _ -> Nothing
-
--- | Whether the check of the mempool of haskoin-store counts as held more
--- transactions than it has on their way. haskoin-core defines @held@ as
--- transactions being offered, or waiting for one that they spend from,
--- which @known@ counts too; the mirror of haskoin-store 3 counts every id
--- of its lists, also one that a block of its view held, which it keeps
--- until the tip moves (@docs\/mempool-mirror.md@, "What it remembers").
--- After the reorganisation and replacement at the end of the chain of
--- Bitcoin, one such id stays held with nothing known, until the next
--- block, as the store's mirror heard the ids and the blocks: a count of
--- the store's lists, which hw does not read, and not a count of the
--- indexer's, whose held are transactions that it leaves out.
-uncountedHeld :: [(Text, Json)] -> Bool
-uncountedHeld checks = count "held" > count "known"
-  where
-    count key = case lookup "mempool" checks >>= lookupKey "data" >>= lookupKey key of
-      Just (JInt n) -> n
-      _ -> 0
 
 -- | A line that says where two answers differ: for two reports of
 -- /health, each part of their views that differs, with both values; for

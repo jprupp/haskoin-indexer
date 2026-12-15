@@ -68,9 +68,9 @@
   with the indexer, both following one node, and asks both the same
   requests; decision 4 of `decisions.md` gives the result. testbed
   runs the node, and Valkey and the store in containers, for as long as
-  the trial runs. The store is haskoin-store 3.0.0 of the flake of
-  haskoin-store at commit 154efffb, on haskoin-core a5176e1, the source
-  of the indexer's 8ecc31fe, which Nix builds; `--store-image` runs the
+  the trial runs. The store is the one of the flake of haskoin-store at
+  commit cc09fef, on haskoin-core 69feb02f, the source of the indexer's
+  4801127a, which Nix builds; `--store-image` runs the
   store of an image instead. Both servers follow the chain while it
   grows, and the indexer folds once. Three stages of unconfirmed
   transactions follow, with `/health` and `POST /transactions`. With

@@ -216,8 +216,11 @@ spec = do
       nodeDownloads btc NodeFacts {connections = 8, headers = 1003, initial = False} 1000 `shouldBe` False
     it "is none on regtest for a node with no peer, which stays in its first download until a block is mined" $
       nodeDownloads btcRegTest NodeFacts {connections = 0, headers = 0, initial = True} 0 `shouldBe` False
-    it "goes on on regtest while a node with a peer says that its first download goes on" $
-      nodeDownloads btcRegTest NodeFacts {connections = 1, headers = 0, initial = True} 0 `shouldBe` True
+    it "is none on regtest for a node with a peer that says that its first download goes on, as Haskoin Store judges it" $
+      nodeDownloads btcRegTest NodeFacts {connections = 1, headers = 0, initial = True} 0 `shouldBe` False
+    it "goes on on regtest while the node has headers more than 3 blocks above the index" $
+      -- 1004 - 1000 = 4 blocks
+      nodeDownloads btcRegTest NodeFacts {connections = 1, headers = 1004, initial = True} 1000 `shouldBe` True
   describe "the reason of a wait" $ do
     it "says that the node downloads the chain, and that the index has it once the download ends" $
       describeSyncWait SyncWait {why = NodeDownloads, newest = 0, bestHeader = 0}

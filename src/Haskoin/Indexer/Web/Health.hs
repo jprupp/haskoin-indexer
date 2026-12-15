@@ -26,9 +26,8 @@
 -- == The answer
 --
 -- The answer is that type, in the JSON of the encoder of haskoin-core,
--- which is the one of Haskoin Store ('reportEncoding', and "The bytes of
--- the answer" below). Each state of the indexer is
--- said with the check and the data that Haskoin Store uses for the same
+-- which is the one of Haskoin Store ("The bytes of the answer" below).
+-- Each state of the indexer is said with the check and the data that Haskoin Store uses for the same
 -- state, and the indexer leaves out the checks of what it does not have:
 -- it has no database, no fleet and no price service, and a reader must
 -- not need a check to be there (the rules of the format, in haskoin-core).
@@ -39,11 +38,10 @@
 -- * @node@: the node answered its RPC the last time that the indexer
 --   asked for its peers and its best header (@rpc@), the indexer hears its
 --   notifications (@zmq@), and the node is past its first download
---   (@synced@). Each fails the check when it is false. A regtest node with
---   no peer has no chain to get, and counts as past its download
---   ('inFirstDownload'): a node of a new regtest chain says that it
---   downloads until a block is mined, and Haskoin Store, which takes the
---   node's word alone, fails there.
+--   (@synced@). Each fails the check when it is false. A regtest node
+--   counts as past its download ('inFirstDownload'), as in Haskoin Store:
+--   its flag of the first download says only that its best block is more
+--   than a day old, and it has no network to be behind.
 -- * @blocks@: the best header that the node gave by RPC, and the best
 --   block of the layers. The check fails when the index is more than 3
 --   blocks behind, when the best block is older than the limit, and while
@@ -106,40 +104,30 @@
 --
 -- == The bytes of the answer
 --
--- 'reportEncoding' writes the object of the report and the check
--- @service@ itself, and leaves every other check to the encoder of
--- haskoin-core. The reason is the time of the check @service@. That
--- encoder writes it with @formatTime@ of the library @time@, which reads
--- its format at each call: 2.9 µs and 22.9 kB allocated, of the 7.7 µs
--- and 60.9 kB that a report took to make and to write, in an answer that
--- a monitor may ask many times a second. 'isoSeconds' writes the same
--- text from the calendar of the same library ('toGregorian') in 0.4 µs
--- and 5.7 kB, and a report now takes 3.5 µs and 44.5 kB (release build,
--- one core, in the process, quiet machine, 2026-12-13).
---
--- Two other ways were measured. Calendar arithmetic written here took
--- 0.2 µs in place of 0.4: too little a gain for a second calendar to
--- keep right. The encoder of aeson for a time took 0.5 µs, and needs
--- the time as a date and a time of day first.
---
--- The cost is two layouts written twice, here and in haskoin-core. The
--- specs hold these bytes to the library's: they compare 'reportEncoding'
--- with @toEncoding@ of haskoin-core on the reports of every stage of the
--- node, with and without what wallet mode adds, at 2,011 times that
--- cross leap days, ends of years, centuries that are no leap years and
--- the year 10000, and they pin whole answers of the route as literals.
--- A field that haskoin-core adds to the report or to the check @service@
--- fails them.
+-- The answer is the encoder of haskoin-core (@toEncoding@), whole. The
+-- indexer once wrote the object of the report and the check @service@
+-- itself, because that encoder wrote the time of the check @service@
+-- with @formatTime@ of the library @time@, which reads its format at each
+-- call: 2.9 µs of the 7.7 µs that a report took to make and to write
+-- (2026-12-13). The copy wrote it from the calendar of the same library
+-- (@toGregorian@) in 0.4 µs. haskoin-core now writes it the same way
+-- (its @isoTime@), so the copy is gone: on a healthy report of 1,052
+-- bytes, the encoder of haskoin-core took 2.69 µs and 35.9 kB, the copy
+-- 2.85 µs and 37.1 kB (the encoding alone, release build, one core,
+-- 2026-12-15). The specs pin whole answers of the route as literals, the
+-- time of the check @service@ included.
 --
 -- == The limit of the age of the best block
 --
 -- It is the one of the option @--block-timeout@ when the user gives one,
--- and else follows the network, with the figures of Haskoin Store
--- ('blockTimeoutOf'): 4 hours on Bitcoin, 8 hours on Bitcoin Cash, whose
--- difficulty rule lets miners leave for hours, and 90 minutes on Bitcoin
--- Cash once its blocks are one minute apart, from May 2027: the
--- follower of each mode knows whether its chain has switched
--- ("Haskoin.Indexer.FasterBlocks"), and says so in the t'Tips'.
+-- and none for @-1@: t'BlockLimit' holds the three cases. Else it follows
+-- the network, with the figures of Haskoin Store ('blockTimeoutOf'): 4
+-- hours on Bitcoin, 8 hours on Bitcoin Cash, whose difficulty rule lets
+-- miners leave for hours, and 90 minutes on Bitcoin Cash once its blocks
+-- are one minute apart, from May 2027: the follower of each mode knows whether its chain
+-- has switched ("Haskoin.Indexer.FasterBlocks"), and says so in the
+-- t'Tips'. On regtest there is no limit, as in Haskoin Store: its blocks
+-- come only when someone asks for them. With no limit, @max-age@ is @-1@.
 --
 -- The age is never negative: a block dated ahead of the clock is new.
 -- Haskoin Store also counts the age of such a block from when it first
@@ -159,6 +147,8 @@
 -- "Haskoin.Indexer.Wallet.Web.Published".
 module Haskoin.Indexer.Web.Health
   ( HealthLimits (..),
+    BlockLimit (..),
+    readBlockLimit,
     defaultHealthLimits,
     blockTimeoutOf,
     Tips (..),
@@ -170,59 +160,79 @@ module Haskoin.Indexer.Web.Health
     serviceCheckOf,
     followChecks,
     answers,
-
-    -- * The JSON of a report
-    reportEncoding,
-    isoSeconds,
   )
 where
 
-import Data.Aeson (toEncoding, (.=))
-import Data.Aeson.Encoding (Encoding, list, pair, pairs)
 import Data.Int (Int64)
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Time.Calendar (Day (ModifiedJulianDay), toGregorian)
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHeight)
 import Haskoin.Indexer.Follow.Node (BlocksFrom (..), NodeState (..), Stage (..), describeStage, inFirstDownload, pendingTxs)
+import Haskoin.Indexer.Networks (NetworkFacts (..), factsOf)
 import Haskoin.Indexer.Node.Rpc (NodeFacts (..))
 import Haskoin.Network.Data (ChainFamily (..), Network (..))
-import Haskoin.Store.Data (BlocksHealth (..), Check (..), CheckStatus (..), Detail (..), Health (..), MempoolHealth (..), NodeHealth (..), ServiceHealth (..), blocksCheck, blocksLag, checkType, mempoolCheck, nodeCheck)
+import Haskoin.Store.Data (BlocksHealth (..), Check (..), CheckStatus (..), Detail (..), Health (..), MempoolHealth (..), NodeHealth (..), ServiceHealth (..), blocksCheck, blocksLag, mempoolCheck, nodeCheck)
 import Haskoin.Store.Data qualified as Store (healthOf)
+import Text.Read (readMaybe)
 
 -- | The bounds of the checks that the options of the program set.
 data HealthLimits = HealthLimits
-  { -- | the most seconds since the best block (@--block-timeout@);
-    -- 'Nothing' for the limit of the network ('blockTimeoutOf')
-    blockTimeout :: !(Maybe Word64),
+  { -- | the most seconds since the best block (@--block-timeout@)
+    blockTimeout :: !BlockLimit,
     -- | the most seconds since the last transaction or block before the
     -- check of the mempool is degraded (@--tx-timeout@)
     txTimeout :: !Word64
   }
   deriving (Eq, Show)
 
+-- | The limit of the age of the best block, as the user gave it with
+-- @--block-timeout@: the same three cases as @BlockLimit@ of the
+-- @Web.State@ of Haskoin Store, which reads its option alike.
+data BlockLimit
+  = -- | none given: the limit of the network ('blockTimeoutOf'), none on
+    -- regtest
+    ChainLimit
+  | -- | no limit, whatever the network: @-1@
+    NoLimit
+  | -- | most seconds, whatever the network
+    LimitSeconds !Word64
+  deriving (Eq, Show)
+
+-- | Reads the value of @--block-timeout@: a whole number of seconds above
+-- 0, or @-1@ for no limit. Haskoin Store also takes 0, a limit that every
+-- block older than the clock fails; the indexer refuses it, as it refused
+-- it before @-1@ existed.
+readBlockLimit :: String -> Either String BlockLimit
+readBlockLimit text = case readMaybe text :: Maybe Integer of
+  Just (-1) -> Right NoLimit
+  Just n | n > 0, n <= toInteger (maxBound :: Word64) -> Right (LimitSeconds (fromInteger n))
+  _ -> Left "The count of seconds must be a whole number above 0, or -1 for no limit."
+
 -- | The bounds of Haskoin Store: the limit of the network for a block,
 -- 30 minutes for a transaction.
 defaultHealthLimits :: HealthLimits
-defaultHealthLimits = HealthLimits {blockTimeout = Nothing, txTimeout = 30 * 60}
+defaultHealthLimits = HealthLimits {blockTimeout = ChainLimit, txTimeout = 30 * 60}
 
 -- | The seconds that the best block may be old before the check of the
--- blocks fails, given whether the next block of the chain is a one-minute
--- block (@faster@ of t'Tips'): the user's limit when there is one, else the
--- one of the network, with the figures of Haskoin Store
--- (@blockTimeoutBy@ of its @Web.State@, which says where they come from).
--- The age of the best block grows until the next one is found, so the
--- limit is above the longest gap that a working chain shows: 4 hours on
--- Bitcoin, 8 hours on Bitcoin Cash with ten-minute blocks, 90 minutes
--- with one-minute blocks.
-blockTimeoutOf :: HealthLimits -> Network -> Bool -> Word64
+-- blocks fails, or 'Nothing' for no limit, given whether the next block of
+-- the chain is a one-minute block (@faster@ of t'Tips'): the user's limit
+-- when there is one, else the one of the network, with the figures of
+-- Haskoin Store (@blockTimeoutBy@ and @blockTimeoutAt@ of its
+-- @Web.State@, which say where they come from). The age of the best
+-- block grows until the next one is found, so the limit is above the
+-- longest gap that a working chain shows: 4 hours on Bitcoin, 8 hours on
+-- Bitcoin Cash with ten-minute blocks, 90 minutes with one-minute blocks.
+-- A regtest chain has no gap to judge: its blocks come when asked for.
+blockTimeoutOf :: HealthLimits -> Network -> Bool -> Maybe Word64
 blockTimeoutOf limits network faster = case (limits.blockTimeout, network.chain, faster) of
-  (Just limit, _, _) -> limit
-  (Nothing, BitcoinCash, True) -> 90 * 60
-  (Nothing, BitcoinCash, False) -> 8 * 3600
-  (Nothing, Bitcoin, _) -> 4 * 3600
+  (NoLimit, _, _) -> Nothing
+  (LimitSeconds limit, _, _) -> Just limit
+  (ChainLimit, _, _) | (factsOf network).regtest -> Nothing
+  (ChainLimit, BitcoinCash, True) -> Just (90 * 60)
+  (ChainLimit, BitcoinCash, False) -> Just (8 * 3600)
+  (ChainLimit, Bitcoin, _) -> Just (4 * 3600)
 
 -- | What the layers of a question say of the newest block and
 -- transaction.
@@ -301,9 +311,10 @@ healthOf moment tips = reportOf (serviceCheckOf moment : followChecks moment onC
 -- the state, the types of those checks, and the text of the first. A
 -- report whose checks all pass says how far the index is, in the text of
 -- the check of the blocks, and that the mempool is not synced when it is
--- not or may lack transactions. The sentence of haskoin-core for that case is not used: it says
--- that the server has every block up to the node's best header, which is
--- false while the index is 1 to 3 blocks below it.
+-- not or may lack transactions. The sentences of haskoin-core for that
+-- case are not used: they speak of a store, and say that the mempool may
+-- lack transactions only after a reorganisation, where the indexer has
+-- other reasons (the head of the module).
 reportOf :: [Check] -> Health
 reportOf checks
   | all passes checks = Health {text = T.unwords ("Healthy." : said), checks}
@@ -408,7 +419,7 @@ blocksHealth moment tips =
       blocks = tips.height,
       maxLag = 3,
       age = ageAt moment (fromIntegral tips.blockTime),
-      maxAge = fromIntegral (blockTimeoutOf moment.limits moment.network tips.faster)
+      maxAge = blockTimeoutOf moment.limits moment.network tips.faster
     }
 
 -- | The seconds since a time, at a moment: never negative, since a time
@@ -419,8 +430,9 @@ ageAt moment time = max 0 (fromIntegral moment.now - fromIntegral time)
 -- | The text of the check @blocks@: how far the index is, then how old
 -- its best block is, each with its limit.
 blocksText :: BlocksHealth -> Text
-blocksText blocks = T.unwords [lag, "Its best block is " <> seconds blocks.age <> " old, and may be " <> seconds blocks.maxAge <> " old."]
+blocksText blocks = T.unwords [lag, "Its best block is " <> seconds blocks.age <> " old, " <> limit <> "."]
   where
+    limit = maybe "with no limit" (\most -> "and may be " <> seconds most <> " old") blocks.maxAge
     lag = case (blocks.headers, blocksLag blocks) of
       (Just top, Just behind)
         | behind == 0 -> "The index has every block up to the best header of the node, at height " <> shown top <> "."
@@ -477,47 +489,12 @@ mempoolText moment course mempool =
       <> [shown mempool.pending <> " transactions are still to read, more than the " <> shown mempool.maxPending <> " allowed." | mempool.pending > mempool.maxPending]
       <> [shown mempool.held <> " of its transactions spend outputs that the indexer does not have, and are left out." | mempool.held > 0]
 
--- | The JSON of a report: the bytes of @toEncoding@ of haskoin-core, in
--- less than half its time, since 'isoSeconds' writes the time of the
--- check @service@. See the head of the module for the measure and for
--- what holds the bytes the same.
-reportEncoding :: Health -> Encoding
-reportEncoding report = pairs ("ok" .= report.ok <> "degraded" .= report.degraded <> "text" .= report.text <> pair "checks" (list checkEncoding report.checks))
-
--- | The JSON of a check: the check @service@ with its time written here,
--- and any other check as haskoin-core writes it.
-checkEncoding :: Check -> Encoding
-checkEncoding check = case check.detail of
-  ServiceDetail service ->
-    pairs $
-      "type" .= checkType check.detail
-        <> "ok" .= check.ok
-        <> "degraded" .= check.degraded
-        <> "text" .= check.text
-        <> pair "data" (pairs ("version" .= service.version <> "net" .= service.net <> "time" .= isoSeconds service.time))
-  _ -> toEncoding check
-
--- | Seconds since 1970 as an ISO 8601 time in UTC, to the second, such
--- as @2026-12-13T00:00:00Z@: the text that haskoin-core writes for the
--- time of a report (its @isoTime@), without @formatTime@. The date is the
--- one of the calendar of the library @time@; a year past 9999 is written
--- with all its digits. The seconds have no sign and no fraction, so
--- there is no time before 1970 and no part of a second to write.
-isoSeconds :: Word64 -> Text
-isoSeconds time = T.pack (padded 4 year <> "-" <> padded 2 month <> "-" <> padded 2 day <> "T" <> padded 2 (inDay `div` 3600) <> ":" <> padded 2 (inDay `mod` 3600 `div` 60) <> ":" <> padded 2 (inDay `mod` 60) <> "Z")
-  where
-    (days, inDay) = time `divMod` 86400
-    -- 1970-01-01 is the day 40587 of the Modified Julian calendar
-    (year, month, day) = toGregorian (ModifiedJulianDay (40587 + fromIntegral days))
-    padded :: (Show a) => Int -> a -> String
-    padded width number = let digits = show number in replicate (width - length digits) '0' <> digits
-
 -- | A number in a text.
 shown :: (Show a) => a -> Text
 shown = T.pack . show
 
 -- | A count of seconds in a text, as a program reads it in the data: not
 -- rounded to minutes or hours.
-seconds :: Int64 -> Text
+seconds :: (Eq a, Num a, Show a) => a -> Text
 seconds 1 = "1 second"
 seconds count = shown count <> " seconds"

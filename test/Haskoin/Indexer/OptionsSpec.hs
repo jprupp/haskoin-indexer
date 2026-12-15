@@ -11,6 +11,7 @@ import Haskoin.Indexer.ModeFiles (bits)
 import Haskoin.Indexer.Node.Rpc (RpcAddress (..))
 import Haskoin.Indexer.Options
 import Haskoin.Indexer.Wallet.Input (Source (..))
+import Haskoin.Indexer.Web.Health (BlockLimit (..))
 import Haskoin.Network.Constants (bch, bchRegTest, bchTest4, btc, btcRegTest, btcTest4)
 import Test.Hspec
 
@@ -81,9 +82,14 @@ rpcSpec = describe "the RPC of a node that the user runs" $ do
 healthSpec :: Spec
 healthSpec = describe "the bounds of /health" $ do
   it "are those of haskoin-store by default: the limit of the network for a block, 30 minutes for a transaction" $
-    ((\options -> (options.blockTimeout, options.txTimeout)) <$> readLine []) `shouldBe` Right (Nothing, 1800)
+    ((\options -> (options.blockTimeout, options.txTimeout)) <$> readLine []) `shouldBe` Right (ChainLimit, 1800)
   it "are those of the options" $
-    ((\options -> (options.blockTimeout, options.txTimeout)) <$> readLine ["--block-timeout", "600", "--tx-timeout", "60"]) `shouldBe` Right (Just 600, 60)
+    ((\options -> (options.blockTimeout, options.txTimeout)) <$> readLine ["--block-timeout", "600", "--tx-timeout", "60"]) `shouldBe` Right (LimitSeconds 600, 60)
+  it "has no limit for a block with --block-timeout -1, as haskoin-store" $
+    mapM (fmap (.blockTimeout) . readLine) [["--block-timeout", "-1"], ["--block-timeout=-1"]] `shouldBe` Right [NoLimit, NoLimit]
+  it "refuses a limit for a block of 0 seconds, or below 0 other than -1" $
+    [either Just (const Nothing) (readLine ["--block-timeout", value]) | value <- ["0", "-2", "soon"]]
+      `shouldBe` replicate 3 (Just "option --block-timeout: The count of seconds must be a whole number above 0, or -1 for no limit.")
 
 pathSpec :: Spec
 pathSpec = describe "the files of the node" $ do

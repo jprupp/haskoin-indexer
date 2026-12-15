@@ -23,7 +23,6 @@ module Haskoin.Indexer.WebSpec (spec) where
 import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar)
 import Control.Monad (void)
 import Data.Aeson (Value (..), decode, eitherDecode, encode)
-import Data.Aeson.Encoding (encodingToLazyByteString)
 import Data.ByteString.Lazy qualified as L
 import Data.Text qualified as T
 import Haskoin.Indexer.Audience (Audience (..))
@@ -33,11 +32,11 @@ import Haskoin.Indexer.Settled.Index (Failure (..), IndexFile (..))
 import Haskoin.Indexer.Follow.Node (BlocksFrom (..), NodeState (..), NodeWay (..), RunBy (..), Stage (..))
 import Haskoin.Indexer.Node.Rpc (NodeFacts (..))
 import Haskoin.Indexer.Web.Answers (Answers (..), NodeAnswers (..), Publication (..), lastBlockAtOrBefore, layerAnswers)
-import Haskoin.Indexer.Web.Health (Course (..), HealthLimits (..), Moment (..), Tips (..), blockTimeoutOf, defaultHealthLimits, followChecks, healthOf, isoSeconds, onCourse, reportEncoding, reportOf, serviceCheckOf)
+import Haskoin.Indexer.Web.Health (BlockLimit (..), Course (..), HealthLimits (..), Moment (..), Tips (..), blockTimeoutOf, defaultHealthLimits, followChecks, healthOf, onCourse, reportOf, serviceCheckOf)
 import Haskoin.Indexer.Web.Limits (WebLimits (..), defaultLimits)
 import Haskoin.Indexer.WebCalls
-import Haskoin.Network.Constants (bch, bchRegTest, btcRegTest)
-import Haskoin.Store.Data (Check (..), Health (..))
+import Haskoin.Network.Constants (bch, bchRegTest, btc, btcRegTest)
+import Haskoin.Store.Data (Check (..), Detail (..), Health (..))
 import Network.Wai (Application)
 import Test.Hspec
 
@@ -312,7 +311,7 @@ healthSpec = describe "health" $ do
       -- Block 240 is of 1,750,149,400, and the mempool is empty:
       -- 1,750,150,000 - 1,750,149,400 = 600 seconds for both ages
       (\reply -> (reply.status, header "Retry-After" reply, reply.body)) <$> get app "/health"
-        `shouldReturn` (200, Nothing, "{\"ok\":true,\"degraded\":false,\"text\":\"Healthy. The index has every block up to the best header of the node, at height 240. Its best block is 600 seconds old, and may be 14400 seconds old.\",\"checks\":[{\"type\":\"service\",\"ok\":true,\"degraded\":false,\"text\":\"haskoin-indexer 0.1.0 on btcreg.\",\"data\":{\"version\":\"0.1.0\",\"net\":\"btcreg\",\"time\":\"2025-06-17T08:46:40Z\"}},{\"type\":\"node\",\"ok\":true,\"degraded\":false,\"text\":\"The indexer follows the node's mempool and blocks.\",\"data\":{\"rpc\":true,\"zmq\":true,\"synced\":true,\"following\":true,\"stop\":null,\"checking\":null,\"reorganising\":false}},{\"type\":\"blocks\",\"ok\":true,\"degraded\":false,\"text\":\"The index has every block up to the best header of the node, at height 240. Its best block is 600 seconds old, and may be 14400 seconds old.\",\"data\":{\"headers\":240,\"blocks\":240,\"lag\":0,\"max-lag\":3,\"age\":600,\"max-age\":14400}},{\"type\":\"mempool\",\"ok\":true,\"degraded\":false,\"text\":\"The indexer has the node's mempool.\",\"data\":{\"synced\":true,\"primed\":true,\"restoring\":false,\"dirty\":false,\"known\":0,\"held\":0,\"pending\":0,\"max-pending\":10000,\"age\":600,\"max-age\":1800}}]}")
+        `shouldReturn` (200, Nothing, "{\"ok\":true,\"degraded\":false,\"text\":\"Healthy. The index has every block up to the best header of the node, at height 240. Its best block is 600 seconds old, with no limit.\",\"checks\":[{\"type\":\"service\",\"ok\":true,\"degraded\":false,\"text\":\"haskoin-indexer 0.1.0 on btcreg.\",\"data\":{\"version\":\"0.1.0\",\"net\":\"btcreg\",\"time\":\"2025-06-17T08:46:40Z\"}},{\"type\":\"node\",\"ok\":true,\"degraded\":false,\"text\":\"The indexer follows the node's mempool and blocks.\",\"data\":{\"rpc\":true,\"zmq\":true,\"synced\":true,\"following\":true,\"stop\":null,\"checking\":null,\"reorganising\":false}},{\"type\":\"blocks\",\"ok\":true,\"degraded\":false,\"text\":\"The index has every block up to the best header of the node, at height 240. Its best block is 600 seconds old, with no limit.\",\"data\":{\"headers\":240,\"blocks\":240,\"lag\":0,\"max-lag\":3,\"age\":600,\"max-age\":-1}},{\"type\":\"mempool\",\"ok\":true,\"degraded\":false,\"text\":\"The indexer has the node's mempool.\",\"data\":{\"synced\":true,\"primed\":true,\"restoring\":false,\"dirty\":false,\"known\":0,\"held\":0,\"pending\":0,\"max-pending\":10000,\"age\":600,\"max-age\":1800}}]}")
     it "tells a cache to keep no report, whether a check fails or not" $ \regtest -> do
       unwell <- serveLayers defaultLimits regtest.layers
       well <- serve defaultLimits (layerAnswers (nodeAt (seen following)) regtest.layers)
@@ -320,19 +319,19 @@ healthSpec = describe "health" $ do
   describe "the report of each state of the whole index" $ do
     it "fails the check of the node, with the sentence of the log, while it cannot hear the node's notifications" $ \_ ->
       encode (healthOf (seen following {stage = NoChannel SequenceWay "tcp://127.0.0.1:28332: the node closed the connection"}) tips)
-        `shouldBe` "{\"ok\":false,\"degraded\":false,\"text\":\"Not healthy (failing: node). The sequence notifications of the node cannot be heard: tcp://127.0.0.1:28332: the node closed the connection. The indexer tries again, follows the node's block files every 5 seconds meanwhile, and its mempool is not kept up to date.\",\"checks\":[{\"type\":\"service\",\"ok\":true,\"degraded\":false,\"text\":\"haskoin-indexer 0.1.0 on btcreg.\",\"data\":{\"version\":\"0.1.0\",\"net\":\"btcreg\",\"time\":\"2025-06-17T08:46:40Z\"}},{\"type\":\"node\",\"ok\":false,\"degraded\":false,\"text\":\"The sequence notifications of the node cannot be heard: tcp://127.0.0.1:28332: the node closed the connection. The indexer tries again, follows the node's block files every 5 seconds meanwhile, and its mempool is not kept up to date.\",\"data\":{\"rpc\":true,\"zmq\":false,\"synced\":true,\"following\":true,\"stop\":null,\"checking\":null,\"reorganising\":false}},{\"type\":\"blocks\",\"ok\":true,\"degraded\":false,\"text\":\"The index has every block up to the best header of the node, at height 240. Its best block is 600 seconds old, and may be 14400 seconds old.\",\"data\":{\"headers\":240,\"blocks\":240,\"lag\":0,\"max-lag\":3,\"age\":600,\"max-age\":14400}},{\"type\":\"mempool\",\"ok\":true,\"degraded\":false,\"text\":\"The indexer does not hear the node's new transactions: see the check of the node.\",\"data\":{\"synced\":false,\"primed\":true,\"restoring\":false,\"dirty\":true,\"known\":0,\"held\":0,\"pending\":0,\"max-pending\":10000,\"age\":100,\"max-age\":1800}}]}"
+        `shouldBe` "{\"ok\":false,\"degraded\":false,\"text\":\"Not healthy (failing: node). The sequence notifications of the node cannot be heard: tcp://127.0.0.1:28332: the node closed the connection. The indexer tries again, follows the node's block files every 5 seconds meanwhile, and its mempool is not kept up to date.\",\"checks\":[{\"type\":\"service\",\"ok\":true,\"degraded\":false,\"text\":\"haskoin-indexer 0.1.0 on btcreg.\",\"data\":{\"version\":\"0.1.0\",\"net\":\"btcreg\",\"time\":\"2025-06-17T08:46:40Z\"}},{\"type\":\"node\",\"ok\":false,\"degraded\":false,\"text\":\"The sequence notifications of the node cannot be heard: tcp://127.0.0.1:28332: the node closed the connection. The indexer tries again, follows the node's block files every 5 seconds meanwhile, and its mempool is not kept up to date.\",\"data\":{\"rpc\":true,\"zmq\":false,\"synced\":true,\"following\":true,\"stop\":null,\"checking\":null,\"reorganising\":false}},{\"type\":\"blocks\",\"ok\":true,\"degraded\":false,\"text\":\"The index has every block up to the best header of the node, at height 240. Its best block is 600 seconds old, with no limit.\",\"data\":{\"headers\":240,\"blocks\":240,\"lag\":0,\"max-lag\":3,\"age\":600,\"max-age\":-1}},{\"type\":\"mempool\",\"ok\":true,\"degraded\":false,\"text\":\"The indexer does not hear the node's new transactions: see the check of the node.\",\"data\":{\"synced\":false,\"primed\":true,\"restoring\":false,\"dirty\":true,\"known\":0,\"held\":0,\"pending\":0,\"max-pending\":10000,\"age\":100,\"max-age\":1800}}]}"
     it "fails the check of the blocks while the index is 10 blocks below the node's best header, where 3 are allowed" $ \_ ->
       -- 250 - 240 = 10
       encode (healthOf (seen following {facts = Just NodeFacts {connections = 8, headers = 250, initial = False}}) tips)
-        `shouldBe` "{\"ok\":false,\"degraded\":false,\"text\":\"Not healthy (failing: blocks). The index is at height 240, 10 below the best header of the node, and may be 3 below. Its best block is 600 seconds old, and may be 14400 seconds old.\",\"checks\":[{\"type\":\"service\",\"ok\":true,\"degraded\":false,\"text\":\"haskoin-indexer 0.1.0 on btcreg.\",\"data\":{\"version\":\"0.1.0\",\"net\":\"btcreg\",\"time\":\"2025-06-17T08:46:40Z\"}},{\"type\":\"node\",\"ok\":true,\"degraded\":false,\"text\":\"The indexer follows the node's mempool and blocks.\",\"data\":{\"rpc\":true,\"zmq\":true,\"synced\":true,\"following\":true,\"stop\":null,\"checking\":null,\"reorganising\":false}},{\"type\":\"blocks\",\"ok\":false,\"degraded\":false,\"text\":\"The index is at height 240, 10 below the best header of the node, and may be 3 below. Its best block is 600 seconds old, and may be 14400 seconds old.\",\"data\":{\"headers\":250,\"blocks\":240,\"lag\":10,\"max-lag\":3,\"age\":600,\"max-age\":14400}},{\"type\":\"mempool\",\"ok\":true,\"degraded\":false,\"text\":\"The indexer has the node's mempool.\",\"data\":{\"synced\":true,\"primed\":true,\"restoring\":false,\"dirty\":false,\"known\":0,\"held\":0,\"pending\":0,\"max-pending\":10000,\"age\":100,\"max-age\":1800}}]}"
-    it "fails the check of the blocks when the best block is one second older than the 4 hours of Bitcoin" $ \_ ->
+        `shouldBe` "{\"ok\":false,\"degraded\":false,\"text\":\"Not healthy (failing: blocks). The index is at height 240, 10 below the best header of the node, and may be 3 below. Its best block is 600 seconds old, with no limit.\",\"checks\":[{\"type\":\"service\",\"ok\":true,\"degraded\":false,\"text\":\"haskoin-indexer 0.1.0 on btcreg.\",\"data\":{\"version\":\"0.1.0\",\"net\":\"btcreg\",\"time\":\"2025-06-17T08:46:40Z\"}},{\"type\":\"node\",\"ok\":true,\"degraded\":false,\"text\":\"The indexer follows the node's mempool and blocks.\",\"data\":{\"rpc\":true,\"zmq\":true,\"synced\":true,\"following\":true,\"stop\":null,\"checking\":null,\"reorganising\":false}},{\"type\":\"blocks\",\"ok\":false,\"degraded\":false,\"text\":\"The index is at height 240, 10 below the best header of the node, and may be 3 below. Its best block is 600 seconds old, with no limit.\",\"data\":{\"headers\":250,\"blocks\":240,\"lag\":10,\"max-lag\":3,\"age\":600,\"max-age\":-1}},{\"type\":\"mempool\",\"ok\":true,\"degraded\":false,\"text\":\"The indexer has the node's mempool.\",\"data\":{\"synced\":true,\"primed\":true,\"restoring\":false,\"dirty\":false,\"known\":0,\"held\":0,\"pending\":0,\"max-pending\":10000,\"age\":100,\"max-age\":1800}}]}"
+    it "fails the check of the blocks when the best block of Bitcoin is one second older than its 4 hours" $ \_ ->
       -- 1,750,150,000 - 14,401 = 1,750,135,599; 4 hours = 14,400 seconds
-      encode (healthOf (seen following) Tips {height = 240, blockTime = 1750135599, faster = False, txTime = Just 1750149900})
-        `shouldBe` "{\"ok\":false,\"degraded\":false,\"text\":\"Not healthy (failing: blocks). The index has every block up to the best header of the node, at height 240. Its best block is 14401 seconds old, and may be 14400 seconds old.\",\"checks\":[{\"type\":\"service\",\"ok\":true,\"degraded\":false,\"text\":\"haskoin-indexer 0.1.0 on btcreg.\",\"data\":{\"version\":\"0.1.0\",\"net\":\"btcreg\",\"time\":\"2025-06-17T08:46:40Z\"}},{\"type\":\"node\",\"ok\":true,\"degraded\":false,\"text\":\"The indexer follows the node's mempool and blocks.\",\"data\":{\"rpc\":true,\"zmq\":true,\"synced\":true,\"following\":true,\"stop\":null,\"checking\":null,\"reorganising\":false}},{\"type\":\"blocks\",\"ok\":false,\"degraded\":false,\"text\":\"The index has every block up to the best header of the node, at height 240. Its best block is 14401 seconds old, and may be 14400 seconds old.\",\"data\":{\"headers\":240,\"blocks\":240,\"lag\":0,\"max-lag\":3,\"age\":14401,\"max-age\":14400}},{\"type\":\"mempool\",\"ok\":true,\"degraded\":false,\"text\":\"The indexer has the node's mempool.\",\"data\":{\"synced\":true,\"primed\":true,\"restoring\":false,\"dirty\":false,\"known\":0,\"held\":0,\"pending\":0,\"max-pending\":10000,\"age\":100,\"max-age\":1800}}]}"
+      encode (healthOf (seenOn btc defaultHealthLimits following) Tips {height = 240, blockTime = 1750135599, faster = False, txTime = Just 1750149900})
+        `shouldBe` "{\"ok\":false,\"degraded\":false,\"text\":\"Not healthy (failing: blocks). The index has every block up to the best header of the node, at height 240. Its best block is 14401 seconds old, and may be 14400 seconds old.\",\"checks\":[{\"type\":\"service\",\"ok\":true,\"degraded\":false,\"text\":\"haskoin-indexer 0.1.0 on btc.\",\"data\":{\"version\":\"0.1.0\",\"net\":\"btc\",\"time\":\"2025-06-17T08:46:40Z\"}},{\"type\":\"node\",\"ok\":true,\"degraded\":false,\"text\":\"The indexer follows the node's mempool and blocks.\",\"data\":{\"rpc\":true,\"zmq\":true,\"synced\":true,\"following\":true,\"stop\":null,\"checking\":null,\"reorganising\":false}},{\"type\":\"blocks\",\"ok\":false,\"degraded\":false,\"text\":\"The index has every block up to the best header of the node, at height 240. Its best block is 14401 seconds old, and may be 14400 seconds old.\",\"data\":{\"headers\":240,\"blocks\":240,\"lag\":0,\"max-lag\":3,\"age\":14401,\"max-age\":14400}},{\"type\":\"mempool\",\"ok\":true,\"degraded\":false,\"text\":\"The indexer has the node's mempool.\",\"data\":{\"synced\":true,\"primed\":true,\"restoring\":false,\"dirty\":false,\"known\":0,\"held\":0,\"pending\":0,\"max-pending\":10000,\"age\":100,\"max-age\":1800}}]}"
     it "stays healthy while it reads the node's mempool at a start, and says that the mempool is not synced and that the answers may lack transactions, with the 3,800 transactions left to read" $ \_ ->
       -- 5,000 - 1,200 = 3,800
       encode (healthOf (seen NodeState {stage = Loading 1200 5000, facts = Just NodeFacts {connections = 8, headers = 240, initial = False}, held = 0, primed = False}) tips)
-        `shouldBe` "{\"ok\":true,\"degraded\":false,\"text\":\"Healthy. The index has every block up to the best header of the node, at height 240. Its best block is 600 seconds old, and may be 14400 seconds old. The indexer is reading the node's mempool: 1200 of 5000 transactions. Until it has read them all, the answers may lack transactions of the node's mempool.\",\"checks\":[{\"type\":\"service\",\"ok\":true,\"degraded\":false,\"text\":\"haskoin-indexer 0.1.0 on btcreg.\",\"data\":{\"version\":\"0.1.0\",\"net\":\"btcreg\",\"time\":\"2025-06-17T08:46:40Z\"}},{\"type\":\"node\",\"ok\":true,\"degraded\":false,\"text\":\"The indexer is reading the node's mempool: 1200 of 5000 transactions.\",\"data\":{\"rpc\":true,\"zmq\":true,\"synced\":true,\"following\":true,\"stop\":null,\"checking\":null,\"reorganising\":false}},{\"type\":\"blocks\",\"ok\":true,\"degraded\":false,\"text\":\"The index has every block up to the best header of the node, at height 240. Its best block is 600 seconds old, and may be 14400 seconds old.\",\"data\":{\"headers\":240,\"blocks\":240,\"lag\":0,\"max-lag\":3,\"age\":600,\"max-age\":14400}},{\"type\":\"mempool\",\"ok\":true,\"degraded\":false,\"text\":\"The indexer is reading the node's mempool: 1200 of 5000 transactions. Until it has read them all, the answers may lack transactions of the node's mempool.\",\"data\":{\"synced\":false,\"primed\":false,\"restoring\":true,\"dirty\":false,\"known\":3800,\"held\":0,\"pending\":3800,\"max-pending\":10000,\"age\":100,\"max-age\":1800}}]}"
+        `shouldBe` "{\"ok\":true,\"degraded\":false,\"text\":\"Healthy. The index has every block up to the best header of the node, at height 240. Its best block is 600 seconds old, with no limit. The indexer is reading the node's mempool: 1200 of 5000 transactions. Until it has read them all, the answers may lack transactions of the node's mempool.\",\"checks\":[{\"type\":\"service\",\"ok\":true,\"degraded\":false,\"text\":\"haskoin-indexer 0.1.0 on btcreg.\",\"data\":{\"version\":\"0.1.0\",\"net\":\"btcreg\",\"time\":\"2025-06-17T08:46:40Z\"}},{\"type\":\"node\",\"ok\":true,\"degraded\":false,\"text\":\"The indexer is reading the node's mempool: 1200 of 5000 transactions.\",\"data\":{\"rpc\":true,\"zmq\":true,\"synced\":true,\"following\":true,\"stop\":null,\"checking\":null,\"reorganising\":false}},{\"type\":\"blocks\",\"ok\":true,\"degraded\":false,\"text\":\"The index has every block up to the best header of the node, at height 240. Its best block is 600 seconds old, with no limit.\",\"data\":{\"headers\":240,\"blocks\":240,\"lag\":0,\"max-lag\":3,\"age\":600,\"max-age\":-1}},{\"type\":\"mempool\",\"ok\":true,\"degraded\":false,\"text\":\"The indexer is reading the node's mempool: 1200 of 5000 transactions. Until it has read them all, the answers may lack transactions of the node's mempool.\",\"data\":{\"synced\":false,\"primed\":false,\"restoring\":true,\"dirty\":false,\"known\":3800,\"held\":0,\"pending\":3800,\"max-pending\":10000,\"age\":100,\"max-age\":1800}}]}"
     it "writes a report of every stage that the parser of haskoin-core reads back as the same report" $ \_ ->
       [stage | stage <- everyStage, let report = healthOf (seen following {stage}) tips, eitherDecode (encode report) /= Right report] `shouldBe` []
     it "ends its text with one period and not two, whatever the stage" $ \_ ->
@@ -352,11 +351,11 @@ healthSpec = describe "health" $ do
     it "says that the RPC did not answer the last time, while the indexer still hears the node's notifications" $ \_ ->
       nodeJson (seen following {facts = Nothing})
         `shouldBe` "{\"type\":\"node\",\"ok\":false,\"degraded\":false,\"text\":\"The indexer follows the node's mempool and blocks. The RPC of the node did not answer the last time that the indexer asked for its peers and its best header.\",\"data\":{\"rpc\":false,\"zmq\":true,\"synced\":true,\"following\":true,\"stop\":null,\"checking\":null,\"reorganising\":false}}"
-    it "fails, and says that the node downloads the chain, while a node with peers is in its first download" $ \_ ->
-      nodeJson (seen following {facts = Just NodeFacts {connections = 8, headers = 240, initial = True}})
+    it "fails, and says that the node downloads the chain, while a node of Bitcoin is in its first download" $ \_ ->
+      nodeJson (seenOn btc defaultHealthLimits following {facts = Just NodeFacts {connections = 8, headers = 240, initial = True}})
         `shouldBe` "{\"type\":\"node\",\"ok\":false,\"degraded\":false,\"text\":\"The indexer follows the node's mempool and blocks. The node downloads the chain: its chain is behind the network's, and so is the index.\",\"data\":{\"rpc\":true,\"zmq\":true,\"synced\":false,\"following\":true,\"stop\":null,\"checking\":null,\"reorganising\":false}}"
-    it "passes on a regtest node with no peer that says that it downloads: it has no chain to get" $ \_ ->
-      nodeJson (seen following {facts = Just NodeFacts {connections = 0, headers = 240, initial = True}})
+    it "passes on a regtest node with peers that says that it downloads: its chain has no network to be behind, as in Haskoin Store" $ \_ ->
+      nodeJson (seen following {facts = Just NodeFacts {connections = 8, headers = 240, initial = True}})
         `shouldBe` "{\"type\":\"node\",\"ok\":true,\"degraded\":false,\"text\":\"The indexer follows the node's mempool and blocks.\",\"data\":{\"rpc\":true,\"zmq\":true,\"synced\":true,\"following\":true,\"stop\":null,\"checking\":null,\"reorganising\":false}}"
     it "says what the node lacks when the node publishes no sequence notifications" $ \_ ->
       nodeText (seen following {stage = NoSequence})
@@ -376,39 +375,47 @@ healthSpec = describe "health" $ do
   describe "the check of the blocks" $ do
     it "fails, with no best header and no lag, while the node did not say its best header" $ \_ ->
       blocksJson (seen following {facts = Nothing}) tips
-        `shouldBe` "{\"type\":\"blocks\",\"ok\":false,\"degraded\":false,\"text\":\"The index is at height 240, and the indexer does not know the best header of its node. Its best block is 600 seconds old, and may be 14400 seconds old.\",\"data\":{\"headers\":null,\"blocks\":240,\"lag\":null,\"max-lag\":3,\"age\":600,\"max-age\":14400}}"
+        `shouldBe` "{\"type\":\"blocks\",\"ok\":false,\"degraded\":false,\"text\":\"The index is at height 240, and the indexer does not know the best header of its node. Its best block is 600 seconds old, with no limit.\",\"data\":{\"headers\":null,\"blocks\":240,\"lag\":null,\"max-lag\":3,\"age\":600,\"max-age\":-1}}"
     it "passes 3 blocks below the node's best header, and says how far the index is" $ \_ ->
       -- 243 - 240 = 3, the most allowed
       blocksJson (seen following {facts = Just NodeFacts {connections = 8, headers = 243, initial = False}}) tips
-        `shouldBe` "{\"type\":\"blocks\",\"ok\":true,\"degraded\":false,\"text\":\"The index is at height 240, 3 below the best header of the node, and may be 3 below. Its best block is 600 seconds old, and may be 14400 seconds old.\",\"data\":{\"headers\":243,\"blocks\":240,\"lag\":3,\"max-lag\":3,\"age\":600,\"max-age\":14400}}"
+        `shouldBe` "{\"type\":\"blocks\",\"ok\":true,\"degraded\":false,\"text\":\"The index is at height 240, 3 below the best header of the node, and may be 3 below. Its best block is 600 seconds old, with no limit.\",\"data\":{\"headers\":243,\"blocks\":240,\"lag\":3,\"max-lag\":3,\"age\":600,\"max-age\":-1}}"
     it "does not say that the index has every block of its node, in the text of a healthy report, 3 blocks below the node's best header" $ \_ ->
       (healthOf (seen following {facts = Just NodeFacts {connections = 8, headers = 243, initial = False}}) tips).text
-        `shouldBe` "Healthy. The index is at height 240, 3 below the best header of the node, and may be 3 below. Its best block is 600 seconds old, and may be 14400 seconds old."
+        `shouldBe` "Healthy. The index is at height 240, 3 below the best header of the node, and may be 3 below. Its best block is 600 seconds old, with no limit."
     it "takes the best block as the best header when the node gave a lower header before that block came" $ \_ ->
       blocksJson (seen following {facts = Just NodeFacts {connections = 8, headers = 238, initial = False}}) tips
-        `shouldBe` "{\"type\":\"blocks\",\"ok\":true,\"degraded\":false,\"text\":\"The index has every block up to the best header of the node, at height 240. Its best block is 600 seconds old, and may be 14400 seconds old.\",\"data\":{\"headers\":240,\"blocks\":240,\"lag\":0,\"max-lag\":3,\"age\":600,\"max-age\":14400}}"
+        `shouldBe` "{\"type\":\"blocks\",\"ok\":true,\"degraded\":false,\"text\":\"The index has every block up to the best header of the node, at height 240. Its best block is 600 seconds old, with no limit.\",\"data\":{\"headers\":240,\"blocks\":240,\"lag\":0,\"max-lag\":3,\"age\":600,\"max-age\":-1}}"
     it "gives a best block dated ahead of the clock the age 0, not a negative age" $ \_ ->
       -- 1,750,150,000 + 3,600: one hour ahead
       blocksJson (seen following) Tips {height = 240, blockTime = 1750153600, faster = False, txTime = Nothing}
-        `shouldBe` "{\"type\":\"blocks\",\"ok\":true,\"degraded\":false,\"text\":\"The index has every block up to the best header of the node, at height 240. Its best block is 0 seconds old, and may be 14400 seconds old.\",\"data\":{\"headers\":240,\"blocks\":240,\"lag\":0,\"max-lag\":3,\"age\":0,\"max-age\":14400}}"
+        `shouldBe` "{\"type\":\"blocks\",\"ok\":true,\"degraded\":false,\"text\":\"The index has every block up to the best header of the node, at height 240. Its best block is 0 seconds old, with no limit.\",\"data\":{\"headers\":240,\"blocks\":240,\"lag\":0,\"max-lag\":3,\"age\":0,\"max-age\":-1}}"
     it "writes an age of one second in the singular" $ \_ ->
       -- 1,750,150,000 - 1 = 1,750,149,999
       ((healthOf (seen following) Tips {height = 240, blockTime = 1750149999, faster = False, txTime = Nothing}).checks !! 2).text
-        `shouldBe` "The index has every block up to the best header of the node, at height 240. Its best block is 1 second old, and may be 14400 seconds old."
+        `shouldBe` "The index has every block up to the best header of the node, at height 240. Its best block is 1 second old, with no limit."
     it "fails when the best block is older than the limit of the option --block-timeout" $ \_ ->
       -- 600 seconds since block 240, above a limit of 599
-      blocksJson (seenOn btcRegTest defaultHealthLimits {blockTimeout = Just 599} following) tips
+      blocksJson (seenOn btcRegTest defaultHealthLimits {blockTimeout = LimitSeconds 599} following) tips
         `shouldBe` "{\"type\":\"blocks\",\"ok\":false,\"degraded\":false,\"text\":\"The index has every block up to the best header of the node, at height 240. Its best block is 600 seconds old, and may be 599 seconds old.\",\"data\":{\"headers\":240,\"blocks\":240,\"lag\":0,\"max-lag\":3,\"age\":600,\"max-age\":599}}"
     it "allows the best block of Bitcoin Cash 8 hours" $ \_ ->
       -- 8 × 3,600 = 28,800
-      blocksJson (seenOn bchRegTest defaultHealthLimits following) tips
+      blocksJson (seenOn bch defaultHealthLimits following) tips
         `shouldBe` "{\"type\":\"blocks\",\"ok\":true,\"degraded\":false,\"text\":\"The index has every block up to the best header of the node, at height 240. Its best block is 600 seconds old, and may be 28800 seconds old.\",\"data\":{\"headers\":240,\"blocks\":240,\"lag\":0,\"max-lag\":3,\"age\":600,\"max-age\":28800}}"
     it "allows the best block of Bitcoin Cash 90 minutes once its blocks are one minute apart" $ \_ ->
       -- 90 × 60 = 5,400
-      blocksJson (seenOn bchRegTest defaultHealthLimits following) Tips {height = 240, blockTime = 1750149400, faster = True, txTime = Just 1750149900}
+      blocksJson (seenOn bch defaultHealthLimits following) Tips {height = 240, blockTime = 1750149400, faster = True, txTime = Just 1750149900}
         `shouldBe` "{\"type\":\"blocks\",\"ok\":true,\"degraded\":false,\"text\":\"The index has every block up to the best header of the node, at height 240. Its best block is 600 seconds old, and may be 5400 seconds old.\",\"data\":{\"headers\":240,\"blocks\":240,\"lag\":0,\"max-lag\":3,\"age\":600,\"max-age\":5400}}"
     it "keeps the limit of the option on Bitcoin Cash, before and after its blocks are one minute apart" $ \_ ->
-      map (blockTimeoutOf defaultHealthLimits {blockTimeout = Just 7200} bch) [False, True] `shouldBe` [7200, 7200]
+      map (blockTimeoutOf defaultHealthLimits {blockTimeout = LimitSeconds 7200} bch) [False, True] `shouldBe` [Just 7200, Just 7200]
+    it "has no limit on regtest, where blocks come when asked for, and says -1, as Haskoin Store" $ \_ ->
+      -- 1,750,150,000 - 1,000,000,000 = 750,150,000 seconds
+      blocksJson (seen following) Tips {height = 240, blockTime = 1000000000, faster = False, txTime = Nothing}
+        `shouldBe` "{\"type\":\"blocks\",\"ok\":true,\"degraded\":false,\"text\":\"The index has every block up to the best header of the node, at height 240. Its best block is 750150000 seconds old, with no limit.\",\"data\":{\"headers\":240,\"blocks\":240,\"lag\":0,\"max-lag\":3,\"age\":750150000,\"max-age\":-1}}"
+    it "has no limit on Bitcoin with the option --block-timeout -1" $ \_ ->
+      map (\faster -> blockTimeoutOf defaultHealthLimits {blockTimeout = NoLimit} btc faster) [False, True] `shouldBe` [Nothing, Nothing]
+    it "keeps the limit of the option on regtest, which has none of its own" $ \_ ->
+      blockTimeoutOf defaultHealthLimits {blockTimeout = LimitSeconds 600} btcRegTest False `shouldBe` Just 600
   describe "the check of the mempool" $ do
     it "counts its age from its newest transaction, 100 seconds ago, when that is newer than the best block" $ \_ ->
       -- 1,750,150,000 - 1,750,149,900 = 100
@@ -456,7 +463,7 @@ healthSpec = describe "health" $ do
         `shouldBe` "{\"type\":\"mempool\",\"ok\":true,\"degraded\":false,\"text\":\"The indexer has the node's mempool. 2 of its transactions spend outputs that the indexer does not have, and are left out.\",\"data\":{\"synced\":true,\"primed\":true,\"restoring\":true,\"dirty\":false,\"known\":2,\"held\":2,\"pending\":0,\"max-pending\":10000,\"age\":100,\"max-age\":1800}}"
     it "says that the mempool may lack transactions in the text of a healthy report, while every check passes" $ \_ ->
       (reportOf (serviceCheckOf (viaRest following) : followChecks (viaRest following) onCourse {chainApart = True} tips)).text
-        `shouldBe` "Healthy. The index has every block up to the best header of the node, at height 240. Its best block is 600 seconds old, and may be 14400 seconds old. The index stays at its best block while the node disagrees with itself, and the node's mempool may not fit it: see the check of the wallet."
+        `shouldBe` "Healthy. The index has every block up to the best header of the node, at height 240. Its best block is 600 seconds old, with no limit. The index stays at its best block while the node disagrees with itself, and the node's mempool may not fit it: see the check of the wallet."
     it "says that the indexer follows no new block while the RPC of the node does not answer" $ \_ ->
       (followChecks (viaRest following {stage = NoRpc "The RPC at http://127.0.0.1:18443 cannot be reached: Connection refused."}) onCourse tips !! 0).text
         `shouldBe` "The RPC at http://127.0.0.1:18443 cannot be reached: Connection refused. Until it answers, the indexer follows no new block, and its mempool is not kept up to date."
@@ -465,43 +472,29 @@ healthSpec = describe "health" $ do
         `shouldBe` "The sequence notifications of the node cannot be heard: tcp://127.0.0.1:28332: the node closed the connection. The indexer tries again, asks the node for its new blocks every 5 seconds meanwhile, and its mempool is not kept up to date."
     it "names the node's block files in no text, whatever the stage" $ \_ ->
       [check.text | stage <- everyStage, check <- followChecks (viaRest following {stage}) onCourse tips, "block files" `T.isInfixOf` check.text] `shouldBe` []
-  describe "the time of a report, which the indexer writes itself" $ do
+  describe "the time of a report, in the check service" $ do
     it "writes the second 0 as the first second of 1970" $ \_ ->
-      isoSeconds 0 `shouldBe` "1970-01-01T00:00:00Z"
+      timeAt 0 `shouldBe` "1970-01-01T00:00:00Z"
     it "writes the hour, the minute and the second of the last second of a day" $ \_ ->
       -- 86,400 seconds a day, less 1
-      isoSeconds 86399 `shouldBe` "1970-01-01T23:59:59Z"
+      timeAt 86399 `shouldBe` "1970-01-01T23:59:59Z"
     it "gives a leap year its 29 February: 2000, of a century that 400 divides, and 2024" $ \_ ->
-      map isoSeconds [951782400, 1709251199] `shouldBe` ["2000-02-29T00:00:00Z", "2024-02-29T23:59:59Z"]
+      map timeAt [951782400, 1709251199] `shouldBe` ["2000-02-29T00:00:00Z", "2024-02-29T23:59:59Z"]
     it "passes from the last second of 2026 to the first second of 2027" $ \_ ->
-      map isoSeconds [1798761599, 1798761600] `shouldBe` ["2026-12-31T23:59:59Z", "2027-01-01T00:00:00Z"]
+      map timeAt [1798761599, 1798761600] `shouldBe` ["2026-12-31T23:59:59Z", "2027-01-01T00:00:00Z"]
     it "gives 2100, a century that 400 does not divide, no 29 February" $ \_ ->
-      map isoSeconds [4107542399, 4107542400] `shouldBe` ["2100-02-28T23:59:59Z", "2100-03-01T00:00:00Z"]
+      map timeAt [4107542399, 4107542400] `shouldBe` ["2100-02-28T23:59:59Z", "2100-03-01T00:00:00Z"]
     it "writes a year past 9999 with all its digits, as haskoin-core does" $ \_ ->
-      map isoSeconds [253402300799, 253402300800] `shouldBe` ["9999-12-31T23:59:59Z", "10000-01-01T00:00:00Z"]
+      map timeAt [253402300799, 253402300800] `shouldBe` ["9999-12-31T23:59:59Z", "10000-01-01T00:00:00Z"]
     it "writes the largest time that a report can hold" $ \_ ->
       -- 2^64 - 1 seconds
-      isoSeconds 18446744073709551615 `shouldBe` "584554051223-11-09T07:00:15Z"
-  describe "the bytes of the report, against the encoder of haskoin-core" $ do
-    it "writes the bytes of haskoin-core for the report of every stage of the whole index, at each time" $ \_ ->
-      [(stage, now) | stage <- everyStage, now <- manyTimes, differs (healthOf (seen following {stage}) {now} tips)] `shouldBe` []
-    it "writes the bytes of haskoin-core for the checks that wallet mode adds, in every stage, at each time" $ \_ ->
-      [ (stage, now)
-      | stage <- everyStage,
-        course <- [onCourse {reading = Just (14, 20)}, onCourse {stopped = Just "The node at http://127.0.0.1:18443 is of another chain."}, onCourse {poolLeftOut = True}, onCourse {chainApart = True}, onCourse {poolHeld = Just 1}],
-        now <- manyTimes,
-        let moment = (viaRest following {stage}) {now},
-        differs (reportOf (serviceCheckOf moment : followChecks moment course tips))
-      ]
-        `shouldBe` []
+      timeAt 18446744073709551615 `shouldBe` "584554051223-11-09T07:00:15Z"
   where
-    -- Whether the indexer and haskoin-core write a report in other bytes
-    differs report = encodingToLazyByteString (reportEncoding report) /= encode report
-    -- The times of the specs above, then 2,000 times 7,919,471 seconds
-    -- apart, about 92 days, from the moment of the reports: 500 years,
-    -- with every month, 2100, 2200 and 2300, which are no leap years, and
-    -- 2400, which is one
-    manyTimes = [0, 86399, 951782400, 1709251199, 1798761599, 1798761600, 4107542399, 4107542400, 253402300799, 253402300800, 18446744073709551615] <> take 2000 [1750150000, 1758069471 ..]
+    -- The time that the check service of a report at a second writes in
+    -- its data, or "" when it writes none
+    timeAt now = case (serviceCheckOf (seen following) {now}).detail of
+      ServiceDetail service | Just [String time] <- fieldOf "time" (encode service) -> time
+      _ -> ""
     -- The moment of the reports, 2025-06-17 08:46:40 UTC, with a state of
     -- the node: of an indexer of the whole index, on regtest unless a
     -- network is given, and of wallet mode

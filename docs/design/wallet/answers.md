@@ -52,9 +52,10 @@ A sync ends by the rule of the end of a new first sync
 (`Course.newSyncEnd`): the index is at the node's best block, the node
 has every block of its headers and is past its first download, and the
 indexer has read the node's whole mempool. A node of regtest counts as
-past its first download, since a node of a new chain with no peer stays
-in it until a block is mined; the first sync also waits while a peer
-feeds such a node (`nodeDownloads`). A peer that the node finds only
+past its first download, since a node of a new chain stays in it until a
+block is mined; the first sync still waits while the node has headers
+more than 3 blocks above the index, as when a peer feeds it
+(`nodeDownloads`). A peer that the node finds only
 after the index's first look comes too late: the sync has ended at the
 node's chain as it was, as on a new chain. A later start of an index
 whose sync has ended reads the blocks that came meanwhile and answers as

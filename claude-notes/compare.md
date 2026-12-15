@@ -74,10 +74,10 @@ It replaced `bench/check/store_compare.py` and `hw_trial.py`, deleted on
 - It compresses for the loopback, the indexer does not: a client from
   another address (`Trial.Ask.otherSource`) compares the codings.
 - Some differences come and go with the order in which the store hears
-  the node: its `held` of `/health` after the reorganisation at the end
-  of the Bitcoin chain (`uncountedHeld`), the second of a transaction
-  given back on Bitcoin Cash (`returnedLate`). A cause seen once is not
-  gone because the next run lacks it.
+  the node: the second of a transaction given back on Bitcoin Cash
+  (`returnedLate`). A cause seen once is not gone because the next run
+  lacks it: drop a cause of `Trial.Known` only when the store's code
+  proves it gone (as `held` > `known`, OPTIONS and 2^32 at cc09fef).
 - Bitcoin Cash Node takes back 10 blocks at most from a peer
   (`bad-header-finalization` past that), any depth by `invalidateblock`.
 

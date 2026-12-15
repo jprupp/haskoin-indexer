@@ -32,6 +32,7 @@ import Haskoin.Indexer.Node.Rpc (RpcAddress)
 import Haskoin.Indexer.Wallet.Descriptor (Descriptor)
 import Haskoin.Indexer.Wallet.Input (Source)
 import Haskoin.Indexer.Wallet.Mode.Start (Asked)
+import Haskoin.Indexer.Web.Health (BlockLimit)
 import Haskoin.Network.Data (Network)
 
 -- | The folders of a run, which are all that it reads and writes, but the
@@ -84,9 +85,8 @@ data Settings = Settings
     -- | the cores that answer questions
     -- ('Haskoin.Indexer.Options.serverCoresOn')
     cores :: !Int,
-    -- | the most seconds since the best block for @\/health@; 'Nothing'
-    -- for the limit of the network
-    blockTimeout :: !(Maybe Word64),
+    -- | the most seconds since the best block for @\/health@
+    blockTimeout :: !BlockLimit,
     -- | the most seconds since the last transaction or block before
     -- @\/health@ says that the mempool is quiet
     txTimeout :: !Word64,

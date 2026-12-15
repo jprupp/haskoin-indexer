@@ -97,11 +97,13 @@ cites them by number. An open one starts with "Open."
    transactions, times that go back, a reorganisation that leaves a stale
    block, tokens and one-minute blocks on Bitcoin Cash) and follows it
    with both servers. By default the store is the one of the flake of
-   haskoin-store at commit 154efffb, haskoin-store 3.0.0 on haskoin-core
-   a5176e1. The trial asks every route, method and error, forms, a grid of
-   limits, offsets and starts on four addresses spread evenly over the
-   sorted ones, compression with each coding, more than 5,000 items, the
-   subsidy of every block across the switch to one-minute blocks, and
+   haskoin-store at commit cc09fef (its master of 2026-12-15), on
+   haskoin-core 69feb02f, whose source is that of the indexer's 4801127a;
+   the result below was of 3.0.0. The trial asks every route, method and
+   error, forms, a grid of limits, offsets and starts on four addresses
+   spread evenly over the sorted ones, compression with each coding, more
+   than 5,000 items, the subsidy of every block across the switch to
+   one-minute blocks, and
    `/health` check by check. It then makes unconfirmed transactions in
    stages (a chain, a replacement by fee, a confirmation, a conflict in a
    block, a return to the mempool by a reorganisation; on Bitcoin Cash,
@@ -129,7 +131,16 @@ cites them by number. An open one starts with "Open."
      first, and sent every coin back ("The trial on testnet4").
 
    The causes of the differences. The trial counts each apart, and
-   `Trial.Known` holds them:
+   `Trial.Known` holds them. Three causes of the result above are gone
+   from the code of haskoin-store at cc09fef, and the trial no longer
+   counts them: a height of 2^32 or more, which the store read as block
+   0 and which now names no block in both (`blocksAtHeight` of its
+   `Web.State`); `OPTIONS` (39 answers), which the store answered with
+   204 and named in `Allow`, and now answers as any method that a path
+   does not take, as the indexer does; and `held` above `known` in the
+   check of the mempool of `/health`, which its mirror now counts as a
+   part of `known` (`counts` of its `Mirror`). An offset of 2^32 or more
+   was refused alike in both already.
    - **A block of another branch** (93 answers on Bitcoin, 1,087 on
      Bitcoin Cash), the first item above. `/block/heights` also gives the
      stale block at its height. `/transactions/block/HASH` of a stale
@@ -137,13 +148,6 @@ cites them by number. An open one starts with "Open."
      starts at the hash of a stale block starts at its height in
      haskoin-store, and at its newest item in the indexer, as for any hash
      it does not know.
-   - **A number of 2^32 or more.** haskoin-store 2 cut `offset` and
-     `heights` to 32 bits before it checked them: an offset of 2^32 was 0,
-     and a height of 2^32 was block 0. Haskoin Store 3 refuses that offset
-     as the indexer does (above 50,000), and still takes a height of 2^32
-     for block 0: a defect of the store, which the indexer does not copy
-     (it has no block at that height). A limit of 2^32 gives the most
-     items in both.
    - **The page of the reference of the API**, `GET /` (1 answer). The
      indexer serves only the routes that `hw` asks: the other routes of
      haskoin-store are 404.
@@ -152,17 +156,7 @@ cites them by number. An open one starts with "Open."
      the warnings. The status, the checks and their limits are the same.
      In the format of Haskoin Store 3, the indexer has no check of a
      database, a fleet or prices, and differs in the cases that "The
-     mempool and the node" lists under "Health". A further fault of the
-     store, which the trial leaves out: after a reorganisation and a
-     replacement, its check of the mempool may say `held` 1 with `known`
-     0 until the next block, because it counts every id of its mirror's
-     lists, also one that a block held. The indexer says 0, and hw reads
-     neither field.
-   - **`OPTIONS`** (39 answers): the store answers it with 204 and the
-     headers of the pages of other sites, and names it in `Allow` and in
-     the body of a 405. The indexer serves no page of other sites. It
-     names only the methods that it answers, and answers `OPTIONS` as any
-     other method that a path does not have.
+     mempool and the node" lists under "Health".
    - **Compression for the loopback** (20 answers): the store compresses
      for every client that asks, the indexer never for the loopback
      ("Compression as Haskoin Store 3, since 2026-12-12"). Both answer
