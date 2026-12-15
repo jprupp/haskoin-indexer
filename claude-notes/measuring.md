@@ -15,6 +15,8 @@ release build is the one to time (`## Build and test` of `CLAUDE.md`).
   emptied: write 256 MB between two calls.
 - Timings that read or write the drive drift slower run after run, also
   from a cool drive (whole builds: 475 to 777 s in 2 hours): run A B B A.
+  One whole build just after the user's `fstrim` (root), drive at 45 °C,
+  compares with another such run: 475 s at 40249c2, 488.5 s at 5a066b2.
 - On a processor of performance and efficiency cores, a run's threads land
   on either (a call: 28 or 33 ms): `taskset -c` to `/sys/devices/cpu_core/cpus`.
 - The program and the benchmarks run with a time slice of 1 ms (`-C0.001`);
