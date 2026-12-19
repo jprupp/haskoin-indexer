@@ -20,8 +20,8 @@ tried are in `docs/design/managed-node.md`, "The node that the indexer runs".
   `System.Process` the program holds a copy of the read end, and the pipe
   never breaks: the spec passed on the code it was to catch.
 - The program beside a node of the user's: `withUserNode`, `mine`,
-  `bestServed`. A failure of its follower: 102 blocks before the start,
-  then `invalidateblock` of block 1, under the settled blocks (`LogSpec`).
+  `bestServed`. Its follower fails (`LogSpec`) on `invalidateblock` under
+  the settled blocks, then a block mined to an address (not by `mine`).
 - A program that ends at once still runs at the first look of
   `withManagedNode`: a case on such a program gives the readiness
   `Silent`, as a dead RPC does, never `Ready`.

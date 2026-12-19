@@ -301,3 +301,13 @@
     found" is a chain validated from its first block. The node that the
     indexer runs never loads a snapshot, and is not asked. (Seen on
     Bitcoin Core 32.1 on testnet4, and on Bitcoin Cash Node 29.2.0.)
+29. A node that is behind the index, on the index's own chain. A node
+    that was killed starts from the chain state that it wrote last, up
+    to a day of blocks back, and its RPC names that block while it
+    connects the blocks above it again; a `-reindex-chainstate` starts
+    from the first block. The follower does not take it for a
+    reorganisation, also when the block named is below the last settled
+    block: the blocks in memory above the node's best block leave, the
+    settled blocks stay, and the blocks join again as the node names
+    them ("A node that is behind" of "Following the chain"). `/health`
+    fails meanwhile, by the node's best header.

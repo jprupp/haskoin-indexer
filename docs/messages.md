@@ -113,7 +113,7 @@ While it serves, it writes these lines on its standard error:
 | Line | When |
 |---|---|
 | `Block HEIGHT joined the chain.`, `Blocks FIRST to LAST joined the chain.` | The node's files hold new blocks of the best chain |
-| `Blocks FIRST to LAST left the chain.` | The node reorganised: these blocks are no longer in the best chain |
+| `Blocks FIRST to LAST left the chain.` | The node reorganised: these blocks are no longer in the best chain. Or the node is behind, below these blocks on the same chain, as when it starts after a kill and connects its last blocks again: the blocks join again as the node connects them, with `joined the chain`, and `/health` fails meanwhile |
 | `The blocks up to HEIGHT are settled in the files of the index.` | The indexer wrote 144 blocks from memory into its files, about once a day |
 | `The base and recent files of the index are joined into new base files, up to block HEIGHT.` | The files that the daily writes made grew to 2 GiB, and the indexer joined them into its large files, which it wrote again: see `--dir` for the room it takes |
 | `The base and recent files of the index are not joined: the join needs N GB on the drive, and N GB are free. The index goes on with its recent files, and the join is tried again after the next fold.` | The drive has not the room for a second copy of the large files of the index and 1 GiB more. The indexer answers as before, and its daily writes take a little longer each day |

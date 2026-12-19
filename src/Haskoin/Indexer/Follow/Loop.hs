@@ -33,6 +33,24 @@
 -- The interval bounds how late a new block reaches the answers then,
 -- against the cost of the calls that find nothing.
 --
+-- == A node behind the settled blocks
+--
+-- When the node names a settled block below the last one, it is behind
+-- the index on the index's own chain, as after a kill
+-- ("Haskoin.Indexer.Follow.Chain"): the call ends well, and the layers
+-- end at the last settled block, above the block named. The loop then
+-- tells its timing ('behind'), which waits if its next wake would else
+-- come at once. The timing of a node of Bitcoin Cash compares the
+-- mempools at each wake until the layers end at the block of the node's
+-- list, which a node below them never names, and each comparison names
+-- that block, which is a wake: without a wait, the loop called the node's
+-- RPC 3,900 times a second on regtest, for as long as the node was below
+-- the settled blocks. It waits 'followSeconds'. Wallet mode met the same
+-- loop, and waits in its own ("Haskoin.Indexer.Wallet.Follow"). The
+-- timing of a node of Bitcoin Core does not wait: its next wake waits
+-- for a message of the node, and a wait here would hold the messages
+-- that follow.
+--
 -- == Failures
 --
 -- A failure leaves the layers of the last call that ended well: the
@@ -99,7 +117,11 @@ data Timing = Timing
     wake :: IO (Maybe BlockHash),
     -- | Waits after a failure that a later call may mend, before the
     -- next wake.
-    pause :: IO ()
+    pause :: IO (),
+    -- | Run after a call that left the layers above the block named: the
+    -- node is behind the settled blocks. A timing whose next wake would
+    -- come at once waits here (the head of the module).
+    behind :: IO ()
   }
 
 -- | The seconds between two calls of the timer, while the indexer hears
@@ -137,6 +159,10 @@ followLoop logLine timing follower = do
           best <- withLayers follower (\layers -> pure (confirmed layers).best)
           mapM_ logLine (followedLines best followed)
           unless (null followed.connected) $ atomically (writeTVar due True)
+          -- The block named is not the best block of the layers: the node
+          -- is behind the settled blocks (the head of the module)
+          level <- withLayers follower (\layers -> pure $! all ((== Just best) . (confirmed layers).heightOfHash) named)
+          unless level timing.behind
           calls due
         Left failure
           | lasting failure -> pure failure

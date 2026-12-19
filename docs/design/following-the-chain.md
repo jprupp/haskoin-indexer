@@ -134,6 +134,45 @@ reorganised deeper than the tip layer, and the call fails with
 block that the files do not hold yet, or that has no undo record yet,
 fails with its own reason, and a later call succeeds.
 
+**A node that is behind.** A node that was killed starts from the chain
+state that it wrote last, and its RPC answers while it connects the
+blocks above it again from its own files: up to a day of blocks with
+Bitcoin Cash Node and with Bitcoin Core before 29, some blocks with
+Bitcoin Core 32.1, which writes every hour. A `-reindex-chainstate` does
+the same from the first block. (This is how the code of the nodes reads,
+with a chain state written every 24 hours and a table of blocks every
+hour; no node was killed here to time it.) The best block that the node names is
+then a block of the index's own chain, below its best block. No block
+left the chain. When the block named is in the tip layer, the blocks
+above it leave the layer, as in a reorganisation with no new block, and
+join again as the node names them. When it is a settled block, below the
+last one, the chain above the settled blocks is empty: the whole tip
+layer leaves, the settled files keep their blocks, and the answers end at
+the last settled block, above the node's best block, until the node names
+a block above it (`chainAbove`). The follower took such a block for a
+reorganisation deeper than the tip layer before: the program stopped at
+each start until the node had caught up, and told the user to build a
+good index again. A real reorganisation names a block of another branch,
+never a settled block, so its refusal is whole. After such a call the
+loop tells its timing that the node is behind (`behind` of `Timing`,
+`Follow.Loop`). The timing of a node of Bitcoin Cash then waits 5
+seconds: it compares the mempools at each wake until the layers end at
+the block of the node's list, which a node below the settled blocks
+never names, and each comparison is a wake. Without the wait, the loop
+made 78,639 calls of the RPC of a regtest node in 20 s, and 23 with it.
+The timing of a node of Bitcoin Core does not wait: its next wake waits
+for a message.
+`/health` fails for as long as the best block of the index is more than 3
+below the node's best header. A node that starts after a kill has its
+best header from its table of blocks, written an hour before at most,
+and the last settled block is 100 blocks or more below the best block
+that the index had. The summaries of the blocks that left are deleted,
+and made again when the blocks join. One case is left: while a
+fold beside the calls writes, 7 to 13 s, a node that comes back below a
+block that the fold writes is still refused as a reorganisation
+("Folds beside the calls"). The node would have to be killed, start and
+answer within those seconds.
+
 An undo record belongs to a block whose parent its checksum names, in the
 file of its number, with one transaction more than its entries. Two blocks
 with one parent and one count of transactions in one file fit the same

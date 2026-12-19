@@ -47,6 +47,7 @@ spec = do
     routesSpec
     loopSpec
     heldSpec
+    behindSpec
 
 lastingSpec :: Spec
 lastingSpec = describe "a failure of the follower" $ do
@@ -363,6 +364,40 @@ takes beside one = do
   writeIORef beside.served.holds Holds {best = now.best, mempool = now.mempool <> [one], sequence = now.sequence + 1, loaded = now.loaded}
   beside.served.publish "sequence" (txCame one.txid now.sequence)
 
+behindSpec :: SpecWith Builds
+behindSpec = beforeAllWith nodeBehind . describe "the loop of a follower whose node is behind, at a block of the index's chain below the last settled one" $ do
+  it "goes on" $ \run ->
+    run.ended `shouldBe` Right ()
+  it "logs the blocks that left, and those that came back once the node named its best block again" $ \run ->
+    run.logged `shouldBe` ["Blocks 225 to 240 left the chain.", "Blocks 225 to 240 joined the chain."]
+  it "tells its timing that the node is behind, which can then wait before the next wake, and not again once the node is level" $ \run ->
+    -- Once after the wake with block 211, and not after the one with
+    -- block 240
+    run.told `shouldBe` 1
+
+-- | What the loop of a follower did when its node named block 211 and then
+-- block 240: the start folds to 224 and keeps blocks 225 to 240 in memory,
+-- and block 211 is 13 below block 224, on the same chain.
+data Behind = Behind
+  { -- | the failure that ended the loop at the wake with block 211, if it
+    -- ended
+    ended :: Either FollowFailure (),
+    logged :: [String],
+    -- | how many times the loop told its timing that the node is behind
+    told :: Int
+  }
+
+-- | See t'Behind'.
+nodeBehind :: Builds -> IO Behind
+nodeBehind builds =
+  onFollower builds 240 followerSettings $ \_ follower ->
+    withLoop follower $ \loop -> do
+      ended <- wakeWith loop (Just (blockHash "24d714d4ccd28ece7a9fba86c9b2df709ba827276106eb39937dcda5ea323d3d"))
+      _ <- wakeWith loop (Just (blockHash "612cbab6a6daba43b63cd2e85eedb12afb4521941ea8a4131f6308b7136ffeb0"))
+      logged <- readIORef loop.logged
+      told <- readIORef loop.behinds
+      pure Behind {ended, logged, told}
+
 -- | The first builds that the specs compare with: the folder of the
 -- index settled at 200, the answers of the index settled at 240, and the
 -- node's description of its chain.
@@ -414,6 +449,8 @@ data Loop = Loop
     -- | the best block of the next wake
     given :: MVar (Maybe BlockHash),
     logged :: IORef [String],
+    -- | how many times the loop said that the node is behind
+    behinds :: IORef Int,
     running :: Async FollowFailure
   }
 
@@ -424,11 +461,12 @@ withLoop follower action = do
   waiting <- newEmptyMVar
   given <- newEmptyMVar
   logged <- newIORef []
-  let timing = Timing {wake = putMVar waiting () >> takeMVar given, pause = pure ()}
+  behinds <- newIORef 0
+  let timing = Timing {wake = putMVar waiting () >> takeMVar given, pause = pure (), behind = atomicModifyIORef' behinds (\count -> (count + 1, ()))}
       logLine line = atomicModifyIORef' logged (\lines' -> (lines' <> [line], ()))
   withAsync (followLoop logLine timing follower) $ \running -> do
     takeMVar waiting
-    action Loop {waiting, given, logged, running}
+    action Loop {waiting, given, logged, behinds, running}
 
 -- | Wakes a loop with a best block, and waits until its call ended: the
 -- failure that ended the loop, or the loop that waits for the next wake.

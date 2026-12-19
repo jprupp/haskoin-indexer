@@ -32,6 +32,35 @@
 -- tip layer: the settled files would lose blocks, which the indexer
 -- never does (decision 5 of @docs\/design\/decisions.md@), and the index must be
 -- built again.
+--
+-- == A node that is behind
+--
+-- A best block that is itself a settled block is no reorganisation: the
+-- node is behind the index, on the index's own chain, and no block left
+-- its chain. A node that was killed starts from the chain state that it
+-- wrote last, up to a day of blocks back with Bitcoin Cash Node and with
+-- Bitcoin Core before 29, and its RPC answers while it connects those
+-- blocks again from its own files; a @-reindex-chainstate@ does the same
+-- from the first block. The chain above the last settled block is then
+-- empty, whatever the height of the block named, as it is when the node
+-- names the last settled block. The blocks of the tip layer leave, as
+-- they do when the node is behind among them, and join again when the
+-- node names a block above the settled ones. The settled files keep
+-- their blocks: the answers end at the last settled block meanwhile,
+-- above the node's best block, and @\/health@ fails while that block is
+-- more than 3 below the node's best header
+-- ("Haskoin.Indexer.Web.Health"), which a node that connects its blocks
+-- again keeps.
+--
+-- 'DeepReorganisation' was the answer before, and it ended the program at
+-- each start until the node had caught up, with a sentence that told the
+-- user to build a good index again. A real reorganisation names a block
+-- of another branch, which no settled block is: the refusal of a chain
+-- that leaves the settled blocks stays whole. The alternative, a failure
+-- of its own that a later call mends, would keep the tip layer above the
+-- node's best block, but it needs a new sentence, and a retry that asks
+-- the node again: the loop tries the same block again
+-- ("Haskoin.Indexer.Follow.Loop"), and that block stays below.
 module Haskoin.Indexer.Follow.Chain
   ( Link (..),
     ChainProblem (..),
@@ -109,8 +138,8 @@ data Linked = Linked
 chainAbove :: Blocks -> Watch -> Maybe BlockHash -> Either ChainProblem [Link]
 chainAbove blocks watch named = case named of
   Just best
-    | Just height <- heightOfHash blocks best ->
-        if height == top then Right [] else Left (DeepReorganisation best height)
+    -- A settled block: the node is at the last one, or behind, below it
+    | Just _ <- heightOfHash blocks best -> Right []
     | otherwise -> case Map.lookup best watch.seen >>= \block -> (block,) <$> linkedOf block.hash of
         Nothing -> Left (UnknownBest best)
         Just (block, place)

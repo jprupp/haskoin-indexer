@@ -104,6 +104,35 @@ spec = aroundAll withBuilds $ do
         _ <- followChain follower (Just (blockHash stale212))
         withLayers follower bestHash
       best `shouldBe` Right (mainHash builds 240)
+    it "takes a best block of its own chain below the last settled block for a node that is behind: the blocks in memory leave, and nothing fails" $ \builds -> do
+      behind <- onWholeChain builds (\_ follower -> followChain follower (Just (mainHash builds 211)))
+      -- The files settle 224, and block 211 is 13 below it on the same
+      -- chain: no block left the chain of the node. Blocks 225 to 240,
+      -- which the tip layer holds, are above the node's best block
+      behind `shouldBe` Right (Right Followed {disconnected = map (mainHash builds) [240, 239 .. 225], connected = [], folded = []})
+    it "answers up to its last settled block while the node is below it" $ \builds -> do
+      best <- onWholeChain builds $ \_ follower -> do
+        _ <- followChain follower (Just (mainHash builds 211))
+        withLayers follower bestHash
+      -- Block 224
+      best `shouldBe` Right (blockHash "0ca361330e6e4d93a51cb4087098c61e305bfd9470d3f5fa1627d2db816f2a93")
+    it "changes nothing while the node connects settled blocks again, and adds the blocks above them as the node names them" $ \builds -> do
+      steps <- onWholeChain builds $ \_ follower -> do
+        _ <- followChain follower (Just (mainHash builds 211))
+        mapM (followChain follower . Just . mainHash builds) [220, 224, 230]
+      -- Blocks 220 and 224 are settled; block 230 is 6 above block 224
+      steps
+        `shouldBe` Right
+          [ Right Followed {disconnected = [], connected = [], folded = []},
+            Right Followed {disconnected = [], connected = [], folded = []},
+            Right Followed {disconnected = [], connected = map (mainHash builds) [225 .. 230], folded = []}
+          ]
+    it "answers every question as before once the node, which was below the last settled block, names its best block again" $ \builds -> do
+      answers <- onWholeChain builds $ \_ follower -> do
+        _ <- followChain follower (Just (mainHash builds 211))
+        _ <- followChain follower (Just (mainHash builds 240))
+        withLayers follower everyAnswer
+      fmap (`differences` builds.answers240) answers `shouldBe` Right []
     it "refuses a best block that the node's files do not hold" $ \builds -> do
       refused <- onWholeChain builds (\_ follower -> followChain follower (Just unknownBlock))
       refused `shouldBe` Right (Left (ChainRefused (UnknownBest unknownBlock)))

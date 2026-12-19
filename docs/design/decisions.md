@@ -272,6 +272,8 @@ cites them by number. An open one starts with "Open."
    alternative is code that takes blocks out of the settled files. I would
    not write it for a case that costs 30 minutes and has never happened on
    mainnet. The follower refuses such a chain with `DeepReorganisation`.
+   A node that is only behind, at a block of the index's own chain, is no
+   such chain, however far below it is (edge case 29).
    The program then stops with a message that says to build the index
    again, and does not delete the index by itself. On Bitcoin Cash, from
    the switch to one-minute blocks of May 2027, 100 blocks are 100

@@ -36,12 +36,16 @@ spec = describe "a log that nobody reads" $ do
       eventually 30 ((== Just 1) <$> bestServed serving.port)
       bestServed serving.port `shouldReturn` Just 1
   it "a failure of the follower stops the indexer when nobody reads its log" $
-    -- With 102 blocks, the build settles blocks 0 to 2. A node whose best
-    -- block goes back to block 0 leaves settled blocks, which the
-    -- follower refuses: it fails
+    -- With 102 blocks, the build settles blocks 0 to 2. A node that takes
+    -- block 1 back and mines another block 1 has a best chain that leaves
+    -- the settled blocks at block 0, which the follower refuses: it fails.
+    -- The new block pays an address, not the output of the first blocks:
+    -- in the same second, it would else be block 1 again, which the node
+    -- refuses
     withServing ErrorsBroken 102 $ \node serving -> do
       Right one <- call node.rpc "getblockhash" [Number 1]
       _ <- call node.rpc "invalidateblock" [one]
+      mustCall node.rpc "generatetoaddress" [Number 1, String "bcrt1qf8myx27dfw02y2r4dqgt6u2muvf8xyzkwzanxj"]
       timeout 60000000 (waitForProcess serving.process) `shouldReturn` Just (ExitFailure 1)
   it "the indexer starts its node again when the node ends and nobody reads its log" $
     withProgram $ \program scratch -> withBitcoind $ \bitcoind -> do

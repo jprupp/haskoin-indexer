@@ -183,6 +183,10 @@
 -- its best block that agree, and applies the list only when the layers
 -- end at that block: else it gives the loop that block first, and applies
 -- the list at the next wake, or reads it again when the node moved on.
+-- A node that is behind the settled blocks of the whole index names no
+-- block where the layers end ("Haskoin.Indexer.Follow.Chain"): each wake
+-- would read the list again at once, so the timing waits 'followSeconds'
+-- when the loop tells it that the node is behind (@behind@ of t'Timing').
 -- The node changes its mempool and its best block together, under one
 -- lock, so a list of the best block of the layers holds no transaction of
 -- their chain. The transactions of the list that the layers do not have
@@ -687,7 +691,7 @@ withNodeTiming logLine node keeper action = do
       pure (wakeHinted hinted, hinted.retry)
   withAsync (listen logLine node queue) $ \_ ->
     race (watchFacts logLine node node.version Nothing) $
-      action Timing {wake = fst wakes, pause = writeIORef (snd wakes) True >> seconds retrySeconds}
+      action Timing {wake = fst wakes, pause = writeIORef (snd wakes) True >> seconds retrySeconds, behind = when (node.client.way == HintsWay) (seconds followSeconds)}
 
 -- | The next block for the loop to follow: see the head of the module.
 wake :: Link s -> IO (Maybe BlockHash)

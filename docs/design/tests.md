@@ -17,7 +17,8 @@
   fold, byte for byte, `ids.dat` and `undo-groups.dat` included. The
   folds write `ids.dat` also from summaries that a restart read from their
   files. Reorganisations from copies of the node's files cut at earlier
-  points, the refusals, a fold stopped after each of its steps (the
+  points, the refusals, a node that is behind at a block below the last
+  settled one, a fold stopped after each of its steps (the
   repair cuts the table of ids back to the one before the fold), and a
   start that another thread stops while it folds are checked the same way.
   On mainnet, indexes built at 977,940 and at 977,076 were followed to

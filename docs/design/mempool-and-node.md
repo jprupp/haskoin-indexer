@@ -457,7 +457,10 @@ Core does not change: no new call, no timer.
 - **The comparison.** The indexer lists the node's mempool
   (`getrawmempool`) between two reads of its best block that agree, and
   applies the list only when the layers end at that block: else the loop
-  follows that block first. The node changes its mempool and its best
+  follows that block first. While the node is behind the settled blocks
+  of the index, the layers never end at its block: no list is applied,
+  and the timing waits 5 seconds between two lists ("A node that is
+  behind" of "Following the chain"). The node changes its mempool and its best
   block under one lock, so a list of the best block of the layers holds
   no transaction of their chain. The ids of the list that the indexer
   does not have are read as a whole mempool is read; the transactions of
