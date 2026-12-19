@@ -6,30 +6,37 @@ module Haskoin.Indexer.Follow.LoopSpec (spec) where
 
 import Control.Concurrent (MVar, newEmptyMVar, putMVar, takeMVar, threadDelay)
 import Control.Concurrent.Async (Async, cancel, race, wait, withAsync)
-import Control.Monad (when)
+import Control.Monad (void, when)
 import Data.Aeson (Value (..), decode)
 import Data.Aeson.KeyMap qualified as KeyMap
-import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
+import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef, writeIORef)
+import Data.Text (Text)
 import Haskoin.Block.Common (BlockHash)
+import Haskoin.Indexer.Answers (balances)
 import Haskoin.Indexer.Build.Runs (builtIndex)
 import Haskoin.Indexer.Follow
 import Haskoin.Indexer.Follow.Chain (ChainProblem (..))
 import Haskoin.Indexer.Follow.Fold (FoldStep (..))
 import Haskoin.Indexer.Follow.Join (DriveRoom (..), JoinStep (..))
 import Haskoin.Indexer.Follow.Loop
+import Haskoin.Indexer.Follow.Node (BlocksFrom (..), NodeState (..), Stage (..), newNode, readNodeState, wholeIndex, withNodeTiming)
 import Haskoin.Indexer.Follow.Watch (WatchFailure (..))
 import Haskoin.Indexer.Hex (blockHash)
+import Haskoin.Indexer.MempoolTxs (Pooled (..), child, mh5c, spend)
 import Haskoin.Indexer.Node.BlockFiles (Place (..))
 import Haskoin.Indexer.Node.BlocksFolder (openBlocksFolder)
+import Haskoin.Indexer.Programs (eventuallyGives)
 import Haskoin.Indexer.RegtestAnswers (differences, everyAnswer)
 import Haskoin.Indexer.RegtestData
 import Haskoin.Indexer.RegtestIndex (followerSettings, settledAt, withIndexCopy)
+import Haskoin.Indexer.RpcNode (Holds (..), RpcNode (..), blockJoined, txCame, withRpcNode)
 import Haskoin.Indexer.Settled.Index (Failure (..), IndexFile (..), OpenFailure (..), describeOpenFailure, settingsFor, withIndex)
 import Haskoin.Indexer.Layers (confirmed, settledLayers)
 import Haskoin.Indexer.Settled.Confirmed (Confirmed (..))
 import Haskoin.Indexer.WebCalls (Reply (..), get, serveFollower)
 import Haskoin.Indexer.Web.Limits (defaultLimits)
 import Haskoin.Network.Constants (btcRegTest)
+import Haskoin.Store.Data (Balance (..))
 import Test.Hspec
 
 spec :: Spec
@@ -39,6 +46,7 @@ spec = do
   aroundAll withBuilds $ do
     routesSpec
     loopSpec
+    heldSpec
 
 lastingSpec :: Spec
 lastingSpec = describe "a failure of the follower" $ do
@@ -238,6 +246,123 @@ loopSpec = describe "the loop of the follower" $ do
       withFollower (followerSettings indexCopy) node Nothing (\follower -> withLayers follower everyAnswer)
     fmap (`differences` builds.answers240) answers `shouldBe` Right []
 
+-- The node of these cases is served in the test process
+-- ("Haskoin.Indexer.RpcNode"). Its best block is block 205 when the
+-- indexer connects, and it then connects block 206, whose transaction 1,
+-- 831a3f..., pays the output 1 that 'spend' spends. 'spend' pays
+-- 1,499,980,000 to mh5C, which no transaction of the chain pays.
+heldSpec :: SpecWith Builds
+heldSpec = do
+  beforeAllWith (heldRun [spend] (\_ -> pure ())) . describe "a follower of Bitcoin Core that read the node's whole mempool just before the block that a transaction of it spends an output of" $ do
+    it "leaves that transaction out, and counts it as held, until it has that block" $ \run ->
+      run.heldBefore `shouldBe` 1
+    it "has the transaction in its answers once it has followed the block" $ \run ->
+      run.balance `shouldBe` Right [Balance {address = mh5c, confirmed = 0, unconfirmed = 1499980000, utxo = 1, txs = 1, received = 1499980000}]
+    it "counts no held transaction then, so that /health no longer says that the mempool is restoring" $ \run ->
+      run.heldAfter `shouldBe` 0
+    it "says in its log why it reads the whole mempool again" $ \run ->
+      run.logged
+        `shouldBe` [ "The indexer has the node's mempool: 0 transactions, and 1 that spends outputs that it does not have.",
+                     "Block 206 joined the chain.",
+                     "The indexer reads the node's whole mempool again: transactions were left out because the indexer did not have outputs that they spend, and a new block came since.",
+                     "The indexer has the node's mempool: 1 transaction."
+                   ]
+  beforeAllWith (heldRun [] (`takes` spend)) . describe "a follower of Bitcoin Core that the node told of a transaction just before the block that it spends an output of" $ do
+    it "leaves that transaction out, and counts it as held, until it has that block" $ \run ->
+      run.heldBefore `shouldBe` 1
+    it "has the transaction in its answers once it has followed the block" $ \run ->
+      run.balance `shouldBe` Right [Balance {address = mh5c, confirmed = 0, unconfirmed = 1499980000, utxo = 1, txs = 1, received = 1499980000}]
+    it "counts no held transaction then, so that /health no longer says that the mempool is restoring" $ \run ->
+      run.heldAfter `shouldBe` 0
+  -- child spends output 0 of spend, which the node does not give
+  beforeAllWith (heldRun [child] (\_ -> pure ())) . describe "a follower of Bitcoin Core that holds a transaction whose output no block brings" $ do
+    it "still counts it as held after a new block" $ \run ->
+      run.heldAfter `shouldBe` 1
+    it "reads the node's whole mempool once after the new block, and not again and again" $ \run ->
+      -- One list at the connection, and one after block 206
+      run.lists `shouldBe` 2
+
+-- | What a follower of the whole index did beside a node of Bitcoin Core
+-- that connected block 206 after the indexer had its mempool: see
+-- 'heldRun'.
+data HeldRun = HeldRun
+  { -- | the count of the held transactions before block 206
+    heldBefore :: Int,
+    -- | the balance of mh5C and the count of the held transactions, once
+    -- the indexer had the mempool again after block 206, or after 20 s
+    balance :: Either Failure [Balance],
+    heldAfter :: Int,
+    -- | the lines of the log, but the first, which names the port of the
+    -- node's notifications
+    logged :: [String],
+    -- | how many times the node was asked for the list of its mempool
+    lists :: Int
+  }
+
+-- | Runs the loop of a follower of the whole index beside a node of
+-- Bitcoin Core served in the test process, whose best block is block 205
+-- and whose mempool holds transactions. Once the indexer has read that
+-- mempool, the node does what a case tells it; once the count of the held
+-- transactions is 1, the node connects block 206. The run ends when the
+-- indexer says that it has the node's mempool a second time, or after
+-- 20 s, and half a second more, in which a follower that reads without
+-- end would read again.
+heldRun :: [Pooled] -> (Beside -> IO ()) -> Builds -> IO HeldRun
+heldRun pool tell builds =
+  withFolderOf regtestFiles $ \nodeCopy -> withIndexCopy builds.at200 $ \indexCopy -> do
+    let grow to = grownTo nodeCopy (hashAt builds.chain to) (hashAt builds.chain to)
+    grow 205
+    files <- openBlocksFolder btcRegTest nodeCopy
+    logged <- newIORef []
+    let logLine line = atomicModifyIORef' logged (\lines' -> (lines' <> [line], ()))
+    withRpcNode Holds {best = hashAt builds.chain 205, mempool = pool, sequence = 1} $ \served -> do
+      node <- newNode btcRegTest served.rpc Nothing FromBlockFiles
+      let heldNow = (.held) <$> readNodeState node
+      ran <- withFollower (defaults indexCopy) files (Just (blockHash (hashAt builds.chain 205))) $ \follower ->
+        withNodeTiming logLine node (wholeIndex logLine node follower) $ \timing ->
+          withAsync (followLoop logLine timing follower) $ \_ -> do
+            void (eventuallyGives 20 (\state -> state.stage == Following) (readNodeState node))
+            tell Beside {served, grow, hashOf = hashAt builds.chain}
+            heldBefore <- eventuallyGives 20 (== 1) heldNow
+            connects Beside {served, grow, hashOf = hashAt builds.chain} 206
+            -- The line of the connection, of the first mempool, of block
+            -- 206, of the second read and of the second mempool
+            _ <- linesIn logged 5
+            threadDelay 500000
+            balance <- withLayers follower (`balances` [mh5c])
+            heldAfter <- heldNow
+            lists <- length . filter (== "getrawmempool") <$> served.called
+            lines' <- readIORef logged
+            pure HeldRun {heldBefore, balance, heldAfter, logged = drop 1 lines', lists}
+      either (fail . describeFollowFailure) (either fail pure) ran
+
+-- | A node served in the test process, beside the copy of its block
+-- files that a follower reads.
+data Beside = Beside
+  { served :: RpcNode,
+    -- | grows the files to the block of the main chain at a height
+    grow :: Int -> IO (),
+    -- | the hash of the block of the main chain at a height
+    hashOf :: Int -> Text
+  }
+
+-- | The node connects the block of the main chain at a height: its files
+-- hold the block, its RPC names it, and its channel @sequence@ says it.
+connects :: Beside -> Int -> IO ()
+connects beside height = do
+  beside.grow height
+  now <- readIORef beside.served.holds
+  writeIORef beside.served.holds Holds {best = beside.hashOf height, mempool = now.mempool, sequence = now.sequence}
+  beside.served.publish "sequence" (blockJoined (beside.hashOf height))
+
+-- | The node takes a transaction into its mempool, and says so on its
+-- channel @sequence@.
+takes :: Beside -> Pooled -> IO ()
+takes beside one = do
+  now <- readIORef beside.served.holds
+  writeIORef beside.served.holds Holds {best = now.best, mempool = now.mempool <> [one], sequence = now.sequence + 1}
+  beside.served.publish "sequence" (txCame one.txid now.sequence)
+
 -- | The first builds that the specs compare with: the folder of the
 -- index settled at 200, the answers of the index settled at 240, and the
 -- node's description of its chain.
@@ -325,10 +450,14 @@ firstFoldHeld = do
 
 -- | The lines that a loop logged, once it logged so many, within 20 s.
 linesLogged :: Loop -> Int -> IO [String]
-linesLogged loop count = go (2000 :: Int)
+linesLogged loop = linesIn loop.logged
+
+-- | The lines of a log, once it has so many, within 20 s.
+linesIn :: IORef [String] -> Int -> IO [String]
+linesIn log' count = go (2000 :: Int)
   where
     go tries = do
-      logged <- readIORef loop.logged
+      logged <- readIORef log'
       if length logged >= count || tries == 0 then pure logged else threadDelay 10000 >> go (tries - 1)
 
 -- | The height of the block of a reply of @\/block\/best@.

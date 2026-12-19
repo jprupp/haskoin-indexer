@@ -69,7 +69,10 @@
 --
 -- With Bitcoin Core, no timer runs beside the messages: each block comes
 -- with its message, and a lost message shows in the counter, after which
--- the whole mempool is read again with the best block of that moment. A
+-- the whole mempool is read again with the best block of that moment. It
+-- is read again too once the loop has followed a new block while the
+-- whole index holds a transaction out of its mempool (@heldAtNewBlock@).
+-- A
 -- timer would only add calls that find nothing, 0.02 to 0.04 s each on
 -- mainnet. The timer runs only while the indexer hears nothing from the
 -- node: it wakes the loop every 'followSeconds', with the best block that
@@ -97,8 +100,9 @@
 --
 -- == Reading the whole mempool
 --
--- At each connection to the channel, and when its counter shows a lost
--- message, the mempool is read whole: its ids and the sequence of its
+-- At each connection to the channel, when its counter shows a lost
+-- message, and after a new block while a transaction is held
+-- (@heldAtNewBlock@), the mempool is read whole: its ids and the sequence of its
 -- next change, between two reads of the best block that must agree, so
 -- that the list is the mempool of that block. The loop is woken with that
 -- block first; then the transactions are read, 'loadSize' in a request and
@@ -366,9 +370,11 @@ data NodeState = NodeState
     -- | its peers and its best header, as it said them the last time
     -- that it was asked, or 'Nothing' when it did not answer then
     facts :: !(Maybe NodeFacts),
-    -- | the transactions of its mempool that could not join the mempool
+    -- | The transactions of its mempool that could not join the mempool
     -- layer since the mempool was last read whole: an output that they
-    -- spend was found nowhere
+    -- spend was found nowhere. On the way of the channel @sequence@, the
+    -- whole index reads the whole mempool again after the next block
+    -- while the count is above 0, which sets it anew.
     held :: !Int,
     -- | Whether the indexer has had the node's whole mempool at least
     -- once since it started ('Following'). A later read of the whole
@@ -647,7 +653,9 @@ data Link s = Link
     -- | the last block given to the loop, for a retry
     named :: !(IORef (Maybe BlockHash)),
     -- | whether the next wake retries the last block
-    retry :: !(IORef Bool)
+    retry :: !(IORef Bool),
+    -- | the best block of the keeper when the mempool was last read whole
+    readAt :: !(IORef (Maybe BlockHash))
   }
 
 -- | Runs an action with the timing of the loop of a follower that the
@@ -661,7 +669,7 @@ withNodeTiming logLine node keeper action = do
   queue <- newInbox heardKind Overflowed keptMessages
   wakes <- case node.client.way of
     SequenceWay -> do
-      link <- Link logLine node keeper queue <$> newIORef False <*> newIORef Nothing <*> newIORef 0 <*> newIORef Messages <*> newIORef Nothing <*> newIORef False
+      link <- Link logLine node keeper queue <$> newIORef False <*> newIORef Nothing <*> newIORef 0 <*> newIORef Messages <*> newIORef Nothing <*> newIORef False <*> newIORef Nothing
       pure (wake link, link.retry)
     HintsWay -> do
       hinted <- newHinted logLine node keeper queue
@@ -683,7 +691,31 @@ wake link =
           readIORef link.phase >>= \case
             Reload -> reload link
             _ -> step link []
-        Messages -> step link []
+        Messages -> heldAtNewBlock link >>= \again -> if again then lost link heldReason else step link []
+
+-- | Whether the whole mempool is read again for the transactions that
+-- are held: the whole index holds some, it hears the channel, and the
+-- best block of its layers is no longer the one of the last whole read.
+-- A transaction is held when its parent has just left the node's mempool
+-- for a block that the layers did not have yet: the node says nothing
+-- more of it, so it would stay out of the answers until its own block,
+-- and its count would never go down. A wake in the phase of the messages
+-- comes after the loop followed a block, so this asks once for each new
+-- block, and a transaction that can never join costs one read a block,
+-- not a read without end. Wallet mode keeps the transactions that wait
+-- and tries them again itself, with a count of its own.
+heldAtNewBlock :: Link s -> IO Bool
+heldAtNewBlock link = do
+  held <- (.held) <$> readNodeState link.node
+  linked <- readIORef link.linked
+  if held > 0 && linked && link.node.blocksFrom == FromBlockFiles
+    then (/=) <$> readIORef link.readAt <*> (Just . link.keeper.bestBlock <$> link.keeper.current)
+    else pure False
+
+-- | Why the mempool is read whole again for the transactions that are
+-- held.
+heldReason :: String
+heldReason = "transactions were left out because the indexer did not have outputs that they spend, and a new block came since"
 
 -- | Gives the loop a block to follow, and keeps it for a retry.
 give :: Link s -> Maybe BlockHash -> IO (Maybe BlockHash)
@@ -814,6 +846,7 @@ install link snapshot = do
     Right entries -> do
       (mempool, held) <- link.keeper.replaceMempool entries
       updateState link (\now -> NodeState {stage = now.stage, facts = now.facts, held, primed = now.primed})
+      writeIORef link.readAt . Just . link.keeper.bestBlock =<< link.keeper.current
       writeIORef link.listedAt snapshot.sequence
       writeIORef link.phase Messages
       setStage link Following

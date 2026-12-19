@@ -537,6 +537,7 @@ test-suite spec
       Haskoin.Indexer.RegtestIndex
       Haskoin.Indexer.RegtestReads
       Haskoin.Indexer.RestNode
+      Haskoin.Indexer.RpcNode
       Haskoin.Indexer.Scan.AddressKeySpec
       Haskoin.Indexer.Scan.ByHand
       Haskoin.Indexer.Scan.ChainSpec

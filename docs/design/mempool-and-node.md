@@ -66,7 +66,8 @@ spends, in the same value of the layers. This gives:
   the loop follows the best block that the RPC names, which may be ahead
   of the messages.
 - **Nothing lost.** A message that the node dropped shows in the counter.
-  The indexer then reads the whole mempool again, as at each connection:
+  The indexer then reads the whole mempool again, as at each connection,
+  and as after a new block while a transaction is held (below):
   the list of ids between two reads of the best block that agree, then
   that block followed, then the transactions read, 500 in a request and 4
   requests at once, then the outputs that they spend found, and the new
@@ -140,8 +141,21 @@ transaction, as the decoder of haskoin-core does: a transaction can
 never take an output from bytes that do not decode. A transaction that
 spends an output found nowhere is left out and counted ("held" in
 `/health`): it cannot happen with a node whose chain the index follows,
-except for a moment while the indexer reads the whole mempool and the
-node changes.
+except while the node changes between two questions of the indexer. The
+case that matters: a block confirms a parent just before the indexer
+asks the node for the parent and its child, in a read of the whole
+mempool or after their messages. The node then gives the child alone,
+and the output that it spends is in a block that the index has not
+followed yet. The node says nothing more of the child. So, on Bitcoin,
+while the whole index holds a transaction, it reads the node's whole
+mempool again once it has followed a new block
+(`Follow.Node.heldAtNewBlock`): the child joins, and the count is set
+anew. It reads once for each new block, not at once and not on a clock:
+a transaction that can never join costs one read of about 2 s every
+block, and not a load of the node's RPC without end. On Bitcoin Cash,
+the comparison after each new best block does the same; wallet mode
+keeps the transactions that wait, and tries them again at each change
+of the mempool.
 Maps by id, by spent output, and by address key give each answer what it
 joins: the history of an address, newest first, then the chain; its
 balance, by the rules of haskoin-store (`applySummary` of its

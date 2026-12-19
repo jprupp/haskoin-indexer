@@ -86,7 +86,8 @@
 --   lack what the lost messages named: @restoring@ until the read ends.
 -- * Transactions of the node's mempool wait out of the answers, because
 --   an output that they spend was found nowhere (@held@): @restoring@
---   until they join.
+--   until they join, which the follower of the node brings about at the
+--   next block.
 -- * Wallet mode leaves the node's mempool out while the node is behind
 --   the index, or stands on a chain that the node may have left while
 --   the node disagrees with itself, as the t'Course' of the mode says:

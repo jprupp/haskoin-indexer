@@ -7,10 +7,10 @@ the chain"; each module header says why it is built as it is.
 
 ## The regtest chain
 
-- Blocks 207, 210 and 212 have stale rivals. Stale 210 and block 210 have
-  undo records of the same bytes: the undo place that `blocks.dat` names
-  must follow the order rule of `Follow.Chain` (`inTurn`), or the flat
-  files differ from those of the first build.
+- Blocks 205 to 207, 210 and 212 have stale rivals; a copy grown to block
+  205 or 206 has stale 207 as best block. Stale 210 and block 210 have undo
+  records of the same bytes: the undo place of `blocks.dat` must follow the
+  order rule of `Follow.Chain` (`inTurn`), or the flat files differ.
 - `RegtestData.grownTo` makes a copy of the node's files as they were
   just after a record: a node that has not seen the later blocks yet.
   The node stored blocks 214 to 217 in the order 217, 215, 216, 214: a

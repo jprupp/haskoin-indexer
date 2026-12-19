@@ -95,6 +95,12 @@
   out by hand from the rules of haskoin-store (`Layers.MempoolSpec`,
   `AnswersSpec`), and a follower takes out of the mempool the
   transactions that a new block confirms or conflicts with (`FollowSpec`).
+  The loop of a follower also runs beside a node that the test process
+  serves, RPC and channel `sequence` (`RpcNode`): each step of the node
+  is a step of the test, so a block comes between two questions of the
+  indexer without a race. It proves that a transaction left out for an
+  output of a block not followed yet joins after that block
+  (`Follow.LoopSpec`).
   haskoin-wallet was then run against the indexer with no proxy, on
   regtest and on mainnet: decision 4.
 - **Answers against the node and the bytes of the chain** (step 3): on the

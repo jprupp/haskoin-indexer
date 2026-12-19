@@ -15,7 +15,8 @@ and the node"; what the node sends in each case is in
   confirmed transaction as a mempool member. A follower with a mempool:
   `changeMempool follower (const (mempoolOf pool))` (`FollowSpec`).
 - The order of the changes is tested on `Follow.Node.applyChanges`
-  (`Follow/NodeSpec`), with no node; a whole mempool read on `loadMempool`.
+  (`Follow/NodeSpec`), with no node; a whole mempool read on `loadMempool`;
+  the wakes of `withNodeTiming` beside `RpcNode` (`LoopSpec.heldRun`).
 - The command line: `readLine` of the test module `CommandLine` reads it
   as the program does. `Options` has no `Show`: compare its fields.
 - Bitcoin Cash Node: its hints are tested on `test/data/bch-notify`
@@ -36,10 +37,9 @@ and the node"; what the node sends in each case is in
   sent to a regtest node, 3 series A B B A: one alone can show 5 % either way.
 - The live bytes of a mempool: keep its inputs in an `IORef` up to the
   second reading, or they die before it and the difference is wrong.
-- A pure function timed in rounds (the walk of `Layers.Outputs`): GHC
-  shares the work between the rounds, which then take no time. Compile
-  the Main with `-fno-full-laziness -fno-cse`, and call a NOINLINE
-  function in each round.
+- A pure function timed in rounds (the walk of `Layers.Outputs`): GHC shares
+  the work between the rounds, which then take no time. Compile the Main with
+  `-fno-full-laziness -fno-cse`, and call a NOINLINE function in each round.
 
 ## Runs against a node
 

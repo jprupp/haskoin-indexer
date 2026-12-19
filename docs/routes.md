@@ -154,7 +154,10 @@ No state of the indexer is only not `synced`. `restoring` is true:
   the answers have no mempool yet, and after a lost message or a new
   connection to the node, where they keep the mempool before the read;
 - while transactions of the node's mempool wait out of the answers,
-  because an output that they spend was found nowhere (`held`);
+  because an output that they spend was found nowhere (`held`): a block
+  confirmed their parent just before the indexer asked the node for
+  them. They join at the next block: on Bitcoin, the whole index reads
+  the node's whole mempool again once it has followed it;
 - in wallet mode, while the node is behind the index, when the answers
   leave the node's mempool out, and while the node disagrees with
   itself, when the index stays on a chain that the node may have left.
