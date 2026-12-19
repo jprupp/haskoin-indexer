@@ -20,7 +20,6 @@ import Data.ByteString (ByteString)
 import Data.ByteString.Builder (Builder, toLazyByteString)
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Lazy qualified as L
-import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text qualified as T
@@ -31,22 +30,14 @@ import Haskoin.Indexer.Answers (TxList (..))
 import Haskoin.Indexer.Answers qualified as Whole
 import Haskoin.Indexer.Layers (Layers (..), setMempool)
 import Haskoin.Indexer.MempoolTxs (Pooled (..), child, fromChainOf, mempoolOn, spend)
-import Haskoin.Indexer.Node.Rest.Client qualified as Rest
 import Haskoin.Indexer.RegtestData (Fixture (..), NodeBlock (..), bitcoinRegtest, cashRegtest, cashRegtestFasterAt, withFolderOf)
 import Haskoin.Indexer.RegtestIndex (Regtest (..), withIndexAt)
 import Haskoin.Indexer.RestNode (RestChain (..), loadRestChain)
 import Haskoin.Indexer.Wallet.Followed
-import Haskoin.Indexer.Wallet.Index (Wallet, closeWallet, newestHeight, walletStore, walletTip)
+import Haskoin.Indexer.Wallet.Index (Wallet, closeWallet, walletStore, walletTip)
 import Haskoin.Indexer.Wallet.Record (Record (..), RecordKind (..))
-import Haskoin.Indexer.Wallet.Rest.Range (ReadFailure (..))
 import Haskoin.Indexer.Wallet.Store (storeHeight)
 import Haskoin.Indexer.Wallet.Tip (TipBlock (..))
-import Haskoin.Indexer.Wallet.View (walletSwitch)
-import Haskoin.Indexer.Wallet.Web.Answers (fixedWalletSource)
-import Haskoin.Indexer.Wallet.Web.Published (Published (..), Serving (..))
-import Haskoin.Indexer.Wallet.Node.Kind (programAdvice)
-import Haskoin.Indexer.Web.Answers (noNode)
-import Haskoin.Indexer.Web.Health (defaultHealthLimits, onCourse)
 import Haskoin.Indexer.Web.Json (blockJson, blocksJson, transactionsJson)
 import Haskoin.Indexer.Web.Limits (defaultLimits)
 import Haskoin.Indexer.WebCalls (Reply (..), fieldOf, get, post, serveLayersOn, serveSource)
@@ -121,18 +112,7 @@ withState fixture wanted pooledAt action = do
         let mempool = mempoolOn fixture.network pooled
             layers = setMempool mempool regtest.layers
         whole <- serveLayersOn fixture.network defaultLimits layers
-        let serving =
-              Serving
-                { network = fixture.network,
-                  node = noNode defaultHealthLimits fixture.network "0.1.0",
-                  readBlock = \hash -> pure (if Map.member hash rest.spent then Right (checkedOf rest hash) else Left (Failed (Rest.NotFound "not available (pruned data)"))),
-                  nodeFacts = pure Nothing,
-                  advice = programAdvice
-                }
-        -- Where the wallet's chain switched to one-minute blocks, as the
-        -- follower searches it for a wallet just opened
-        switched <- walletSwitch fixture.network wallet Nothing (newestHeight wallet) Nothing >>= either fail pure
-        (mine, _) <- serveSource defaultLimits =<< fixedWalletSource serving Published {wallet, mempool, heldBack = const False, course = onCourse, syncing = Nothing, warnings = [], switched}
+        (mine, _) <- serveSource defaultLimits =<< sourceOfFollowed rest wallet mempool
         walletTxs <- recordsOfKind WalletTx wallet
         spenders <- recordsOfKind SpenderRecord wallet
         action

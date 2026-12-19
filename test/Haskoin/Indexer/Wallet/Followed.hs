@@ -47,6 +47,9 @@ module Haskoin.Indexer.Wallet.Followed
     -- * What it holds
     recordsOfKind,
     withoutSpenders,
+
+    -- * Its answers
+    sourceOfFollowed,
   )
 where
 
@@ -58,15 +61,24 @@ import Haskoin.Address (Address)
 import Haskoin.Block.Common (BlockHash)
 import Haskoin.Indexer.Hex (blockHash)
 import Haskoin.Indexer.Kernel.ScanRecords (addressKinds)
+import Haskoin.Indexer.Layers.Mempool (Mempool)
+import Haskoin.Indexer.Node.Rest.Client qualified as Rest
 import Haskoin.Indexer.RegtestAddresses (NodeAddress (..), addressAs, nodeAddresses, scriptAs)
 import Haskoin.Indexer.RegtestData (Fixture (..), NodeBlock (..), withFolderOf)
 import Haskoin.Indexer.RegtestIndex (Regtest (..))
 import Haskoin.Indexer.RestNode (RestChain (..), loadRestChain)
 import Haskoin.Indexer.Wallet.Index
 import Haskoin.Indexer.Wallet.Record (Record (..), RecordKind (..))
+import Haskoin.Indexer.Wallet.Node.Kind (programAdvice)
 import Haskoin.Indexer.Wallet.Rest.Block (CheckedBlock, checkBlock, describeBlockFailure)
+import Haskoin.Indexer.Wallet.Rest.Range (ReadFailure (..))
+import Haskoin.Indexer.Wallet.View (walletSwitch)
 import Haskoin.Indexer.Wallet.WalletRun
+import Haskoin.Indexer.Wallet.Web.Answers (fixedWalletSource)
+import Haskoin.Indexer.Wallet.Web.Published (Published (..), Serving (..))
 import Haskoin.Indexer.Wallet.Window (WindowSettings (..), isWatched)
+import Haskoin.Indexer.Web.Answers (Source, noNode)
+import Haskoin.Indexer.Web.Health (defaultHealthLimits, onCourse)
 import Haskoin.Store.Data (StoreOutput (..), Transaction (..))
 import Haskoin.Store.Data qualified as Store (Transaction (..))
 
@@ -190,3 +202,24 @@ followedWhere fixture rest keep foldSize wanted folder = do
       case at of
         Just height | wanted height next -> pure (height, next)
         _ -> go next more
+
+-- | Where the routes take the answers of a wallet of a fixture with a
+-- mempool, as wallet mode serves them while it follows its node and no
+-- sync runs: the node reads again the blocks of the fixture, and has no
+-- RPC.
+sourceOfFollowed :: RestChain -> Wallet -> Mempool -> IO Source
+sourceOfFollowed rest wallet mempool = do
+  -- Where the wallet's chain switched to one-minute blocks, as the
+  -- follower searches it for a wallet just opened
+  switched <- walletSwitch network wallet Nothing (newestHeight wallet) Nothing >>= either fail pure
+  fixedWalletSource serving Published {wallet, mempool, heldBack = const False, course = onCourse, syncing = Nothing, warnings = [], switched}
+  where
+    network = rest.fixture.network
+    serving =
+      Serving
+        { network,
+          node = noNode defaultHealthLimits network "0.1.0",
+          readBlock = \hash -> pure (if Map.member hash rest.spent then Right (checkedOf rest hash) else Left (Failed (Rest.NotFound "not available (pruned data)"))),
+          nodeFacts = pure Nothing,
+          advice = programAdvice
+        }

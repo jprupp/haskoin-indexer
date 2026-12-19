@@ -108,6 +108,17 @@
   transactions, raw transactions, and the two repeated coinbases. That an
   output is unspent, and that a history is complete, is not checked
   there: it rests on the checks of the first build.
+- **The rules of the answers, over every path** (`AnswerRulesSpec`): one
+  fact of the chain is answered from the base files, the recent files,
+  the tip layer or the mempool, by the whole index or by wallet mode, on
+  Bitcoin or on Bitcoin Cash, and the usual fault is a rule that one of
+  these paths keeps and its sibling does not. The header of the spec is
+  the one home of the rules of a balance, a list, a spender, a page and a
+  start, each with its source. Each rule is one group of tests, made from
+  a table of the ways in which the index holds the chain and a table of
+  what the mempool holds, with the expected values written by hand from
+  `chain.json`. A new path is a new row there. A rule that an older spec
+  tests over every path is named there with that spec.
 - **Totals against the node** (step 2): the count and the sum of unspent
   outputs must match what `gettxoutsetinfo` reports, once the outputs that
   the node never stores are set apart: a script that starts with

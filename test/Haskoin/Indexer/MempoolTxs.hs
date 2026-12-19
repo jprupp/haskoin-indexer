@@ -27,6 +27,11 @@
 --   spends its output 2, and 'fanD' the output of 'fanC'. Each pays mh5C
 --   what it spends less 10,000. They came at 1,750,150,400 to
 --   1,750,150,800, 100 seconds apart, in that order.
+-- * 'sweep' spends two outputs of bcrt1qf8my at two heights of the chain:
+--   output 0 of @c10ffbc1…@, 9,999,970,000 of block 215, and output 1 of
+--   @a200c3dd…@, 2,999,990,000 of block 124. It pays 1,000,000,000 back to
+--   bcrt1qf8my and 11,999,950,000 to mh5C: a fee of 10,000. It came at
+--   1,750,150,900.
 --
 -- 'fromChain' gives a transaction of a block of the chain as though it
 -- were unconfirmed, for a test of a block that confirms it, and
@@ -43,6 +48,7 @@ module Haskoin.Indexer.MempoolTxs
     fanB,
     fanC,
     fanD,
+    sweep,
     fromChain,
     fromChainOf,
     pooledTx,
@@ -149,6 +155,17 @@ fanD =
     "02000000013546165d515f133c1933e6625a88fde6f190ac1e253fc5c80028108170580a6f0000000000fdffffff01c02d9a3b000000001976a914111111111111111111111111111111111111111188ac00000000"
     1750150800
     [Coin {value = 999970000, script = toShort mh5cScript}]
+
+-- | See the head of the module.
+sweep :: Pooled
+sweep =
+  pooled
+    "6ebaf6719d27c29417bdbee00622529592ee1d5877ef89f81c1f44de8e57f0f9"
+    "02000000026c9772706ebbbb800c63ff78b1461c4ec1f9b127acf7ef41d5f12437c1fb0fc10000000000fdffffff0ceed2a3199a92cafdeccf0b6e8902c4aeb11ea18f8f991b88afd184ddc300a20100000000fdffffff0200ca9a3b0000000016001449f6432bcd4b9ea228756810bd715be312731056b0b440cb020000001976a914111111111111111111111111111111111111111188ac00000000"
+    1750150900
+    [Coin {value = 9999970000, script = toShort qf8myScript}, Coin {value = 2999990000, script = toShort qf8myScript}]
+  where
+    qf8myScript = hex "001449f6432bcd4b9ea228756810bd715be312731056"
 
 -- | The transaction at a place of the block of the main chain at a
 -- height, as though it came unconfirmed at a second: its bytes from the

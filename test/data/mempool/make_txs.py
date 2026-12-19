@@ -60,6 +60,15 @@ fan_a = transaction([(fan_id, 1, 0xFFFFFFFD)], [(799990000, MH5C)])
 fan_b = transaction([(fan_id, 0, 0xFFFFFFFD), (sha256d(fan_a)[::-1].hex(), 0, 0xFFFFFFFD)], [(1499980000, MH5C)])
 fan_c = transaction([(fan_id, 2, 0xFFFFFFFD)], [(999970000, MH5C)])
 fan_d = transaction([(sha256d(fan_c)[::-1].hex(), 0, 0xFFFFFFFD)], [(999960000, MH5C)])
-for name, data in [("spend", spend), ("child", child), ("rival", rival), ("doomed", doomed), ("doomed child", doomed_child), ("fan", fan), ("fan a", fan_a), ("fan b", fan_b), ("fan c", fan_c), ("fan d", fan_d)]:
+# sweep spends two outputs of bcrt1qf8my, the address of the witness key
+# hash 49f6...: output 0 of c10ffbc1..., 9,999,970,000 in block 215, and
+# output 1 of a200c3dd..., 2,999,990,000 in block 124. It pays
+# 1,000,000,000 back to bcrt1qf8my and 11,999,950,000 to mh5C: a fee of
+# 10,000.
+QF8MY = "001449f6432bcd4b9ea228756810bd715be312731056"
+SWEPT_NEW = "c10ffbc13724f1d541eff7ac27b1f9c14e1c46b178ff630c80bbbb6e7072976c"
+SWEPT_OLD = "a200c3dd84d1af881b998f8fa11eb1aec402896e0bcfecfdca929a19a3d2ee0c"
+sweep = transaction([(SWEPT_NEW, 0, 0xFFFFFFFD), (SWEPT_OLD, 1, 0xFFFFFFFD)], [(1000000000, QF8MY), (11999950000, MH5C)])
+for name, data in [("spend", spend), ("child", child), ("rival", rival), ("doomed", doomed), ("doomed child", doomed_child), ("fan", fan), ("fan a", fan_a), ("fan b", fan_b), ("fan c", fan_c), ("fan d", fan_d), ("sweep", sweep)]:
     print(name, sha256d(data)[::-1].hex(), data.hex())
 print("mh5C", base58check(bytes([0x6F]) + bytes.fromhex("11" * 20)))

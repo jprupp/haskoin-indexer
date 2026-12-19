@@ -420,6 +420,7 @@ test-suite spec
   type: exitcode-stdio-1.0
   main-is: Spec.hs
   other-modules:
+      Haskoin.Indexer.AnswerRulesSpec
       Haskoin.Indexer.AnswersSpec
       Haskoin.Indexer.Build.AddressesFilesSpec
       Haskoin.Indexer.Build.AddressesPlanSpec
