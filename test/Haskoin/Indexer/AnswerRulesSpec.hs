@@ -123,7 +123,41 @@
 -- 16. While the answers may lack a transaction of the node's mempool, a
 --    check of @\/health@ fails or @restoring@ is true:
 --    "Haskoin.Indexer.WebSpec" (every state of the whole index and of
---    wallet mode).
+--    wallet mode), and "Haskoin.Indexer.Follow.NodeSpec" (a node that
+--    still loads the mempool of its drive, Bitcoin Core and Bitcoin Cash
+--    Node).
+--
+-- The answers are whole only while the follower keeps up with its node.
+-- These rules of the follower have the same siblings, the follower of
+-- Bitcoin Core, the one of Bitcoin Cash Node and the one of wallet mode,
+-- and a review found each of them kept by some and broken by another.
+-- Each path has its tests in the spec of its follower:
+--
+-- 17. A transaction of the node's mempool that was left out, because the
+--    index did not have an output that it spends, joins the answers once
+--    the index has that output, and the count of the transactions held
+--    goes back to 0. "Haskoin.Indexer.Follow.LoopSpec" (Bitcoin Core,
+--    beside a node that the test serves: after a read of the whole
+--    mempool, after a run of messages, and one read a block at most for a
+--    transaction that no block frees), "Haskoin.Indexer.Follow.NodeSpec"
+--    (Bitcoin Cash Node: each comparison reads again the transactions of
+--    the node's list that the mempool lacks; the parts, not a run),
+--    "Haskoin.Indexer.Wallet.Follow.StepsSpec" and
+--    "Haskoin.Indexer.Wallet.Follow.PoolSpec" (wallet mode: a pending
+--    entry joins at the next change).
+-- 18. A node whose best block is below the index's, on the same chain,
+--    is waited for: the index does not stop, and has every block again
+--    when the node has. "Haskoin.Indexer.FollowSpec",
+--    "Haskoin.Indexer.Follow.LoopSpec" and
+--    "Haskoin.Indexer.LeftBlocksSpec" (the whole index: a block in
+--    memory, a settled block, beside a real node), and
+--    "Haskoin.Indexer.Wallet.Follow.CourseSpec" and
+--    "Haskoin.Indexer.Wallet.Follow.StepsSpec" (wallet mode).
+-- 19. A record of the node's files that the node was writing when the
+--    follower first read it is read again once it is whole.
+--    "Haskoin.Indexer.FollowSpec" (an undo record, read half at a start
+--    and by a later call, and a block without its undo data yet). Wallet
+--    mode reads no file of the node.
 --
 -- = The tables
 --
