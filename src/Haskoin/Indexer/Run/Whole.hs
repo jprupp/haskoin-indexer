@@ -78,9 +78,9 @@ import Haskoin.Indexer.Exceptions (trySync)
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..), blockAt)
 import Haskoin.Indexer.Files.Manifest (manifestPath)
 import Haskoin.Indexer.FolderLock (Guarded (..), releaseFolder, sameFolder)
-import Haskoin.Indexer.Follow (FollowFailure (..), Follower, describeFollowFailure, followSettings, withFollower, withLayers)
+import Haskoin.Indexer.Follow (FollowFailure (..), FollowSettings (..), Follower, describeFollowFailure, followSettings, withFollower, withLayers)
 import Haskoin.Indexer.Follow.Loop (followLoop)
-import Haskoin.Indexer.Follow.Node (BlocksFrom (..), newNode, wholeIndex, withNodeTiming)
+import Haskoin.Indexer.Follow.Node (BlocksFrom (..), Node, newNode, renewFacts, wholeIndex, withNodeTiming)
 import Haskoin.Indexer.Layers (Layers (..), confirmed)
 import Haskoin.Indexer.Managed.Choice (NodeChoice (..))
 import Haskoin.Indexer.Managed.Command (NodeSettings (..))
@@ -229,7 +229,8 @@ serve settings tell node linking serving = do
   let index = settings.folders.index
   folder <- openBlocksFolder settings.network node
   tell.said "Opening the index and reading the node's newer blocks."
-  served <- withFollower (followSettings (Index.settingsFor index)) folder Nothing $ \follower -> do
+  rpcNode <- newNode settings.network linking.rpc linking.version FromBlockFiles
+  served <- withFollower (followSettings (Index.settingsFor index)) {beforeLeave = renewFacts rpcNode} folder Nothing $ \follower -> do
     (ours, mismatch) <- withLayers follower $ \layers ->
       pure (firstBlockOf settings.network layers.settled, chainMismatch settings.network (fmap (headerHash . (.header)) . (confirmed layers).entryAt))
     unless ours $
@@ -237,7 +238,7 @@ serve settings tell node linking serving = do
     mapM_ (failWith tell . Other . describeMismatch node) mismatch
     cores <- (`serverCoresOn` settings) <$> getNumProcessors
     setNumCapabilities cores
-    serveFollower settings tell cores linking follower serving
+    serveFollower settings tell cores linking rpcNode follower serving
   case served of
     Left (IndexRefused failure) -> failWith tell (Other ("Cannot open the index: " <> describeOpenFailure failure))
     Left failure -> failWith tell (Other (followFailure (describeFollowFailure failure)))
@@ -248,9 +249,8 @@ serve settings tell node linking serving = do
 -- | Serves the answers of a follower with so many cores, and keeps the
 -- follower up to date with the node, until a signal or a failure that
 -- stops the follower: the line of that failure, when one stopped it.
-serveFollower :: Settings -> Tell -> Int -> Linking -> Follower -> Serving -> IO (Maybe Failure)
-serveFollower settings tell cores linking follower serving = do
-  node <- newNode settings.network linking.rpc linking.version FromBlockFiles
+serveFollower :: Settings -> Tell -> Int -> Linking -> Node -> Follower -> Serving -> IO (Maybe Failure)
+serveFollower settings tell cores linking node follower serving = do
   gate <- newGate (turnsOn cores)
   best <- withLayers follower (\layers -> pure (confirmed layers).best)
   let ready = do

@@ -185,7 +185,12 @@ data FollowSettings = FollowSettings
     trustAfter :: !Int64,
     -- | Told what the start took from the folder @follower@ of the index
     -- and what it made again: for a test, or a log.
-    onStart :: Started -> IO ()
+    onStart :: Started -> IO (),
+    -- | Run when blocks leave the chain, before the layers without them
+    -- are published: the program asks the node again for its best
+    -- header, which @\/health@ compares with the new best block
+    -- (@renewFacts@ of "Haskoin.Indexer.Follow.Node").
+    beforeLeave :: IO ()
   }
 
 -- | The settings of the follower of an index: a tip layer of 100 blocks,
@@ -208,7 +213,8 @@ followSettings index =
       joinMargin = roomMargin,
       onJoinStep = \_ -> pure (),
       trustAfter = trustWindow,
-      onStart = \_ -> pure ()
+      onStart = \_ -> pure (),
+      beforeLeave = pure ()
     }
 
 -- | Why the follower stopped.
@@ -423,8 +429,9 @@ retire generation = do
 -- above the fork leave it, the new ones join it, a batch at a time, with
 -- their transactions out of the mempool, and the folds that fall due are
 -- made in the call when it makes them. The layers are published after
--- each fold and at the end. A chain that leaves a block that a fold
--- beside writes is refused.
+-- each fold and at the end. When blocks leave the chain, @beforeLeave@
+-- of the settings runs before the first of these. A chain that leaves a
+-- block that a fold beside writes is refused.
 follow :: Follower -> Folds -> Maybe BlockHash -> IO (Either FollowFailure Followed)
 follow follower folds named = fmap fst <$> followCounted follower folds named
 
@@ -450,6 +457,8 @@ followCounted follower folds named = runExceptT $ do
   -- Evaluated before the batches, which would otherwise hold the tip
   -- layer before them
   disconnected <- lift (evaluate (force (reverse (drop common held))))
+  -- Before the batches too: a fold in the call publishes the layers
+  unless (null disconnected) (lift follower.settings.beforeLeave)
   final <- addLinks (Progress kept [] 0) added
   lift (publish follower final.layers >> removeSummaries index disconnected)
   pure (Followed {disconnected, connected = [link.block.hash | link <- added], folded = final.folded}, final.fromFiles)

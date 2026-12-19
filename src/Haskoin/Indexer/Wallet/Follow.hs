@@ -135,7 +135,7 @@ import GHC.Clock (getMonotonicTime)
 import Haskoin.Block.Common (BlockHeight)
 import Haskoin.Indexer.Follow.Loop (Timing (..))
 import Haskoin.Indexer.Exceptions (finallyEach)
-import Haskoin.Indexer.Follow.Node (Keeper (..), RunBy (..), nodeNetwork, nodeRpc, nodeRunBy, watchPeers, withNodeTiming)
+import Haskoin.Indexer.Follow.Node (Keeper (..), RunBy (..), nodeNetwork, nodeRpc, nodeRunBy, renewFacts, watchPeers, withNodeTiming)
 import Haskoin.Indexer.Follow.Node qualified as Node
 import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds)
 import Haskoin.Indexer.Layers.Mempool (Coin, Mempool)
@@ -285,7 +285,7 @@ run settings access readers logLine asker connections = do
             give context start {stage = Syncing}
             stageOf <- newIORef Syncing
             link <- newIORef (newNodeLink (On checked.since) checked.uptime)
-            syncFirst settings again Env {context, indexNetwork = nodeNetwork access.node, connections, kinds = settings.kinds, rpc = nodeRpc access.node, nodeKind = checked.kind, pruneRight = checked.right, budget = settings.budget, ceiling = settings.ceiling, modeWriter = access.modeWriter, stageOf, link, advice = settings.advice}
+            syncFirst settings again Env {context, indexNetwork = nodeNetwork access.node, connections, kinds = settings.kinds, rpc = nodeRpc access.node, nodeKind = checked.kind, pruneRight = checked.right, budget = settings.budget, ceiling = settings.ceiling, modeWriter = access.modeWriter, stageOf, link, advice = settings.advice, beforeLeave = renewFacts access.node}
   why <-
     -- The node's peers and best header for @\/health@ until the follower
     -- follows the node's messages, also while the look at the start

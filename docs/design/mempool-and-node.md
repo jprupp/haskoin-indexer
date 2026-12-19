@@ -14,7 +14,8 @@ The indexer talks to the node in three ways:
   the ids of the mempool and the sequence of its next change;
   `getrawtransaction` and `getmempoolentry`, a transaction and the second
   it came, 500 in one request; `getconnectioncount` and
-  `getblockchaininfo` every 10 s, for `/health`; `getnetworkinfo` at the
+  `getblockchaininfo` every 10 s, and at once when blocks leave the
+  chain, for `/health`; `getnetworkinfo` at the
   start and every 10 s, for the program and the version of the node: the
   start refuses a node of the other chain (decision 2, edge case 24);
   `sendrawtransaction` for `POST /transactions`. The RPC gives the reason when the node refuses a
@@ -225,7 +226,14 @@ pin whole answers as literals.
   `null`), as in Haskoin Store. The node's best header is asked every 10
   s, so a block may come after it: the indexer then gives that block as
   the best header, which the comparison with haskoin-store showed after
-  a reorganisation.
+  a reorganisation. The best header can also go down: a node lowers it
+  at once when it takes blocks back by hand (`invalidateblock`). Until
+  the next question, the check judged the new, lower best block against
+  the old header, and failed more than 3 blocks below it. So when blocks
+  leave the chain, the follower asks the node again for its best header
+  before it publishes the new best block (`Follow.Node.renewFacts`), in
+  both modes: no answer sees the new best block with the old header. A
+  block that only joins the chain costs no question.
 - `mempool`: `synced`, the indexer has the node's whole mempool;
   `primed`, it had it once since its start; `restoring`, the answers may
   lack transactions of the node's mempool (below); `pending`, the transactions

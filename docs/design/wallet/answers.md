@@ -137,8 +137,9 @@ transactions in the mempool; and each refusal with its status and JSON.
 **`/health`.** The checks are those of the whole index on the newest
 block of the wallet, with what the indexer knows of its node, which it
 asks every 10 s from its start, while it reads blocks too
-(`Follow.Node.watchPeers`). What wallet mode has of its own is said
-with the fields that Haskoin Store has for the same state
+(`Follow.Node.watchPeers`), and at once when blocks leave the chain,
+before the first undo reaches the answers. What wallet mode has of its
+own is said with the fields that Haskoin Store has for the same state
 (`Web.Health.Course`, `Wallet.Web.Published.walletReport`):
 
 - Until a first sync, or a new one, has ended, the check `preparation`

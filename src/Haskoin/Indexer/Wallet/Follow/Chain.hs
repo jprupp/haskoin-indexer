@@ -173,7 +173,12 @@ data Env = Env
     link :: !(IORef NodeLink),
     -- | the words that start a new first sync, in the sentences of the
     -- ends that need one ('Haskoin.Indexer.Wallet.Node.Kind.newSyncAdvice')
-    advice :: !String
+    advice :: !String,
+    -- | Run when blocks leave the chain, before the first undo is given
+    -- to the readers: the follower asks the node again for its best
+    -- header, which @\/health@ compares with the newest block of the
+    -- index (@renewFacts@ of "Haskoin.Indexer.Follow.Node").
+    beforeLeave :: IO ()
   }
 
 -- | What the follower knows of the node's network and blocks.
@@ -438,8 +443,9 @@ newtype OffChain = OffChain Disagreement
 instance Exception OffChain
 
 -- | Follows the node's chain, which is not behind: undoes the index's
--- blocks above the fork, and reads the node's from there, up to the best
--- block that the RPC names. Throws a halt.
+-- blocks above the fork, after @beforeLeave@ of the t'Env', and reads the
+-- node's from there, up to the best block that the RPC names. Throws a
+-- halt.
 follow :: Env -> ChainFacts -> IO Stepped
 follow env facts = either (\(OffChain disagreement) -> Disagreed disagreement) id <$> try (followChain env facts)
 
@@ -452,6 +458,7 @@ followChain env facts = do
   let store = walletStore follower.wallet
   unless (undoable fork (storeHeight store) (journalHeights store)) $
     throwIO (Lasting (deepForkLine env.advice (syncNodeOf env.pruneRight) fork))
+  when (newestHeight follower.wallet > fork) env.beforeLeave
   undoTo env fork
   mapM_ env.context.logLine (leftLine fork (newestHeight follower.wallet) facts.best (indexHeight facts.blocks.height))
   undone <- currentState env.context

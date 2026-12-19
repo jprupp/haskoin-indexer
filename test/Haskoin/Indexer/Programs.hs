@@ -1,3 +1,4 @@
+{-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 
@@ -5,6 +6,7 @@
 -- @haskoin-indexer@ of this build, and the process of a node.
 module Haskoin.Indexer.Programs
   ( eventually,
+    eventuallyGives,
     runsNode,
     argumentsOf,
     nodesOn,
@@ -28,6 +30,9 @@ module Haskoin.Indexer.Programs
     withPiped,
     readUntil,
     bestServed,
+    blocksHealthServed,
+    Serving (..),
+    withServing,
     stopStarted,
   )
 where
@@ -40,11 +45,12 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Char8 qualified as C
 import Data.IORef (IORef, atomicModifyIORef')
 import Data.List (isPrefixOf)
-import Data.Maybe (mapMaybe)
+import Data.Foldable (toList)
+import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import GHC.Stack (HasCallStack)
 import Haskoin.Indexer.Audience (Audience (..))
-import Haskoin.Indexer.Managed.Command (NodeSettings (..))
+import Haskoin.Indexer.Managed.Command (NodeSettings (..), Ports (..))
 import Haskoin.Indexer.Managed.IndexId (newIndexId)
 import Haskoin.Indexer.Managed.Node (NodeEvent (..), NodeFile (..), checkNodeFolder, describeStartFailure, parseNodeFile, runsOn, withManagedNode, withWalletNode)
 import Haskoin.Indexer.Managed.Nodes (LinkedNode (..), withLinkedNode)
@@ -54,7 +60,8 @@ import Haskoin.Indexer.RegtestData (withFolderOf)
 import Haskoin.Indexer.Started (Started (..), startFrom, startIndexer, startWith, stopStarted, terminate)
 import Haskoin.Indexer.TestBitcoind (WithoutNode (..), testBitcoind, withoutNode)
 import Haskoin.Network.Constants (btcRegTest)
-import Network.HTTP.Client (HttpException, defaultManagerSettings, httpLbs, newManager, parseRequest, responseBody)
+import Network.HTTP.Client (HttpException, defaultManagerSettings, httpLbs, newManager, parseRequest, responseBody, responseStatus)
+import Network.HTTP.Types (statusCode)
 import Network.Socket qualified as Socket
 import System.Directory (canonicalizePath, doesFileExist, listDirectory)
 import System.Environment (getExecutablePath, lookupEnv)
@@ -74,11 +81,17 @@ import Text.Read (readMaybe)
 -- A wait that gave up in silence let the case go on, and fail later on
 -- a check that hid the cause, or pass with no proof.
 eventually :: (HasCallStack) => Int -> IO Bool -> IO ()
-eventually seconds condition = go (seconds * 10 :: Int)
+eventually seconds condition = void (eventuallyGives seconds id condition)
+
+-- | Waits, as 'eventually', until an action gives a value that meets a
+-- condition, and gives that value: the first one read that meets it, for
+-- a case that checks more of it than the condition.
+eventuallyGives :: (HasCallStack) => Int -> (a -> Bool) -> IO a -> IO a
+eventuallyGives seconds holds action = go (seconds * 10 :: Int)
   where
-    go left = condition >>= \holds -> unless holds (next left)
+    go left = action >>= \value -> if holds value then pure value else next left
     next left
-      | left == 0 = expectationFailure ("The condition still did not hold after " <> show seconds <> " seconds.")
+      | left == 0 = let why = "The condition still did not hold after " <> show seconds <> " seconds." in expectationFailure why >> fail why
       | otherwise = threadDelay 100000 >> go (left - 1)
 
 -- | Whether a process runs as a node on a folder.
@@ -289,6 +302,48 @@ readUntil :: String -> Handle -> IO ()
 readUntil text output = do
   line <- hGetLine output
   unless (text `isPrefixOf` line) (readUntil text output)
+
+-- | The status of @\/health@ of a program on a port of the loopback, and
+-- the two heights of its check @blocks@: the node's best header,
+-- 'Nothing' while the indexer does not know it, and the best block of the
+-- index. 'Nothing' when the program does not answer, or its report has no
+-- check @blocks@, as during a first sync of wallet mode.
+blocksHealthServed :: Int -> IO (Maybe (Int, Maybe Integer, Integer))
+blocksHealthServed port = do
+  manager <- newManager defaultManagerSettings
+  request <- parseRequest ("http://127.0.0.1:" <> show port <> "/health")
+  answer <- try @HttpException (httpLbs request manager)
+  pure $ do
+    served <- either (const Nothing) Just answer
+    Object report <- decode (responseBody served)
+    Array checks <- KeyMap.lookup "checks" report
+    Object facts <- listToMaybe [facts | Object check <- toList checks, KeyMap.lookup "type" check == Just (String "blocks"), Just facts <- [KeyMap.lookup "data" check]]
+    Number blocks <- KeyMap.lookup "blocks" facts
+    headers <- case KeyMap.lookup "headers" facts of
+      Just (Number height) -> Just (Just (truncate height))
+      Just Null -> Just Nothing
+      _ -> Nothing
+    pure (statusCode (responseStatus served), headers, truncate blocks)
+
+-- | A program that a case started, once it serves.
+data Serving = Serving
+  { process :: ProcessHandle,
+    -- | the port where it answers
+    port :: Int
+  }
+
+-- | Runs a case beside the program of the whole index, once it serves,
+-- with this standard error, on a regtest node of the user's that has
+-- mined so many blocks before the program starts.
+withServing :: Errors -> Int -> (LinkedNode -> Serving -> IO ()) -> IO ()
+withServing errors blocks check = withProgram $ \program scratch ->
+  withUserNode (scratch </> "node") $ \node -> do
+    mine node.rpc blocks
+    port <- freePort
+    let arguments = ["--net", "btcreg", "--dir", scratch </> "index", "--node", node.folder, "--node-rpc", "http://127.0.0.1:" <> show node.ports.rpc, "--port", show port]
+    withPiped program (scratch </> "home") scratch "start" arguments errors $ \process output -> do
+      readUntil "It follows the node" output
+      check node Serving {process, port}
 
 -- | The height of the best block that a program serves on a port of the
 -- loopback, if it answers.

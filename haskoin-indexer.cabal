@@ -491,6 +491,7 @@ test-suite spec
       Haskoin.Indexer.Kernel.SpendSpec
       Haskoin.Indexer.Layers.MempoolSpec
       Haskoin.Indexer.Layers.OutputsSpec
+      Haskoin.Indexer.LeftBlocksSpec
       Haskoin.Indexer.LogSpec
       Haskoin.Indexer.Managed.AnswerSpec
       Haskoin.Indexer.Managed.ArchiveSpec

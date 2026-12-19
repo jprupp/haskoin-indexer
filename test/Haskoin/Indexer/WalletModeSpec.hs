@@ -6,7 +6,8 @@
 -- folder that holds the blocks of a whole index, and a first sync on the
 -- regtest node that it runs, with the @bitcoind@ of the specs
 -- ('Haskoin.Indexer.Programs.withBitcoind'), answered through HTTP, with a transaction that it
--- publishes, then stopped by a signal; a new first sync; an
+-- publishes, then stopped by a signal; its @\/health@ when blocks leave
+-- the chain of a node of the user's; a new first sync; an
 -- account added at a later start, and one left out.
 --
 -- The wallet is the first wpkh account of the test networks of the wallet
@@ -50,6 +51,7 @@ spec = describe "the program in wallet mode" $ do
   othersFolderSpec
   refusalSpec
   claimSpec
+  leftSpec
   runSpec
   addSpec
 
@@ -337,10 +339,31 @@ startBesideWith program scratch = startBesideIn program scratch (scratch </> "in
 
 -- | 'startBesideWith', on the index of a folder.
 startBesideIn :: FilePath -> FilePath -> FilePath -> LinkedNode -> String -> [String] -> IO Started
-startBesideIn program scratch index node word more = do
+startBesideIn program scratch index node word more = freePort >>= \port -> startBesideOn program scratch index node port word more
+
+-- | 'startBesideIn', with the port where the program answers.
+startBesideOn :: FilePath -> FilePath -> FilePath -> LinkedNode -> Int -> String -> [String] -> IO Started
+startBesideOn program scratch index node port word more = do
   cookie <- takeWhile (/= '\n') <$> readFile' (node.folder </> "regtest" </> ".cookie")
-  port <- freePort
   startIndexer program (scratch </> "home") scratch word (["--net", "btcreg", "--dir", index, "--node", node.folder, "--node-rpc", "http://" <> cookie <> "@127.0.0.1:" <> show node.ports.rpc, "--port", show port] <> more)
+
+leftSpec :: Spec
+leftSpec = describe "beside a node of the user's whose chain loses blocks" $ do
+  it "answers /health healthy with the node's new best header as soon as it serves the lower newest block" $
+    withPrunedNode $ \program scratch node -> do
+      -- Mined before the start: the indexer asks the node's best header,
+      -- block 40, at once, where the clock of 10 s would ask later
+      mine node.rpc 40
+      accounts <- accountsIn scratch
+      port <- freePort
+      started <- startBesideOn program scratch (scratch </> "index") node port "start" ["--wallet", "--descriptors", accounts, "--yes"]
+      flip finally (stopStarted started) $ do
+        _ <- eventuallyGives 60 (== Just (200, Just 40, 40)) (blocksHealthServed port)
+        Right six <- call node.rpc "getblockhash" [Number 6]
+        mustCall node.rpc "invalidateblock" [six]
+        -- Blocks 6 to 40 leave: the newest block and the best header are 5
+        eventuallyGives 30 (\report -> fmap (\(_, _, blocks) -> blocks) report == Just 5) (blocksHealthServed port)
+          `shouldReturn` Just (200, Just 5, 5)
 
 runSpec :: Spec
 runSpec = describe "on the regtest node that it runs" $ do

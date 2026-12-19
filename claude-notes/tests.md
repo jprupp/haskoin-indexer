@@ -11,6 +11,10 @@ of the kernels in C, and a spec that fails on CI alone.
   `RegtestData` loads the regtest data (`…From cashRegtest`: of Bitcoin Cash
   Node), `RegtestReads` gives it through the readers, `Hex` decodes hex,
   `Scan.ScriptFields` makes script fields of every kind and changes a byte.
+- `headers` of `/health` (`Programs.blocksHealthServed`) is the higher of
+  the node's header and the best block: it cannot show that the indexer
+  knows a header. Mine before the start (`withServing`,
+  `WalletModeSpec.startBesideOn`): it asks at once, then every 10 s.
 - A real `bitcoind`: `withBitcoind` of `Programs` (`TestBitcoind`): the
   `PATH`'s, else one downloaded once into `~/.cache/haskoin-indexer-tests`.
   Without one: a failure if `CI=true`, else pending. Prove the download:

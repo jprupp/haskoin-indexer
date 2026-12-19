@@ -57,7 +57,9 @@
 -- gives its version, for its peers and its best header, for
 -- @\/health@, and for its version, which the log warns of when it changes
 -- to one that the indexer is not checked against
--- ("Haskoin.Indexer.Node.Version"). A node that names itself a program
+-- ("Haskoin.Indexer.Node.Version"). When blocks leave the chain, the
+-- follower asks again for the best header at once, before it publishes
+-- the new best block ('renewFacts'). A node that names itself a program
 -- of another chain than the network ends the follower, as it ends the
 -- program at its start ('withNodeTiming'): a node whose RPC did not answer
 -- at the start, as a regtest node started after the indexer, could
@@ -237,6 +239,7 @@ module Haskoin.Indexer.Follow.Node
     -- * Following it
     withNodeTiming,
     watchPeers,
+    renewFacts,
     Keeper (..),
     wholeIndex,
     applyChanges,
@@ -265,7 +268,7 @@ import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (race, withAsync)
 import Control.Concurrent.STM (STM, TVar, atomically, check, modifyTVar', newTVarIO, orElse, readTVar, readTVarIO, registerDelay, writeTVar)
 import Control.Exception (displayException, fromException)
-import Control.Monad (forever, guard, unless, when)
+import Control.Monad (forever, guard, unless, void, when)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString.Short (ShortByteString, toShort)
@@ -1399,7 +1402,22 @@ watchFacts logLine node before warned = do
 -- mode, which reads the node's blocks at its start before it follows the
 -- node ('withNodeTiming' then asks them, with the node's version).
 watchPeers :: Node -> IO ()
-watchPeers node = forever (askFacts node >> seconds 10)
+watchPeers node = forever (renewFacts node >> seconds 10)
+
+-- | Asks the node at once for its peers and its best header, for
+-- @\/health@: when blocks leave the chain of the index. The followers
+-- run it before they publish a state without those blocks (@beforeLeave@
+-- of "Haskoin.Indexer.Follow" and of the follower of wallet mode). The
+-- clocks of 'withNodeTiming' and 'watchPeers' ask only every 10 s, and the
+-- best header of a node goes down when the node takes blocks back by
+-- hand (@invalidateblock@): for up to 10 s, @\/health@ judged the new,
+-- lower best block against the old header, and failed more than 3 blocks
+-- below it. Asked before the publication, no answer sees the new best
+-- block with the old header. A block that only joins the chain needs no
+-- question: @\/health@ takes the best block of the index for the best
+-- header when it is higher.
+renewFacts :: Node -> IO ()
+renewFacts node = void (askFacts node)
 
 -- | Asks the node for its peers and its best header, and keeps them in
 -- its state, or no facts when it does not answer; gives them, with the

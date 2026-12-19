@@ -11,7 +11,6 @@ module Haskoin.Indexer.LogSpec (spec) where
 
 import Control.Exception (finally)
 import Data.Aeson (Value (..))
-import Haskoin.Indexer.Managed.Command (Ports (..))
 import Haskoin.Indexer.Managed.Node (NodeFile (..), parseNodeFile)
 import Haskoin.Indexer.Managed.Nodes (LinkedNode (..))
 import Haskoin.Indexer.Node.Rpc (call)
@@ -64,26 +63,6 @@ spec = describe "a log that nobody reads" $ do
           again <- restarted
           stop process
           again `shouldBe` True
-
--- | The program once it serves.
-data Serving = Serving
-  { process :: ProcessHandle,
-    -- | the port where it answers
-    port :: Int
-  }
-
--- | Runs a case beside the program, once it serves, with this standard
--- error, on a regtest node of the user's that has mined so many blocks
--- before the program starts.
-withServing :: Errors -> Int -> (LinkedNode -> Serving -> IO ()) -> IO ()
-withServing errors blocks check = withProgram $ \program scratch ->
-  withUserNode (scratch </> "node") $ \node -> do
-    mine node.rpc blocks
-    port <- freePort
-    let arguments = ["--net", "btcreg", "--dir", scratch </> "index", "--node", node.folder, "--node-rpc", "http://127.0.0.1:" <> show node.ports.rpc, "--port", show port]
-    withPiped program (scratch </> "home") scratch "start" arguments errors $ \process output -> do
-      readUntil "It follows the node" output
-      check node Serving {process, port}
 
 -- | Stops a program as a user does, with SIGTERM, and waits for its end.
 stop :: ProcessHandle -> IO ()

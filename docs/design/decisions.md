@@ -145,7 +145,9 @@ cites them by number. An open one starts with "Open."
      `invalidateblock` took back 37 blocks, `/health` of the indexer
      failed, 35 blocks below a best header that the node no longer had.
      The indexer asks its node for that height every 10 seconds, and the
-     request came before the next time.
+     request came before the next time. The indexer now asks again when
+     blocks leave the chain, before it serves the new best block: a
+     second run on Bitcoin Cash, with that change, had no new difference.
 
    The causes of the differences. The trial counts each apart, and
    `Trial.Known` holds them. Three causes of the result above are gone

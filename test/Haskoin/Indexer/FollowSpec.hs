@@ -11,7 +11,7 @@ import Control.Exception (throwIO, try)
 import Control.Monad (forM_, unless, void, when)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
-import Data.IORef (atomicModifyIORef', newIORef, readIORef, writeIORef)
+import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
 import Data.List (sort)
 import Data.Word (Word32)
 import Haskoin.Block.Common (BlockHash, BlockHeight, headerHash)
@@ -134,6 +134,12 @@ spec = aroundAll withBuilds $ do
       run.toEnd `shouldBe` Right Followed {disconnected = [staleHash run.builds 210], connected = map (mainHash run.builds) [210 .. 240], folded = [212, 224]}
     it "ends with the answers of the index that the first build made at the best block" $ \run ->
       differences run.answers run.builds.answers240 `shouldBe` []
+    it "is told that blocks leave the chain before it publishes the layers without them, and only then" $ \run ->
+      -- Stale blocks 205 to 207 leave for blocks 205 to 209, and stale
+      -- block 210 for blocks 210 to 240: each time, the layers still end
+      -- at the highest block that leaves. The start, the rival block and
+      -- the refused best block make no block leave
+      run.toldAt `shouldBe` [Just (staleHash run.builds 207), Just (staleHash run.builds 210)]
 
   beforeAllWith confirming . describe "a follower whose mempool holds transactions of new blocks" $ do
     it "holds the transactions that it is given" $ \held ->
@@ -509,7 +515,11 @@ data Reorganised = Reorganised
     noUndo :: Either FollowFailure Followed,
     toEnd :: Either FollowFailure Followed,
     -- | every answer at the end
-    answers :: [(String, String)]
+    answers :: [(String, String)],
+    -- | the best block of the layers each time that the follower said
+    -- that blocks leave the chain (@beforeLeave@), in their order;
+    -- 'Nothing' when it said so during its start
+    toldAt :: [Maybe BlockHash]
   }
 
 -- | Follows a copy of the regtest folder as it grows: see t'Reorganised'.
@@ -524,7 +534,12 @@ reorganised builds =
         found layers = either (fail . show) (pure . not . null) =<< transactions layers [staleTx]
     growTo (hashAt builds.stale 207) (hashAt builds.stale 207)
     node <- openBlocksFolder btcRegTest nodeCopy
-    run <- withFollower (followerSettings indexCopy) node Nothing $ \follower -> do
+    -- The follower, once its start ended, and the best blocks told
+    following <- newIORef Nothing
+    told <- newIORef []
+    let tell = readIORef following >>= traverse (`withLayers` bestHash) >>= \best -> modifyIORef' told (best :)
+    run <- withFollower (followerSettings indexCopy) {beforeLeave = tell} node Nothing $ \follower -> do
+      writeIORef following (Just follower)
       started <- withLayers follower bestHash
       foundBefore <- withLayers follower found
       growTo (hashAt builds.chain 209) (hashAt builds.chain 209)
@@ -537,7 +552,8 @@ reorganised builds =
       growTo (hashAt builds.chain 240) (hashAt builds.chain 240)
       toEnd <- followChain follower Nothing
       answers <- withLayers follower everyAnswer
-      pure Reorganised {builds, started, foundBefore, foundAfter, toMain, toRival, noUndo, toEnd, answers}
+      toldAt <- reverse <$> readIORef told
+      pure Reorganised {builds, started, foundBefore, foundAfter, toMain, toRival, noUndo, toEnd, answers, toldAt}
     either (fail . describeFollowFailure) pure run
 
 -- | Whether the mempool of a follower holds tx 1 of block 215,
