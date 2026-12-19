@@ -22,6 +22,7 @@ import Data.ByteString.Short (fromShort, toShort)
 import Data.IORef (readIORef, writeIORef)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
+import GHC.Clock (getMonotonicTime)
 import Haskoin.Indexer.Audience (Audience (..))
 import Haskoin.Indexer.Follow.Loop (Timing (..))
 import Haskoin.Indexer.Follow.Node (BlocksFrom (..), Cause (..), Comparison (..), Keeper (..), NodeState (..), Heard (..), heardKind, NodeWay (..), RunBy (..), Stage (..), applyChanges, atStage, compareWith, expiryNews, loadMempool, mempoolNews, newNode, readNodeState, showsLoading, takeJoined, unknownOf, withNodeTiming)
@@ -49,6 +50,7 @@ spec = do
   expirySpec
   joinedSpec
   loadingSpec
+  behindSpec
 
 changesSpec :: Spec
 changesSpec = describe "the changes of the mempool" $ do
@@ -281,18 +283,52 @@ beside network loaded action =
     ran <- withNodeTiming (const (pure ())) node keeper (\timing -> withAsync (forever timing.wake) (\_ -> action served stand))
     either fail pure ran
   where
-    best :: Text
-    best = "0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206"
-    keeper =
-      Keeper
-        { current = pure (),
-          holding = \run -> run (),
-          holdsBlock = \_ hash -> hash == blockHash best,
-          bestBlock = \_ -> blockHash best,
-          tipHoldsTx = \_ _ -> False,
-          mempoolOf = \_ -> emptyMempool network,
-          makeChanges = \_ _ _ -> pure Nothing,
-          addTxs = \_ _ -> pure Nothing,
-          replaceMempool = \_ -> pure (emptyMempool network, 0),
-          mendMempool = \_ _ -> pure (emptyMempool network, 0)
-        }
+    best = servedBest
+    keeper = noIndex network
+
+-- | The best block of a node served with no index beside it: block 0 of
+-- the regtest chain of Bitcoin Core.
+servedBest :: Text
+servedBest = "0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206"
+
+-- | A keeper with no index: its chain ends at 'servedBest', and its
+-- mempool is empty.
+noIndex :: Network -> Keeper ()
+noIndex network =
+  Keeper
+    { current = pure (),
+      holding = \run -> run (),
+      holdsBlock = \_ hash -> hash == blockHash servedBest,
+      bestBlock = \_ -> blockHash servedBest,
+      tipHoldsTx = \_ _ -> False,
+      mempoolOf = \_ -> emptyMempool network,
+      makeChanges = \_ _ _ -> pure Nothing,
+      addTxs = \_ _ -> pure Nothing,
+      replaceMempool = \_ -> pure (emptyMempool network, 0),
+      mendMempool = \_ _ -> pure (emptyMempool network, 0)
+    }
+
+-- The loop tells the timing of its node when a call left the index above
+-- the block that the node named: the node is behind. The follower of
+-- Bitcoin Cash Node compares the mempools again at every wake until the
+-- index ends at the node's block, which a node below the settled blocks
+-- never names: without a wait it asked the node 78,639 times in 20 s.
+behindSpec :: Spec
+behindSpec = describe "the wait of a timing that the loop tells that the node is behind" $ do
+  it "lasts 5 seconds for Bitcoin Cash Node, whose wake compares the mempools again at once" $
+    -- followSeconds is 5
+    (\waited -> (waited >= 5, waited < 6)) <$> behindWait bchRegTest `shouldReturn` (True, True)
+  it "is no wait for Bitcoin Core, whose wake waits for the next message of the node" $
+    (< 1) <$> behindWait btcRegTest `shouldReturn` True
+
+-- | The seconds that the timing of a node of a network waits when it is
+-- told that the node is behind.
+behindWait :: Network -> IO Double
+behindWait network =
+  withRpcNode network Holds {best = servedBest, mempool = [], sequence = 1, loaded = Just True} $ \served -> do
+    node <- newNode network served.rpc Nothing FromBlockFiles
+    ran <- withNodeTiming (const (pure ())) node (noIndex network) $ \timing -> do
+      start <- getMonotonicTime
+      timing.behind
+      subtract start <$> getMonotonicTime
+    either fail pure ran
