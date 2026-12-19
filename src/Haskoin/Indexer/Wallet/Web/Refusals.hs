@@ -59,12 +59,25 @@
 -- == Transactions and blocks
 --
 -- A transaction id is answered when the mempool holds it or the wallet
--- keeps its record; left out when it is a left id, as haskoin-store
--- leaves out what it does not hold, so that haskoin-wallet marks it
--- dead; refused otherwise: the index cannot tell an id of the chain that
--- it does not keep from one that the chain does not have. The same for
--- the start of a list at a hash, and for the transactions of a block
--- that is not in the tip layer.
+-- keeps its record, and left out otherwise, as haskoin-store and the
+-- whole index leave out an id that they do not hold. The index cannot
+-- tell an id of the chain that it does not keep from one that the chain
+-- does not have, and it refused both at first. But haskoin-wallet asks,
+-- at each sync, for every unconfirmed transaction that its database
+-- names, and for one that it is about to delete. It holds ids that this
+-- index never held: of a transaction that another server showed it and
+-- that no block took, after a change of server; the same after the index
+-- was deleted and built again; of a sending that the node never took.
+-- One refused id refused the whole question, so its sync failed at every
+-- run, and the deletion was refused. An id left out hides no coin, as an
+-- address answered empty would: the answers about the addresses count
+-- the same transactions as those that the index gives by id, and
+-- haskoin-wallet marks dead an unconfirmed transaction that its server
+-- no longer lists, as with haskoin-store.
+--
+-- The start of a list at a hash that the index does not know is still
+-- refused, but at a left id, where the list has no start; so are the
+-- transactions of a block that is not in the tip layer.
 --
 -- == During a sync
 --
@@ -96,7 +109,6 @@ module Haskoin.Indexer.Wallet.Web.Refusals
     addressRefusal,
 
     -- * The sentences
-    refusedTx,
     refusedStart,
     refusedBlock,
     prunedBlock,
@@ -189,11 +201,6 @@ addressRefusal advice network = \case
   _ : more -> addressRefusal advice network more
   where
     textOf address = maybe "that the client gave" T.unpack (addrToText network address)
-
--- | The sentence that refuses a transaction id that the index neither
--- keeps nor left out.
-refusedTx :: TxHash -> String
-refusedTx txid = "The transaction " <> T.unpack (txHashToHex txid) <> " is refused: the indexer keeps only the transactions of the addresses that it watches, and those of the mempool."
 
 -- | The sentence that refuses the start of a list at a hash that the
 -- index cannot place.

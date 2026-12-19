@@ -14,13 +14,14 @@ index: `web.md`.
 - `Wallet.Web.Published` is what one question reads; the follower keeps
   its own value in `Readers` of `Wallet.Index`, and `walletSource` picks
   a `Published` in it. `Web.Answers` also exports a constructor
-  `Published` of `Publication`: import it qualified, as `Wallet.Web.Answers`
-  does (`Publication.Published`).
+  `Published` of `Publication`: a module that needs both imports it
+  qualified (`Publication.Published`).
 - `hw` asks ids after `POST /transactions` (`listedWithin`) and, at each
-  sync, the parents of its pending transactions (`recordStanding`): a
-  refusal fails `hw sync`. An id that the node took or has in a block
-  (`Wallet.Web.Handed`) or the mempool of a node behind holds (`heldBack`)
-  is left out: `leftOut`.
+  sync, its unconfirmed transactions (`transactionsToFetch`) and the
+  parents of its pending ones (`recordStanding`): a refusal fails
+  `hw sync`. So an id that the index does not hold is left out, never
+  refused (decided 2026-12-19; rule 20 of `AnswerRulesSpec`). Only the
+  start of a list at an unknown hash is refused (`unanswered`).
 - `hw` judges `/health` by `storeRefusal` of haskoin-wallet's `Store.hs`:
   a report not `ok` gives a reason from the data of each failing check
   (`failingReasons`); "still loading" only shows for an `ok` report whose

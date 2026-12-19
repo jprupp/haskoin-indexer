@@ -159,6 +159,22 @@
 --    and by a later call, and a block without its undo data yet). Wallet
 --    mode reads no file of the node.
 --
+-- One more rule of the answers has rows here. A review found it kept by
+-- the whole index and broken by wallet mode, which refused such an id:
+-- haskoin-wallet asks for the transactions that its database names, and
+-- its sync failed on an id that the index never held, after a change of
+-- server.
+--
+-- 20. An id that the index holds in no block and not in the mempool is
+--    left out of the transactions asked by id, and of the raw ones: the
+--    answer gives the others, and is no refusal. (@docs\/routes.md@,
+--    \"Routes\": \"An id that the indexer does not hold is left out of
+--    the answer\"; @docs\/design\/wallet\/answers.md@, \"A transaction
+--    id that the index does not hold\".)
+--    "Haskoin.Indexer.Wallet.RefusalsSpec" has the id
+--    of a confirmed transaction of another wallet, which the whole index
+--    holds and wallet mode does not.
+--
 -- = The tables
 --
 -- A path has two parts. A t'Holding' is how the index holds the chain: a
@@ -234,6 +250,7 @@ spec = aroundAll withHoldings $ do
   listSpec
   pageSpec
   startSpec
+  absentIdSpec
 
 {- The cases -}
 
@@ -472,7 +489,7 @@ oldOfMqxi = [(BlockRef 133 1, OutPoint tx133 0, 499999223), (BlockRef 124 1, Out
 
 -- | A rule, or the part of one that has a group of tests: what a cell
 -- that an older spec has is named by.
-data Rule = BalanceIs | OtherBalance | UnspentSum | TxCount | NewestTxs | NewestUnspent | Spent | Inputs | SameTx | ListBalances | ListUnspent | TxPages | UnspentPages | StartAtTx | StartAtBlock
+data Rule = BalanceIs | OtherBalance | UnspentSum | TxCount | NewestTxs | NewestUnspent | Spent | Inputs | SameTx | ListBalances | ListUnspent | TxPages | UnspentPages | StartAtTx | StartAtBlock | AbsentId
   deriving (Eq, Show, Enum, Bounded)
 
 -- | Which index answers.
@@ -527,7 +544,7 @@ holdings =
     -- mode at the last block, with 'spend' and 'child' in the mempool,
     -- with the whole index of the first row: one page of each list.
     -- 19 folds of 12 blocks settled blocks 0 to 227.
-    Holding "wallet mode, whose store holds blocks 0 to 227" Bitcoin WalletMode (Shape 227 False 240) (walletMode Bitcoin 240) [(rule, ChangeSpent) | rule <- [minBound .. maxBound], rule `notElem` [TxPages, UnspentPages]],
+    Holding "wallet mode, whose store holds blocks 0 to 227" Bitcoin WalletMode (Shape 227 False 240) (walletMode Bitcoin 240) [(rule, ChangeSpent) | rule <- [minBound .. maxBound], rule `notElem` [TxPages, UnspentPages, AbsentId]],
     Holding "Bitcoin Cash, the settled files hold every block" BitcoinCash WholeIndex (Shape 117 False 117) (\action -> withIndexAt cashRegtest 117 (\regtest -> held BitcoinCash regtest.layers action)) [],
     Holding "Bitcoin Cash, the tip layer holds blocks 106 to 117" BitcoinCash WholeIndex (Shape 105 False 117) (cashFollowed 105 (\settings -> settings {keep = 100})) [],
     Holding "Bitcoin Cash, a fold settled blocks 105 to 116 in the recent files" BitcoinCash WholeIndex (Shape 116 True 117) (cashFollowed 104 (\settings -> settings {keep = 1})) [],
@@ -905,3 +922,17 @@ startSpec =
     -- Each height of the entries of a list, and a height that no chain
     -- of the tests reaches
     heightsOf blocks = Map.keys (Map.fromList [(height, ()) | Just height <- map heightOf blocks]) <> [1000]
+
+{- Rule 20 -}
+
+absentIdSpec :: SpecWith Opened
+absentIdSpec =
+  describe "An id that the index holds in no block and not in the mempool is left out of the transactions asked by id, and of the raw ones" $
+    forCells AbsentId holdings "" $ \facts answers -> do
+      -- The transaction of a block whose output the case spends, which
+      -- every holding has, asked between two ids of no transaction
+      let known = [outpoint.hash | (_, outpoint, _) <- take 1 facts.spent]
+          asked = [txHash "1111111111111111111111111111111111111111111111111111111111111111"] <> known <> [txHash "2222222222222222222222222222222222222222222222222222222222222222"]
+      txs <- got (answers.transactions asked)
+      raw <- got (answers.rawTransactions asked)
+      (map (.txid) txs, length raw) `shouldBe` (known, 1)

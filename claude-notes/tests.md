@@ -20,7 +20,8 @@ of the kernels in C, and a spec that fails on CI alone.
   Without one: a failure if `CI=true`, else pending. Prove the download:
   the spec binary with no `~/.local/bin` in `PATH` and a scratch `XDG_CACHE_HOME`.
 - Python that imports `generate.py` leaves a `__pycache__`: run it with `-B`.
-- A rule of the answers (a balance, a list, a spender, a page, a start): the
+- A rule of the answers (a balance, a list, a spender, a page, a start, an
+  id that the index does not hold): the
   header of `AnswerRulesSpec.hs` is the home of the rules, each tested over
   every way the index holds the chain. A new path (a holding, a case of the
   mempool) is a new row there, not a test of its own in another spec. The

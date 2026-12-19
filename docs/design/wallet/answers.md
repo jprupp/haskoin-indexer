@@ -6,7 +6,9 @@ that was never used: it gives that address out again, and counts no
 coin on it. A wallet index holds the past of its watched addresses only.
 An index that answered "nothing" for an address that it does not know
 would hide a user's coins, silently. So each answer is the whole index's,
-byte for byte, or a refusal that says why.
+byte for byte, or a refusal that says why. The one exception is the id
+of a transaction that the index does not hold, which is left out
+("A transaction id that the index does not hold").
 
 **The design.** The answers are the `Answers` of the whole index, read
 from a wallet index (`Haskoin.Indexer.Wallet.Web.Answers`), and the
@@ -20,10 +22,10 @@ from the whole list, where the whole index reads only the page.
 |---|---|---|
 | `/block/best`, `/block/heights`, `/block/latest` with `notx` | every height, from the lines of `blocks.dat`; `tx` is empty and `outputs` is 0: the store keeps no coinbase, and `hw` reads neither | the same without `notx`, which asks for every id |
 | `/transactions/block/HASH` | a block of the tip layer, read again through the node: each transaction whole, the spenders of the outputs of the wallet transactions | a block below the tip layer, and one that the node no longer holds |
-| `/transactions`, `/transactions/raw` | the mempool, then the records; a left id is left out, as haskoin-store leaves out what it does not hold, and so are the id of a transaction that the node took from `POST /transactions` in the last 60 s, and an id of the node's mempool while the node is behind the index | any other id |
+| `/transactions`, `/transactions/raw` | the mempool, then the records; an id that neither holds is left out, as haskoin-store and the whole index leave out what they do not hold | |
 | `/address/balances`, `/address/ADDRESS/transactions`, `/address/unspent` | a watched address, and an address that was never used | an unknown address, and an address that is not watched and may have been used |
 | a start at a hash | a transaction of the mempool or of the records, a block of the tip layer; no start for a left id, nor for an id of the node's mempool while the node is behind the index | any other hash |
-| `POST /transactions` | a transaction of the records is in a block, as the whole index answers; any other goes to the node, and the answer goes at once; the routes keep the id of one that the node took for 60 s (`Wallet.Web.Handed`) | |
+| `POST /transactions` | a transaction of the records is in a block, as the whole index answers; any other goes to the node, and the answer goes at once | |
 | `/health` | the checks of the whole index on the newest block of the wallet, and a check of its own, `wallet`, with the refused addresses and a first sync; until a sync has ended, a check `preparation`, which fails, in the place of those of the node, the blocks and the mempool ("During a sync") | |
 
 Every refusal of the last column but those of the blocks, and
@@ -83,18 +85,46 @@ downloading the chain. The status of a refusal is that of the others,
 now", but its message is fixed, and the sentence of how far the sync is
 would be lost.
 
+**A transaction id that the index does not hold.** It is left out of
+the answer of `/transactions` and of `/transactions/raw`, as
+haskoin-store and the whole index leave it out. A wallet index cannot
+tell an id of the chain that it does not keep from one that the chain
+does not have, and the first design refused both, for the reason of the
+addresses. That was rejected (2026-12-19), because `hw` holds ids that
+this index never held, and asks for them:
+
+- At each sync, `hw` asks for every unconfirmed transaction that its
+  database names, and for the parents of its pending transactions. After
+  a change of server, which the manual of `hw` advises while the first
+  sync of the index runs, one of them may be in no block and in no
+  mempool: replaced, or never relayed to the node of the indexer. The
+  same holds after the index was deleted and built again.
+- Before it deletes a transaction, `hw` asks whether the server knows
+  it. A sending that the node never took is one that the index never
+  held.
+
+One refused id refuses the whole question, so `hw sync` failed at every
+run, with no way out but a full sync, and the deletion was refused.
+Three lists of ids to leave out came first, each for one case: the left
+ids, the ids of the node's mempool while the node is behind the index,
+and the ids that the node took from `POST /transactions` in the last
+60 s. The cases above have no such list: the index never saw the id.
+
+An id left out hides no coin, as an address answered empty would. The
+answers about the addresses count the transactions that the index gives
+by id, and no other. And `hw` marks dead an unconfirmed transaction that
+its server no longer lists, as it does with haskoin-store. The cost: for
+a confirmed transaction of another wallet, the whole index gives the
+transaction where wallet mode gives nothing, with no sentence.
+
 **A transaction that the routes publish.** The node announces it to the
 follower a moment after it takes it. `hw` asks for it at once, and then
 once a second for 10 s, until the server lists it: haskoin-store and the
 whole index answer the publication without a wait too, and leave out the
-id until they hold it. Wallet mode refuses an id that it does not hold,
-and `hw` took that refusal for a failed sending, although the node had
-the transaction. So the routes keep the id of each transaction that the
-node took from them, for 60 s, six times the wait of `hw`, and leave it
-out until the follower holds it. An answer to the publication that
-waited until the follower held the transaction was rejected: it held
-the readers of the wallet index meanwhile, which the follower waits for
-after an undo, and past its bound the next question was refused again.
+id until they hold it. So does wallet mode, which leaves out every id
+that it does not hold. An answer to the publication that waited until
+the follower held the transaction was rejected: it held the readers of
+the wallet index meanwhile, which the follower waits for after an undo.
 
 A refusal is the error of haskoin-store for an error of the user: status
 400, `{"error":"user-error","message":...}`, and a sentence that names the

@@ -115,8 +115,8 @@ spec = do
       -- start while it is behind, reaches the node's list, not the layer
       it "leaves out of the transactions asked by id, while the node is behind, an id that only the node's last list of its mempool holds, and does not refuse it" $ \run ->
         run.listedAsked `shouldBe` Right []
-      it "still refuses, while the node is behind, an id that neither the index nor the node's mempool holds" $ \run ->
-        run.otherAsked `shouldBe` Left (Refusal "The transaction 1111111111111111111111111111111111111111111111111111111111111111 is refused: the indexer keeps only the transactions of the addresses that it watches, and those of the mempool.")
+      it "leaves out too, while the node is behind, an id that neither the index nor the node's mempool holds" $ \run ->
+        run.otherAsked `shouldBe` Right []
       it "counts T once and its child again in the balances once the node is level and the sweep has run" $ \run ->
         run.level.balances `shouldBe` [balanceOf "w0" 0 0 0 2 5000000000, balanceOf "w1" 0 0 0 2 4999990000, balanceOf "w2" 0 4999980000 1 1 4999980000]
       it "lists T once and its child again among the transactions once the node is level" $ \run ->

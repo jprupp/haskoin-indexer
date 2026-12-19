@@ -154,8 +154,8 @@ data Published = Published
     -- | the mempool of the node, as the whole index keeps it
     mempool :: !Mempool,
     -- | Whether an id is one of the node's mempool that the answers leave
-    -- out, while the node is behind the index; none otherwise. Such an id
-    -- is left out of an answer, never refused
+    -- out, while the node is behind the index; none otherwise. A list
+    -- that starts at such an id has no start, and is not refused
     -- ("Haskoin.Indexer.Wallet.Follow.Web").
     heldBack :: !(TxHash -> Bool),
     -- | Where the follower stands, for the checks of the node and of the

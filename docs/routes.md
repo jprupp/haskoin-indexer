@@ -24,7 +24,9 @@ does: an unconfirmed transaction comes first in a list, the balance of an
 address counts what the mempool pays it as unconfirmed, and an output that
 the mempool spends is no longer unspent. A transaction that leaves the
 mempool without a block, replaced or in conflict with a block, is gone
-from the answers.
+from the answers. An id that the indexer does not hold is left out of the
+answer of `/transactions` and of `/transactions/raw`, which gives the
+others: it is no error, as with haskoin-store.
 
 Two routes depend on the node:
 

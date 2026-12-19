@@ -370,17 +370,17 @@ same JSON, for the addresses of its accounts: the balances, the
 transactions and the unspent outputs, from the blocks and from the
 mempool, and each transaction of the wallet. An address that no block
 has paid is answered as never used, as the whole index answers it. Any
-other address, transaction or block is refused, with the error of
-haskoin-store for an error of the user and a sentence that says why: an
-empty answer would tell haskoin-wallet that an address was never used,
-and hide its coins. `POST /transactions` publishes through the node as
-in the whole index. The id of a transaction that the node took is left
-out of the answers, and not refused, until the indexer hears of the
-transaction from the node, a moment later: haskoin-wallet asks for it
-again until it is listed, as with haskoin-store. So is the id of a
-transaction that the node has in a block, for 60 seconds: the block may
-be one that the index has not read yet, and the transaction may not be
-the wallet's.
+other address or block is refused, with the error of haskoin-store for
+an error of the user and a sentence that says why: an empty answer would
+tell haskoin-wallet that an address was never used, and hide its coins.
+The id of a transaction that the index does not hold is left out of the
+answer, and not refused, as the whole index and haskoin-store leave it
+out: a transaction of another wallet, and one that no block and no
+mempool has. `POST /transactions` publishes through the node as in the
+whole index. The id of a transaction that the node took is left out the
+same way until the indexer hears of the transaction from the node, a
+moment later: haskoin-wallet asks for it again until it is listed, as
+with haskoin-store.
 
 Until its first sync has ended, and during a new first sync, the index
 has not read every block of the node's chain, and an address whose

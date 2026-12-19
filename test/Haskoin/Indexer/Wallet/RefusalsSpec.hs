@@ -59,7 +59,6 @@ import Haskoin.Indexer.Wallet.WalletRun (Step (..), forcedChain, openedWallet, s
 import Haskoin.Indexer.Wallet.Web.Answers (fixedWalletSource, walletPool, walletSource)
 import Haskoin.Indexer.Wallet.Web.Published (Published (..), Serving (..), SyncRun (..), newlyRefused, refusedKeys, refusedLine)
 import Haskoin.Indexer.Wallet.Web.Refusals (syncRefusal)
-import Haskoin.Indexer.Wallet.Web.Handed (keptAt)
 import Haskoin.Indexer.Wallet.Node.Kind (programAdvice)
 import Haskoin.Indexer.Web.Answers (Answers (..), NodeAnswers (..), Publication (NoNode), noNode, withAnswers)
 -- The constructor of a publication that the node took has the name of
@@ -86,7 +85,6 @@ spec = do
   describe "on blocks made in the test where a block spends the output of a spender record" $ aroundAll (withMade spentBlocks) spenderSpec
   describe "on the regtest chain of Bitcoin Core" $ aroundAll withRegtest transactionSpec
   describe "on blocks made in the test, a transaction that the routes hand to the node" $ aroundAll (withMade madeBlocks) handedSpec
-  describe "the ids that the routes handed to the node" keptSpec
   describe "the line of the log of refused addresses" refusedLineSpec
   describe "the rule of a question during a sync" syncRuleSpec
   describe "on blocks made in the test, during a first sync that has read up to block 14 of 20" $ aroundAll (withMade madeBlocks) duringSyncSpec
@@ -241,9 +239,11 @@ newlyRefusedSpec = describe "the addresses refused since a look" $ do
 
 transactionSpec :: SpecWith (Regtest, Application)
 transactionSpec = describe "a transaction" $ do
-  it "refuses an id that it does not keep: the coinbase of block 3, which pays no watched address" $ \(_, app) ->
-    mapM (get app) ["/transactions?txids=c7fe01b91e0c8c25a36f623ce4028de76149f00c5c7743777f273bf96e69aad4", "/transactions/raw?txids=c7fe01b91e0c8c25a36f623ce4028de76149f00c5c7743777f273bf96e69aad4"]
-      `shouldReturn` replicate 2 (refused "The transaction c7fe01b91e0c8c25a36f623ce4028de76149f00c5c7743777f273bf96e69aad4 is refused: the indexer keeps only the transactions of the addresses that it watches, and those of the mempool.")
+  -- hw asks for the transactions that its database names: a refusal
+  -- fails its sync after a change of server
+  it "leaves out an id that it does not keep, and does not refuse it, as haskoin-store leaves out what it does not hold: the coinbase of block 3, which pays no watched address" $ \(_, app) ->
+    mapM (fmap (\reply -> (reply.status, reply.body)) . get app) ["/transactions?txids=c7fe01b91e0c8c25a36f623ce4028de76149f00c5c7743777f273bf96e69aad4", "/transactions/raw?txids=c7fe01b91e0c8c25a36f623ce4028de76149f00c5c7743777f273bf96e69aad4"]
+      `shouldReturn` [(200, "[]"), (200, "[]")]
   it "leaves out an id that left the chain, 1d5a09e1…, of a branch, as haskoin-store leaves out what it does not hold" $ \(_, app) ->
     mapM (fmap (\reply -> (reply.status, reply.body)) . get app) ["/transactions?txids=1d5a09e1e65686774c0fda5d60a0818a820de6a5fd7992ca49f048983e859b28", "/transactions/raw?txids=1d5a09e1e65686774c0fda5d60a0818a820de6a5fd7992ca49f048983e859b28"]
       `shouldReturn` [(200, "[]"), (200, "[]")]
@@ -260,21 +260,21 @@ transactionSpec = describe "a transaction" $ do
 
 handedSpec :: SpecWith Small
 handedSpec = do
-  it "leaves out the id of a transaction that the node took from the routes, which it refused before, as the whole index leaves out what it does not hold" $ \made -> do
+  it "leaves out the id of a transaction that the node took from the routes, before and after, as the whole index leaves out what it does not hold" $ \made -> do
     app <- servedWithNode made onCourse (nodeGiving Publication.Published)
-    refusedFirst <- (.status) <$> get app strangerAsked
+    leftOutFirst <- (\reply -> (reply.status, reply.body)) <$> get app strangerAsked
     published <- (.status) <$> post app "/transactions" "text/plain" (hexOf strangerTx)
     leftOutAfter <- mapM (fmap (\reply -> (reply.status, reply.body)) . get app) [strangerAsked, strangerRawAsked]
-    (refusedFirst, published, leftOutAfter) `shouldBe` (400, 202, [(200, "[]"), (200, "[]")])
+    (leftOutFirst, published, leftOutAfter) `shouldBe` ((200, "[]"), 202, [(200, "[]"), (200, "[]")])
   it "answers 200 for a transaction of another wallet that the node has in a block, and leaves its id out after" $ \made -> do
     app <- servedWithNode made onCourse (nodeGiving Publication.InBlock)
     published <- (.status) <$> post app "/transactions" "text/plain" (hexOf strangerTx)
     leftOutAfter <- mapM (fmap (\reply -> (reply.status, reply.body)) . get app) [strangerAsked, strangerRawAsked]
     (published, leftOutAfter) `shouldBe` (200, [(200, "[]"), (200, "[]")])
-  it "still refuses the id of a transaction that the node refused" $ \made -> do
+  it "leaves out the id of a transaction that the node refused" $ \made -> do
     app <- servedWithNode made onCourse (nodeGiving (Publication.Refused "bad-txns-inputs-missingorspent"))
     _ <- post app "/transactions" "text/plain" (hexOf strangerTx)
-    (.status) <$> get app strangerAsked `shouldReturn` 400
+    (\reply -> (reply.status, reply.body)) <$> get app strangerAsked `shouldReturn` (200, "[]")
 
 syncRuleSpec :: Spec
 syncRuleSpec = do
@@ -332,15 +332,6 @@ duringSyncSpec = do
     (best.status, fieldsOf ["height"] best.body, map (.status) others, health.status, fieldsOf ["ok"] health.body)
       `shouldBe` (200, [Number 14], [200, 200], 503, [Bool False])
 
-keptSpec :: Spec
-keptSpec =
-  it "forgets an id handed over 60 s or more before a time, and keeps one handed over less" $
-    -- At 100 s: 100 - 30 = 70 and 100 - 40 = 60 are not below 60; 100 - 50 = 50 is
-    keptAt 100 (Map.fromList [(first, 30), (second, 40), (third, 50)]) `shouldBe` Map.fromList [(third, 50)]
-  where
-    first = txHash (coinbase 1 "x1")
-    second = txHash (coinbase 2 "x2")
-    third = txHash (coinbase 3 "x3")
 
 -- | A transaction that no block of 'madeBlocks' holds, and that pays no
 -- watched address: it spends the coinbase of block 2, to x2.

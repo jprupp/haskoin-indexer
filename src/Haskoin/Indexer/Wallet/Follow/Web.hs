@@ -45,12 +45,10 @@
 --   that its blocks confirmed. Meanwhile an address that only the node's
 --   mempool pays reads as never used, as each balance reads without its
 --   unconfirmed part. An id of the node's mempool is left out of an
---   answer that asks for it, as haskoin-store leaves out an id that it
---   does not know, and not refused
---   ('Haskoin.Indexer.Wallet.Web.Published.heldBack'): haskoin-wallet
---   asks for the parents of its pending transactions at each sync, and a
---   refusal, which says that the id is unknown, fails the sync. A list
---   that starts at such an id starts at its newest entry. The ids of the
+--   answer that asks for it, as any id that the answers do not hold. A
+--   list that starts at such an id starts at its newest entry, and is
+--   not refused ('Haskoin.Indexer.Wallet.Web.Published.heldBack'). The
+--   ids of the
 --   node's mempool are those of the layer, and those that the node
 --   listed while it was behind
 --   ('Haskoin.Indexer.Wallet.Follow.Steps.heldIds'): a transaction that

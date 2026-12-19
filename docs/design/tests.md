@@ -121,8 +121,8 @@
   the tip layer or the mempool, by the whole index or by wallet mode, on
   Bitcoin or on Bitcoin Cash, and the usual fault is a rule that one of
   these paths keeps and its sibling does not. The header of the spec is
-  the one home of the rules of a balance, a list, a spender, a page and a
-  start, each with its source. Each rule is one group of tests, made from
+  the one home of the rules of a balance, a list, a spender, a page, a
+  start and an id that the index does not hold, each with its source. Each rule is one group of tests, made from
   a table of the ways in which the index holds the chain and a table of
   what the mempool holds, with the expected values written by hand from
   `chain.json`. A new path is a new row there. A rule that an older spec

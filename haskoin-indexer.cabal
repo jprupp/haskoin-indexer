@@ -303,7 +303,6 @@ library
       Haskoin.Indexer.Wallet.Tip.Match
       Haskoin.Indexer.Wallet.View
       Haskoin.Indexer.Wallet.Web.Answers
-      Haskoin.Indexer.Wallet.Web.Handed
       Haskoin.Indexer.Wallet.Web.Published
       Haskoin.Indexer.Wallet.Web.Refusals
       Haskoin.Indexer.Wallet.Window
