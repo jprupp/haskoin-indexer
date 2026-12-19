@@ -11,7 +11,7 @@ category: Bitcoin, Finance, Network
 copyright: (c) Haskoin Developers
 license: MIT
 license-file: LICENSE
-tested-with: GHC == 9.12.4
+tested-with: GHC == 9.12.5
 extra-doc-files:
   - README.md
   - docs/*.md
@@ -100,7 +100,7 @@ dependencies:
   # The node that the indexer runs: its start, and the wait for its end
   - process ^>= 1.6.26.1
   # The square root that gives a public key of the undo files back its y
-  - secp256k1-haskell ^>= 3.1.2
+  - secp256k1-haskell ^>= 3.2.0
   # The memory that the tasks of a step of the first build share, and the
   # turn of each bucket of step 4 to write
   - stm ^>= 2.5.3.1
@@ -130,8 +130,8 @@ dependencies:
   # Not imported: a bound on the time-manager that Warp uses. Before 0.4,
   # each request edits GHC's one timer queue four times, and past as many
   # clients as cores the edits of the cores wait for each other
-  # (stack.yaml)
-  - time-manager >= 0.4.2 && < 0.5
+  # (docs/design/http.md, "The versions of time-manager and Warp")
+  - time-manager >= 0.4.2 && < 0.6
   # The archive of Bitcoin Core, which is compressed with gzip
   - zlib ^>= 0.7.1.1
 library:
@@ -325,7 +325,7 @@ benchmarks:
       # The programs of the trial, and their end with it (stack.yaml)
       - testbed
       # The HMAC of the user of the RPC that haskoin-store is given
-      - crypton ^>= 1.1.5
+      - crypton ^>= 2.3.4
       # The names of the headers that both servers must give alike
       - case-insensitive ^>= 1.2.1.0
       # The decoder of an answer in zstd, as a client reads it
@@ -367,7 +367,7 @@ benchmarks:
       # The nodes, and their end with the program (stack.yaml)
       - testbed
       # The HMAC of the user of the RPC of Trial.Rpc
-      - crypton ^>= 1.1.5
+      - crypton ^>= 2.3.4
       # The amounts of the node, read as exact decimals
       - scientific
 tests:
@@ -385,7 +385,7 @@ tests:
       - haskoin-indexer
       - hspec ^>= 2.11.18
       # The SHA-256 of haskoin-core, to compare the kernel with
-      - crypton ^>= 1.1.5
+      - crypton ^>= 2.3.4
       - QuickCheck ^>= 2.17.1.0
       # The hex of a digest, as haskoin-core writes it
       - text ^>= 2.1.4

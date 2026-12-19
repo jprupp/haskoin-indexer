@@ -18,25 +18,20 @@ own only.
 
 The library is not on Hackage. A program pins it by commit in its
 `stack.yaml`, with the packages that this repository pins, under the
-resolver of this repository (`nightly-2026-10-28`):
+resolver of this repository (`nightly-2026-12-18`):
 
 ```yaml
-resolver: nightly-2026-10-28
+resolver: nightly-2026-12-18
 extra-deps:
   - git: https://github.com/jprupp/haskoin-indexer.git
     commit: COMMIT
     subdirs:
       - .
-      - vendor/recv-0.1.2
-  - git: https://github.com/jprupp/haskoin-core.git
-    commit: 4801127ab19443ba9cdbde8bfa563a4d08a3fbf2
-  - git: https://github.com/jprupp/warpy.git
-    commit: ecf9999aa5687b0750b343c04104128814e901d2
-  - git: https://github.com/jprupp/warpy-server.git
-    commit: ee69c8fe046daecc19893d2b0f2980248484face
-  - git: https://github.com/jprupp/secp256k1-haskell.git
-    commit: 86f03dbf5494f6be22ba083a9ee38788076dace3
-  - time-manager-0.4.2
+      - vendor/recv-0.1.3
+  - haskoin-core-4.0.0
+  - secp256k1-haskell-3.2.0
+  - warpy-0.1.0
+  - warpy-server-0.1.0
 ```
 
 - `COMMIT` is the full hash of 40 characters of the commit of this
@@ -45,8 +40,8 @@ extra-deps:
   ([vendor/README.md](../vendor/README.md) says why it is there).
   Without it, the build takes recv of Hackage, and the server loses what
   the copy gives it.
-- `time-manager-0.4.2`: the version of the timeouts of Warp that the
-  indexer is measured with.
+- The four other packages are releases of Hackage that the snapshot does
+  not have, or has in an older version.
 - The library needs the C libraries `secp256k1` and `zlib`
   ([Install](install.md)).
 - The program links with `-threaded`: the start of the node runs in a

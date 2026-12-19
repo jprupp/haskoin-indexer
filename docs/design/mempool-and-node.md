@@ -204,7 +204,7 @@ library `time`, which reads its format at each call, 2.9 µs and 22.9 kB
 allocated of the 7.7 µs of a report. A whole answer of the application,
 called in the process with no server, took 3.8 µs and 49.1 kB, against
 8.3 µs and 67.0 kB (release build, one core, quiet machine, 2026-12-13).
-haskoin-core 4801127a writes that time from the calendar (its
+haskoin-core 4.0.0 writes that time from the calendar (its
 `isoTime`), and that copy was then slower than haskoin-core. The whole
 answer was not timed again. The specs compare `healthJson` with
 haskoin-core on generated reports of every type of check and on the

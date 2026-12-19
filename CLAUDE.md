@@ -121,9 +121,9 @@ Read a file before any work on what its line names.
 - How haskoin-store listens to its node: `NodeZmq.hs`, a ZeroMQ subscriber
   written without a library, and `NodeRpc.hs`, in
   `../haskoin-store/src/Haskoin/Store`.
-- Stack builds haskoin-core 4.0.0 at the commit of `stack.yaml`, which is
-  not on Hackage yet. `../haskoin-core` is its master: read the sources in
-  use with `git -C ../haskoin-core show COMMIT:PATH`.
+- Stack builds haskoin-core 4.0.0 of Hackage. `../haskoin-core` is its
+  master, which may be ahead: the sources in use are those of 87265fc2
+  there (`git -C ../haskoin-core show 87265fc2:PATH`).
 
 ### Traps
 

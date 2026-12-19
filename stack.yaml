@@ -1,9 +1,9 @@
-# The resolver is the one of haskoin-core, at the commit pinned below. hw
-# links this package as a library, and one build has one resolver: hw
-# follows haskoin-core, so this package follows it too. When the pin of
-# haskoin-core moves to a commit with another resolver, this line moves with
-# it, and so does vendor/recv-* if recv changes version.
-resolver: nightly-2026-10-28
+# The resolver is the one of haskoin-core and of haskoin-store, at the head
+# of their masters. hw links this package as a library, and one build has
+# one resolver: hw follows haskoin-core, so this package follows it too.
+# When haskoin-core moves to another resolver, this line moves with it, and
+# so does vendor/recv-* if recv changes version.
+resolver: nightly-2026-12-18
 ghc-options:
   "$everything": -O2
 nix:
@@ -15,70 +15,39 @@ nix:
 packages:
   - .
 extra-deps:
-  # haskoin-core 4.0.0 needs secp256k1-haskell 3.1.2 or later, which has no
-  # dependency on base16 and is not on Hackage yet: taken by commit until its
-  # release, which must replace this entry by the Hackage version
-  # (secp256k1-haskell-3.1.2). This commit is the one that haskoin-core and
-  # haskoin-store pin.
-  - git: https://github.com/jprupp/secp256k1-haskell.git
-    commit: 86f03dbf5494f6be22ba083a9ee38788076dace3
-  # haskoin-core 4.0.0, which holds the types of the chain and, since the
-  # package haskoin-store-data went into it, the JSON of the answers of
-  # Haskoin Store, is not on Hackage yet: this commit, the head of its
-  # master, stands in for it. haskoin-store pins 69feb02f, whose source is
-  # the same: 4801127a changes only the pin of testbed for the tests of
-  # haskoin-core. haskoin-core-4.0.0 must be released on Hackage, and put
-  # here in place of the commit, before this package is released.
-  - git: https://github.com/jprupp/haskoin-core.git
-    commit: 4801127ab19443ba9cdbde8bfa563a4d08a3fbf2
-  # warpy 0.1.0, which haskoin-core describes the endpoints of Haskoin Store
-  # with, is not on Hackage yet: this commit, the one that warpy-server
-  # below pins, stands in for it. Its Hackage release (warpy-0.1.0) must
-  # replace it before this package is released. The indexer imports
-  # nothing of it.
-  - git: https://github.com/jprupp/warpy.git
-    commit: ecf9999aa5687b0750b343c04104128814e901d2
-  # warpy-server 0.1.0, whose middleware Warpy.Compression compresses the
-  # answers with zstd or gzip by the rules of Haskoin Store, is not on
-  # Hackage yet: this commit, the one that haskoin-store pins, stands in
-  # for it. Its Hackage release (warpy-server-0.1.0) must replace it
-  # before this package is released. Since 4eb6fc9b the middleware sizes
-  # its buffers for the body and keeps a compressor for each capability:
-  # an earlier one held 176 MB with gzip and 210 MB with zstd under a load
-  # of /health with a coding, against 118 MB (docs/design/http.md, "The
-  # buffers and the compressors of the middleware").
-  - git: https://github.com/jprupp/warpy-server.git
-    commit: ee69c8fe046daecc19893d2b0f2980248484face
-  # Warp keeps the timeout of each connection in time-manager. In 0.3.2, the
-  # version of the snapshot, every pause, resume and tickle edits GHC's one
-  # timer queue, four times a request: past as many clients as cores, the
-  # edits of the cores wait for each other, and /health fell from 131,000
-  # answers a second with 4 clients to 43,000 with 16. 0.4.2 renews a
-  # timeout at most once a second and pauses without the queue: 282,000.
-  # It is the version that haskoin-store pins. 0.5.2 has the same timeouts;
-  # with Warp 3.4.22, which needs it, a request cost 1 to 3 microseconds more
-  # (docs/design/http.md, "The versions of time-manager and Warp").
-  - time-manager-0.4.2
+  # The snapshot has secp256k1-haskell 3.0.0, and haskoin-core 4.0.0 needs
+  # 3.2.0, the first release with no dependency on base16.
+  - secp256k1-haskell-3.2.0
+  # The snapshot has haskoin-core 3.0.1. 4.0.0 holds the types of the chain
+  # and, since the package haskoin-store-data went into it, the JSON of the
+  # answers of Haskoin Store. It is the version that haskoin-store 3.0.0
+  # links.
+  - haskoin-core-4.0.0
+  # warpy, which haskoin-core describes the endpoints of Haskoin Store
+  # with, is not in the snapshot. The indexer imports nothing of it.
+  - warpy-0.1.0
+  # warpy-server, whose middleware Warpy.Compression compresses the answers
+  # with zstd or gzip by the rules of Haskoin Store, is not in the snapshot.
+  # The middleware sizes its buffers for the body and keeps a compressor
+  # for each capability: before that, it held 176 MB with gzip and 210 MB
+  # with zstd under a load of /health with a coding, against 118 MB
+  # (docs/design/http.md, "The buffers and the compressors of the
+  # middleware").
+  - warpy-server-0.1.0
   # Warp receives each connection into blocks of 16 KiB that recv takes with
   # malloc, outside GHC's heap: a dead block waits for a major collection,
   # which a load of small requests brings too seldom. Under /health with 16
   # clients, the server grew from 150 to 2,899 MiB in 5 minutes, and its
-  # answers a second fell by a fifth. This copy of recv 0.1.2, the version
+  # answers a second fell by a fifth. This copy of recv 0.1.3, the version
   # of the snapshot, takes the blocks in GHC's heap, where the collector
-  # counts them: the server stays at 152 MiB, with 300,000 answers a second
-  # (measured with the same change on recv 0.1.3).
+  # counts them: the server stays at 152 MiB, with 300,000 answers a second.
   # vendor/README.md says what differs and when to delete the folder. The
   # path has no "./": check-stack-paths of the CI rejects one that starts so.
-  - vendor/recv-0.1.2
+  - vendor/recv-0.1.3
   # testbed, which runs the programs of a trial (the nodes, Valkey and
   # haskoin-store in containers of Podman) for as long as the trial and
-  # removes what a killed run left, is not on Hackage yet: this commit, the
-  # head of its master, which haskoin-core and haskoin-store pin too,
-  # stands in for it. Only the benchmark store-compare (bench/trials) uses
-  # it, which is never released. It must be 2321f23 or later: before it, a
-  # program that testbed starts while it holds a lock of the machine (a
-  # container, while another thread fetches with Nix) keeps the lock file
-  # open, and so the lock, as long as it runs, and every later fetch waits
-  # for it.
-  - git: https://github.com/jprupp/testbed.git
-    commit: 972bdf57ac959c61ed60fdf07fcb6f3e12a8846f
+  # removes what a killed run left, is not in the snapshot. Only the
+  # benchmarks store-compare and cash-test-data (bench/trials) use it,
+  # which are never released. It is the version that haskoin-core and
+  # haskoin-store pin.
+  - testbed-0.3.1

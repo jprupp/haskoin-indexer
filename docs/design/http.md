@@ -320,10 +320,18 @@ and 30.0 s after it with 0.3.2. No connection was closed earlier. Warp
 3.4.18 and later need time-manager 0.5, which needs http2 5.4.10 or
 later. The three, at time-manager 0.5.2, http2 5.4.14 and Warp 3.4.22,
 cost 1 to 3 µs more a request: 3 to 6 % fewer answers of `/health` on 4
-cores. So the indexer keeps time-manager 0.4.2, as haskoin-store does,
-and Warp 3.4.17. Warp 3.4.19 to 3.4.22 fix defects of HTTP/2 and of the
-header `Host`. Warp speaks HTTP/2 on the same port to a client that opens
-with its preface, and `hw` asks in HTTP/1.1.
+cores. So the indexer kept time-manager 0.4.2, as haskoin-store did,
+and Warp 3.4.17, until 2026-12-19. Warp 3.4.19 to 3.4.22 fix defects of
+HTTP/2 and of the header `Host`. Warp speaks HTTP/2 on the same port to a
+client that opens with its preface, and `hw` asks in HTTP/1.1.
+
+Since 2026-12-19 the build of `stack.yaml` takes the three from its
+snapshot, `nightly-2026-12-18`, as haskoin-store 3.0.0 does:
+time-manager 0.5.3, http2 5.4.14 and Warp 3.4.22. To keep the older
+three, the build would pin each against the snapshot, and so would every
+program that links the indexer. The cost above was accepted for that; it
+was not measured again with time-manager 0.5.3. `package.yaml` takes
+time-manager from 0.4.2 and below 0.6: 0.3 is the version to keep out.
 
 **Each connection held on a core, since 2026-12-05.** When the reads
 from memory first came ("The cost of each question"), one client that
@@ -579,8 +587,9 @@ GHC's heap", below).
 
 **The receive buffers in GHC's heap, since 2026-12-05.** The build of
 `stack.yaml` links a copy of recv, the version of the snapshot, in
-`vendor/` (0.1.3 until 2026-12-13, then 0.1.2, with the resolver of
-haskoin-core; the measures below are of 0.1.3, with network 3.2.12.0).
+`vendor/` (0.1.3, but 0.1.2 from 2026-12-13 to 2026-12-19, with the
+resolver of haskoin-core then; the measures below are of 0.1.3, with
+network 3.2.12.0).
 It differs from the release in one function: it takes each block with
 `mallocPlainForeignPtrBytes`, pinned in GHC's heap, where the collector
 counts its 16 KiB. A block that dies before a minor collection goes with
@@ -662,7 +671,8 @@ answers are compressed from 860 bytes, where they were from 1 KiB;
 reads it. haskoin-wallet asks for gzip alone and gets gzip, of the same
 bytes as before. The package brought warpy-server, zstd (which compiles
 its own copy of the C library), websockets, wai-websockets and
-wai-app-static to the build; Warp and time-manager stay 3.4.17 and 0.4.2.
+wai-app-static to the build; Warp and time-manager stayed 3.4.17 and
+0.4.2 then.
 
 The processor time of the middleware, measured on 2026-12-12 with a
 release build, on the testnet4 index at block 165,880, on one core: the

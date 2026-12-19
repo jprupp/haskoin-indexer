@@ -112,7 +112,7 @@
 -- and the check @service@ with the 'Data.Aeson.Encoding.Encoding' of
 -- aeson, and left the other checks to haskoin-core, because its encoder
 -- wrote the time with @formatTime@ (2.9 µs of the 7.7 µs of a report,
--- 2026-12-13); haskoin-core 4801127a writes it from the calendar
+-- 2026-12-13); haskoin-core 4.0.0 writes it from the calendar
 -- (@isoTime@), and that copy was then slower than haskoin-core: 2.73 µs.
 -- The specs compare 'Haskoin.Indexer.Web.Json.healthJson' with
 -- haskoin-core on the reports of every stage of the node, with and

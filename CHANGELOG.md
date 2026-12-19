@@ -460,8 +460,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Changed
 - The build of `stack.yaml` uses the resolver of haskoin-core
-  (`nightly-2026-10-28`), so that haskoin-wallet can link the indexer in a
-  build of its own, which has one resolver.
+  (`nightly-2026-12-18`, with GHC 9.12.5), so that haskoin-wallet can link
+  the indexer in a build of its own, which has one resolver. It links the
+  releases of Hackage of haskoin-core (4.0.0), secp256k1-haskell (3.2.0),
+  warpy and warpy-server (0.1.0), and no commit of their repositories.
 - The indexer takes the port of its server before it starts its node, in
   both modes, or before the build with a node of yours: a port where a
   server listens fails the start in a second, with `Cannot serve on

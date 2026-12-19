@@ -41,7 +41,7 @@ of the kernels in C, and a spec that fails on CI alone.
   and prints counts only. The names of the examples: after `haskell-dev
   build`, run `build/spec/spec --match "/Haskoin.Indexer.Wallet.Cases/…/"`
   under `stack path --dist-dir`.
-- `haskell-dev` builds no benchmark. Type-check one: `ghc-9.12.4 -fno-code
+- `haskell-dev` builds no benchmark. Type-check one: `ghc-9.12.5 -fno-code
   -outputdir SCRATCH -package-env - -no-user-package-db -package-db` for
   each of the snapshot and local databases (`stack path`) and the dist dir's
   `package.conf.inplace`, `-package haskoin-indexer -XGHC2024 -ibench -itest`.

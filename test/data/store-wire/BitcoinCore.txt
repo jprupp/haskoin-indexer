@@ -1,10 +1,11 @@
 # The refusals of Haskoin Store 3 on the routes that the indexer serves.
 #
 # Copied from test/data/wire/BitcoinCore.txt of haskoin-store, commit
-# cc09fef939b8731e837f8e769b5115e05dde3f45: its lines whose path, empty
-# segments left out, is one of a route of the indexer, in their order and
-# unchanged. Each record is a request, then, indented by two spaces, the
-# status, the headers Content-Type, Allow and Retry-After, and the body.
+# 07e974cb50fa7d0029b14b6a0414e1d461244d2d (release 3.0.0): its lines
+# whose path, empty segments left out, is one of a route of the indexer,
+# in their order and unchanged. Each record is a request, then, indented
+# by two spaces, the status, the headers Content-Type, Allow and
+# Retry-After, and the body.
 # The store writes "*" in place of each run of more than 20 letters,
 # digits and colons (a hash, an address, a number of 23 digits), and of a
 # number of 9 to 13 digits in a request, and adds "with a body" to a

@@ -18,7 +18,7 @@ license:        MIT
 license-file:   LICENSE
 build-type:     Simple
 tested-with:
-    GHC == 9.12.4
+    GHC == 9.12.5
 extra-source-files:
     cbits/haskoin_indexer_cached.h
     cbits/haskoin_indexer_crc32c.h
@@ -360,12 +360,12 @@ library
     , network >=3.2.9.0 && <3.3
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
-    , secp256k1-haskell >=3.1.2 && <3.2
+    , secp256k1-haskell >=3.2.0 && <3.3
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
     , time ==1.14.*
-    , time-manager >=0.4.2 && <0.5
+    , time-manager >=0.4.2 && <0.6
     , transformers >=0.6.3.0 && <0.7
     , unix >=2.8.8.0 && <2.9
     , vector >=0.13.2.0 && <0.14
@@ -401,12 +401,12 @@ executable haskoin-indexer
     , network >=3.2.9.0 && <3.3
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
-    , secp256k1-haskell >=3.1.2 && <3.2
+    , secp256k1-haskell >=3.2.0 && <3.3
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
     , time ==1.14.*
-    , time-manager >=0.4.2 && <0.5
+    , time-manager >=0.4.2 && <0.6
     , transformers >=0.6.3.0 && <0.7
     , unix >=2.8.8.0 && <2.9
     , vector >=0.13.2.0 && <0.14
@@ -631,7 +631,7 @@ test-suite spec
     , case-insensitive >=1.2.1.0 && <1.3
     , cereal >=0.5.8.3 && <0.6
     , containers ==0.7.*
-    , crypton >=1.1.5 && <1.2
+    , crypton >=2.3.4 && <2.4
     , deepseq >=1.5.1.0 && <1.6
     , directory >=1.3.10.1 && <1.4
     , filepath >=1.5.5.0 && <1.6
@@ -644,12 +644,12 @@ test-suite spec
     , network >=3.2.9.0 && <3.3
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
-    , secp256k1-haskell >=3.1.2 && <3.2
+    , secp256k1-haskell >=3.2.0 && <3.3
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
     , time ==1.14.*
-    , time-manager >=0.4.2 && <0.5
+    , time-manager >=0.4.2 && <0.6
     , transformers >=0.6.3.0 && <0.7
     , unix >=2.8.8.0 && <2.9
     , vector >=0.13.2.0 && <0.14
@@ -687,12 +687,12 @@ benchmark answers
     , network >=3.2.9.0 && <3.3
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
-    , secp256k1-haskell >=3.1.2 && <3.2
+    , secp256k1-haskell >=3.2.0 && <3.3
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
     , time ==1.14.*
-    , time-manager >=0.4.2 && <0.5
+    , time-manager >=0.4.2 && <0.6
     , transformers >=0.6.3.0 && <0.7
     , unix >=2.8.8.0 && <2.9
     , vector >=0.13.2.0 && <0.14
@@ -731,7 +731,7 @@ benchmark cash-test-data
     , bytestring >=0.12.2.0 && <0.13
     , cereal >=0.5.8.3 && <0.6
     , containers ==0.7.*
-    , crypton >=1.1.5 && <1.2
+    , crypton >=2.3.4 && <2.4
     , deepseq >=1.5.1.0 && <1.6
     , directory >=1.3.10.1 && <1.4
     , filepath >=1.5.5.0 && <1.6
@@ -744,13 +744,13 @@ benchmark cash-test-data
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
     , scientific
-    , secp256k1-haskell >=3.1.2 && <3.2
+    , secp256k1-haskell >=3.2.0 && <3.3
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , testbed
     , text >=2.1.4 && <2.2
     , time ==1.14.*
-    , time-manager >=0.4.2 && <0.5
+    , time-manager >=0.4.2 && <0.6
     , transformers >=0.6.3.0 && <0.7
     , unix >=2.8.8.0 && <2.9
     , vector >=0.13.2.0 && <0.14
@@ -786,12 +786,12 @@ benchmark first-build
     , network >=3.2.9.0 && <3.3
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
-    , secp256k1-haskell >=3.1.2 && <3.2
+    , secp256k1-haskell >=3.2.0 && <3.3
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
     , time ==1.14.*
-    , time-manager >=0.4.2 && <0.5
+    , time-manager >=0.4.2 && <0.6
     , transformers >=0.6.3.0 && <0.7
     , unix >=2.8.8.0 && <2.9
     , vector >=0.13.2.0 && <0.14
@@ -827,12 +827,12 @@ benchmark follow
     , network >=3.2.9.0 && <3.3
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
-    , secp256k1-haskell >=3.1.2 && <3.2
+    , secp256k1-haskell >=3.2.0 && <3.3
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
     , time ==1.14.*
-    , time-manager >=0.4.2 && <0.5
+    , time-manager >=0.4.2 && <0.6
     , transformers >=0.6.3.0 && <0.7
     , unix >=2.8.8.0 && <2.9
     , vector >=0.13.2.0 && <0.14
@@ -868,12 +868,12 @@ benchmark scan-chain
     , network >=3.2.9.0 && <3.3
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
-    , secp256k1-haskell >=3.1.2 && <3.2
+    , secp256k1-haskell >=3.2.0 && <3.3
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
     , time ==1.14.*
-    , time-manager >=0.4.2 && <0.5
+    , time-manager >=0.4.2 && <0.6
     , transformers >=0.6.3.0 && <0.7
     , unix >=2.8.8.0 && <2.9
     , vector >=0.13.2.0 && <0.14
@@ -909,12 +909,12 @@ benchmark seen-set
     , network >=3.2.9.0 && <3.3
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
-    , secp256k1-haskell >=3.1.2 && <3.2
+    , secp256k1-haskell >=3.2.0 && <3.3
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
     , time ==1.14.*
-    , time-manager >=0.4.2 && <0.5
+    , time-manager >=0.4.2 && <0.6
     , transformers >=0.6.3.0 && <0.7
     , unix >=2.8.8.0 && <2.9
     , vector >=0.13.2.0 && <0.14
@@ -968,7 +968,7 @@ benchmark store-compare
     , case-insensitive >=1.2.1.0 && <1.3
     , cereal >=0.5.8.3 && <0.6
     , containers ==0.7.*
-    , crypton >=1.1.5 && <1.2
+    , crypton >=2.3.4 && <2.4
     , deepseq >=1.5.1.0 && <1.6
     , directory >=1.3.10.1 && <1.4
     , filepath >=1.5.5.0 && <1.6
@@ -981,13 +981,13 @@ benchmark store-compare
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
     , scientific
-    , secp256k1-haskell >=3.1.2 && <3.2
+    , secp256k1-haskell >=3.2.0 && <3.3
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , testbed
     , text >=2.1.4 && <2.2
     , time ==1.14.*
-    , time-manager >=0.4.2 && <0.5
+    , time-manager >=0.4.2 && <0.6
     , transformers >=0.6.3.0 && <0.7
     , unix >=2.8.8.0 && <2.9
     , vector >=0.13.2.0 && <0.14
@@ -1027,12 +1027,12 @@ benchmark wallet-index
     , network >=3.2.9.0 && <3.3
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
-    , secp256k1-haskell >=3.1.2 && <3.2
+    , secp256k1-haskell >=3.2.0 && <3.3
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
     , time ==1.14.*
-    , time-manager >=0.4.2 && <0.5
+    , time-manager >=0.4.2 && <0.6
     , transformers >=0.6.3.0 && <0.7
     , unix >=2.8.8.0 && <2.9
     , vector >=0.13.2.0 && <0.14

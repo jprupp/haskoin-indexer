@@ -55,13 +55,12 @@ import Trial.Options (Ports (..), Settings (..), StoreProgram (..))
 import Trial.Rpc (maybeField, quit, storePassword, storeUser)
 
 -- | The flake of haskoin-store that gives the store and Valkey, at one
--- commit: the head of its master on 2026-12-15, on haskoin-core 69feb02f,
--- whose source is that of 4801127a, the commit that this package pins,
--- and on the warpy-server and testbed that this package pins. Nix builds
--- the store on the first run of a machine, as no binary cache holds it;
--- Valkey comes from the cache of nixpkgs.
+-- commit: its release 3.0.0 (the tag @v3.0.0@), on haskoin-core 4.0.0 and
+-- warpy-server 0.1.0, the releases that this package links. Nix builds
+-- the store on the first run of a machine, unless a binary cache that it
+-- reads holds it; Valkey comes from the cache of nixpkgs.
 storeFlake :: String
-storeFlake = "github:jprupp/haskoin-store/cc09fef939b8731e837f8e769b5115e05dde3f45"
+storeFlake = "github:jprupp/haskoin-store/07e974cb50fa7d0029b14b6a0414e1d461244d2d"
 
 -- | Runs Valkey and haskoin-store for the length of an action, on the
 -- network of a run (@btcreg@, @bchreg@), following the node whose blocks
@@ -83,11 +82,17 @@ storeGroup settings ports net blocks folder asker =
   where
     valkey =
       (container "valkey" (Flake (flakeProgram storeFlake "valkey" "bin/valkey-server") {builds = BuildsRefused}))
-        { command = ["--port", "0", "--unixsocket", socketInside "redis", "--unixsocketperm", "777", "--save", "", "--appendonly", "no"],
+        { command = ["--port", "0", "--unixsocket", socketInside "redis", "--unixsocketperm", "777", "--save", "", "--appendonly", "no"] <> eviction,
           memory = Just settings.valkeyMemory,
           options = ["--memory-swap", settings.valkeyMemory],
           endpoints = [Native "redis"]
         }
+    -- haskoin-store 3.0.0 refuses a Valkey that never evicts an entry of
+    -- its xpub cache: it wants a bound and a policy that evicts only the
+    -- keys with an expiry. Valkey reads the size of the container in
+    -- decimal units (1g is 10^9 bytes), Podman in binary ones, so the
+    -- bound is under the memory of the container.
+    eviction = ["--maxmemory", settings.valkeyMemory, "--maxmemory-policy", "volatile-lru"]
     store =
       (container "store" image)
         { entrypoint,

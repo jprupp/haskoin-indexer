@@ -97,9 +97,9 @@ cites them by number. An open one starts with "Open."
    transactions, times that go back, a reorganisation that leaves a stale
    block, tokens and one-minute blocks on Bitcoin Cash) and follows it
    with both servers. By default the store is the one of the flake of
-   haskoin-store at commit cc09fef (its master of 2026-12-14), on
-   haskoin-core 69feb02f, whose source is that of the indexer's 4801127a;
-   the result below was of 3.0.0. The trial asks every route, method and
+   haskoin-store at its release 3.0.0 (commit 07e974cb, the tag `v3.0.0`),
+   on haskoin-core 4.0.0, the release that the indexer links; the result
+   below was of its code of 2026-12-12. The trial asks every route, method and
    error, forms, a grid of limits, offsets and starts on four addresses
    spread evenly over the sorted ones, compression with each coding, more
    than 5,000 items, the subsidy of every block across the switch to
@@ -136,6 +136,16 @@ cites them by number. An open one starts with "Open."
      more than 5,000 items. The mempool stages gave 3 differences on
      Bitcoin, and 402 then 446 on Bitcoin Cash: the 44 more were the
      second of a transaction given back by a reorganisation (below).
+   - Run on 2026-12-19 against the release 3.0.0 of haskoin-store, with
+     the indexer built on haskoin-core 4.0.0 and `nightly-2026-12-18`: the
+     chain had 128 differences on Bitcoin (56,189 requests) and 987 on
+     Bitcoin Cash (58,200), and the mempool stages 3 and 402, all with a
+     known cause. `hw` passed its 116 checks on Bitcoin and its 79 on
+     Bitcoin Cash. One difference was new, on Bitcoin Cash: after
+     `invalidateblock` took back 37 blocks, `/health` of the indexer
+     failed, 35 blocks below a best header that the node no longer had.
+     The indexer asks its node for that height every 10 seconds, and the
+     request came before the next time.
 
    The causes of the differences. The trial counts each apart, and
    `Trial.Known` holds them. Three causes of the result above are gone

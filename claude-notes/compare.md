@@ -15,7 +15,7 @@ It replaced `bench/check/store_compare.py` and `hw_trial.py`, deleted on
   haskoin-indexer:bench:store-compare`. Each switch between it and
   `haskell-dev build` compiles the library again (190 modules), both
   ways: build the trial, copy it out, then go back.
-- The program: `.stack-work/dist/x86_64-linux/ghc-9.12.4/build/store-compare/store-compare`.
+- The program: `.stack-work/dist/x86_64-linux/ghc-9.12.5/build/store-compare/store-compare`.
   Copy it and the indexer out of `.stack-work` before a long run: a build
   replaces both under it.
 - `store-compare WORK --indexer BIN [--chain bch] --store-image IMAGE`,
@@ -74,6 +74,9 @@ It replaced `bench/check/store_compare.py` and `hw_trial.py`, deleted on
 - It needs `--user 0:0` (the node's files are mode 600), the blocks folder
   mounted at the same path, `hashblock` (and `sequence` or `hashtx`)
   published, and `-maxtipage` on the node, or it waits out a first download.
+- Since 3.0.0 it ends at its start ("stopped before its group was ready")
+  unless Valkey has `--maxmemory` above 0 and a `volatile-` policy
+  (`evictionProblem` of its `Startup.hs`): `eviction` of `Trial.Servers`.
 - It compresses for the loopback, the indexer does not: a client from
   another address (`Trial.Ask.otherSource`) compares the codings.
 - Some differences come and go with the order in which the store hears
