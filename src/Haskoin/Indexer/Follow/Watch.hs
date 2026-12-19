@@ -66,6 +66,24 @@
 --
 -- A walk that meets a record that passes the end of its file, which the
 -- node may be writing, stops before it, and the next walk starts there.
+--
+-- That guard does not see an undo record whose end the node has not
+-- written yet. The node reserves the room of an undo file ahead, so a
+-- record that it is writing ends inside its file while its last bytes
+-- and its checksum still read as zeros. The walk takes it, and its
+-- checksum fits no block. A walk never reads a record twice, so the
+-- pairing does: each call of 'updateWatch' tries the records that no
+-- block has again on the blocks that have no record, also the records of
+-- the first walk. Without that, the block of such a record had no undo
+-- record until the next start, and the follower stayed below it. In a
+-- healthy state every record has a block, and nothing is read again. A
+-- record that stays without a block, as a crash of the node can leave
+-- one, costs one read and one checksum in each call while a block of its
+-- file with one transaction more than its entries waits for a record. A
+-- block that has a record is not tried again: its records stay those of
+-- the first reads. Not mended: a record whose count of entries, in its
+-- first bytes, was not written yet when the walk read it. The walk keeps
+-- the count that it read.
 module Haskoin.Indexer.Follow.Watch
   ( Seen (..),
     Watch (..),
@@ -388,15 +406,24 @@ settleWatch blocks watch =
 
 -- | The watch with new blocks and new undo records: each new record is
 -- tried on every block of its file with one transaction more than its
--- entries, and each new block on every record before of its file. The
--- places that fit a block are kept in the order of their file.
+-- entries, and each new block on every record before of its file. A
+-- record before that fits no block is tried again on the blocks before
+-- that have no record: the node may have been writing it when it was
+-- first read (see the head of the module). The places that fit a block
+-- are kept in the order of their file.
 addRecords :: BlocksFolder -> [BlockRecord] -> [UndoRecord] -> Watch -> ExceptT WatchFailure IO Watch
 addRecords folder fresh new watch = do
   let newBlocks = Map.fromList [(hashOf record, seenOf record) | record <- reverse fresh, Right _ <- [headerOf record]]
       allBlocks = Map.union watch.seen newBlocks
       everyBlock = blocksByFile allBlocks
       newOnes = blocksByFile newBlocks
-      trials = [(record, candidatesIn everyBlock record) | record <- new] <> [(record, candidatesIn newOnes record) | record <- concat (IntMap.elems watch.records)]
+      -- A record that the node was writing when it was first read fitted
+      -- no block then: the records that no block has are tried again on
+      -- the blocks that have no record
+      waiting = blocksByFile (Map.filter (\block -> Map.notMember block.hash watch.undo) watch.seen)
+      taken = Set.fromList (concat (Map.elems watch.undo))
+      again = [(record, candidatesIn waiting record) | record <- concat (IntMap.elems watch.records), Set.notMember record.place taken]
+      trials = [(record, candidatesIn everyBlock record) | record <- new] <> [(record, candidatesIn newOnes record) | record <- concat (IntMap.elems watch.records)] <> again
   paired <- pairRecords folder trials
   pure
     Watch

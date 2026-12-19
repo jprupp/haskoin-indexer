@@ -66,7 +66,10 @@
 -- * The last record of a file that the node is writing can be incomplete
 --   for a moment: its start is on disk, and the rest still reads as zeros.
 --   A walk cannot see that, since it reads only the start. The reader of
---   the whole block must check what it reads, and read it again.
+--   the whole block must check what it reads, and read it again. So must
+--   whoever pairs an undo record with its block by its checksum: the
+--   follower tries such a record again at each call
+--   ("Haskoin.Indexer.Follow.Watch").
 --
 -- A walk gives every record up to the first thing that is not one. It
 -- relies on one fact about the node: the records of a file have no gap

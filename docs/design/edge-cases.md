@@ -145,7 +145,11 @@
     ids must be the one of the header in the map. It proves every byte of
     the block but the witnesses, which no id covers. The follower of the
     chain walks only records that end inside their file, and stops at
-    bytes that are not yet a record, where its next walk starts. A block
+    bytes that are not yet a record, where its next walk starts. An undo
+    record whose end is not written yet ends inside its file, in the room
+    that the node reserved, and fits no block by its checksum: the
+    follower keeps it, and tries it again at each call on the blocks that
+    have no undo record (`addRecords` of `Follow.Watch`). A block
     whose scan fails ends the call with `BlockRefused`, the layers stay
     as they were, and the next call reads the block again.
 15. Two rival blocks with one parent and one count of transactions in one

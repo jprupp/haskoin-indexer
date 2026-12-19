@@ -182,6 +182,38 @@ spec = aroundAll withBuilds $ do
     it "keeps a transaction that no new block touches" $ \held ->
       held.heldAfter !! 3 `shouldBe` True
 
+  describe "a block whose undo record the node had half written when the follower first read it" $ do
+    it "joins the chain once the node has written the whole record, when the start read the half record" $ \builds -> do
+      followed <- withFolderOf regtestFiles $ \nodeCopy -> withIndexCopy builds.at200 $ \indexCopy -> do
+        let growTo height = grownTo nodeCopy (hashAt builds.chain height) (hashAt builds.chain height)
+        growTo 220
+        -- The node is writing the undo record of block 220 in the room
+        -- that it reserved: the undo data, the 1 byte at 10730 of
+        -- rev00003.dat, is there, and its checksum, the 32 bytes from
+        -- 10731 to 10762, still reads as zeros
+        zeroBytes (nodeCopy </> "rev00003.dat") 10731 10763
+        node <- openBlocksFolder btcRegTest nodeCopy
+        withFollower (followerSettings indexCopy) node Nothing $ \follower -> do
+          started <- withLayers follower bestHash
+          growTo 220
+          (started,) <$> followChain follower (Just (mainHash builds 220))
+      -- The start ends at block 219, the last whose undo record is whole.
+      -- 20 blocks above 200 are fewer than the 22 of a fold
+      followed `shouldBe` Right (blockHash "1623186fbd8c4736ce4c0105f30b00307b9f0fff05051ee4ea5608f86e1b6fdb", Right Followed {disconnected = [], connected = [blockHash "1949b9c4275c70b3438255e0b7574d9ad1b83e8d7e08b1cd4414b5cbde0d356a"], folded = []})
+    it "joins the chain once the node has written the whole record, when a later call read the half record" $ \builds -> do
+      followed <- withFolderOf regtestFiles $ \nodeCopy -> withIndexCopy builds.at200 $ \indexCopy -> do
+        let growTo height = grownTo nodeCopy (hashAt builds.chain height) (hashAt builds.chain height)
+        growTo 219
+        node <- openBlocksFolder btcRegTest nodeCopy
+        withFollower (followerSettings indexCopy) node Nothing $ \follower -> do
+          growTo 220
+          -- The checksum of the undo record of block 220, as above
+          zeroBytes (nodeCopy </> "rev00003.dat") 10731 10763
+          _ <- followChain follower Nothing
+          growTo 220
+          followChain follower (Just (mainHash builds 220))
+      followed `shouldBe` Right (Right Followed {disconnected = [], connected = [blockHash "1949b9c4275c70b3438255e0b7574d9ad1b83e8d7e08b1cd4414b5cbde0d356a"], folded = []})
+
   describe "a fold that stops" $ do
     forM_ [minBound .. maxBound] $ \step -> do
       it ("after the step " <> show step <> " leaves an index that the next start brings to the chain") $ \builds -> do

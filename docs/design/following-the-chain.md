@@ -68,7 +68,17 @@ files of the blocks that have no undo record yet. Bitcoin Core writes a
 new block only at the end of its last block file, and its undo data only
 in the undo file with the number of the block file. A walk stops before a
 record that passes the end of its file, which the node may be writing,
-and the next walk starts there. On mainnet the first walk takes 4 s when
+and the next walk starts there. The node reserves the room of an undo
+file ahead, so an undo record that it is writing ends inside its file
+while its last bytes and its checksum still read as zeros: the walk
+takes it, and its checksum fits no block. A walk never reads a record
+twice, so each later call tries the undo records that no block has again
+on the blocks that have no undo record. Without that, such a block had
+no undo record until the next start, and each call failed with "The
+node's files do not hold the undo data of block … yet." In a healthy
+state every record has a block, and a call reads nothing again.
+
+On mainnet the first walk takes 4 s when
 the node's files are in the cache of the system. It waits for the drive
 when they are not, so it reads 64 files at once on every machine
 (`BlocksFolder.walksAtOnce`), as the map of the first build does: with

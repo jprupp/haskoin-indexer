@@ -44,6 +44,10 @@ differ, in `test/data/bch-regtest/README.md`.
   the record of a rival with the same parent when both have a coinbase
   only, because the undo data is the same byte `00`. Stale block 50 of the
   regtest data is one.
+- An undo record that the node is writing ends inside the reserved room:
+  a walk takes it, and `checkUndo` fails. Whoever pairs by checksum tries
+  again later (`addRecords` of `Follow.Watch`). In a spec: `grownTo`, then
+  `zeroBytes` on the 32 bytes after the undo data (`files.json`).
 - A walk is evaluated when it returns, but a `Pairing` of `pairByChecksum`
   is lazy: force it (`deepseq`) before it is kept, or it keeps the blocks
   of its file as values and the bytes of the undo file.
