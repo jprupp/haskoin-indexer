@@ -10,7 +10,8 @@
 --
 -- A test chooses what the node holds, a t'Holds', and may change it
 -- between two calls; the node answers the calls of the follower from it,
--- in the words of Bitcoin Core 32.1. A test publishes a message when the
+-- in the words of the program of its network, Bitcoin Core 32.1 or
+-- Bitcoin Cash Node 29.2. A test publishes a message when the
 -- node would: the node says nothing by itself. The server of the RPC is
 -- Warp; the publisher writes the frames of ZMTP 3.0 to every subscriber,
 -- whatever it subscribed to, which the subscriber of the indexer sorts.
@@ -43,8 +44,10 @@ import Data.Word (Word32, Word64)
 import Haskoin.Indexer.Hex (hex)
 import Haskoin.Indexer.Layers.Mempool (Member (..))
 import Haskoin.Indexer.MempoolTxs (Pooled (..))
+import Haskoin.Indexer.Networks (Client (..), NetworkFacts (..), NodeWay (..), factsOf)
 import Haskoin.Indexer.Node.Rpc (Rpc, RpcAddress (..), newRpc)
 import Haskoin.Indexer.Node.Zmq (command, frame, greeting)
+import Haskoin.Network.Data (Network)
 import Haskoin.Transaction.Common (TxHash, txHashToHex)
 import Haskoin.Util (encodeHex)
 import Network.HTTP.Types (status200)
@@ -60,7 +63,10 @@ data Holds = Holds
     -- | the transactions of its mempool
     mempool :: [Pooled],
     -- | the sequence of the next change of its mempool
-    sequence :: Word64
+    sequence :: Word64,
+    -- | whether it has loaded the mempool that it kept on its drive, as
+    -- @getmempoolinfo@ says; 'Nothing' for an answer that does not say
+    loaded :: Maybe Bool
   }
 
 -- | A node that runs.
@@ -76,9 +82,10 @@ data RpcNode = RpcNode
     called :: IO [Text]
   }
 
--- | Runs an action with a node that holds something at first.
-withRpcNode :: Holds -> (RpcNode -> IO a) -> IO a
-withRpcNode start action = do
+-- | Runs an action with a node of the program of a network, which holds
+-- something at first.
+withRpcNode :: Network -> Holds -> (RpcNode -> IO a) -> IO a
+withRpcNode network start action = do
   holds <- newIORef start
   methods <- newIORef []
   withPublisher $ \address publish ->
@@ -92,12 +99,13 @@ withRpcNode start action = do
       let answered call = do
             let (method, params) = callOf call
             atomicModifyIORef' methods (\seen -> (method : seen, ()))
-            pure (answerJson call (answerOf now address method params))
+            pure (answerJson call (answerOf way now address method params))
       answer <- case Aeson.decode body of
         Just (Array calls) -> toJSON <$> mapM answered (toList calls)
         Just call -> answered call
         Nothing -> pure Null
       respond (responseLBS status200 [("Content-Type", "application/json")] (Aeson.encode answer))
+    way = (factsOf network).client.way
 
 -- | The method and the parameters of a call.
 callOf :: Value -> (Text, [Value])
@@ -117,23 +125,28 @@ answerJson call answer =
         _ -> Nothing
     ]
 
--- | What a node that holds something answers to a call, given the address
--- of its notifications: the calls of the follower of the node, and the
--- error of Bitcoin Core for any other method.
-answerOf :: Holds -> String -> Text -> [Value] -> Either (Int, Text) Value
-answerOf holds address method params = case (method, params) of
+-- | What a node that holds something answers to a call, given how the
+-- indexer follows its program and the address of its notifications: the
+-- calls of the follower of the node, and the error of the node for any
+-- other method.
+answerOf :: NodeWay -> Holds -> String -> Text -> [Value] -> Either (Int, Text) Value
+answerOf way holds address method params = case (method, params) of
   ("getbestblockhash", []) -> Right (String holds.best)
   ("getrawmempool", []) -> Right (toJSON ids)
   ("getrawmempool", [Bool False, Bool True]) -> Right (object ["txids" .= ids, "mempool_sequence" .= holds.sequence])
   ("getrawtransaction", [String txid]) -> maybe (Left (-5, "No such mempool or blockchain transaction. Use gettransaction for wallet transactions.")) (\one -> Right (String (encodeHex (fromShort one.member.raw)))) (pooled txid)
   ("getmempoolentry", [String txid]) -> maybe (Left (-5, "Transaction not in mempool")) (\one -> Right (object ["time" .= one.member.time])) (pooled txid)
-  ("getzmqnotifications", []) -> Right (toJSON [object ["type" .= ("pubsequence" :: Text), "address" .= address, "hwm" .= (1000 :: Int)]])
-  ("getnetworkinfo", []) -> Right (object ["version" .= (320100 :: Int), "subversion" .= ("/Satoshi:32.1.0/" :: Text)])
+  ("getmempoolinfo", []) -> Right (object (("size" .= length holds.mempool) : ["loaded" .= loaded | Just loaded <- [holds.loaded]]))
+  ("getzmqnotifications", []) -> Right (toJSON [object ["type" .= kind, "address" .= address, "hwm" .= (1000 :: Int)] | kind <- published])
+  ("getnetworkinfo", []) -> Right (object ["version" .= version, "subversion" .= agent])
   ("getconnectioncount", []) -> Right (Number 8)
   ("getblockchaininfo", []) -> Right (object ["headers" .= (0 :: Int), "initialblockdownload" .= False])
   _ -> Left (-32601, "Method not found")
   where
     ids = [txHashToHex one.txid | one <- holds.mempool]
+    (published, version, agent) :: ([Text], Int, Text) = case way of
+      SequenceWay -> (["pubsequence"], 320100, "/Satoshi:32.1.0/")
+      HintsWay -> (["pubhashtx", "pubhashblock"], 29020000, "/Bitcoin Cash Node:29.2.0(EB32.0)/")
     pooled txid = find (\one -> txHashToHex one.txid == txid) holds.mempool
 
 -- | Runs an action with a publisher of ZeroMQ: its address, as the node

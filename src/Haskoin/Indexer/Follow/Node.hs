@@ -117,6 +117,15 @@
 -- a subscription in a thread of its own, and drops what it publishes
 -- before. On the same machine it takes far less.
 --
+-- A node that started a moment ago answers its RPC while it still loads
+-- the mempool that it kept on its drive, for up to some minutes on
+-- mainnet: its list is then a part of its mempool, and the stage
+-- 'Following' after it would be false. The node is asked first whether
+-- its mempool is loaded ('Haskoin.Indexer.Node.Rpc.mempoolLoaded'), and
+-- again every 'followSeconds' until it is; the stage stays 'Loading'
+-- meanwhile. The way of Bitcoin Cash asks the same before a comparison
+-- of the cause 'Unknown'.
+--
 -- == Following a node of Bitcoin Cash
 --
 -- Bitcoin Cash Node publishes @hashtx@ and @hashblock@
@@ -302,7 +311,7 @@ import Haskoin.Indexer.Node.BlocksFolder (pooled)
 import Haskoin.Indexer.Node.Inbox (Inbox, Kind (..), keptMessages, newInbox, putBack, takeAll, takeNext, tryTake)
 import Haskoin.Indexer.Node.Inbox qualified as Inbox
 import Haskoin.Indexer.Node.Hints (Counters, Heed (..), heedOf, hintTopics, hintsAddress, hintsOf)
-import Haskoin.Indexer.Node.Rpc (NodeFacts (..), Rpc, RpcFailure, Snapshot (..), bestBlockHash, describeRpcAddress, describeRpcFailure, expired, mempoolEntries, mempoolEntriesFirst, mempoolIds, mempoolSnapshot, nodeFacts, nodeVersion, rpcAddress, rpcRunBy, zmqNotifications)
+import Haskoin.Indexer.Node.Rpc (NodeFacts (..), Rpc, RpcFailure, Snapshot (..), bestBlockHash, describeRpcAddress, describeRpcFailure, expired, mempoolEntries, mempoolEntriesFirst, mempoolIds, mempoolLoaded, mempoolSnapshot, nodeFacts, nodeVersion, rpcAddress, rpcRunBy, zmqNotifications)
 import Haskoin.Indexer.Node.Sequence (Change (..), Meaning (..), meaningOf)
 import Haskoin.Indexer.Node.Version (NodeVersion, versionNews, wrongClient)
 import Haskoin.Indexer.Node.Zmq (ZmqError (..), ZmqMessage (..), describeZmqAddress, parseZmqAddress, reachableAddress, subscribe)
@@ -406,7 +415,9 @@ data Stage
   | -- | its release of Bitcoin Cash Node is past its date of expiry, and
     -- it refuses every call; with who runs it
     Expired !RunBy
-  | -- | its mempool is being read whole: so many transactions of so many
+  | -- | Its mempool is being read whole: so many transactions of so
+    -- many. 0 of 0 while its list is asked, and while the indexer waits
+    -- for a node that still loads the mempool of its drive (@reload@).
     Loading !Int !Int
   | -- | the indexer follows its messages, and has its whole mempool
     Following
@@ -820,11 +831,24 @@ lost link why = do
 
 -- | Reads the list of the mempool and its block, and gives the loop the
 -- block first; or no block when the RPC does not answer, when the whole
--- index follows the node's files.
+-- index follows the node's files. A node that still loads the mempool of
+-- its drive ('mempoolLoaded') is not listed: its list would be taken for
+-- its whole mempool. The stage stays that of a mempool being read, and
+-- the next wake asks again, 'followSeconds' later, with no block
+-- meanwhile, as when the RPC does not answer.
 reload :: Link s -> IO (Maybe BlockHash)
 reload link = do
   writeIORef link.phase Reload
   setStage link (Loading 0 0)
+  mempoolLoaded link.node.rpc >>= \case
+    Right False -> seconds followSeconds >> give link Nothing
+    _ -> listWhole link
+
+-- | The end of 'reload', for a node that has loaded its mempool, or
+-- that does not say: an RPC that fails here fails at the list too, with
+-- its stage.
+listWhole :: Link s -> IO (Maybe BlockHash)
+listWhole link =
   listed link.node.rpc (mempoolSnapshot link.node.rpc) >>= \case
     Right (best, snapshot) -> writeIORef link.phase (Install snapshot) >> give link (Just best)
     Left failure -> do
@@ -1168,8 +1192,30 @@ isDue hinted = (>=) <$> getMonotonicTime <*> readIORef hinted.due
 -- the block first, and applies the list at the next wake. The stage
 -- stays as it is until the node gives its list: a node that does not
 -- answer keeps its stage, which the log does not say again.
+--
+-- When what the node said before is unknown ('Unknown'), a node that
+-- still loads the mempool of its drive ('mempoolLoaded') is not listed:
+-- the comparison would end with the stage 'Following' on the first part
+-- of its mempool. The stage shows a mempool being read, when a
+-- comparison would show it ('showsLoading'), and the next wake asks
+-- again, 'followSeconds' later, with no block meanwhile. A node that
+-- starts again ends the connection, so the comparison after it has that
+-- cause; the others run on a node that the indexer has compared before.
 compareNow :: Hinted s -> Cause -> IO (Maybe BlockHash)
-compareNow hinted cause =
+compareNow hinted cause = do
+  loaded <- if cause == Unknown then mempoolLoaded hinted.node.rpc else pure (Right True)
+  if loaded == Right False
+    then do
+      writeIORef hinted.pending (Comparing Unknown)
+      loading <- showsLoading cause <$> readIORef hinted.unheard
+      when loading $ setNodeStage hinted.logLine hinted.node (Loading 0 0)
+      seconds followSeconds
+      giveHinted hinted Nothing
+    else listNow hinted cause
+
+-- | The end of 'compareNow', for a node whose list is its whole mempool.
+listNow :: Hinted s -> Cause -> IO (Maybe BlockHash)
+listNow hinted cause =
   listed hinted.node.rpc (mempoolIds hinted.node.rpc) >>= \case
     Left failure -> unanswered hinted failure
     Right (at, txids) -> do

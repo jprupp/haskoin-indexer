@@ -434,7 +434,7 @@ fails a check or says `restoring`.
 | The first sync, or a new one, has not ended | 503: the check `preparation` fails | No, and the answers refuse the questions |
 | The index reads the blocks of a start | 503: the check `node` fails (`checking`) | No |
 | The indexer does not hear the node, or the RPC does not answer | 503: the check `node` fails | No |
-| The indexer reads the node's whole mempool, after a start or a lost message | 200, `restoring` | No |
+| The indexer reads the node's whole mempool, after a start or a lost message, or waits for a node that still loads its own after its start | 200, `restoring` | No |
 | Transactions of the node's mempool wait for an output that they spend | 200, `restoring`, with their count in `held` | No |
 | The node is behind the index: the answers leave its mempool out | 200, not `synced`, `restoring`, the check `wallet` degraded | No |
 | The node disagrees with itself: the index stays at its best block | 200, `restoring`, the check `wallet` degraded | No |

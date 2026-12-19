@@ -315,7 +315,7 @@ heldRun pool tell builds =
     files <- openBlocksFolder btcRegTest nodeCopy
     logged <- newIORef []
     let logLine line = atomicModifyIORef' logged (\lines' -> (lines' <> [line], ()))
-    withRpcNode Holds {best = hashAt builds.chain 205, mempool = pool, sequence = 1} $ \served -> do
+    withRpcNode btcRegTest Holds {best = hashAt builds.chain 205, mempool = pool, sequence = 1, loaded = Just True} $ \served -> do
       node <- newNode btcRegTest served.rpc Nothing FromBlockFiles
       let heldNow = (.held) <$> readNodeState node
       ran <- withFollower (defaults indexCopy) files (Just (blockHash (hashAt builds.chain 205))) $ \follower ->
@@ -352,7 +352,7 @@ connects :: Beside -> Int -> IO ()
 connects beside height = do
   beside.grow height
   now <- readIORef beside.served.holds
-  writeIORef beside.served.holds Holds {best = beside.hashOf height, mempool = now.mempool, sequence = now.sequence}
+  writeIORef beside.served.holds Holds {best = beside.hashOf height, mempool = now.mempool, sequence = now.sequence, loaded = now.loaded}
   beside.served.publish "sequence" (blockJoined (beside.hashOf height))
 
 -- | The node takes a transaction into its mempool, and says so on its
@@ -360,7 +360,7 @@ connects beside height = do
 takes :: Beside -> Pooled -> IO ()
 takes beside one = do
   now <- readIORef beside.served.holds
-  writeIORef beside.served.holds Holds {best = now.best, mempool = now.mempool <> [one], sequence = now.sequence + 1}
+  writeIORef beside.served.holds Holds {best = now.best, mempool = now.mempool <> [one], sequence = now.sequence + 1, loaded = now.loaded}
   beside.served.publish "sequence" (txCame one.txid now.sequence)
 
 -- | The first builds that the specs compare with: the folder of the

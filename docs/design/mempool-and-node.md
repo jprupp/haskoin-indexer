@@ -12,6 +12,8 @@ The indexer talks to the node in three ways:
   where it publishes (`getzmqnotifications`), so no option names it.
 - **RPC** (`Node.Rpc`): `getbestblockhash`; `getrawmempool false true`,
   the ids of the mempool and the sequence of its next change;
+  `getmempoolinfo` before that list, for whether the node has loaded
+  the mempool of its drive;
   `getrawtransaction` and `getmempoolentry`, a transaction and the second
   it came, 500 in one request; `getconnectioncount` and
   `getblockchaininfo` every 10 s, and at once when blocks leave the
@@ -74,6 +76,21 @@ spends, in the same value of the layers. This gives:
   mempool replaces the old one whole. The messages that came meanwhile
   wait in the queue, and a change below the sequence of the list is in
   it already, so it is skipped.
+- **No part of a mempool taken for the whole.** After its start, a node
+  answers its RPC while it still loads the mempool that it kept on its
+  drive (`mempool.dat`), for up to some minutes on mainnet. Its list is
+  then the part loaded so far, and nothing says later that it was not
+  whole: a regtest node of Bitcoin Core 32.1 that started again with
+  1,880 transactions on its drive listed 40 of them 0.13 s after its
+  start, and said `"loaded": false` (2026-12-19). A wallet that syncs
+  then takes its unconfirmed payment for one that the network forgot.
+  So the indexer asks `getmempoolinfo` before each whole read, and on
+  Bitcoin Cash before each comparison after a connection: while the node
+  says `"loaded": false`, the indexer lists nothing, the stage stays
+  that of a mempool being read (0 of 0 transactions), which `/health`
+  shows as `restoring`, and it asks again every 5 seconds. An answer
+  with no such field counts as loaded. Wallet mode has the same rule: it
+  is in the follower of the node, which both modes run.
 - **A queue with a bound** (`Node.Inbox`). The loop reads the queue only
   at its wakes, and a wake may wait for minutes: while the node of a
   wallet index downloads the chain, the index reads its blocks in one

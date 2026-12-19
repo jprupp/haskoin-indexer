@@ -84,6 +84,8 @@
 --   answers have no mempool yet, and after a lost message or a new
 --   connection, where they keep the mempool before the read, which may
 --   lack what the lost messages named: @restoring@ until the read ends.
+--   The same stage while the indexer waits for a node that still loads
+--   the mempool of its drive, before it reads.
 -- * Transactions of the node's mempool wait out of the answers, because
 --   an output that they spend was found nowhere (@held@): @restoring@
 --   until they join, which the follower of the node brings about at the

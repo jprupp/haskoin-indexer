@@ -9,22 +9,32 @@
 -- for after hints, what a comparison with the node's list changes, the
 -- stage while it runs, the warnings of the node's date of expiry, and
 -- the blocks that joined the chain in a row, taken from the queue of the
--- channel together.
+-- channel together. And where the follower stands with a node that still
+-- loads the mempool of its drive, beside a node served in the test
+-- process.
 module Haskoin.Indexer.Follow.NodeSpec (spec) where
 
+import Control.Concurrent (threadDelay)
+import Control.Concurrent.Async (withAsync)
 import Control.Concurrent.STM (atomically)
+import Control.Monad (forever)
 import Data.ByteString.Short (fromShort, toShort)
+import Data.IORef (readIORef, writeIORef)
 import Data.Map.Strict qualified as Map
+import Data.Text (Text)
 import Haskoin.Indexer.Audience (Audience (..))
-import Haskoin.Indexer.Follow.Node (Cause (..), Comparison (..), NodeState (..), Heard (..), heardKind, NodeWay (..), RunBy (..), Stage (..), applyChanges, atStage, compareWith, expiryNews, loadMempool, mempoolNews, showsLoading, takeJoined, unknownOf)
+import Haskoin.Indexer.Follow.Loop (Timing (..))
+import Haskoin.Indexer.Follow.Node (BlocksFrom (..), Cause (..), Comparison (..), Keeper (..), NodeState (..), Heard (..), heardKind, NodeWay (..), RunBy (..), Stage (..), applyChanges, atStage, compareWith, expiryNews, loadMempool, mempoolNews, newNode, readNodeState, showsLoading, takeJoined, unknownOf, withNodeTiming)
 import Haskoin.Indexer.Hex (blockHash, hex, txHash)
 import Haskoin.Indexer.Layers.Mempool (Coin (..), Member (..), emptyMempool, hasTx, memberOf, mempoolSize)
 import Haskoin.Indexer.MempoolTxs (Pooled (..), child, doomed, doomedChild, fan, fanA, fanB, fanC, fanD, mempoolOf, mh5cScript, rival, spend)
 import Haskoin.Indexer.RegtestIndex (Regtest (..), withRegtestIndex)
+import Haskoin.Indexer.RpcNode (Holds (..), RpcNode (..), withRpcNode)
 import Haskoin.Indexer.Node.Inbox (newInbox, put, takeAll)
 import Haskoin.Indexer.Node.Sequence (Change (..))
 import Haskoin.Indexer.Node.Zmq (ZmqMessage (..))
-import Haskoin.Network.Constants (btcRegTest)
+import Haskoin.Network.Constants (bchRegTest, btcRegTest)
+import Haskoin.Network.Data (Network)
 import Haskoin.Transaction.Common (Tx, TxHash)
 import Test.Hspec
 
@@ -38,6 +48,7 @@ spec = do
   primedSpec
   expirySpec
   joinedSpec
+  loadingSpec
 
 changesSpec :: Spec
 changesSpec = describe "the changes of the mempool" $ do
@@ -206,3 +217,82 @@ joinedSpec = describe "the head of the queue of the channel, read for blocks tha
       taken <- atomically (takeJoined 0 previous queue)
       left <- atomically (takeAll queue)
       pure (taken, [message.counter | Message message <- left])
+
+-- After its start, a node answers its RPC while it still loads the
+-- mempool that it kept on its drive: its list is then the first part of
+-- its mempool. The stage 'Loading' makes @\/health@ say that the mempool
+-- is not synced and may lack transactions ("Haskoin.Indexer.WebSpec"),
+-- and haskoin-wallet waits.
+loadingSpec :: Spec
+loadingSpec = describe "a node that still loads the mempool of its drive when the indexer connects" $ do
+  beforeAll (loadingRun btcRegTest) . describe "of Bitcoin Core" $ do
+    it "is shown as a node whose mempool is being read, which the indexer never had whole" $ \run ->
+      run.whileLoading `shouldBe` (Loading 0 0, False)
+    it "is followed, with its whole mempool, once it says that its mempool is loaded" $ \run ->
+      run.onceLoaded `shouldBe` (Following, True)
+  beforeAll (loadingRun bchRegTest) . describe "of Bitcoin Cash Node" $ do
+    it "is shown as a node whose mempool is being read, which the indexer never had whole" $ \run ->
+      run.whileLoading `shouldBe` (Loading 0 0, False)
+    it "is followed, with its whole mempool, once it says that its mempool is loaded" $ \run ->
+      run.onceLoaded `shouldBe` (Following, True)
+  it "is not waited for when its answer does not say whether its mempool is loaded: Bitcoin Core" $
+    beside btcRegTest Nothing (\_ stand -> stand) `shouldReturn` (Following, True)
+  it "is not waited for when its answer does not say whether its mempool is loaded: Bitcoin Cash Node" $
+    beside bchRegTest Nothing (\_ stand -> stand) `shouldReturn` (Following, True)
+
+-- | Where the follower stood with a node, its stage and whether it has
+-- had the node's whole mempool: while the node said that its mempool was
+-- not loaded, and once it said that it was.
+data LoadingRun = LoadingRun
+  { whileLoading :: (Stage, Bool),
+    onceLoaded :: (Stage, Bool)
+  }
+
+-- | See t'LoadingRun'.
+loadingRun :: Network -> IO LoadingRun
+loadingRun network = beside network (Just False) $ \served stand -> do
+  whileLoading <- stand
+  now <- readIORef served.holds
+  writeIORef served.holds Holds {best = now.best, mempool = now.mempool, sequence = now.sequence, loaded = Just True}
+  onceLoaded <- stand
+  pure LoadingRun {whileLoading, onceLoaded}
+
+-- | Runs an action beside the follower of a node of a network, served in
+-- the test process, whose mempool is empty and says whether it is
+-- loaded as told. The follower keeps no index: its chain ends at the
+-- node's best block, and its wakes follow one another as in the loop.
+-- The action gets the node, and what gives where the follower stands
+-- once it has decided: it follows the node, or it has asked the node
+-- two more times whether its mempool is loaded, so that the round of
+-- the first question has ended; or after 20 s.
+beside :: Network -> Maybe Bool -> (RpcNode -> IO (Stage, Bool) -> IO a) -> IO a
+beside network loaded action =
+  withRpcNode network Holds {best, mempool = [], sequence = 1, loaded} $ \served -> do
+    node <- newNode network served.rpc Nothing FromBlockFiles
+    let asked = length . filter (== "getmempoolinfo") <$> served.called
+        standing = (\state -> (state.stage, state.primed)) <$> readNodeState node
+        stand = do
+          already <- asked
+          let go tries = do
+                now <- standing
+                again <- asked
+                if fst now == Following || again >= already + 2 || tries == 0 then pure now else threadDelay 10000 >> go (tries - 1 :: Int)
+          go 2000
+    ran <- withNodeTiming (const (pure ())) node keeper (\timing -> withAsync (forever timing.wake) (\_ -> action served stand))
+    either fail pure ran
+  where
+    best :: Text
+    best = "0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206"
+    keeper =
+      Keeper
+        { current = pure (),
+          holding = \run -> run (),
+          holdsBlock = \_ hash -> hash == blockHash best,
+          bestBlock = \_ -> blockHash best,
+          tipHoldsTx = \_ _ -> False,
+          mempoolOf = \_ -> emptyMempool network,
+          makeChanges = \_ _ _ -> pure Nothing,
+          addTxs = \_ _ -> pure Nothing,
+          replaceMempool = \_ -> pure (emptyMempool network, 0),
+          mendMempool = \_ _ -> pure (emptyMempool network, 0)
+        }

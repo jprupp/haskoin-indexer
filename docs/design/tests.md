@@ -100,7 +100,8 @@
   is a step of the test, so a block comes between two questions of the
   indexer without a race. It proves that a transaction left out for an
   output of a block not followed yet joins after that block
-  (`Follow.LoopSpec`).
+  (`Follow.LoopSpec`), and that a node which still loads the mempool of
+  its drive is waited for, on both programs (`Follow.NodeSpec`).
   haskoin-wallet was then run against the indexer with no proxy, on
   regtest and on mainnet: decision 4.
 - **Answers against the node and the bytes of the chain** (step 3): on the

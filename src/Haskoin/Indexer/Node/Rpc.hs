@@ -21,6 +21,8 @@
 --   of the next change, when the mempool is read whole. Bitcoin Cash Node
 --   refuses the second parameter and has no sequence: @getrawmempool@
 --   alone gives it the ids.
+-- * @getmempoolinfo@: whether the node has loaded the mempool that it
+--   kept on its drive, before its list is taken for its whole mempool.
 -- * @getrawtransaction@ and @getmempoolentry@: a transaction of the
 --   mempool and the time that it entered it, several in one request; for
 --   Bitcoin Cash Node, the entries first ('mempoolEntriesFirst').
@@ -71,6 +73,7 @@ module Haskoin.Indexer.Node.Rpc
 
     -- * The calls of the indexer
     bestBlockHash,
+    mempoolLoaded,
     Snapshot (..),
     mempoolSnapshot,
     mempoolIds,
@@ -96,7 +99,7 @@ module Haskoin.Indexer.Node.Rpc
 where
 
 import Control.Exception (displayException, fromException, try)
-import Data.Aeson (FromJSON (..), Value (..), eitherDecode, object, withObject, (.:), (.:?), (.=))
+import Data.Aeson (FromJSON (..), Value (..), eitherDecode, object, withObject, (.!=), (.:), (.:?), (.=))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Types (Parser, parseEither)
 import Data.ByteString (ByteString)
@@ -377,6 +380,15 @@ resultOf parser = (>>= either (Left . Unreadable) Right . parseEither parser)
 -- | The hash of the best block of the node.
 bestBlockHash :: Rpc -> IO (Either RpcFailure BlockHash)
 bestBlockHash rpc = resultOf parseJSON <$> call rpc "getbestblockhash" []
+
+-- | Whether the node has loaded the mempool that it kept on its drive
+-- (@loaded@ of @getmempoolinfo@). After its start, a node answers its
+-- RPC while it still loads @mempool.dat@, for up to some minutes on
+-- mainnet: the list of its mempool is then only the part loaded so far,
+-- and no later answer or message says that it was not whole. An answer
+-- that does not say counts as loaded.
+mempoolLoaded :: Rpc -> IO (Either RpcFailure Bool)
+mempoolLoaded rpc = resultOf (withObject "mempool" (\info -> info .:? "loaded" .!= True)) <$> call rpc "getmempoolinfo" []
 
 -- | The mempool of the node, as @getrawmempool false true@ lists it.
 data Snapshot = Snapshot

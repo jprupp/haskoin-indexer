@@ -152,7 +152,10 @@ No state of the indexer is only not `synced`. `restoring` is true:
 
 - while the indexer reads the node's whole mempool: at a start, where
   the answers have no mempool yet, and after a lost message or a new
-  connection to the node, where they keep the mempool before the read;
+  connection to the node, where they keep the mempool before the read.
+  A node that started a moment ago may still load the mempool that it
+  kept on its drive (`"loaded": false` of its `getmempoolinfo`): the
+  indexer waits for it before it reads, and `pending` is 0 meanwhile;
 - while transactions of the node's mempool wait out of the answers,
   because an output that they spend was found nowhere (`held`): a block
   confirmed their parent just before the indexer asked the node for
@@ -173,7 +176,7 @@ transactions of that block, and `/health` does not say so.
 | State of the indexer | Status | `synced`, `restoring` | What `hw sync` 0.10.0 says | A haskoin-wallet that reads `restoring` |
 |---|---|---|---|---|
 | It follows its node | 200 | true, false | Nothing: it syncs | Syncs |
-| It reads the node's whole mempool, at its start and after it lost the node | 200 | false, true | `The store at URL is still loading its unconfirmed transactions. Try again in a few minutes` | Refuses |
+| It reads the node's whole mempool, at its start and after it lost the node, or waits for a node that still loads its own | 200 | false, true | `The store at URL is still loading its unconfirmed transactions. Try again in a few minutes` | Refuses |
 | Transactions of the node's mempool wait for an output that they spend (`held` above 0) | 200 | true, true | Nothing: it syncs | Refuses |
 | The node's RPC does not answer, or the node is past its date of expiry | 503 | false, false | `The store at URL says it is not healthy: its node does not answer, and it gets no news of new blocks and transactions from its node, and it does not know the best block of its node yet` | Refuses |
 | It cannot hear the node's notifications | 503 | false, false | `…: it gets no news of new blocks and transactions from its node` | Refuses |

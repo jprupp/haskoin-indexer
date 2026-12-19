@@ -16,7 +16,7 @@ and the node"; what the node sends in each case is in
   `changeMempool follower (const (mempoolOf pool))` (`FollowSpec`).
 - The order of the changes is tested on `Follow.Node.applyChanges`
   (`Follow/NodeSpec`), with no node; a whole mempool read on `loadMempool`;
-  the wakes of `withNodeTiming` beside `RpcNode` (`LoopSpec.heldRun`).
+  the wakes of `withNodeTiming` beside `RpcNode` (`LoopSpec`, `NodeSpec.beside`).
 - The command line: `readLine` of the test module `CommandLine` reads it
   as the program does. `Options` has no `Show`: compare its fields.
 - Bitcoin Cash Node: its hints are tested on `test/data/bch-notify`
