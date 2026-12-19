@@ -222,6 +222,17 @@ cites them by number. An open one starts with "Open."
      the coins of the chain. Neither node gives it through
      `sendrawtransaction` today.
 
+   One case differs because it is not written yet: **`protect=true`**,
+   with `exempt`, of haskoin-store 3.0.0 (its `docs/publishing.md`,
+   "Refusing key exposure, when asked"). The store then refuses, before
+   the node sees it, a transaction that would make or leave a coin on an
+   address whose key is shown, with 400 `key-exposure`, and marks an
+   answer that it checked with `"checked": true`. The indexer takes no
+   parameter on this route and answers 400 `Unknown parameter: protect`:
+   it publishes nothing, where an ignored parameter would publish
+   without the check. hw does not send `protect` (2026-12-19), and the
+   comparison does not ask it.
+
    In wallet mode, a confirmed transaction that the wallet does not keep,
    and whose outputs are all spent, gets 400 with the node's reason (−25,
    `Missing inputs` or `bad-txns-inputs-missingorspent`), where

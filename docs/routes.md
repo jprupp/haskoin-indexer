@@ -40,7 +40,11 @@ Two routes depend on the node:
   when the block is one of the index, and also when the node says that a
   block of its chain holds it (its error −27), such as a block that the
   index has not read yet. Any other error of the node is a refusal, also
-  one whose words say "already".
+  one whose words say "already". The route takes no parameter: the
+  indexer does not have the protection against key exposure of
+  haskoin-store 3.0.0 (`protect=true`, with `exempt`), and refuses such
+  a request with 400 `Unknown parameter: protect`, so that a transaction
+  is never published without the check that its sender asked for.
 - `GET /health` answers in the format of Haskoin Store 3, so that a
   client reads the indexer and Haskoin Store with the same code: [The
   report of `/health`](#the-report-of-health).
