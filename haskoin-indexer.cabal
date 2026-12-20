@@ -79,6 +79,8 @@ extra-source-files:
     test/data/bch-notify/record.py
     test/data/bch-notify/messages.jsonl
     test/data/bch-notify/steps.jsonl
+    test/data/store-wire/BitcoinCashNode.txt
+    test/data/store-wire/BitcoinCore.txt
     test/data/wallet/README.md
     test/data/wallet/hw-export.jsonl
     test/data/wallet/hw-descriptors.txt
@@ -620,6 +622,7 @@ test-suite spec
       Haskoin.Indexer.WebCalls
       Haskoin.Indexer.WebSpec
       Haskoin.Indexer.WorkSpec
+      SpecHook
       Paths_haskoin_indexer
   hs-source-dirs:
       test

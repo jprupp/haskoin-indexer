@@ -51,6 +51,9 @@ extra-source-files:
   - test/data/bch-notify/README.md
   - test/data/bch-notify/*.py
   - test/data/bch-notify/*.jsonl
+  # The answers of haskoin-store that the routes must match byte for
+  # byte: the head of each file says from where
+  - test/data/store-wire/*.txt
   # The export of a wallet of hw: test/data/wallet/README.md
   - test/data/wallet/README.md
   - test/data/wallet/*.jsonl

@@ -20,6 +20,10 @@ of the kernels in C, and a spec that fails on CI alone.
   Without one: a failure if `CI=true`, else pending. Prove the download:
   the spec binary with no `~/.local/bin` in `PATH` and a scratch `XDG_CACHE_HOME`.
 - Python that imports `generate.py` leaves a `__pycache__`: run it with `-B`.
+- The source archive (`cabal sdist`) holds only the data that
+  `extra-source-files` names, and drops the executable bit: a new data
+  folder goes in that list, and a program of the data that a spec runs goes
+  in `test/SpecHook.hs`. Check: unpack the archive, `cabal test` there.
 - A rule of the answers (a balance, a list, a spender, a page, a start, an
   id that the index does not hold): the
   header of `AnswerRulesSpec.hs` is the home of the rules, each tested over
