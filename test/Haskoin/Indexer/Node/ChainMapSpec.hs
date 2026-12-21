@@ -20,6 +20,7 @@ import Data.Maybe (fromJust)
 import Data.Persist (encode)
 import Data.Text (Text)
 import Haskoin.Block.Common (BlockHash, BlockHeader (..), blockHashToHex, headerHash)
+import Haskoin.Indexer.Backoff (backstopSeconds)
 import Haskoin.Indexer.Hex (blockHash)
 import Haskoin.Indexer.Node.BlockFiles
 import Haskoin.Indexer.Node.BlockTable (blockTable)
@@ -182,12 +183,13 @@ spec = do
         `shouldBe` [(1, Place 0 8 1), (2, Place 0 49 1), (3, Place 0 90 1)]
       (pairing.doubts, pairing.unmatched) `shouldBe` ([], [Place 0 500 1])
 
-    it "gives each of 100,000 made-up blocks with a coinbase only its record, and the record of its sibling to each of 3 rivals that the node never connected, within a minute" $ do
+    it "gives each of 100,000 made-up blocks with a coinbase only its record, and the record of its sibling to each of 3 rivals that the node never connected" $ do
       let (blocks, records) = madeUpFile 100000 [25000, 50000, 75000]
       Right tree <- pure (linkBlocks btcRegTest (blockTable blocks))
       -- A step that grows with the square of the count of blocks took two
-      -- minutes here, with optimisation. The right one takes seconds.
-      Just pairing <- timeout 60000000 (evaluate (force (pairByChecksum (blocksOfFile tree 0) records)))
+      -- minutes here, with optimisation, the right one seconds: past the
+      -- backstop, the spec fails
+      Just pairing <- timeout (backstopSeconds * 1000000) (evaluate (force (pairByChecksum (blocksOfFile tree 0) records)))
       (pairing.doubts, pairing.unmatched) `shouldBe` ([], [])
       let given = [(b.height, place) | b <- linkedBlocks tree, Just place <- [undoPlace pairing.undo b]]
       -- 100,000 blocks and 3 rivals. The record of the block of height k

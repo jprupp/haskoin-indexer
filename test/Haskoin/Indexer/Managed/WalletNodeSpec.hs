@@ -14,14 +14,14 @@
 -- process whose environment names its folder.
 module Haskoin.Indexer.Managed.WalletNodeSpec (spec) where
 
-import Control.Concurrent (readMVar, threadDelay, tryReadMVar)
+import Control.Concurrent (readMVar, tryReadMVar)
 import Control.Exception (IOException, try)
-import Control.Monad (forever)
 import Data.Aeson (Value (..))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, isJust)
 import Haskoin.Indexer.Audience (Audience (..))
+import Haskoin.Indexer.Backoff (hang, newChildOf)
 import Haskoin.Indexer.Managed.Command (NodeSettings (..), Ports (..))
 import Haskoin.Indexer.Managed.IndexId (IndexId, newIndexId, parseIndexId)
 import Haskoin.Indexer.Managed.Node
@@ -153,7 +153,7 @@ runSpec = describe "the node of wallet mode" $ do
         writeIORef added []
         signalProcess sigKILL first.pid
         -- The node starts again after 5 seconds
-        eventually 20 (elem Again <$> readIORef events)
+        eventually (elem Again <$> readIORef events)
         Just (_, second) <- parseOwnedNodeFile <$> readFile' (folder </> "indexer-node")
         secondArguments <- argumentsOf second.pid
         pure (elem "-reindex" firstArguments, elem "-reindex" secondArguments)
@@ -217,12 +217,15 @@ killSpec :: Spec
 killSpec = describe "a kill of the indexer with SIGKILL" $ do
   it "stops the node of wallet mode" $
     withKilledParent "wallet" $ \folder noted _ -> do
-      eventually 10 (not <$> runsNode folder noted.pid)
+      eventually (not <$> runsNode folder noted.pid)
       runsNode folder noted.pid `shouldReturn` False
   it "leaves the node of the whole index, which the next start takes again" $
     withKilledParent "whole" $ \folder noted settings -> do
-      threadDelay 1000000
-      running <- runsNode folder noted.pid
+      -- The stand-in starts a child, then another, after its parent was
+      -- reaped: a signal of death would have ended it after the first
+      first <- newChildOf noted.pid Nothing
+      second <- maybe (pure Nothing) (newChildOf noted.pid . Just) first
+      running <- (isJust second &&) <$> runsNode folder noted.pid
       events <- newIORef []
       taken <- withManagedNode (tellInto events) folder settings (const (pure Ready)) (pure . nodePorts)
       told <- readIORef events
@@ -313,7 +316,7 @@ parentSpec value = it "stands for an indexer that a kill ends" $ do
   let (mode, folder) = drop 1 <$> break (== ' ') value
   binary <- canonicalizePath fakeNode
   let settings ports = NodeSettings {binary, folder, network = btcRegTest, ports, audience = ProgramUser}
-      ready = writeFile (folder </> "ready") "" >> forever (threadDelay 1000000)
+      ready = writeFile (folder </> "ready") "" >> hang
   _ <-
     if mode == "wallet"
       then do
@@ -340,7 +343,7 @@ withKilledParent mode check = withFolderOf [] $ \scratch -> do
               std_err = UseHandle out
             }
     withCreateProcess parent $ \_ _ _ process -> do
-      eventually 60 (doesFileExist (folder </> "ready"))
+      eventually (doesFileExist (folder </> "ready"))
       Just (_, noted) <- parseOwnedNodeFile <$> readFile' (folder </> "indexer-node")
       Just parentPid <- getPid process
       signalProcess sigKILL parentPid

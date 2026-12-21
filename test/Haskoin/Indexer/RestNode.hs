@@ -31,7 +31,7 @@ module Haskoin.Indexer.RestNode
   )
 where
 
-import Control.Concurrent (threadDelay)
+import Control.Monad (unless)
 import Data.Aeson (FromJSON (..), Value, eitherDecodeFileStrict, object, withObject, (.:), (.=))
 import Data.Aeson qualified as Aeson
 import Data.ByteString (ByteString)
@@ -151,7 +151,7 @@ data Answer
     CutAfter Int Answer
   | -- | the end of the connection, and no answer
     Silent
-  | -- | no answer for 2 s
+  | -- | no answer, until the client closes the connection
     Stalled
   deriving (Eq, Show)
 
@@ -214,7 +214,7 @@ withServer answerOf action = do
       ClosingAfter answer -> raw (bytesOf answer)
       CutAfter count answer -> raw (BS.take (headSize answer + count) (bytesOf answer))
       Silent -> raw ""
-      Stalled -> responseRaw (\_ _ -> threadDelay 2000000) (responseLBS (mkStatus 500 "Raw") [] "")
+      Stalled -> responseRaw (\receive _ -> let drain = receive >>= \bytes -> unless (BS.null bytes) drain in drain) (responseLBS (mkStatus 500 "Raw") [] "")
     -- Sends these bytes and ends the connection, as Warp does after a raw
     -- answer
     raw bytes = responseRaw (\_ send -> if BS.null bytes then pure () else send bytes) (responseLBS (mkStatus 500 "Raw") [] "")

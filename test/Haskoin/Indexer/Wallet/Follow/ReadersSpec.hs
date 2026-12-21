@@ -8,13 +8,12 @@
 -- node ("Haskoin.Indexer.Wallet.Follow.FollowerRun").
 module Haskoin.Indexer.Wallet.Follow.ReadersSpec (spec) where
 
-import Control.Concurrent (threadDelay)
-import Control.Concurrent.Async (async, poll, wait, withAsync)
+import Control.Concurrent.Async (async, asyncThreadId, wait, withAsync)
 import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
 import Control.Monad (forM, forM_, unless)
 import Control.Monad.Trans.Except (ExceptT (..), runExceptT)
 import Data.IORef (atomicModifyIORef', newIORef, readIORef, writeIORef)
-import Data.Maybe (isNothing)
+import Haskoin.Indexer.Backoff (blockedOnStm)
 import Haskoin.Indexer.Kernel.ScanRecords (addressKinds)
 import Haskoin.Indexer.RegtestData (withFolderOf)
 import Haskoin.Indexer.Wallet.Follow (closeFollower)
@@ -64,8 +63,8 @@ spec = do
           walletTransaction btcRegTest follower.wallet (txHash (coinbaseOf 2 0 "w0" 5000000000)) >>= orFail
         takeMVar holding
         undoing <- async (mapM_ (const (undoes run)) [1 .. 4 :: Int])
-        threadDelay 100000
-        waited <- isNothing <$> poll undoing
+        -- It waits for the reader, in the memory of the thread
+        waited <- blockedOnStm (asyncThreadId undoing)
         putMVar go ()
         answer <- fmap (\tx -> tx.block) <$> wait reader
         wait undoing

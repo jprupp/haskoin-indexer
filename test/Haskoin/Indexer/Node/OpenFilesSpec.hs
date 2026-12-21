@@ -5,12 +5,12 @@
 -- read uses it.
 module Haskoin.Indexer.Node.OpenFilesSpec (spec) where
 
-import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (forConcurrently)
 import Control.Monad (forM, forM_)
 import Data.ByteString qualified as BS
 import Data.List (isPrefixOf, mapAccumL, stripPrefix, uncons)
 import Data.Maybe (fromMaybe)
+import Haskoin.Indexer.Backoff (waitFor)
 import Haskoin.Indexer.Node.OpenFiles
 import Haskoin.Indexer.OpenedFiles (openedPaths)
 import Haskoin.Indexer.RegtestData (withFolderOf)
@@ -77,11 +77,11 @@ spec = do
         files <- newOpenFiles 4
         _ <- withOpenFile files 1 (folder </> "a") (\_ size -> pure size)
         removeFile (folder </> "a")
-        -- A sweep is due a sixteenth of a second after the last one
-        threadDelay 100000
-        _ <- withOpenFile files 2 (folder </> "b") (\_ size -> pure size)
-        -- The system names a descriptor of a deleted file "PATH (deleted)"
-        filter ((folder </> "a") `isPrefixOf`) <$> openedPaths `shouldReturn` []
+        -- A sweep is due a sixteenth of a second after the last one: reads
+        -- of b, with a growing pause, until one of them swept. The system
+        -- names a descriptor of a deleted file "PATH (deleted)"
+        let readB = withOpenFile files 2 (folder </> "b") (\_ size -> pure size) >> (filter ((folder </> "a") `isPrefixOf`) <$> openedPaths)
+        waitFor "a read to close the deleted file" null readB `shouldReturn` []
 
 -- | The count of descriptors that the table of the process holds room
 -- for, which the system gives as "FDSize:" in @/proc/self/status@.

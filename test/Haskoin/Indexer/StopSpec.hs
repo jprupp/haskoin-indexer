@@ -9,6 +9,7 @@ module Haskoin.Indexer.StopSpec (spec) where
 import Control.Exception (finally)
 import Data.List (isPrefixOf)
 import Data.Maybe (isJust)
+import Haskoin.Indexer.Backoff (backstopSeconds)
 import Haskoin.Indexer.Managed.Node (NodeFile (..), parseNodeFile)
 import Haskoin.Indexer.Programs (Errors (..), eventually, fakeNode, readUntil, runsNode, stopNodeIn, withPiped, withProgram)
 import System.Directory (canonicalizePath, doesFileExist)
@@ -55,12 +56,12 @@ withUnread check = withProgram $ \program scratch -> do
       -- The reader reads up to the start of the node, then ends
       readUntil "Starting the node of the indexer" output
       hClose output
-      eventually 20 (doesFileExist (node </> "indexer-node"))
+      eventually (doesFileExist (node </> "indexer-node"))
       check Unread {process, node, errors = scratch </> "start.err"}
 
--- | Sends SIGTERM to a program, and waits 20 seconds at most for its end.
+-- | Sends SIGTERM to a program, and waits for its end, up to the backstop.
 stop :: ProcessHandle -> IO (Maybe ())
 stop process = do
   Just pid <- getPid process
   signalProcess sigTERM pid
-  fmap (const ()) <$> timeout 20000000 (waitForProcess process)
+  fmap (const ()) <$> timeout (backstopSeconds * 1000000) (waitForProcess process)

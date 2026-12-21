@@ -11,6 +11,13 @@ of the kernels in C, and a spec that fails on CI alone.
   `RegtestData` loads the regtest data (`…From cashRegtest`: of Bitcoin Cash
   Node), `RegtestReads` gives it through the readers, `Hex` decodes hex,
   `Scan.ScriptFields` makes script fields of every kind and changes a byte.
+- Waits: `Backoff` holds the pauses of the tests (CI's `check-test-timing`
+  warns on one elsewhere). `waitFor`/`eventually` poll 20 to 250 ms under a
+  300 s backstop; `blockedOnStm` sees a thread wait in STM (a room, a
+  reader's hold, the loop's next message); `newChildOf` sees the stand-in
+  `fake-node.sh` start a new `sleep` (it has passed a trap point, so it
+  lives); `asleep` sees a `sleep` program past its start; `hang` is the
+  body of a thread that must be stopped; `stagger` widens a race only.
 - `headers` of `/health` (`Programs.blocksHealthServed`) is the higher of
   the node's header and the best block: it cannot show that the indexer
   knows a header. Mine before the start (`withServing`,

@@ -14,6 +14,7 @@ import Data.ByteString.Lazy qualified as BL
 import Data.List (sort, sortOn)
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word32, Word8)
+import Haskoin.Indexer.Backoff (backstopSeconds)
 import Haskoin.Indexer.Hex (hex)
 import Haskoin.Indexer.Kernel.Sort
 import System.Timeout (timeout)
@@ -122,13 +123,15 @@ spec = do
         `shouldBe` Right (split (Layout 12 0 8) (numbered [0 .. 199999]))
 
   describe "sortRecords is not quadratic" $ do
-    -- A quadratic sort makes about 2 million squared steps: hours
-    it "sorts 2 million records with equal keys in less than 10 seconds" $
-      sortsWithinTenSeconds (Layout 12 0 12) (BS.replicate (2000000 * 12) 0x5a)
-    it "sorts 2 million records with equal keys and different bytes after them in less than 10 seconds" $
-      sortsWithinTenSeconds (Layout 12 0 8) (numbered [1999999, 1999998 .. 0])
-    it "sorts 2 million reversed records in less than 10 seconds" $
-      sortsWithinTenSeconds (Layout 12 0 12) (numbered [1999999, 1999998 .. 0])
+    -- A quadratic sort makes about 2 million squared steps: hours, so it
+    -- never ends before the backstop, which fails it; the right one
+    -- takes a second or so
+    it "sorts 2 million records with equal keys" $
+      sortsWhole (Layout 12 0 12) (BS.replicate (2000000 * 12) 0x5a)
+    it "sorts 2 million records with equal keys and different bytes after them" $
+      sortsWhole (Layout 12 0 8) (numbered [1999999, 1999998 .. 0])
+    it "sorts 2 million reversed records" $
+      sortsWhole (Layout 12 0 12) (numbered [1999999, 1999998 .. 0])
 
   describe "sortVector" $ do
     it "sorts the records of a storable vector in place" $ do
@@ -184,10 +187,10 @@ generated = do
   records <- vectorOf count (BS.pack <$> vectorOf size (elements values))
   pure (Layout size offset keySize, records)
 
--- | Whether the sort of the records, built before the clock starts, ends
--- within 10 seconds with this many bytes.
-sortsWithinTenSeconds :: Layout -> ByteString -> Expectation
-sortsWithinTenSeconds layout records = do
+-- | Whether the sort of the records, built before it starts, gives as
+-- many bytes; a sort that never ends fails at the backstop.
+sortsWhole :: Layout -> ByteString -> Expectation
+sortsWhole layout records = do
   size <- evaluate (BS.length records)
-  (fmap . fmap . fmap) BS.length (timeout 10000000 (evaluate (sortRecords layout records)))
+  (fmap . fmap . fmap) BS.length (timeout (backstopSeconds * 1000000) (evaluate (sortRecords layout records)))
     `shouldReturn` Just (Right size)

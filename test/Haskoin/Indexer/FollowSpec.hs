@@ -16,6 +16,7 @@ import Data.List (sort)
 import Data.Word (Word32)
 import Haskoin.Block.Common (BlockHash, BlockHeight, headerHash)
 import Haskoin.Indexer.Answers (TxList (..), bestBlock, transactions)
+import Haskoin.Indexer.Backoff (backstopSeconds)
 import Haskoin.Indexer.Build.Runs (Stopped (..), builtIndex)
 import Haskoin.Indexer.Files.Manifest (decodeManifest)
 import Haskoin.Indexer.Files.Txids (idPrefix)
@@ -651,7 +652,7 @@ stopping step settings = settings {onFoldStep = \done -> when (done == step) (th
 -- fold works after its journal without a point where a stop could wait,
 -- as a fold that writes does; stops the start from another thread, as
 -- the program does on a signal; then runs an action with whether the
--- stop ended the start within 10 seconds, the copy, and the node.
+-- stop ended the start before the backstop, the copy, and the node.
 stoppedStart :: Builds -> (Maybe () -> FilePath -> BlocksFolder 'BtcRegTest -> IO a) -> IO a
 stoppedStart builds action =
   onCopy builds $ \indexCopy node -> do
@@ -661,7 +662,7 @@ stoppedStart builds action =
         held = (followerSettings indexCopy) {onFoldStep = \step -> when (step == Journaled) (void (tryPutMVar entered ()) >> work)}
     starting <- async (withFollower held node Nothing (\_ -> pure ()))
     takeMVar entered
-    ended <- timeout 10000000 (cancel starting)
+    ended <- timeout (backstopSeconds * 1000000) (cancel starting)
     -- A start that the stop did not end goes on to its end
     writeIORef released True
     _ <- waitCatch starting

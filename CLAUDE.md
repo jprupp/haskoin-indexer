@@ -34,6 +34,11 @@ and their index) and the working notes, and keeps them without asking:
 - One spec: `haskell-dev test WORD` (a word of the module name; `--match`
   narrows it)
 - Documentation: `haskell-dev docs`, with no warning about broken markup
+- A test passes or fails on events (a message, a thread's state, a count),
+  never on time: no sleep-then-look, no elapsed-time bound. Where no event
+  can be heard, poll with `test/Haskoin/Indexer/Backoff.hs` (20 to 250 ms);
+  a timeout is only a backstop whose end is a failure. A pause that paces
+  traffic or stands for work may stay, with a comment; CI warns on it.
 - `haskell-dev` is a script of [jprupp/tools](https://github.com/jprupp/tools),
   shared with the other packages, and not a file of this repository. It must
   be on the `PATH`. Its settings for this package go in `haskell-dev.toml`.

@@ -255,6 +255,7 @@ module Haskoin.Indexer.Follow.Node
 
     -- * Following it
     withNodeTiming,
+    behindPause,
     watchPeers,
     renewFacts,
     Keeper (..),
@@ -692,7 +693,18 @@ withNodeTiming logLine node keeper action = do
       pure (wakeHinted hinted, hinted.retry)
   withAsync (listen logLine node queue) $ \_ ->
     race (watchFacts logLine node node.version Nothing) $
-      action Timing {wake = fst wakes, pause = writeIORef (snd wakes) True >> seconds retrySeconds, behind = when (node.client.way == HintsWay) (seconds followSeconds)}
+      action Timing {wake = fst wakes, pause = writeIORef (snd wakes) True >> seconds retrySeconds, behind = mapM_ seconds (behindPause node.client.way)}
+
+-- | The seconds that the timing of a node of this way waits when the
+-- loop tells it that the node is behind (@behind@ of t'Timing'): see the
+-- head of the module. Bitcoin Cash Node's wake compares the mempools again
+-- at once, so its timing waits 'followSeconds'; Bitcoin Core's wake waits
+-- for the node's next message, so its timing does not wait. A value of
+-- its own, so that a spec checks the choice without a clock.
+behindPause :: NodeWay -> Maybe Int
+behindPause = \case
+  HintsWay -> Just followSeconds
+  SequenceWay -> Nothing
 
 -- | The next block for the loop to follow: see the head of the module.
 wake :: Link n s -> IO (Maybe BlockHash)

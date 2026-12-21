@@ -16,3 +16,4 @@ jobs:
     with:
       apt-packages: libsecp256k1-dev pkg-config zlib1g-dev
       timeout-minutes: 60
+      test-timing: true

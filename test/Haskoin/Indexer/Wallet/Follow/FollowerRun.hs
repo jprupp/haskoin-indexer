@@ -49,6 +49,7 @@ import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Word (Word64)
+import Haskoin.Indexer.Backoff (backstop)
 import Haskoin.Indexer.Kernel.ScanRecords (addressKinds)
 import Haskoin.Indexer.Layers.Mempool (Coin (..))
 import Haskoin.Indexer.Wallet.Follow (shareWallet)
@@ -62,7 +63,6 @@ import Haskoin.Indexer.Wallet.WalletRun
 import Haskoin.Network.Constants (KnownNetwork, btcRegTest)
 import Haskoin.Network.Data (KnownChain, Net (..), Network)
 import Haskoin.Transaction.Common (OutPoint, Satoshi (..), Tx, TxHash, TxOut (..), encodeTx, txHash)
-import System.Timeout (timeout)
 
 -- | The context of a follower of a wallet just opened in a folder, on
 -- Bitcoin's regtest, given how the played node answers, the action at
@@ -264,7 +264,7 @@ readsUpTo context chain best = do
   follower <- currentState context
   readsTo context best [one.checked | one <- take (best - newestHeight follower.wallet) (drop (newestHeight follower.wallet + 1) chain)]
 
--- | Runs an action that waits, and fails when it waited 20 seconds, with
--- what it waited for.
+-- | Runs an action that waits for an event, and fails at the backstop
+-- ('backstop') with what it waited for.
 within :: String -> IO a -> IO a
-within what action = timeout 20000000 action >>= maybe (fail ("A spec waited 20 seconds for " <> what <> ".")) pure
+within = backstop

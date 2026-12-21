@@ -9,10 +9,11 @@
 -- on every ABI and the filter of Unix sockets.
 module Haskoin.Indexer.Managed.SpawnSpec (spec) where
 
-import Control.Concurrent (forkOS, newEmptyMVar, putMVar, readMVar, takeMVar, threadDelay)
+import Control.Concurrent (forkOS, newEmptyMVar, putMVar, readMVar, takeMVar)
 import Control.Exception (SomeException, displayException, try)
 import Data.List (sort)
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, isJust)
+import Haskoin.Indexer.Backoff (asleep, newChildOf)
 import Haskoin.Indexer.FolderLock (Guarded (..), lockFolder, releaseFolder)
 import Haskoin.Indexer.Managed.Confine (System (..), confinementFor, probeSystem)
 import Haskoin.Indexer.Managed.Spawn hiding (Reach (..))
@@ -92,13 +93,13 @@ startSpec = describe "a child that the indexer starts" $ do
       closeFd open
       releaseFolder locked
       -- Past the start of the program, which reads its locale
-      threadDelay 300000
+      sleeping <- asleep child.pid
       let fds = "/proc" </> show child.pid </> "fd"
       names <- sort <$> listDirectory fds
       targets <- mapM (readSymbolicLink . (fds </>)) names
       signalProcess sigTERM child.pid >> readMVar child.ended
       errors <- canonicalizePath (folder </> "errors")
-      zip names targets `shouldBe` [("0", "/dev/null"), ("1", errors), ("2", errors)]
+      (sleeping, zip names targets) `shouldBe` (True, [("0", "/dev/null"), ("1", errors), ("2", errors)])
   it "is reported with the reason of the system when its program is not there, as the package process said it" $
     withFolderOf [] $ \folder -> do
       started <- try (startChild Program {path = "/nowhere/bitcoind", arguments = [], errors = folder </> "errors", deathSignal = Just sigTERM, confinement = Nothing})
@@ -114,10 +115,13 @@ startSpec = describe "a child that the indexer starts" $ do
       folder <- canonicalizePath scratch
       node <- canonicalizePath "test/data/managed/fake-node.sh"
       child <- startChild Program {path = node, arguments = ["-datadir=" <> folder], errors = folder </> "errors", deathSignal = Just sigTERM, confinement = Nothing}
-      threadDelay 1000000
+      -- The stand-in starts a child, then another: a signal of death sent
+      -- at the start would have ended it at the end of the first
+      first <- newChildOf child.pid Nothing
+      second <- maybe (pure Nothing) (newChildOf child.pid . Just) first
       running <- runsNode folder child.pid
       signalProcess sigTERM child.pid >> readMVar child.ended
-      running `shouldBe` True
+      (isJust second, running) `shouldBe` (True, True)
   it "ends by SIGTERM when the thread that made it ends, with the death signal, though the process lives" $
     withFolderOf [] $ \folder -> do
       sleep <- sleepProgram

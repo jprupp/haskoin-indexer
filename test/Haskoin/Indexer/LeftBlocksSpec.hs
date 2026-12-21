@@ -21,22 +21,22 @@ spec = describe "the whole index beside a node whose chain loses blocks" $ do
   it "answers /health healthy with the node's new best header as soon as it serves the lower best block" $
     withServing ErrorsToFile 40 $ \node serving -> do
       -- The indexer knows the node's best header, block 40
-      _ <- eventuallyGives 30 (== Just (200, Just 40, 40)) (blocksHealthServed serving.port)
+      _ <- eventuallyGives (== Just (200, Just 40, 40)) (blocksHealthServed serving.port)
       Right six <- call node.rpc "getblockhash" [Number 6]
       mustCall node.rpc "invalidateblock" [six]
       -- Blocks 6 to 40 leave: the best block and the best header are 5
-      eventuallyGives 30 (\report -> fmap (\(_, _, blocks) -> blocks) report == Just 5) (blocksHealthServed serving.port)
+      eventuallyGives (\report -> fmap (\(_, _, blocks) -> blocks) report == Just 5) (blocksHealthServed serving.port)
         `shouldReturn` Just (200, Just 5, 5)
   it "goes on when the node's best block goes below the last settled block of the index, on the same chain, and has every block again when the node has them again" $
     -- 110 blocks: the index settles block 10, 100 below the best block,
     -- and keeps blocks 11 to 110 in memory
     withServing ErrorsToFile 110 $ \node serving -> do
-      _ <- eventuallyGives 30 (== Just (200, Just 110, 110)) (blocksHealthServed serving.port)
+      _ <- eventuallyGives (== Just (200, Just 110, 110)) (blocksHealthServed serving.port)
       Right six <- call node.rpc "getblockhash" [Number 6]
       mustCall node.rpc "invalidateblock" [six]
       -- The node's best block is block 5, a settled block of the index:
       -- the blocks in memory leave, and the settled blocks stay, to 10
-      _ <- eventuallyGives 30 (\report -> fmap (\(_, _, blocks) -> blocks) report == Just 10) (blocksHealthServed serving.port)
+      _ <- eventuallyGives (\report -> fmap (\(_, _, blocks) -> blocks) report == Just 10) (blocksHealthServed serving.port)
       mustCall node.rpc "reconsiderblock" [six]
-      eventuallyGives 30 (\report -> fmap (\(_, _, blocks) -> blocks) report == Just 110) (blocksHealthServed serving.port)
+      eventuallyGives (\report -> fmap (\(_, _, blocks) -> blocks) report == Just 110) (blocksHealthServed serving.port)
         `shouldReturn` Just (200, Just 110, 110)

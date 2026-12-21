@@ -3,12 +3,12 @@
 -- room that is waited for, borrowed from and given back to.
 module Haskoin.Indexer.Build.TasksSpec (spec) where
 
-import Control.Concurrent (threadDelay)
-import Control.Concurrent.Async (concurrently)
+import Control.Concurrent.Async (asyncThreadId, wait, withAsync)
 import Control.Exception (ErrorCall (..), throwIO, try)
 import Data.IORef (atomicModifyIORef', newIORef, readIORef)
 import Data.List (sort)
 import Data.Monoid (Sum (..))
+import Haskoin.Indexer.Backoff (backstopSeconds, blockedOnStm)
 import Haskoin.Indexer.Build.Tasks
 import System.Timeout (timeout)
 import Test.Hspec
@@ -38,17 +38,21 @@ spec = do
   describe "a room" $ do
     it "gives bytes at once when it has them" $ do
       room <- newRoom 10
+      -- A take that waited would wait for ever: the backstop fails it
       timeout ending (takeRoom room 4 >> takeRoom room 6) `shouldReturn` Just ()
     it "makes the one who takes more bytes than it has wait" $ do
       room <- newRoom 10
       takeRoom room 4
-      timeout wait (takeRoom room 7) `shouldReturn` Nothing
+      waits (takeRoom room 7) `shouldReturn` True
     it "gives the bytes to the one who waits when they are given back" $ do
       room <- newRoom 10
       takeRoom room 4
-      -- The bytes are given back while the other thread waits
-      (taken, ()) <- concurrently (timeout ending (takeRoom room 7)) (threadDelay wait >> giveRoom room 1)
-      taken `shouldBe` Just ()
+      withAsync (takeRoom room 7) $ \taking -> do
+        -- The bytes are given back once the other thread waits
+        waiting <- blockedOnStm (asyncThreadId taking)
+        giveRoom room 1
+        taken <- timeout ending (wait taking)
+        (waiting, taken) `shouldBe` (True, Just ())
     it "lends bytes that it does not have, with no wait" $ do
       room <- newRoom 3
       timeout ending (borrowRoom room 5) `shouldReturn` Just ()
@@ -57,7 +61,7 @@ spec = do
       borrowRoom room 5
       -- 3 - 5 + 2 = 0 bytes are not 1
       giveRoom room 2
-      timeout wait (takeRoom room 1) `shouldReturn` Nothing
+      waits (takeRoom room 1) `shouldReturn` True
       giveRoom room 1
       timeout ending (takeRoom room 1) `shouldReturn` Just ()
     it "has its bytes back after withRoom, also when the action throws" $ do
@@ -66,10 +70,9 @@ spec = do
       result `shouldBe` (Left (ErrorCall "stop") :: Either ErrorCall ())
       timeout ending (takeRoom room 10) `shouldReturn` Just ()
   where
-    -- A twentieth of a second, in microseconds: the time that a take
-    -- which must wait is seen waiting
-    wait = 50000
-    -- Ten seconds: the time within which a take that must not wait for
-    -- ever ends, on a slow machine too, or during a pause of the
-    -- collector. A take that waits for ever does not end in it either.
-    ending = 10000000
+    -- Whether a take waits in a thread of its own: it waits for a change
+    -- of the room, or ends. The thread is stopped after.
+    waits taking = withAsync taking (blockedOnStm . asyncThreadId)
+    -- The backstop: a take that must not wait for ever ends in it, on a
+    -- slow machine too. A take that waits for ever does not.
+    ending = backstopSeconds * 1000000

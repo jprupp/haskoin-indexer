@@ -4,7 +4,7 @@
 
 module Haskoin.Indexer.Follow.LoopSpec (spec) where
 
-import Control.Concurrent (MVar, newEmptyMVar, putMVar, takeMVar, threadDelay)
+import Control.Concurrent (MVar, myThreadId, newEmptyMVar, putMVar, readMVar, takeMVar, tryPutMVar)
 import Control.Concurrent.Async (Async, cancel, race, wait, withAsync)
 import Control.Monad (void, when)
 import Data.Aeson (Value (..), decode)
@@ -13,6 +13,7 @@ import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef, writeIORef)
 import Data.Text (Text)
 import Haskoin.Block.Common (BlockHash)
 import Haskoin.Indexer.Answers (balances)
+import Haskoin.Indexer.Backoff (blockedOnStm, waitFor)
 import Haskoin.Indexer.Build.Runs (builtIndex)
 import Haskoin.Indexer.Follow
 import Haskoin.Indexer.Follow.Chain (ChainProblem (..))
@@ -319,7 +320,7 @@ data HeldRun = HeldRun
   { -- | the count of the held transactions before block 206
     heldBefore :: Int,
     -- | the balance of mh5C and the count of the held transactions, once
-    -- the indexer had the mempool again after block 206, or after 20 s
+    -- the indexer had the mempool again after block 206
     balance :: Either Failure [Balance 'BtcRegTest],
     heldAfter :: Int,
     -- | the lines of the log, but the first, which names the port of the
@@ -334,9 +335,9 @@ data HeldRun = HeldRun
 -- and whose mempool holds transactions. Once the indexer has read that
 -- mempool, the node does what a case tells it; once the count of the held
 -- transactions is 1, the node connects block 206. The run ends when the
--- indexer says that it has the node's mempool a second time, or after
--- 20 s, and half a second more, in which a follower that reads without
--- end would read again.
+-- indexer says that it has the node's mempool a second time and the
+-- loop waits for the node's next message: a follower that read without
+-- end would read again before it waits.
 heldRun :: [Pooled 'BtcRegTest] -> (Beside -> IO ()) -> Builds -> IO HeldRun
 heldRun pool tell builds =
   withFolderOf regtestFiles $ \nodeCopy -> withIndexCopy builds.at200 $ \indexCopy -> do
@@ -349,16 +350,22 @@ heldRun pool tell builds =
       node <- newNode btcRegTest served.rpc Nothing FromBlockFiles
       let heldNow = (.held) <$> readNodeState node
       ran <- withFollower (defaults indexCopy) files (Just (blockHash (hashAt builds.chain 205))) $ \follower ->
-        withNodeTiming logLine node (wholeIndex logLine node follower) $ \timing ->
-          withAsync (followLoop logLine timing follower) $ \_ -> do
-            void (eventuallyGives 20 (\state -> state.stage == Following) (readNodeState node))
+        withNodeTiming logLine node (wholeIndex logLine node follower) $ \timing -> do
+          -- The thread of the loop that waits for the node's messages
+          waker <- newEmptyMVar
+          let noted = timing {wake = (myThreadId >>= void . tryPutMVar waker) >> timing.wake}
+          withAsync (followLoop logLine noted follower) $ \_ -> do
+            void (eventuallyGives (\state -> state.stage == Following) (readNodeState node))
             tell Beside {served, grow, hashOf = hashAt builds.chain}
-            heldBefore <- eventuallyGives 20 (== 1) heldNow
+            heldBefore <- eventuallyGives (== 1) heldNow
             connects Beside {served, grow, hashOf = hashAt builds.chain} 206
             -- The line of the connection, of the first mempool, of block
             -- 206, of the second read and of the second mempool
             _ <- linesIn logged 5
-            threadDelay 500000
+            -- The loop then waits for the node's next message, in the
+            -- memory of the thread; a follower that read without end
+            -- would read again first
+            void (readMVar waker >>= blockedOnStm)
             balance <- withLayers follower (`balances` [mh5c])
             heldAfter <- heldNow
             lists <- length . filter (== "getrawmempool") <$> served.called
@@ -520,17 +527,15 @@ firstFoldHeld = do
         when (count == 0) (putMVar entered () >> takeMVar released)
   pure (entered, released, \settings -> (followerSettings settings) {onFoldStep = \step -> when (step == Journaled) hold})
 
--- | The lines that a loop logged, once it logged so many, within 20 s.
+-- | The lines that a loop logged, once it logged so many.
 linesLogged :: Loop -> Int -> IO [String]
 linesLogged loop = linesIn loop.logged
 
--- | The lines of a log, once it has so many, within 20 s.
+-- | The lines of a log, once it has so many.
 linesIn :: IORef [String] -> Int -> IO [String]
-linesIn log' count = go (2000 :: Int)
+linesIn log' count = go
   where
-    go tries = do
-      logged <- readIORef log'
-      if length logged >= count || tries == 0 then pure logged else threadDelay 10000 >> go (tries - 1)
+    go = waitFor ("the log to have " <> show count <> " lines") ((>= count) . length) (readIORef log')
 
 -- | The height of the block of a reply of @\/block\/best@.
 bestHeight :: Reply -> Maybe Integer

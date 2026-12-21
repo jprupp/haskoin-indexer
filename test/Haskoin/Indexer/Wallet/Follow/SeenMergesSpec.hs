@@ -12,14 +12,15 @@
 -- manifest on the drive names it.
 module Haskoin.Indexer.Wallet.Follow.SeenMergesSpec (spec) where
 
-import Control.Concurrent (ThreadId, myThreadId, threadDelay, throwTo)
+import Control.Concurrent (ThreadId, myThreadId, throwTo)
 import Control.Exception (Exception (..), IOException, asyncExceptionFromException, asyncExceptionToException, throwIO, try)
-import Control.Monad (forM_, forever, join, unless, when)
+import Control.Monad (forM_, join, unless, when)
 import Data.ByteString qualified as BS
 import Data.IORef (IORef, atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
 import Data.List (isPrefixOf, isSuffixOf)
 import Data.Maybe (catMaybes, fromMaybe, isJust, listToMaybe)
 import Data.Set qualified as Set
+import Haskoin.Indexer.Backoff (hang)
 import Haskoin.Indexer.Files.Manifest (fileNameText)
 import Haskoin.Indexer.Kernel.ScanRecords (addressKinds)
 import Haskoin.Indexer.RegtestData (withFolderOf)
@@ -561,7 +562,7 @@ stopOnce stopped steps = do
   already <- atomicModifyIORef' stopped (True,)
   unless already $ do
     throwTo steps GateStop
-    within "the cancel of the worker after the stop" (forever (threadDelay 1000000))
+    within "the cancel of the worker after the stop" hang
 
 -- | What a follower stopped in its worker, then started again, shows.
 data StoppedWorker = StoppedWorker

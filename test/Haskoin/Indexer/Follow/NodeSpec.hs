@@ -14,7 +14,6 @@
 -- process.
 module Haskoin.Indexer.Follow.NodeSpec (spec) where
 
-import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (withAsync)
 import Control.Concurrent.STM (atomically)
 import Control.Monad (forever)
@@ -22,8 +21,8 @@ import Data.ByteString.Short (fromShort, toShort)
 import Data.IORef (readIORef, writeIORef)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
-import GHC.Clock (getMonotonicTime)
 import Haskoin.Indexer.Audience (Audience (..))
+import Haskoin.Indexer.Backoff (waitFor)
 import Haskoin.Indexer.Follow.Loop (Timing (..))
 import Haskoin.Indexer.Follow.Node
   ( BlocksFrom (..),
@@ -37,6 +36,7 @@ import Haskoin.Indexer.Follow.Node
     Stage (..),
     applyChanges,
     atStage,
+    behindPause,
     compareWith,
     expiryNews,
     heardKind,
@@ -52,6 +52,7 @@ import Haskoin.Indexer.Follow.Node
 import Haskoin.Indexer.Hex (blockHash, hex, txHash)
 import Haskoin.Indexer.Layers.Mempool (Coin (..), Member (..), emptyMempool, hasTx, memberOf, mempoolSize)
 import Haskoin.Indexer.MempoolTxs (Pooled (..), child, doomed, doomedChild, fan, fanA, fanB, fanC, fanD, mempoolOf, mh5cScript, rival, spend)
+import Haskoin.Indexer.Networks (Client (..), NetworkFacts (..), factsOf)
 import Haskoin.Indexer.Node.Inbox (newInbox, put, takeAll)
 import Haskoin.Indexer.Node.Sequence (Change (..))
 import Haskoin.Indexer.Node.Zmq (ZmqMessage (..))
@@ -289,7 +290,7 @@ loadingRun network = beside network (Just False) $ \served stand -> do
 -- The action gets the node, and what gives where the follower stands
 -- once it has decided: it follows the node, or it has asked the node
 -- two more times whether its mempool is loaded, so that the round of
--- the first question has ended; or after 20 s.
+-- the first question has ended.
 beside :: Network n -> Maybe Bool -> (RpcNode n -> IO (Stage, Bool) -> IO a) -> IO a
 beside network loaded action =
   withRpcNode network Holds {best, mempool = [], sequence = 1, loaded} $ \served -> do
@@ -298,11 +299,7 @@ beside network loaded action =
         standing = (\state -> (state.stage, state.primed)) <$> readNodeState node
         stand = do
           already <- asked
-          let go tries = do
-                now <- standing
-                again <- asked
-                if fst now == Following || again >= already + 2 || tries == 0 then pure now else threadDelay 10000 >> go (tries - 1 :: Int)
-          go 2000
+          fst <$> waitFor "the follower to follow the node, or to ask it twice more" (\(now, again) -> fst now == Following || again >= already + 2) ((,) <$> standing <*> asked)
     ran <- withNodeTiming (const (pure ())) node keeper (\timing -> withAsync (forever timing.wake) (\_ -> action served stand))
     either fail pure ran
   where
@@ -338,20 +335,7 @@ noIndex network =
 -- never names: without a wait it asked the node 78,639 times in 20 s.
 behindSpec :: Spec
 behindSpec = describe "the wait of a timing that the loop tells that the node is behind" $ do
-  it "lasts 5 seconds for Bitcoin Cash Node, whose wake compares the mempools again at once" $
-    -- followSeconds is 5
-    (\waited -> (waited >= 5, waited < 6)) <$> behindWait bchRegTest `shouldReturn` (True, True)
+  it "lasts followSeconds, 5 seconds, for Bitcoin Cash Node, whose wake compares the mempools again at once" $
+    behindPause (factsOf bchRegTest).client.way `shouldBe` Just 5
   it "is no wait for Bitcoin Core, whose wake waits for the next message of the node" $
-    (< 1) <$> behindWait btcRegTest `shouldReturn` True
-
--- | The seconds that the timing of a node of a network waits when it is
--- told that the node is behind.
-behindWait :: Network n -> IO Double
-behindWait network =
-  withRpcNode network Holds {best = servedBest, mempool = [], sequence = 1, loaded = Just True} $ \served -> do
-    node <- newNode network served.rpc Nothing FromBlockFiles
-    ran <- withNodeTiming (const (pure ())) node (noIndex network) $ \timing -> do
-      start <- getMonotonicTime
-      timing.behind
-      subtract start <$> getMonotonicTime
-    either fail pure ran
+    behindPause (factsOf btcRegTest).client.way `shouldBe` Nothing

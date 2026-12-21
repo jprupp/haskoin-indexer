@@ -16,6 +16,7 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.IORef (atomicModifyIORef', newIORef, readIORef)
 import Data.List (isInfixOf, isSuffixOf)
+import Haskoin.Indexer.Backoff (backstopSeconds)
 import Haskoin.Indexer.CacheFirst (fromDrive, fromMemory)
 import Haskoin.Indexer.Files.Manifest (Manifest (..))
 import Haskoin.Indexer.Node.BlockFiles (File (..))
@@ -178,7 +179,7 @@ severalSpec = aroundAll withRegtestIndex $ do
       readIORef runs `shouldReturn` 20
     it "runs the items that would wait for the drive at once" $ \regtest -> do
       meet <- meeting 2
-      timeout 10_000_000 (runLookup (inParallel regtest.index (\item -> lift (fromDrive (meet >> pure item))) [1, 2 :: Int]))
+      timeout (backstopSeconds * 1000000) (runLookup (inParallel regtest.index (\item -> lift (fromDrive (meet >> pure item))) [1, 2 :: Int]))
         `shouldReturn` Just (Right [1, 2])
     it "gives the failure of the first item that fails, in the order of the items" $ \regtest ->
       runLookup (inParallel regtest.index (\item -> if item >= 2 then defect TxsFile (show item) else pure item) [1, 2, 3 :: Int])
@@ -219,7 +220,7 @@ severalSpec = aroundAll withRegtestIndex $ do
       runLookup (togetherFor 1000 (lift myThreadId) (lift myThreadId)) `shouldReturn` Right (caller, caller)
     it "runs two lookups that would wait for the drive at once" $ \_ -> do
       meet <- meeting 2
-      timeout 10_000_000 (runLookup (together (lift (fromDrive (meet >> pure 'a'))) (lift (fromDrive (meet >> pure 'b')))))
+      timeout (backstopSeconds * 1000000) (runLookup (together (lift (fromDrive (meet >> pure 'a'))) (lift (fromDrive (meet >> pure 'b')))))
         `shouldReturn` Just (Right ('a', 'b'))
   where
     -- An action that returns once as many threads as the count run it:
