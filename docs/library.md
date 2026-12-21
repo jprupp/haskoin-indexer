@@ -106,6 +106,15 @@ other chain of its account in another descriptor of the same list.
 
 ## The settings
 
+The settings carry their network in their type, as haskoin-core 5 does:
+`Settings n` holds a `Network n`, and `setUpWalletIndex` and
+`runWalletIndex` ask for `KnownNetwork n`. A constant such as `btc` gives
+both. A caller that learns its network while it runs holds a
+`SomeNetwork`, and opens it once with `withNetwork` of
+`Haskoin.Network.Constants`, which gives both to the function that it is
+handed. `indexState` gives the network of a wallet index as a
+`SomeNetwork` (`WalletIndex`), since it reads the name from the folder.
+
 | Field | What it is |
 |---|---|
 | `network` | One of `btc`, `bch`, `btctest4`, `bchtest4`, `btcreg`, `bchreg` |

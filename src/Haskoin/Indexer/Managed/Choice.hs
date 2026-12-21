@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Managed.Choice
@@ -80,9 +80,10 @@ where
 import Control.Applicative ((<|>))
 import Data.List (intercalate)
 import Haskoin.Indexer.Managed.Program (Bitcoind (..), otherChain, programName)
-import Haskoin.Indexer.Options (Options (..))
 import Haskoin.Indexer.Networks (NetworkFacts (..), factsOf)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Indexer.Options (Options (..))
+import Haskoin.Network.Constants (SomeNetwork)
+import Haskoin.Network.Data (Network)
 
 -- | The node of the indexer.
 data NodeChoice
@@ -121,7 +122,7 @@ data Sign
     -- data folder of both programs: those of a node of the network, or
     -- of one of these other networks, whose files start with the same
     -- magic bytes (none on testnet4).
-    Files !FilePath ![Network]
+    Files !FilePath ![SomeNetwork]
   | -- | the @PATH@ has this @bitcoind@, of the program of this name
     Program !FilePath !String
   deriving (Eq, Show)
@@ -148,7 +149,7 @@ data Facts = Facts
 -- folder with the other networks that the files may be of. A first file
 -- with no magic bytes that the indexer knows is a sign too: the indexer
 -- asks rather than start a second node.
-filesSign :: Network -> FilePath -> [Network] -> Maybe Sign
+filesSign :: Network n -> FilePath -> [SomeNetwork] -> Maybe Sign
 filesSign network folder found
   | null found || network.name `elem` names = Just (Files folder [other | other <- found, other.name /= network.name])
   | otherwise = Nothing
@@ -157,7 +158,7 @@ filesSign network folder found
 
 -- | The sign of the @bitcoind@ of the @PATH@, for a network: none when it
 -- says that it is the program of the other chain.
-programSign :: Network -> Bitcoind -> Maybe Sign
+programSign :: Network n -> Bitcoind -> Maybe Sign
 programSign network found = case otherChain network found.identity of
   Nothing -> Just (Program found.path (programName found.identity))
   Just _ -> Nothing
@@ -180,7 +181,7 @@ startOrAsk wanted facts = case facts.files <|> facts.program of
 
 -- | The question, given the network, the sign and the data folder of the
 -- node of the indexer. The answer is read on the same line.
-question :: Network -> Sign -> FilePath -> String
+question :: Network n -> Sign -> FilePath -> String
 question network sign own =
   unlines
     [ case sign of
@@ -203,7 +204,7 @@ refusal = \case
 
 -- | What the indexer says when it should ask and has no terminal, given
 -- the network and the sign.
-cannotAsk :: Network -> Sign -> String
+cannotAsk :: Network n -> Sign -> String
 cannotAsk network = \case
   Files theirs [] -> "A node of " <> network.name <> " has its files in " <> theirs <> ", and the indexer cannot ask whether to use it: its standard input is not a terminal. Give --node " <> theirs <> " to use that node, or " <> own
   Files theirs others -> nodeOf network others <> " has its files in " <> theirs <> ", and the indexer cannot ask whether to use it: its standard input is not a terminal. Give --node " <> theirs <> " to use that node, if it is a node of " <> network.name <> ", or " <> own
@@ -212,5 +213,5 @@ cannotAsk network = \case
     own = "--node-data DIR to have the indexer run a node of its own in DIR."
 
 -- | "A node of btc or of bch": a node of the network or of others.
-nodeOf :: Network -> [Network] -> String
-nodeOf network others = "A node of " <> intercalate " or of " (map (.name) (network : others))
+nodeOf :: Network n -> [SomeNetwork] -> String
+nodeOf network others = "A node of " <> intercalate " or of " (network.name : map (.name) others)

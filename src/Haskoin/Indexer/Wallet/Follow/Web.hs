@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Follow.Web
@@ -97,11 +97,12 @@ import Haskoin.Indexer.Wallet.Web.Answers (walletSource)
 import Haskoin.Indexer.Wallet.Web.Published (Published (..), Serving, SyncRun (..))
 import Haskoin.Indexer.Web.Answers (Source)
 import Haskoin.Indexer.Web.Health (Course (..), onCourse)
+import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Transaction.Common (TxHash)
 
 -- | The routes of wallet mode over the readers of a follower: see the
 -- head of the module.
-followerSource :: Serving -> Readers Follower -> IO Source
+followerSource :: (KnownNetwork n) => Serving n -> Readers n (Follower n) -> IO (Source n)
 followerSource serving readers = walletSource serving readers webPublishedOf
 
 -- | What a question reads in a value of the follower: its wallet, its
@@ -109,7 +110,7 @@ followerSource serving readers = walletSource serving readers webPublishedOf
 -- the ids of the layer and of the node's last list out instead, its
 -- course and its warnings (the head of the module). The pending entries are
 -- not in the answers: their spent outputs are not all known.
-webPublishedOf :: Follower -> Published
+webPublishedOf :: Follower n -> Published n
 webPublishedOf follower =
   Published
     { wallet = follower.wallet,
@@ -127,14 +128,14 @@ webPublishedOf follower =
 -- while the node is behind the index, no mempool, and the ids of the
 -- layer and of the node's last list left out; the layer, and none left
 -- out, otherwise (the head of the module).
-mempoolsOf :: Follower -> (Mempool, TxHash -> Bool)
+mempoolsOf :: Follower n -> (Mempool n, TxHash -> Bool)
 mempoolsOf follower = case follower.stage of
   NodeBehind _ _ -> (emptyMempool (mempoolNetwork follower.pool.layer), \txid -> hasTx follower.pool.layer txid || Set.member txid follower.heldIds)
   _ -> (follower.pool.layer, const False)
 
 -- | Where the follower stands, for the checks of @\/health@: the head
 -- of the module.
-courseOf :: Follower -> Course
+courseOf :: Follower n -> Course
 courseOf follower = case follower.stage of
   Syncing -> following {reading = Just (height, maybe height (max height) follower.nodeHeight)}
   Ended why -> following {stopped = Just (T.pack why)}

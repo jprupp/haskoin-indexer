@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Web.Answers
@@ -89,7 +89,8 @@ import Haskoin.Indexer.Settled.Confirmed (Confirmed (..))
 import Haskoin.Indexer.Settled.Index (Failure, runLookup)
 import Haskoin.Indexer.Settled.Txs (findTx)
 import Haskoin.Indexer.Web.Health (HealthLimits, Moment (..), Tips (..), healthOf)
-import Haskoin.Network.Data (Network)
+import Haskoin.Network.Constants (KnownNetwork)
+import Haskoin.Network.Data (KnownChain, Net, Network)
 import Haskoin.Store.Data (Balance, BlockData, Health, Transaction, TxRef, Unspent)
 import Haskoin.Store.WebCommon (StartParam (..))
 import Haskoin.Transaction.Common (Tx, TxHash (..), txHash)
@@ -99,35 +100,35 @@ import System.Posix.Time (epochTime)
 -- of the chain: see the head of the module. Each ends with a 'Failure'
 -- when a file holds what cannot be right, which the server answers as an
 -- error of its own.
-data Answers = Answers
+data Answers (n :: Net) = Answers
   { -- | @GET \/block\/best@
-    bestBlock :: TxList -> IO (Either Failure BlockData),
+    bestBlock :: TxList -> IO (Either Failure (BlockData n)),
     -- | @GET \/block\/heights@: the blocks at heights, in their order,
     -- each once
-    blocksAtHeights :: TxList -> [BlockHeight] -> IO (Either Failure [BlockData]),
+    blocksAtHeights :: TxList -> [BlockHeight] -> IO (Either Failure [BlockData n]),
     -- | @GET \/block\/latest@
-    latestBlocks :: TxList -> IO (Either Failure [BlockData]),
+    latestBlocks :: TxList -> IO (Either Failure [BlockData n]),
     -- | @GET \/transactions\/block\/HASH@: 'Nothing' for a block that the
     -- indexer does not have
-    blockTransactions :: BlockHash -> IO (Either Failure (Maybe [Transaction])),
+    blockTransactions :: BlockHash -> IO (Either Failure (Maybe [Transaction n])),
     -- | @GET \/transactions@
-    transactions :: [TxHash] -> IO (Either Failure [Transaction]),
+    transactions :: [TxHash] -> IO (Either Failure [Transaction n]),
     -- | @GET \/transactions\/raw@: the bytes of each transaction
     rawTransactions :: [TxHash] -> IO (Either Failure [ByteString]),
     -- | @GET \/address\/balances@
-    balances :: [Address] -> IO (Either Failure [Balance]),
+    balances :: [Address n] -> IO (Either Failure [Balance n]),
     -- | @GET \/address\/ADDRESS\/transactions@, with limits that the
     -- routes bounded: a limit of 0 is never asked
-    addressTxs :: Address -> Limits -> IO (Either Failure [TxRef]),
+    addressTxs :: Address n -> Limits -> IO (Either Failure [TxRef]),
     -- | @GET \/address\/unspent@, the same
-    unspents :: [Address] -> Limits -> IO (Either Failure [Unspent]),
+    unspents :: [Address n] -> Limits -> IO (Either Failure [Unspent n]),
     -- | Where a list starts, from the parameter @height@ of a request:
     -- 'Nothing' for a list from its newest entry.
     startOf :: StartParam -> IO (Either Failure (Maybe Start)),
     -- | @GET \/health@: the report of now
     health :: IO Health,
     -- | @POST \/transactions@: what became of a transaction to publish
-    publish :: Tx -> IO (Either Failure Publication)
+    publish :: Tx n -> IO (Either Failure Publication)
   }
 
 -- | What became of a transaction that a client asked to publish.
@@ -149,19 +150,19 @@ data Publication
   deriving (Eq, Show)
 
 -- | What the answers ask of the node, beside the layers.
-data NodeAnswers = NodeAnswers
+data NodeAnswers (n :: Net) = NodeAnswers
   { -- | What a report of @\/health@ is made from, beside the layers: the
     -- time of now, and what the indexer knows of its node now. Each mode
     -- makes its report from it ("Haskoin.Indexer.Web.Health").
-    moment :: IO Moment,
+    moment :: IO (Moment n),
     -- | hands a transaction that no block of the index holds to the
     -- node
-    send :: Tx -> IO Publication
+    send :: Tx n -> IO Publication
   }
 
 -- | What the answers ask of a node, with the bounds of @\/health@ and a
 -- version of the indexer.
-nodeAnswers :: HealthLimits -> String -> Node -> NodeAnswers
+nodeAnswers :: HealthLimits -> String -> Node n -> NodeAnswers n
 nodeAnswers limits version node =
   NodeAnswers
     { moment = momentOf (nodeBlocksFrom node) limits (nodeNetwork node) version <$> epochSeconds <*> readNodeState node,
@@ -177,7 +178,7 @@ nodeAnswers limits version node =
 -- version that has none: in a test, or for layers that never change.
 -- @\/health@ says that it has not reached its node, and a transaction
 -- cannot be handed to anyone.
-noNode :: HealthLimits -> Network -> String -> NodeAnswers
+noNode :: HealthLimits -> Network n -> String -> NodeAnswers n
 noNode limits network version =
   NodeAnswers
     { moment = (\now -> momentOf FromBlockFiles limits network version now NodeState {stage = Starting, facts = Nothing, held = 0, primed = False}) <$> epochSeconds,
@@ -187,7 +188,7 @@ noNode limits network version =
 -- | What a report is made from, for a version of the indexer that reads
 -- the node's new blocks from a place, at a time and with what the indexer
 -- knows of its node then.
-momentOf :: BlocksFrom -> HealthLimits -> Network -> String -> Word64 -> NodeState -> Moment
+momentOf :: BlocksFrom -> HealthLimits -> Network n -> String -> Word64 -> NodeState -> Moment n
 momentOf from limits network version now node = Moment {from, limits, network, version = T.pack version, now, node}
 
 -- | The time of the system, in seconds since 1970.
@@ -196,7 +197,7 @@ epochSeconds = fromIntegral . fromEnum <$> epochTime
 
 -- | The answers of one value of the layers, with what they ask of the
 -- node: see the head of the module.
-layerAnswers :: NodeAnswers -> Layers -> Answers
+layerAnswers :: (KnownNetwork n) => NodeAnswers n -> Layers n -> Answers n
 layerAnswers node layers =
   Answers
     { bestBlock = Layered.bestBlock layers,
@@ -233,7 +234,7 @@ layerAnswers node layers =
 -- * a time is the last block whose time is at or before it
 --   ('lastBlockAtOrBefore'), or no start when the first block is after
 --   it.
-layerStart :: Layers -> StartParam -> IO (Either Failure (Maybe Start))
+layerStart :: (KnownChain n) => Layers n -> StartParam -> IO (Either Failure (Maybe Start))
 layerStart layers = \case
   StartParamHash {hash}
     | hasTx layers.mempool (TxHash hash) -> pure (Right (Just (AtTx (TxHash hash))))
@@ -256,7 +257,7 @@ layerStart layers = \case
 -- haskoin-store, which is @lastSmallerOrEqual@ of haskoin-core: a
 -- search by halves between the first block and the best one, step for
 -- step, so that both give the same block for any time.
-lastBlockAtOrBefore :: Confirmed -> Word64 -> Maybe BlockHeight
+lastBlockAtOrBefore :: Confirmed n -> Word64 -> Maybe BlockHeight
 lastBlockAtOrBefore chain = runIdentity . searchLastAtOrBefore (\height -> Identity ((\entry -> entry.header.timestamp) <$> chain.entryAt height)) chain.best
 
 -- | The search of 'lastBlockAtOrBefore', given the time of the block at a
@@ -270,12 +271,18 @@ searchLastAtOrBefore timeAt best time = go 0 best
     order height = maybe GT (\at -> compare (fromIntegral at) time) <$> timeAt height
     go low high = do
       atLow <- order low
-      if atLow == GT then pure Nothing else do
-        atHigh <- order high
-        if atHigh /= GT then pure (Just high) else
-          if high - low <= 1 then pure (Just low) else do
-            atMiddle <- order middle
-            stepTo atLow atHigh atMiddle
+      if atLow == GT
+        then pure Nothing
+        else do
+          atHigh <- order high
+          if atHigh /= GT
+            then pure (Just high)
+            else
+              if high - low <= 1
+                then pure (Just low)
+                else do
+                  atMiddle <- order middle
+                  stepTo atLow atHigh atMiddle
       where
         middle = low + (high - low) `div` 2
         stepTo atLow atHigh atMiddle
@@ -284,31 +291,31 @@ searchLastAtOrBefore timeAt best time = go 0 best
           | otherwise = pure Nothing
 
 -- | Where each question takes its answers: see the head of the module.
-data Source = Source
+data Source (n :: Net) = Source
   { -- | the network of the answers, for the addresses of the requests
     -- and of the answers
-    network :: Network,
+    network :: Network n,
     -- | Runs a question on the answers of one state of the chain, which
     -- stays whole until the question ends ('withAnswers').
-    answering :: forall a. (Answers -> IO a) -> IO a,
+    answering :: forall a. (Answers n -> IO a) -> IO a,
     -- | the report of @\/health@ of now ('sourceHealth')
     healthNow :: IO Health
   }
 
 -- | Runs a question on the answers of one state of the chain: see the
 -- head of the module.
-withAnswers :: Source -> (Answers -> IO a) -> IO a
+withAnswers :: Source n -> (Answers n -> IO a) -> IO a
 withAnswers Source {answering} = answering
 
 -- | The report of @\/health@ of now. It reads no file, so it does not
 -- hold the layers that it takes ('Haskoin.Indexer.Follow.readLayers').
-sourceHealth :: Source -> IO Health
+sourceHealth :: Source n -> IO Health
 sourceHealth Source {healthNow} = healthNow
 
 -- | The answers of the layers that a follower keeps up to date, for a
 -- network, with what they ask of the node: each question takes the
 -- layers of now, and holds them until it ends.
-followedSource :: Network -> NodeAnswers -> Follower -> Source
+followedSource :: (KnownNetwork n) => Network n -> NodeAnswers n -> Follower n -> Source n
 followedSource network node follower =
   Source
     { network,
@@ -318,5 +325,5 @@ followedSource network node follower =
 
 -- | The same answers for every question, of a network: for a test, or
 -- for layers that never change.
-fixedSource :: Network -> Answers -> Source
+fixedSource :: Network n -> Answers n -> Source n
 fixedSource network answers = Source {network, answering = \question -> question answers, healthNow = answers.health}

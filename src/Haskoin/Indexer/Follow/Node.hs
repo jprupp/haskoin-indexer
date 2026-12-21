@@ -1,8 +1,8 @@
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE MultiWayIf #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Follow.Node
@@ -312,21 +312,22 @@ import Haskoin.Indexer.Layers.Outputs (OutputStarts, outputIn, outputStarts)
 import Haskoin.Indexer.Layers.Tip (tipHash)
 import Haskoin.Indexer.Networks (Client (..), NetworkFacts (..), NodeWay (..), factsOf)
 import Haskoin.Indexer.Node.BlocksFolder (pooled)
+import Haskoin.Indexer.Node.Hints (Counters, Heed (..), heedOf, hintTopics, hintsAddress, hintsOf)
 import Haskoin.Indexer.Node.Inbox (Inbox, Kind (..), keptMessages, newInbox, putBack, takeAll, takeNext, tryTake)
 import Haskoin.Indexer.Node.Inbox qualified as Inbox
-import Haskoin.Indexer.Node.Hints (Counters, Heed (..), heedOf, hintTopics, hintsAddress, hintsOf)
 import Haskoin.Indexer.Node.Rpc (NodeFacts (..), Rpc, RpcFailure, Snapshot (..), bestBlockHash, describeRpcAddress, describeRpcFailure, expired, mempoolEntries, mempoolEntriesFirst, mempoolIds, mempoolLoaded, mempoolSnapshot, nodeFacts, nodeVersion, rpcAddress, rpcRunBy, zmqNotifications)
 import Haskoin.Indexer.Node.Sequence (Change (..), Meaning (..), meaningOf)
 import Haskoin.Indexer.Node.Version (NodeVersion, versionNews, wrongClient)
 import Haskoin.Indexer.Node.Zmq (ZmqError (..), ZmqMessage (..), describeZmqAddress, parseZmqAddress, reachableAddress, subscribe)
 import Haskoin.Indexer.Settled.Confirmed (Confirmed (..))
 import Haskoin.Indexer.Settled.Index (Lookup, describeFailure, runLookup)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Constants (KnownNetwork)
+import Haskoin.Network.Data (Net, Network)
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash, TxIn (..), decodeTx)
 
 -- | The node of the indexer: its RPC, and what the indexer knows of it.
-data Node = Node
-  { network :: !Network,
+data Node (n :: Net) = Node
+  { network :: !(Network n),
     -- | the program of the network, which says how the indexer follows
     -- the node ('NodeWay') and which release it is checked against
     client :: !Client,
@@ -343,7 +344,7 @@ data Node = Node
 -- the version that it gave at the start of the program, if it answered,
 -- and where the indexer reads its new blocks. It is followed in the way
 -- of the program of its network; its RPC says who runs it ('rpcRunBy').
-newNode :: Network -> Rpc -> Maybe NodeVersion -> BlocksFrom -> IO Node
+newNode :: Network n -> Rpc -> Maybe NodeVersion -> BlocksFrom -> IO (Node n)
 newNode network rpc version blocksFrom = Node network (factsOf network).client rpc version blocksFrom <$> newTVarIO NodeState {stage = Starting, facts = Nothing, held = 0, primed = False}
 
 -- | What the user does about a release of Bitcoin Cash Node that expires,
@@ -362,19 +363,19 @@ newerProgram :: Audience -> String
 newerProgram audience = byAudience audience " with --bitcoind PATH" ""
 
 -- | The RPC of the node.
-nodeRpc :: Node -> Rpc
+nodeRpc :: Node n -> Rpc
 nodeRpc node = node.rpc
 
 -- | The network of the node.
-nodeNetwork :: Node -> Network
+nodeNetwork :: Node n -> Network n
 nodeNetwork node = node.network
 
 -- | Who runs the node.
-nodeRunBy :: Node -> RunBy
+nodeRunBy :: Node n -> RunBy
 nodeRunBy node = rpcRunBy node.rpc
 
 -- | Where the indexer reads the node's new blocks.
-nodeBlocksFrom :: Node -> BlocksFrom
+nodeBlocksFrom :: Node n -> BlocksFrom
 nodeBlocksFrom node = node.blocksFrom
 
 -- | What the indexer knows of its node.
@@ -428,7 +429,7 @@ data Stage
   deriving (Eq, Show)
 
 -- | What the indexer knows of its node now.
-readNodeState :: Node -> IO NodeState
+readNodeState :: Node n -> IO NodeState
 readNodeState node = readTVarIO node.state
 
 -- | What the indexer knows of its node once it is at a stage: the stage,
@@ -450,7 +451,7 @@ pendingTxs state = case state.stage of
 -- the node says only that its best block is more than a day old, and
 -- there is no network to be behind. A node of a new regtest chain says
 -- that it downloads until a block is mined.
-inFirstDownload :: Network -> NodeFacts -> Bool
+inFirstDownload :: Network n -> NodeFacts -> Bool
 inFirstDownload network facts = facts.initial && not (factsOf network).regtest
 
 -- | Where the indexer reads the node's new blocks, which the sentences of
@@ -507,7 +508,7 @@ trouble = \case
 -- | Where the indexer stands with a node whose RPC failed: a node of
 -- Bitcoin Cash past its date of expiry ('expired'), or an RPC that does
 -- not answer, with why.
-failedStage :: Node -> RpcFailure -> Stage
+failedStage :: Node n -> RpcFailure -> Stage
 failedStage node failure
   | node.client.way == HintsWay && expired failure = Expired (nodeRunBy node)
   | otherwise = NoRpc (describeRpcFailure node.rpc failure)
@@ -589,7 +590,7 @@ data Phase
 -- not know, a few at each run of the node's changes, beside the RPC
 -- request of that run. The type of the state is a parameter with no
 -- class, so the module is compiled once for every keeper.
-data Keeper s = Keeper
+data Keeper (n :: Net) s = Keeper
   { -- | the state that a new question takes now
     current :: IO s,
     -- | runs an action on the state of now, with the files that it reads
@@ -603,7 +604,7 @@ data Keeper s = Keeper
     -- transaction of an id
     tipHoldsTx :: s -> TxHash -> Bool,
     -- | the mempool of a state
-    mempoolOf :: s -> Mempool,
+    mempoolOf :: s -> Mempool n,
     -- | Makes changes of the channel @sequence@, in their order, given
     -- the ids of the transactions that came and what the node gave of
     -- each: its bytes and the second it came, or 'Nothing' when it no
@@ -615,23 +616,23 @@ data Keeper s = Keeper
     -- | Makes the transactions of a whole list of the node's mempool, by
     -- their ids, the mempool, and gives it with the count of those that
     -- could not join it.
-    replaceMempool :: Map TxHash (ByteString, Word64) -> IO (Mempool, Int),
+    replaceMempool :: Map TxHash (ByteString, Word64) -> IO (Mempool n, Int),
     -- | Takes out of the mempool the transactions that a comparison with
     -- the node's list found gone, adds those that it found missing, and
     -- gives the mempool as 'replaceMempool'.
-    mendMempool :: [TxHash] -> Map TxHash (ByteString, Word64) -> IO (Mempool, Int)
+    mendMempool :: [TxHash] -> Map TxHash (ByteString, Word64) -> IO (Mempool n, Int)
   }
 
 -- | Runs an action on the state of a keeper now, with its files held
 -- ('holding'): a dot cannot select a field of a polymorphic type.
-holdingState :: Keeper s -> (s -> IO a) -> IO a
+holdingState :: Keeper n s -> (s -> IO a) -> IO a
 holdingState Keeper {holding} = holding
 
 -- | The keeper of the whole index, given a log and the node: the layers
 -- of a follower, whose mempool takes the outputs that it spends from the
 -- transactions that came, the mempool, and then the files of the index
 -- ('Haskoin.Indexer.Layers.coinsOf').
-wholeIndex :: (String -> IO ()) -> Node -> Follower -> Keeper Layers
+wholeIndex :: (KnownNetwork n) => (String -> IO ()) -> Node n -> Follower n -> Keeper n (Layers n)
 wholeIndex logLine node follower =
   Keeper
     { current = readLayers follower,
@@ -653,10 +654,10 @@ wholeIndex logLine node follower =
     }
 
 -- | The link of the loop to the node, from one wake to the next.
-data Link s = Link
+data Link (n :: Net) s = Link
   { logLine :: !(String -> IO ()),
-    node :: !Node,
-    keeper :: !(Keeper s),
+    node :: !(Node n),
+    keeper :: !(Keeper n s),
     queue :: !(Inbox Heard),
     -- | whether the channel is heard
     linked :: !(IORef Bool),
@@ -679,7 +680,7 @@ data Link s = Link
 -- the action. The action ends early when the node names itself a program
 -- of another chain than the network, with the sentence that refuses it
 -- ('wrongClient').
-withNodeTiming :: (String -> IO ()) -> Node -> Keeper s -> (Timing -> IO a) -> IO (Either String a)
+withNodeTiming :: (String -> IO ()) -> Node n -> Keeper n s -> (Timing -> IO a) -> IO (Either String a)
 withNodeTiming logLine node keeper action = do
   queue <- newInbox heardKind Overflowed keptMessages
   wakes <- case node.client.way of
@@ -694,7 +695,7 @@ withNodeTiming logLine node keeper action = do
       action Timing {wake = fst wakes, pause = writeIORef (snd wakes) True >> seconds retrySeconds, behind = when (node.client.way == HintsWay) (seconds followSeconds)}
 
 -- | The next block for the loop to follow: see the head of the module.
-wake :: Link s -> IO (Maybe BlockHash)
+wake :: Link n s -> IO (Maybe BlockHash)
 wake link =
   readIORef link.retry >>= \case
     True -> writeIORef link.retry False >> readIORef link.named
@@ -719,7 +720,7 @@ wake link =
 -- block, and a transaction that can never join costs one read a block,
 -- not a read without end. Wallet mode keeps the transactions that wait
 -- and tries them again itself, with a count of its own.
-heldAtNewBlock :: Link s -> IO Bool
+heldAtNewBlock :: Link n s -> IO Bool
 heldAtNewBlock link = do
   held <- (.held) <$> readNodeState link.node
   linked <- readIORef link.linked
@@ -733,13 +734,13 @@ heldReason :: String
 heldReason = "transactions were left out because the indexer did not have outputs that they spend, and a new block came since"
 
 -- | Gives the loop a block to follow, and keeps it for a retry.
-give :: Link s -> Maybe BlockHash -> IO (Maybe BlockHash)
+give :: Link n s -> Maybe BlockHash -> IO (Maybe BlockHash)
 give link hash = writeIORef link.named hash >> pure hash
 
 -- | Reads the messages up to the next change of the chain, and makes the
 -- changes of the mempool before it, given those read and not made yet,
 -- the last first.
-step :: Link s -> [Change] -> IO (Maybe BlockHash)
+step :: Link n s -> [Change] -> IO (Maybe BlockHash)
 step link buffered = do
   heard <- if length buffered >= loadSize then pure Nothing else next link (null buffered)
   case heard of
@@ -780,7 +781,7 @@ step link buffered = do
 -- made a round of the loop for each block that the node connected, each
 -- with its calls of the RPC: after a long catch-up behind a node that
 -- downloads the chain, thousands of rounds that read nothing new.
-latestJoined :: Link s -> BlockHash -> IO BlockHash
+latestJoined :: Link n s -> BlockHash -> IO BlockHash
 latestJoined link hash = do
   listedAt <- readIORef link.listedAt
   before <- readIORef link.counter
@@ -804,7 +805,7 @@ takeJoined listedAt before queue =
 -- | The next thing heard: at once, or 'Nothing', when there are changes to
 -- make; else what comes, waiting for it, and for 'followSeconds' at most
 -- while the channel is not heard.
-next :: Link s -> Bool -> IO (Maybe Heard)
+next :: Link n s -> Bool -> IO (Maybe Heard)
 next link idle = do
   linked <- readIORef link.linked
   case (idle, linked) of
@@ -817,7 +818,7 @@ next link idle = do
 -- | Takes what waits in the queue before the mempool is read whole: the
 -- list holds the changes of the messages, and only the connection
 -- matters.
-drain :: Link s -> IO ()
+drain :: Link n s -> IO ()
 drain link = mapM_ take' =<< atomically (takeAll link.queue)
   where
     take' = \case
@@ -828,7 +829,7 @@ drain link = mapM_ take' =<< atomically (takeAll link.queue)
 
 -- | Says why the mempool is read whole again, and reads its list. The
 -- reason may be a sentence of the RPC, which ends with its own period.
-lost :: Link s -> String -> IO (Maybe BlockHash)
+lost :: Link n s -> String -> IO (Maybe BlockHash)
 lost link why = do
   link.logLine ("The indexer reads the node's whole mempool again: " <> why <> (if "." `isSuffixOf` why then "" else "."))
   reload link
@@ -840,7 +841,7 @@ lost link why = do
 -- its whole mempool. The stage stays that of a mempool being read, and
 -- the next wake asks again, 'followSeconds' later, with no block
 -- meanwhile, as when the RPC does not answer.
-reload :: Link s -> IO (Maybe BlockHash)
+reload :: Link n s -> IO (Maybe BlockHash)
 reload link = do
   writeIORef link.phase Reload
   setStage link (Loading 0 0)
@@ -851,7 +852,7 @@ reload link = do
 -- | The end of 'reload', for a node that has loaded its mempool, or
 -- that does not say: an RPC that fails here fails at the list too, with
 -- its stage.
-listWhole :: Link s -> IO (Maybe BlockHash)
+listWhole :: Link n s -> IO (Maybe BlockHash)
 listWhole link =
   listed link.node.rpc (mempoolSnapshot link.node.rpc) >>= \case
     Right (best, snapshot) -> writeIORef link.phase (Install snapshot) >> give link (Just best)
@@ -862,7 +863,7 @@ listWhole link =
 
 -- | Reads the transactions of a list of the mempool, and makes them the
 -- mempool layer: see the head of the module.
-install :: Link s -> Snapshot -> IO ()
+install :: Link n s -> Snapshot -> IO ()
 install link snapshot = do
   let total = length snapshot.txids
   setStage link (Loading 0 total)
@@ -883,7 +884,7 @@ install link snapshot = do
 -- | The line that says that the indexer has read the node's whole
 -- mempool, given the mempool and the count of the transactions that spend
 -- outputs that it does not have.
-mempoolNews :: Mempool -> Int -> String
+mempoolNews :: Mempool n -> Int -> String
 mempoolNews mempool held =
   "The indexer has the node's mempool: "
     <> show (mempoolSize mempool)
@@ -892,7 +893,7 @@ mempoolNews mempool held =
 
 -- | Makes changes of the mempool, with the transactions that came read
 -- from the node, or says why it could not.
-applyRun :: Link s -> [Change] -> IO (Maybe String)
+applyRun :: Link n s -> [Change] -> IO (Maybe String)
 applyRun link changes
   | null changes = pure Nothing
   | otherwise =
@@ -907,7 +908,7 @@ applyRun link changes
 -- change takes them; or says why it could not. A transaction that the
 -- node did not give, or that spends an output found nowhere, is not
 -- taken: the second is counted as held.
-joinMembers :: Follower -> Node -> [TxHash] -> [Maybe (ByteString, Word64)] -> (Map TxHash (Tx, Member) -> Mempool -> Mempool) -> IO (Maybe String)
+joinMembers :: (KnownNetwork n) => Follower n -> Node n -> [TxHash] -> [Maybe (ByteString, Word64)] -> (Map TxHash (Tx n, Member) -> Mempool n -> Mempool n) -> IO (Maybe String)
 joinMembers follower node txids entries change = do
   let received = Map.fromList [(txid, entry) | (txid, Just entry) <- zip txids entries]
   found <- withLayers follower $ \layers -> runLookup (membersOf layers (cameOf received) received)
@@ -921,7 +922,7 @@ joinMembers follower node txids entries change = do
 -- | The mempool after changes, in their order, given the transactions that
 -- may join it, by their ids: one that is not given does not join it, and
 -- the removal of one that it does not hold changes nothing.
-applyChanges :: Map TxHash (Tx, Member) -> [Change] -> Mempool -> Mempool
+applyChanges :: (KnownNetwork n) => Map TxHash (Tx n, Member) -> [Change] -> Mempool n -> Mempool n
 applyChanges members changes mempool = foldl' apply mempool changes
   where
     apply pool = \case
@@ -930,21 +931,21 @@ applyChanges members changes mempool = foldl' apply mempool changes
       _ -> pool
 
 -- | Changes what the indexer knows of its node.
-updateState :: Link s -> (NodeState -> NodeState) -> IO ()
+updateState :: Link n s -> (NodeState -> NodeState) -> IO ()
 updateState link = updateNodeState link.node
 
 -- | Changes what the indexer knows of a node.
-updateNodeState :: Node -> (NodeState -> NodeState) -> IO ()
+updateNodeState :: Node n -> (NodeState -> NodeState) -> IO ()
 updateNodeState node change = atomically (modifyTVar' node.state change)
 
 -- | Sets where the indexer stands with its node, and logs a trouble when
 -- it begins.
-setStage :: Link s -> Stage -> IO ()
+setStage :: Link n s -> Stage -> IO ()
 setStage link = setNodeStage link.logLine link.node
 
 -- | Sets where the indexer stands with a node, and logs a trouble when it
 -- begins, given a log.
-setNodeStage :: (String -> IO ()) -> Node -> Stage -> IO ()
+setNodeStage :: (String -> IO ()) -> Node n -> Stage -> IO ()
 setNodeStage logLine node stage = do
   before <- atomically $ do
     now <- readTVar node.state
@@ -967,7 +968,7 @@ readEntries request told txids = do
   pure ((\read' -> Map.fromList [(txid, entry) | (txid, Just entry) <- concat read']) <$> sequence parts)
 
 -- | A sentence that says why a request to the RPC gave no answer.
-rpcReason :: Link s -> RpcFailure -> String
+rpcReason :: Link n s -> RpcFailure -> String
 rpcReason link = describeRpcFailure link.node.rpc
 
 -- | The list of the mempool of the node that a request gives, and its
@@ -1009,7 +1010,12 @@ cameOf = Map.mapMaybe (\(bytes, time) -> let raw = toShort bytes in (\starts -> 
 -- transaction is left out, and not counted: it is not in the transactions
 -- that came, and it does not decode, as 'outputStarts' and the decode
 -- agree.
-membersOf :: Layers -> Map TxHash Came -> Map TxHash (ByteString, Word64) -> Lookup (Map TxHash (Tx, Member), Int)
+membersOf ::
+  (KnownNetwork n) =>
+  Layers n ->
+  Map TxHash Came ->
+  Map TxHash (ByteString, Word64) ->
+  Lookup (Map TxHash (Tx n, Member), Int)
 membersOf layers came part = do
   let decoded = Map.mapMaybeWithKey (\txid (bytes, _) -> Map.lookup txid came >>= \one -> (,one) <$> either (const Nothing) Just (decodeTx bytes)) part
       given outpoint = Map.lookup outpoint.hash came >>= \one -> outputIn one.raw one.starts outpoint.index
@@ -1019,7 +1025,7 @@ membersOf layers came part = do
 
 -- | A transaction as the mempool layer keeps it, when every output that it
 -- spends was found.
-memberOf :: Map OutPoint Coin -> Tx -> Came -> Maybe (Tx, Member)
+memberOf :: Map OutPoint Coin -> Tx n -> Came -> Maybe (Tx n, Member)
 memberOf coins tx one = do
   spent <- mapM (\input -> Map.lookup input.outpoint coins) tx.inputs
   pure (tx, Member {raw = one.raw, starts = one.starts, time = one.time, coins = spent})
@@ -1031,14 +1037,26 @@ memberOf coins tx one = do
 -- that the list replaces. The transactions are decoded 'loadSize' at a
 -- time, so that only those are decoded at once; their bytes and where
 -- their outputs start are kept for all, as the layer keeps them.
-loadMempool :: (String -> IO ()) -> Network -> Layers -> Map TxHash (ByteString, Word64) -> IO (Mempool, Int)
+loadMempool ::
+  (KnownNetwork n) =>
+  (String -> IO ()) ->
+  Network n ->
+  Layers n ->
+  Map TxHash (ByteString, Word64) ->
+  IO (Mempool n, Int)
 loadMempool logLine network layers = loadInto logLine layers (emptyMempool network)
 
 -- | A mempool with more transactions that the node gave, by their ids,
 -- as 'loadMempool' reads them, with the count of those that spend an
 -- output found nowhere: the outputs that they spend are found among them,
 -- then in the mempool, then in the chain of the layers.
-loadInto :: (String -> IO ()) -> Layers -> Mempool -> Map TxHash (ByteString, Word64) -> IO (Mempool, Int)
+loadInto ::
+  (KnownNetwork n) =>
+  (String -> IO ()) ->
+  Layers n ->
+  Mempool n ->
+  Map TxHash (ByteString, Word64) ->
+  IO (Mempool n, Int)
 loadInto logLine layers start entries = go start 0 (chunksOf loadSize (Map.toList entries))
   where
     chain = setMempool start layers
@@ -1052,7 +1070,7 @@ loadInto logLine layers start entries = go start 0 (chunksOf loadSize (Map.toLis
         Right (members, notJoined) -> go (addMembers members mempool) (held + notJoined) rest
 
 -- | A mempool with more transactions, by their ids.
-addMembers :: Map TxHash (Tx, Member) -> Mempool -> Mempool
+addMembers :: (KnownNetwork n) => Map TxHash (Tx n, Member) -> Mempool n -> Mempool n
 addMembers members mempool = Map.foldlWithKey' (\pool txid (tx, member) -> addTx txid tx member pool) mempool members
 
 -- | The transactions that a request asks the node for: 500. A request of
@@ -1124,10 +1142,10 @@ data Pending
 
 -- | The link of the loop to a node that the hints way follows, from one
 -- wake to the next.
-data Hinted s = Hinted
+data Hinted (n :: Net) s = Hinted
   { logLine :: !(String -> IO ()),
-    node :: !Node,
-    keeper :: !(Keeper s),
+    node :: !(Node n),
+    keeper :: !(Keeper n s),
     queue :: !(Inbox Heard),
     -- | 'Nothing' while the notifications are heard, else where the
     -- indexer stands without them
@@ -1149,7 +1167,7 @@ data Hinted s = Hinted
 
 -- | The link of the hints way, before anything is heard: the first wake
 -- compares the mempools, which loads the node's.
-newHinted :: (String -> IO ()) -> Node -> Keeper s -> Inbox Heard -> IO (Hinted s)
+newHinted :: (String -> IO ()) -> Node n -> Keeper n s -> Inbox Heard -> IO (Hinted n s)
 newHinted logLine node keeper queue =
   Hinted logLine node keeper queue
     <$> newIORef (Just Starting)
@@ -1163,7 +1181,7 @@ newHinted logLine node keeper queue =
 
 -- | The next block for the loop to follow, in the hints way: see the head
 -- of the module.
-wakeHinted :: Hinted s -> IO (Maybe BlockHash)
+wakeHinted :: Hinted n s -> IO (Maybe BlockHash)
 wakeHinted hinted =
   readIORef hinted.retry >>= \case
     True -> writeIORef hinted.retry False >> readIORef hinted.named
@@ -1180,15 +1198,15 @@ wakeHinted hinted =
           if compared /= Just best || due then compareNow hinted Turn else hear hinted
 
 -- | Gives the loop a block to follow, and keeps it for a retry.
-giveHinted :: Hinted s -> Maybe BlockHash -> IO (Maybe BlockHash)
+giveHinted :: Hinted n s -> Maybe BlockHash -> IO (Maybe BlockHash)
 giveHinted hinted hash = writeIORef hinted.named hash >> pure hash
 
 -- | The best block of the layers.
-layersBest :: Hinted s -> IO BlockHash
+layersBest :: Hinted n s -> IO BlockHash
 layersBest hinted = hinted.keeper.bestBlock <$> hinted.keeper.current
 
 -- | Whether the next comparison falls due now.
-isDue :: Hinted s -> IO Bool
+isDue :: Hinted n s -> IO Bool
 isDue hinted = (>=) <$> getMonotonicTime <*> readIORef hinted.due
 
 -- | Reads the list of the node's mempool and its best block, for a cause,
@@ -1205,7 +1223,7 @@ isDue hinted = (>=) <$> getMonotonicTime <*> readIORef hinted.due
 -- again, 'followSeconds' later, with no block meanwhile. A node that
 -- starts again ends the connection, so the comparison after it has that
 -- cause; the others run on a node that the indexer has compared before.
-compareNow :: Hinted s -> Cause -> IO (Maybe BlockHash)
+compareNow :: Hinted n s -> Cause -> IO (Maybe BlockHash)
 compareNow hinted cause = do
   loaded <- if cause == Unknown then mempoolLoaded hinted.node.rpc else pure (Right True)
   if loaded == Right False
@@ -1218,7 +1236,7 @@ compareNow hinted cause = do
     else listNow hinted cause
 
 -- | The end of 'compareNow', for a node whose list is its whole mempool.
-listNow :: Hinted s -> Cause -> IO (Maybe BlockHash)
+listNow :: Hinted n s -> Cause -> IO (Maybe BlockHash)
 listNow hinted cause =
   listed hinted.node.rpc (mempoolIds hinted.node.rpc) >>= \case
     Left failure -> unanswered hinted failure
@@ -1230,7 +1248,7 @@ listNow hinted cause =
 -- | Applies a list of the node's mempool, read for a cause, to the
 -- mempool layer, whose chain ends at the block of the list
 -- ('compareWith'), or gives the failure of the RPC.
-applyListed :: Hinted s -> Cause -> BlockHash -> [TxHash] -> IO (Maybe RpcFailure)
+applyListed :: Hinted n s -> Cause -> BlockHash -> [TxHash] -> IO (Maybe RpcFailure)
 applyListed hinted cause at txids = do
   comparison <- (\state -> compareWith (hinted.keeper.tipHoldsTx state) txids (hinted.keeper.mempoolOf state)) <$> hinted.keeper.current
   loading <- showsLoading cause <$> readIORef hinted.unheard
@@ -1251,7 +1269,7 @@ applyListed hinted cause at txids = do
 
 -- | Hears what the node says, until a block to follow or a comparison: see
 -- the head of the module.
-hear :: Hinted s -> IO (Maybe BlockHash)
+hear :: Hinted n s -> IO (Maybe BlockHash)
 hear hinted = do
   heard <- waitHeard hinted
   linkedAgain <- or <$> mapM (connection hinted) heard
@@ -1285,7 +1303,7 @@ hear hinted = do
 -- for the first item until the next comparison falls due, and for
 -- 'followSeconds' at most while the notifications are not heard. Nothing,
 -- when the time came first.
-waitHeard :: Hinted s -> IO [Heard]
+waitHeard :: Hinted n s -> IO [Heard]
 waitHeard hinted = do
   left <- (-) <$> readIORef hinted.due <*> getMonotonicTime
   unheard <- isJust <$> readIORef hinted.unheard
@@ -1297,7 +1315,7 @@ waitHeard hinted = do
 
 -- | Takes what the listening thread says of the connection, and tells
 -- whether it is a new one.
-connection :: Hinted s -> Heard -> IO Bool
+connection :: Hinted n s -> Heard -> IO Bool
 connection hinted = \case
   Linked address -> do
     writeIORef hinted.unheard Nothing
@@ -1317,7 +1335,7 @@ connection hinted = \case
 -- says that the node may have disconnected that block, which no
 -- @hashblock@ says: the RPC names the node's best block, which the loop
 -- follows first when the layers do not end there.
-lookUp :: Hinted s -> [TxHash] -> IO (Maybe BlockHash)
+lookUp :: Hinted n s -> [TxHash] -> IO (Maybe BlockHash)
 lookUp hinted txids = do
   state <- keeper.current
   let unknown = unknownOf (\txid -> hasTx (keeper.mempoolOf state) txid || keeper.tipHoldsTx state txid) txids
@@ -1340,7 +1358,7 @@ lookUp hinted txids = do
 
 -- | Says why the transactions that hints named could not join, and
 -- compares the whole mempool with the node's, as after a connection.
-compareAgain :: Hinted s -> String -> IO (Maybe BlockHash)
+compareAgain :: Hinted n s -> String -> IO (Maybe BlockHash)
 compareAgain hinted why = do
   hinted.logLine ("The indexer compares its whole mempool with the node's again: " <> why <> ".")
   compareNow hinted Unknown
@@ -1349,7 +1367,7 @@ compareAgain hinted why = do
 -- notifications are not heard; or no block when the RPC does not answer,
 -- when the whole index follows the block of the node's files with the
 -- most work.
-followBest :: Hinted s -> IO (Maybe BlockHash)
+followBest :: Hinted n s -> IO (Maybe BlockHash)
 followBest hinted =
   bestBlockHash hinted.node.rpc >>= \case
     Left failure | expired failure -> unanswered hinted failure
@@ -1361,7 +1379,7 @@ followBest hinted =
 -- way of the channel does. What the listening thread heard meanwhile is
 -- dropped, but the connection, so the mempool is compared whole when the
 -- RPC answers again, as after a connection ('Unknown').
-unanswered :: Hinted s -> RpcFailure -> IO (Maybe BlockHash)
+unanswered :: Hinted n s -> RpcFailure -> IO (Maybe BlockHash)
 unanswered hinted failure = do
   writeIORef hinted.pending (Comparing Unknown)
   setNodeStage hinted.logLine hinted.node (failedStage hinted.node failure)
@@ -1411,7 +1429,7 @@ data Comparison = Comparison
 -- whether the chain of the layers holds a transaction: the list is the
 -- node's mempool at the best block of the layers, so the chain holds none
 -- of it, and one that it holds is not read.
-compareWith :: (TxHash -> Bool) -> [TxHash] -> Mempool -> Comparison
+compareWith :: (TxHash -> Bool) -> [TxHash] -> Mempool n -> Comparison
 compareWith inChain txids mempool =
   Comparison
     { missing = unknownOf (\txid -> hasTx mempool txid || inChain txid) txids,
@@ -1428,7 +1446,7 @@ compareWith inChain txids mempool =
 -- follower, and the lines of what the follower did meanwhile would come
 -- first. The loop finds the stage set when it reads the end, and writes
 -- nothing again.
-listen :: (String -> IO ()) -> Node -> Inbox Heard -> IO Void
+listen :: (String -> IO ()) -> Node n -> Inbox Heard -> IO Void
 listen logLine node queue = forever $ do
   zmqNotifications node.rpc >>= \case
     Left failure -> unlinked (failedStage node failure)
@@ -1466,7 +1484,7 @@ listen logLine node queue = forever $ do
 -- whose RPC did not answer at the start may be of the other chain, whose
 -- regtest files are those of this one, and the follower ends then before
 -- it serves much of that node's mempool and new blocks.
-watchFacts :: (String -> IO ()) -> Node -> Maybe NodeVersion -> Maybe Int64 -> IO String
+watchFacts :: (String -> IO ()) -> Node n -> Maybe NodeVersion -> Maybe Int64 -> IO String
 watchFacts logLine node before warned = do
   answer <- askFacts node
   version <- either (const Nothing) Just <$> nodeVersion node.rpc
@@ -1484,7 +1502,7 @@ watchFacts logLine node before warned = do
 -- @\/health@, and for nothing else, until it is cancelled: for wallet
 -- mode, which reads the node's blocks at its start before it follows the
 -- node ('withNodeTiming' then asks them, with the node's version).
-watchPeers :: Node -> IO ()
+watchPeers :: Node n -> IO ()
 watchPeers node = forever (renewFacts node >> seconds 10)
 
 -- | Asks the node at once for its peers and its best header, for
@@ -1499,13 +1517,13 @@ watchPeers node = forever (renewFacts node >> seconds 10)
 -- block with the old header. A block that only joins the chain needs no
 -- question: @\/health@ takes the best block of the index for the best
 -- header when it is higher.
-renewFacts :: Node -> IO ()
+renewFacts :: Node n -> IO ()
 renewFacts node = void (askFacts node)
 
 -- | Asks the node for its peers and its best header, and keeps them in
 -- its state, or no facts when it does not answer; gives them, with the
 -- second that the node's release expires if it names one.
-askFacts :: Node -> IO (Maybe (NodeFacts, Maybe Word64))
+askFacts :: Node n -> IO (Maybe (NodeFacts, Maybe Word64))
 askFacts node = do
   answer <- either (const Nothing) Just <$> nodeFacts node.rpc
   atomically (modifyTVar' node.state (\now -> NodeState {stage = now.stage, facts = fst <$> answer, held = now.held, primed = now.primed}))

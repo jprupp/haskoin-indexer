@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Web.Answers
@@ -133,21 +133,22 @@ import Haskoin.Indexer.Scan.AddressKey (AddressKey)
 import Haskoin.Indexer.Settled.Blocks (blockDataOf)
 import Haskoin.Indexer.Settled.Index (Failure (..), Lookup, runLookup)
 import Haskoin.Indexer.Wallet.Index (Readers, Wallet, WalletSettings (..), newReaders, newestHeight, peekReaders, walletLeft, walletSettingsOf, walletWindow, withReader)
-import Haskoin.Indexer.Wallet.Window (isWatchedScript)
 import Haskoin.Indexer.Wallet.Record (Record (..), RecordKind (..))
 import Haskoin.Indexer.Wallet.Rest.Range (ReadFailure (..), describeReadFailure)
 import Haskoin.Indexer.Wallet.Tip (TipBlock (..))
 import Haskoin.Indexer.Wallet.View
 import Haskoin.Indexer.Wallet.Web.Published (Published (..), Serving (..), walletHealth)
 import Haskoin.Indexer.Wallet.Web.Refusals
-import Haskoin.Indexer.Web.Answers (Answers (..), Publication (..), NodeAnswers (..), Source (..), searchLastAtOrBefore)
+import Haskoin.Indexer.Wallet.Window (isWatchedScript)
+import Haskoin.Indexer.Web.Answers (Answers (..), NodeAnswers (..), Publication (..), Source (..), searchLastAtOrBefore)
+import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Network.Data (Network)
 import Haskoin.Store.Data (Balance, BlockData, Spender (..), Transaction, TxRef, Unspent (..), toTransactionWithId)
 import Haskoin.Store.WebCommon (StartParam (..))
 import Haskoin.Transaction.Common (OutPoint (..), Tx, TxHash (..), txHash)
 
 -- | The answers of one moment: see the head of the module.
-walletAnswers :: Serving -> Published -> Answers
+walletAnswers :: (KnownNetwork n) => Serving n -> Published n -> Answers n
 walletAnswers serving published =
   Answers
     { bestBlock = runLookup . bestOf network published,
@@ -176,7 +177,7 @@ walletAnswers serving published =
 -- and holds nothing ('peekReaders'). The function must pick the wallet
 -- that the readers find in the value: the hold covers that wallet's
 -- files, and no other.
-walletSource :: Serving -> Readers a -> (a -> Published) -> IO Source
+walletSource :: (KnownNetwork n) => Serving n -> Readers n a -> (a -> Published n) -> IO (Source n)
 walletSource serving readers publishedOf =
   pure
     Source
@@ -187,7 +188,7 @@ walletSource serving readers publishedOf =
 
 -- | The same moment for every question, through readers of its own: for
 -- a test, or a wallet that does not change.
-fixedWalletSource :: Serving -> Published -> IO Source
+fixedWalletSource :: (KnownNetwork n) => Serving n -> Published n -> IO (Source n)
 fixedWalletSource serving published = newReaders (\p -> p.wallet) published >>= \readers -> walletSource serving readers id
 
 -- | A read of the wallet store or of the seen set, in a lookup: what it
@@ -201,13 +202,13 @@ refuse = throwE . Refusal
 
 -- | Refuses a question while a sync of the index has not ended
 -- ('syncRefusal').
-checkSync :: Serving -> Published -> Lookup ()
+checkSync :: Serving n -> Published n -> Lookup ()
 checkSync serving published = do
   facts <- lift serving.nodeFacts
   mapM_ refuse (syncRefusal serving.network published.syncing (newestHeight published.wallet) facts)
 
 -- | The newest block.
-bestOf :: Network -> Published -> TxList -> Lookup BlockData
+bestOf :: (KnownNetwork n) => Network n -> Published n -> TxList -> Lookup (BlockData n)
 bestOf network published list = do
   let height = newestHeight published.wallet
   when (height < 0) (refuse noBlockYet)
@@ -215,14 +216,14 @@ bestOf network published list = do
 
 -- | The blocks at heights, in their order, each once, from their lines:
 -- see the head of the module.
-blocksAt :: Network -> Published -> TxList -> [BlockHeight] -> Lookup [BlockData]
+blocksAt :: (KnownNetwork n) => Network n -> Published n -> TxList -> [BlockHeight] -> Lookup [BlockData n]
 blocksAt network published list heights = do
   when (list == EveryTx) (refuse refusedBlockIds)
   catMaybes <$> forM (nubOrd heights) (\height -> fmap (\entry -> blockDataOf network published.switched height entry [] 0) <$> fromStore (blockLine published.wallet (fromIntegral height)))
 
 -- | The transactions of a block of the tip layer: see the head of the
 -- module.
-blockTransactionsOf :: Serving -> Published -> BlockHash -> Lookup (Maybe [Transaction])
+blockTransactionsOf :: (KnownNetwork n) => Serving n -> Published n -> BlockHash -> Lookup (Maybe [Transaction n])
 blockTransactionsOf serving published hash = case tipBlockOf published.wallet hash of
   Nothing -> refuse (refusedBlock hash)
   Just tip -> do
@@ -232,27 +233,27 @@ blockTransactionsOf serving published hash = case tipBlockOf published.wallet ha
         Left (Failed (Rest.NotFound why)) -> refuse (prunedBlock hash (T.unpack why))
         Left failure -> throwE (Unreadable ("the node did not give block " <> T.unpack (blockHashToHex hash) <> ": " <> describeReadFailure failure))
     txs <- fromStore (blockTxData published.wallet tip block)
-    pure (Just [toTransactionWithId serving.network txid (overlaid kind txid data') | (txid, kind, data') <- txs])
+    pure (Just [toTransactionWithId txid (overlaid kind txid data') | (txid, kind, data') <- txs])
   where
     overlaid kind txid data' = if kind == Just WalletTx then withMempoolSpenders published.mempool txid data' else data'
 
 -- | The transactions of ids, in their order, each once, without those
 -- that neither the mempool nor the records hold: see the head of the
 -- module.
-transactionsOf :: Network -> Published -> [TxHash] -> Lookup [Transaction]
-transactionsOf network published txids = catMaybes <$> forM (nubOrd txids) whole
+transactionsOf :: (KnownNetwork n) => Network n -> Published n -> [TxHash] -> Lookup [Transaction n]
+transactionsOf _ published txids = catMaybes <$> forM (nubOrd txids) whole
   where
-    whole txid = case pooledTransaction network published.mempool txid of
+    whole txid = case pooledTransaction published.mempool txid of
       Just pooled -> pure (Just pooled)
       Nothing ->
         fromStore (walletTxData published.wallet txid) >>= \case
-          Just (WalletTx, data') -> pure (Just (toTransactionWithId network txid (withMempoolSpenders published.mempool txid data')))
-          Just (SpenderRecord, data') -> pure (Just (toTransactionWithId network txid data'))
+          Just (WalletTx, data') -> pure (Just (toTransactionWithId txid (withMempoolSpenders published.mempool txid data')))
+          Just (SpenderRecord, data') -> pure (Just (toTransactionWithId txid data'))
           Nothing -> pure Nothing
 
 -- | The raw transactions of ids, in their order, each once, without
 -- those that neither the mempool nor the records hold.
-rawOf :: Published -> [TxHash] -> Lookup [ByteString]
+rawOf :: Published n -> [TxHash] -> Lookup [ByteString]
 rawOf published txids = catMaybes <$> forM (nubOrd txids) raw
   where
     raw txid = case pooledRaw published.mempool txid of
@@ -263,18 +264,18 @@ rawOf published txids = catMaybes <$> forM (nubOrd txids) raw
 -- refused, as the whole index has no start at a hash that it does not
 -- know: a left id, or an id of the node's mempool that the answers leave
 -- out while the node is behind the index.
-unanswered :: Published -> TxHash -> Bool
+unanswered :: Published n -> TxHash -> Bool
 unanswered published txid = Set.member txid (walletLeft published.wallet) || published.heldBack txid
 
 -- | Refuses a question when one of its addresses is refused.
-checkAddresses :: Serving -> Published -> [Address] -> Lookup ()
+checkAddresses :: (KnownNetwork n) => Serving n -> Published n -> [Address n] -> Lookup ()
 checkAddresses serving published addresses = do
   standings <- fromStore (standingsOf published.wallet published.mempool addresses)
   mapM_ refuse (addressRefusal serving.advice serving.network (zip addresses standings))
 
 -- | The balance of each address, in their order, with the mempool over
 -- it.
-balancesOf :: Serving -> Published -> [Address] -> Lookup [Balance]
+balancesOf :: (KnownNetwork n) => Serving n -> Published n -> [Address n] -> Lookup [Balance n]
 balancesOf serving published addresses = do
   checkAddresses serving published addresses
   forM addresses $ \address ->
@@ -282,7 +283,7 @@ balancesOf serving published addresses = do
 
 -- | What the mempool of a moment holds for an address of its wallet, by
 -- its key.
-poolOf :: Published -> AddressKey -> Maybe AddressPool
+poolOf :: Published n -> AddressKey -> Maybe AddressPool
 poolOf published = walletPool published.wallet published.mempool
 
 -- | What the mempool holds for an address of the wallet, by its key:
@@ -293,7 +294,7 @@ poolOf published = walletPool published.wallet published.mempool
 -- of them; 'Nothing' when none is left. A stranger's script with the key
 -- of a watched address then adds nothing to an answer. Each entry costs
 -- the derivation of the script of its key's addresses.
-walletPool :: Wallet -> Mempool -> AddressKey -> Maybe AddressPool
+walletPool :: Wallet n -> Mempool n -> AddressKey -> Maybe AddressPool
 walletPool wallet mempool key = do
   pool <- addressPool mempool key
   let paid = Map.filterWithKey (\outpoint _ -> wallets (outputOf mempool outpoint)) pool.paid
@@ -312,7 +313,7 @@ walletPool wallet mempool key = do
 -- | Where a list that limits want starts, as the whole index places it,
 -- or 'Nothing' when the start is a transaction that neither the mempool
 -- nor the records hold.
-fromOf :: Published -> Limits -> Lookup (Maybe From)
+fromOf :: Published n -> Limits -> Lookup (Maybe From)
 fromOf published limits = case limits.start of
   Nothing -> pure (Just (From (Just Nothing) (page Nothing)))
   Just (AtBlock height) -> Just . From Nothing . page . fmap lastTx <$> fromStore (blockLine published.wallet (fromIntegral height))
@@ -325,7 +326,7 @@ fromOf published limits = case limits.start of
 
 -- | The transactions of an address, newest first, as the whole index
 -- lists them: those of the mempool, then those of the records.
-addressTxsOf :: Serving -> Published -> Address -> Limits -> Lookup [TxRef]
+addressTxsOf :: (KnownNetwork n) => Serving n -> Published n -> Address n -> Limits -> Lookup [TxRef]
 addressTxsOf serving published address limits = do
   checkAddresses serving published [address]
   start <- fromOf published limits
@@ -342,7 +343,7 @@ addressTxsOf serving published address limits = do
 -- haskoin-store, then cut by the offset and the limit: those that the
 -- mempool pays, then those of the records that the mempool does not
 -- spend.
-unspentsOf :: Serving -> Published -> [Address] -> Limits -> Lookup [Unspent]
+unspentsOf :: (KnownNetwork n) => Serving n -> Published n -> [Address n] -> Limits -> Lookup [Unspent n]
 unspentsOf serving published addresses limits = do
   checkAddresses serving published addresses
   start <- fromOf published limits
@@ -365,7 +366,7 @@ unspentsOf serving published addresses limits = do
 
 -- | Where a list starts, from the parameter @height@: see the head of the
 -- module.
-startOf :: Published -> StartParam -> Lookup (Maybe Start)
+startOf :: Published n -> StartParam -> Lookup (Maybe Start)
 startOf published = \case
   StartParamHash {hash}
     | hasTx published.mempool (TxHash hash) -> pure (Just (AtTx (TxHash hash)))
@@ -393,7 +394,7 @@ startOf published = \case
 -- not read yet, or the transaction may be one that the wallet does not
 -- keep, such as any confirmed transaction of another wallet: either way
 -- the question that haskoin-wallet asks next about the id leaves it out.
-publishOf :: Serving -> Published -> Tx -> IO (Either Failure Publication)
+publishOf :: Serving n -> Published n -> Tx n -> IO (Either Failure Publication)
 publishOf serving published tx =
   runLookup (checkSync serving published >> fromStore (recordOfId published.wallet (txHash tx))) >>= \case
     Left failure -> pure (Left failure)

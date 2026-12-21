@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- | The program of the indexer: one command, which runs the whole index
 -- or wallet mode ("Haskoin.Indexer.Run").
@@ -35,7 +35,8 @@ import Haskoin.Indexer.Run.Failure (RunFailed)
 import Haskoin.Indexer.Run.Settings (AccountsFrom (..), Folders (..), Settings (..))
 import Haskoin.Indexer.Wallet.Mode.Start (askedOf)
 import Haskoin.Indexer.Wallet.Node.Kind (programAdvice)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Constants (withNetwork)
+import Haskoin.Network.Data (Network)
 import Lines (askLine, failWith, logLine, newLog, say, warn)
 import System.Directory (getHomeDirectory)
 import System.Exit (exitFailure)
@@ -56,18 +57,20 @@ main = do
   let tell = Tell {said = say, warned = warn, logged = logLine logs, audience = ProgramUser}
       questions = Questions {canAsk = hIsTerminalDevice stdin, yes = options.yes, ask = askLine}
   -- The run has told the sentence of its failure
+  -- The network of the options is opened here, once: the run is typed by it
   handle (\(_ :: RunFailed) -> exitFailure) $
-    runIndexer (settingsOf options home choice) tell questions
+    withNetwork options.network $ \network ->
+      runIndexer (settingsOf network options home choice) tell questions
 
--- | The settings of a run, from the options, the home folder and the node
--- that the options choose.
-settingsOf :: Options -> FilePath -> NodeChoice -> Settings
-settingsOf options home choice =
+-- | The settings of a run, from the network of the options, the options,
+-- the home folder and the node that the options choose.
+settingsOf :: Network n -> Options -> FilePath -> NodeChoice -> Settings n
+settingsOf network options home choice =
   Settings
-    { network = options.network,
+    { network,
       folders =
         Folders
-          { index = fromMaybe (programs </> options.network.name) options.index,
+          { index = fromMaybe (programs </> network.name) options.index,
             node = options.nodeData,
             programs,
             usersNode = Just (home </> ".bitcoin")
@@ -83,7 +86,7 @@ settingsOf options home choice =
       cores = options.cores,
       blockTimeout = options.blockTimeout,
       txTimeout = options.txTimeout,
-      asked = askedOf options,
+      asked = askedOf network options,
       descriptors = FromInput . descriptorsSource <$> options.descriptors,
       newSync = options.newSync,
       advice = programAdvice

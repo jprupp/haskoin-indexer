@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Managed.Nodes
@@ -86,12 +86,12 @@ where
 import Control.Monad (join, (<=<))
 import Data.IORef (IORef, atomicModifyIORef', atomicWriteIORef, newIORef, readIORef, writeIORef)
 import Data.Maybe (fromMaybe)
+import Foreign.C.Types (CInt (..))
+import Haskoin.Indexer.Audience (RunBy (..))
 import Haskoin.Indexer.Managed.Command (NodeSettings (..), Ports (..))
 import Haskoin.Indexer.Managed.Node (ManagedNode, Readiness, StartFailure, nodePorts)
-import Haskoin.Indexer.Audience (RunBy (..))
 import Haskoin.Indexer.Node.Rpc (Rpc, RpcAddress (..), newRpc, withRunBy)
 import Haskoin.Indexer.Options (cookiePath)
-import Foreign.C.Types (CInt (..))
 import System.Posix.Signals (Handler (..), Signal, installHandler, sigINT, sigTERM)
 
 -- | A node of the indexer whose RPC answers.
@@ -109,14 +109,14 @@ data LinkedNode = LinkedNode
 -- 'Haskoin.Indexer.Managed.Node.withWalletNode', given the lines of
 -- its events and its folder. 'withLinkedNode' gives the rest: the settings
 -- of the node by its ports, whether its RPC answers, and the action.
-type StartNode a = (Ports -> NodeSettings) -> (Ports -> IO Readiness) -> (ManagedNode -> IO a) -> IO (Either StartFailure a)
+type StartNode n a = (Ports -> NodeSettings n) -> (Ports -> IO Readiness) -> (ManagedNode n -> IO a) -> IO (Either StartFailure a)
 
 -- | Starts a node of the indexer, or takes the one that runs, with an RPC
 -- of its own, and runs an action beside it once the RPC answers. The
 -- first argument asks whether it answers: the program gives
 -- 'Haskoin.Indexer.Managed.Sync.readiness'. The node stops after the
 -- action, however the action ends.
-withLinkedNode :: (Rpc -> IO Readiness) -> (Ports -> NodeSettings) -> StartNode a -> (LinkedNode -> IO a) -> IO (Either StartFailure a)
+withLinkedNode :: (Rpc -> IO Readiness) -> (Ports -> NodeSettings n) -> StartNode n a -> (LinkedNode -> IO a) -> IO (Either StartFailure a)
 withLinkedNode ready settingsOf start action = do
   linked <- newIORef Nothing
   start settingsOf (ready <=< rpcFor linked) $ \node -> do

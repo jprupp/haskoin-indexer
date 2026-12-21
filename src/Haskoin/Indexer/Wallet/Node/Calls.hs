@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Node.Calls
@@ -94,7 +94,7 @@ nodeFacts rpc =
 -- | The sentence that refuses the node when it is not a node of the
 -- network, given its chain
 -- ('Haskoin.Indexer.Wallet.Node.Network.chainRefusal').
-networkRefusal :: Network -> Rpc -> NodeChain -> Maybe String
+networkRefusal :: Network n -> Rpc -> NodeChain -> Maybe String
 networkRefusal network rpc = chainRefusal (rpcRunBy rpc) network (describeRpcAddress (rpcAddress rpc))
 
 -- | Whether the node's chain is validated from its first block, or the
@@ -126,7 +126,7 @@ data PruneAnswer
 -- | Prunes a node of the network when the rule says so
 -- ('Haskoin.Indexer.Wallet.Node.Prune.pruneTarget'), given the budget
 -- and where the index stands: 'Nothing' when it does not.
-pruneDue :: Network -> PruneRight -> Rpc -> Word64 -> Reach -> IO (Maybe PruneAnswer)
+pruneDue :: Network n -> PruneRight -> Rpc -> Word64 -> Reach -> IO (Maybe PruneAnswer)
 pruneDue network right rpc budget reach =
   nodeFacts rpc >>= \case
     Left failure -> pure (Just (CallFailed failure))
@@ -158,7 +158,7 @@ pruneTo right rpc height =
 -- the folder is the node's, on this machine, with the lock of the node's
 -- folder ('claimHeld'), given the log and the hold of the running index:
 -- the right to prune it, or the sentence that refuses it.
-claimUsersNode :: (String -> IO ()) -> Network -> Rpc -> ClaimHold -> ClaimPlace -> IO (Either String PruneRight)
+claimUsersNode :: (String -> IO ()) -> Network n -> Rpc -> ClaimHold -> ClaimPlace -> IO (Either String PruneRight)
 claimUsersNode logLine network rpc hold place =
   nodeFolderRefusal network rpc place >>= \case
     Just why -> pure (Left why)
@@ -169,7 +169,7 @@ claimUsersNode logLine network rpc hold place =
 -- and a later start that asks about added accounts or a new first sync.
 -- The node cannot be claimed, or another index claimed it. Reads, and
 -- writes nothing: the follower claims the node.
-claimRefusalNow :: Network -> Rpc -> ClaimPlace -> IO (Maybe String)
+claimRefusalNow :: Network n -> Rpc -> ClaimPlace -> IO (Maybe String)
 claimRefusalNow network rpc place =
   nodeFolderRefusal network rpc place >>= \case
     Just why -> pure (Just why)
@@ -180,7 +180,7 @@ claimRefusalNow network rpc place =
 -- the node deleted refuse it, since the other index deleted them. Reads, and writes
 -- nothing. 'Nothing' for a node of another network, a node that does not
 -- prune on request, or a node that the RPC does not describe.
-othersClaim :: Network -> Rpc -> ClaimPlace -> IO (Maybe String)
+othersClaim :: Network n -> Rpc -> ClaimPlace -> IO (Maybe String)
 othersClaim network rpc place =
   nodeFacts rpc >>= \case
     Right (chain, NodeBlocks {pruning = ByHand _}) | isNothing (networkRefusal network rpc chain) -> othersFile place
@@ -188,7 +188,7 @@ othersClaim network rpc place =
 
 -- | Why the folder of a node of the user's is not one that the indexer
 -- can claim it in: see 'Haskoin.Indexer.Wallet.Node.Claim.folderRefusal'.
-nodeFolderRefusal :: Network -> Rpc -> ClaimPlace -> IO (Maybe String)
+nodeFolderRefusal :: Network n -> Rpc -> ClaimPlace -> IO (Maybe String)
 nodeFolderRefusal network rpc place =
   nodeLogPath rpc >>= \case
     Left failure -> pure (Just (describeRpcFailure rpc failure))
@@ -242,7 +242,7 @@ turnOn writer rpc =
 -- it deletes its blocks at the time of the call. On a node of another
 -- network, it neither calls nor clears, and gives the sentence that
 -- refuses the node. Whether it turned the network on.
-turnOnIfOff :: Network -> ModeWriter -> Rpc -> IO (Either String Bool)
+turnOnIfOff :: Network n -> ModeWriter -> Rpc -> IO (Either String Bool)
 turnOnIfOff network writer rpc = do
   mode <- currentMode writer
   if not mode.offline

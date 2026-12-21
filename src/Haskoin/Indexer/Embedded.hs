@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Embedded
@@ -158,7 +158,8 @@ import Haskoin.Indexer.Wallet.Mode.Folder (readHolds, writeRequest)
 import Haskoin.Indexer.Wallet.Mode.Request (requestPath)
 import Haskoin.Indexer.Wallet.Mode.Start (Asked (..), Holds (..), Refusal (..), walletFolder, walletHost)
 import Haskoin.Indexer.Web.Health (BlockLimit (..))
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Constants (KnownNetwork, SomeNetwork)
+import Haskoin.Network.Data (Net, Network)
 import Network.HTTP.Client.TLS (newTlsManager)
 import System.Directory (makeAbsolute)
 import System.Info (arch)
@@ -166,7 +167,7 @@ import System.Info (arch)
 -- | Whether the indexer runs a wallet index on a network: @btc@, @bch@,
 -- @btctest4@, @bchtest4@, @btcreg@ and @bchreg@, by the name of the
 -- network. Every other call refuses another network, or fails on it.
-supportedNetwork :: Network -> Bool
+supportedNetwork :: Network n -> Bool
 supportedNetwork network = network.name `elem` map (.name) knownNetworks
 
 -- | The folders of a wallet index. The calls read and write nothing
@@ -186,9 +187,9 @@ data Folders = Folders
   }
 
 -- | What a wallet index is given at each call.
-data Settings = Settings
+data Settings (n :: Net) = Settings
   { -- | the network, one that 'supportedNetwork' takes
-    network :: !Network,
+    network :: !(Network n),
     folders :: !Folders,
     -- | the port of the server, always on the address @127.0.0.1@
     port :: !Int,
@@ -231,7 +232,7 @@ data IndexState
     -- that stopped before its end, which 'setUpWalletIndex' finishes.
     NotSetUp
   | -- | a wallet index of this network, set up
-    WalletIndex !Network
+    WalletIndex !SomeNetwork
   | -- | a whole index, which a wallet index never uses
     WholeIndex
   | -- | A wallet index of another format, which this version of the
@@ -273,7 +274,7 @@ data Room = Room
 
 -- | The room that the first sync of a wallet index takes on a network.
 -- When the two folders are on one drive, it needs both there.
-roomNeeded :: Network -> Room
+roomNeeded :: Network n -> Room
 roomNeeded network = Room {node = gb need.node, index = gb need.build}
   where
     need = (factsOf network).walletNode.room
@@ -284,7 +285,7 @@ roomNeeded network = Room {node = gb need.node, index = gb need.build}
 -- there), against 'roomNeeded': 'TooLittleRoom' with the drive that lacks
 -- room. A node folder that holds block files of the network needs no
 -- room: the node started before. It writes nothing.
-checkRoom :: Network -> Folders -> IO (Either Failure ())
+checkRoom :: Network n -> Folders -> IO (Either Failure ())
 checkRoom network folders = do
   node <- makeAbsolute folders.node
   short <- roomShort network node folders.index (\folder -> walletShortage EmbeddingUser network folder folders.index)
@@ -309,7 +310,7 @@ data NodeProgram = NodeProgram
 -- program of the other chain; 'Nothing' when there is none, and the
 -- program would ask to download one. It runs each program found once,
 -- with @--version@, in a new folder of the programs folder.
-findNode :: Folders -> Network -> IO (Maybe NodeProgram)
+findNode :: Folders -> Network n -> IO (Maybe NodeProgram)
 findNode folders network = do
   let programs = folders.programs
   onPath <- findOnPath programs
@@ -334,7 +335,7 @@ data Progress = Progress
 -- indexer holds for it; else nothing is kept. Failures:
 -- 'NoNodeProgram' with 'NoArchiveFor' when the release has no archive
 -- for this machine, 'DownloadFailed' for the rest. It writes no line.
-downloadNode :: Folders -> Network -> (Progress -> IO ()) -> IO (Either Failure NodeProgram)
+downloadNode :: Folders -> Network n -> (Progress -> IO ()) -> IO (Either Failure NodeProgram)
 downloadNode folders network progress =
   case archiveFor download arch of
     Nothing -> pure (Left (NoNodeProgram download (NoArchiveFor arch)))
@@ -364,7 +365,7 @@ nodeProgramOf found =
 -- in a sentence that names no key. The line has no spaces around it.
 -- A descriptor of one chain only (@\/0\/*@) is an account with its other
 -- chain in another descriptor: the calls take both.
-parseDescriptor :: Network -> Text -> Either Text Descriptor
+parseDescriptor :: Network n -> Text -> Either Text Descriptor
 parseDescriptor network = first refusalText . Descriptor.parseDescriptor network
 
 -- | Makes the folder of the index a wallet index of the accounts given,
@@ -386,7 +387,7 @@ parseDescriptor network = first refusalText . Descriptor.parseDescriptor network
 --
 -- It runs alone in the process: see "one call at a time" in the head of
 -- the module.
-setUpWalletIndex :: Settings -> [Descriptor] -> IO (Either Failure ())
+setUpWalletIndex :: (KnownNetwork n) => Settings n -> [Descriptor] -> IO (Either Failure ())
 setUpWalletIndex settings accounts = caught (Run.setUpWalletIndex (runSettings settings defaultRunOptions (Just accounts)) (tellOf settings.log) noQuestions)
 
 -- | A later start of the wallet index: it adds the accounts given that
@@ -426,7 +427,7 @@ setUpWalletIndex settings accounts = caught (Run.setUpWalletIndex (runSettings s
 -- 'setUpWalletIndex' did not set up; 'WalletStopped', which
 -- 'needsPerson', when the follower ended on a failure that comes again
 -- at each start; and those of a start of the program.
-runWalletIndex :: Settings -> RunOptions -> [Descriptor] -> IO (Either Failure ())
+runWalletIndex :: (KnownNetwork n) => Settings n -> RunOptions -> [Descriptor] -> IO (Either Failure ())
 runWalletIndex settings options accounts
   | options.cores < 1 = pure (Left (TooFewCores options.cores))
   | otherwise =
@@ -539,7 +540,7 @@ runFolders folders = Run.Folders {index = folders.index, node = Just folders.nod
 
 -- | The settings of a run of the program, for a wallet index of a caller,
 -- with the accounts given, if any.
-runSettings :: Settings -> RunOptions -> Maybe [Descriptor] -> Run.Settings
+runSettings :: Settings n -> RunOptions -> Maybe [Descriptor] -> Run.Settings n
 runSettings settings options accounts =
   Run.Settings
     { network = settings.network,

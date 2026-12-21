@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Web.Application
@@ -90,11 +90,13 @@ import Control.Monad ((<=<))
 import Data.Aeson (ToJSON (..))
 import Data.Aeson qualified as A
 import Data.Aeson.Encoding (encodingToLazyByteString, fromEncoding)
-import Data.ByteString.Builder (toLazyByteString)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
+import Data.ByteString.Builder (toLazyByteString)
 import Data.ByteString.Char8 qualified as C
 import Data.ByteString.Lazy qualified as L
+import Data.Text qualified as T
+import Data.Text.Encoding (encodeUtf8)
 import Haskoin.Indexer.Answers (Limits (..))
 import Haskoin.Indexer.Settled.Index (Failure (..), describeFailure)
 import Haskoin.Indexer.Web.Answers (Answers (..), Publication (..), Source (..), sourceHealth, withAnswers)
@@ -102,6 +104,7 @@ import Haskoin.Indexer.Web.Gate (Gate, inTurn, weightOf)
 import Haskoin.Indexer.Web.Json (balancesJson, blockJson, blocksJson, healthJson, rawTxsJson, transactionsJson, txRefsJson, unspentsJson)
 import Haskoin.Indexer.Web.Limits (WebLimits (..), formBytes)
 import Haskoin.Indexer.Web.Routes (Paging (..), Question (..), askedOf, isForm, isPublish, question)
+import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Network.Data (Network)
 import Haskoin.Store.Api.Errors (ApiError (..), encodeError)
 import Haskoin.Store.Data (Except (..), TxId (..))
@@ -111,13 +114,11 @@ import Haskoin.Transaction.Common (txHash, txHashToHex)
 import Network.HTTP.Types (ResponseHeaders, Status, hContentType, status200, status202, status503)
 import Network.Wai (Application, RequestBodyLength (..), Response, getRequestBodyChunk, rawPathInfo, rawQueryString, requestBodyLength, requestMethod, responseLBS)
 import Network.Wai qualified as Wai
-import Data.Text qualified as T
-import Data.Text.Encoding (encodeUtf8)
 
 -- | The routes, given a log, the bounds and where the answers come from:
 -- see the head of the module. The log takes one line for each request
 -- that went wrong on the side of the server.
-application :: (String -> IO ()) -> WebLimits -> Gate -> Source -> Application
+application :: (KnownNetwork n) => (String -> IO ()) -> WebLimits -> Gate -> Source n -> Application
 application logLine limits gate source request respond =
   received >>= \case
     Nothing -> respond (refusal RequestTooLarge)
@@ -151,7 +152,7 @@ failureResponse = \case
 -- | The most bytes of the body of a transaction to publish: twice the
 -- longest transaction, in hex, and some room for white space, as
 -- @maxPublishBody@ of haskoin-store.
-publishBytes :: Network -> Int
+publishBytes :: (KnownNetwork n) => Network n -> Int
 publishBytes network = 2 * maxTxSize network + 4096
 
 -- | The body of a request, or 'Nothing' when it is longer than a bound:
@@ -172,7 +173,7 @@ readBody most request = case requestBodyLength request of
 -- | The response to a question, from answers of a network, with a line
 -- for the log when the question went wrong for a reason that is not a
 -- failure of the files.
-reply :: Network -> Answers -> Question -> IO (Either Failure (Response, Maybe String))
+reply :: (KnownNetwork n) => Network n -> Answers n -> Question n -> IO (Either Failure (Response, Maybe String))
 reply network answers = \case
   BestBlock txs -> traverse (ok . blockJson network) =<< answers.bestBlock txs
   BlocksAtHeights txs heights -> traverse (ok . blocksJson network) =<< answers.blocksAtHeights txs heights

@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Kept
@@ -94,6 +94,7 @@ import Haskoin.Indexer.Wallet.Descriptor (Chain, Descriptor (..), descriptorText
 import Haskoin.Indexer.Wallet.Descriptor.Refusal (inputRefusalText)
 import Haskoin.Indexer.Wallet.Index (ChainSetting (..))
 import Haskoin.Indexer.Wallet.Input (Source (..), inputAccounts, readSource)
+import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Network.Data (Network)
 import System.FilePath ((</>))
 
@@ -103,19 +104,19 @@ keptPath folder = folder </> "descriptors"
 
 -- | The text of the file of the accounts: a line of comment, then one
 -- descriptor a line.
-keptText :: Network -> [Descriptor] -> Text
+keptText :: Network n -> [Descriptor] -> Text
 keptText network descriptors =
   Text.unlines ("# The accounts of this wallet index, one output descriptor a line." : map (descriptorText network) descriptors)
 
 -- | Writes the file of the accounts of the index in its folder, whole
 -- after a loss of power, with the mode 0600 at every step whatever the
 -- mask of the process: 'readKept' refuses a file that others may read.
-writeKept :: Network -> FilePath -> [Descriptor] -> IO ()
+writeKept :: Network n -> FilePath -> [Descriptor] -> IO ()
 writeKept network folder descriptors = writePrivately (keptPath folder) (encodeUtf8 (keptText network descriptors))
 
 -- | The accounts that the index keeps in its folder, read as an input is
 -- read, or why they cannot be.
-readKept :: Network -> FilePath -> IO (Either String [Descriptor])
+readKept :: Network n -> FilePath -> IO (Either String [Descriptor])
 readKept network folder = do
   read' <- readSource (FromFile (keptPath folder))
   pure . first describe $ either (Left . pure) (inputAccounts network) read'
@@ -124,7 +125,7 @@ readKept network folder = do
 
 -- | The chains that the index follows of its accounts, on a network:
 -- for each account, its receiving chain, then its change chain.
-chainSettings :: Network -> [Descriptor] -> [ChainSetting]
+chainSettings :: (KnownNetwork n) => Network n -> [Descriptor] -> [ChainSetting]
 chainSettings network descriptors = [setting chain | descriptor <- descriptors, chain <- descriptor.chains]
   where
     setting :: Chain -> ChainSetting

@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Tip
@@ -102,13 +102,13 @@ import Control.Monad (forM)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Short qualified as SBS
+import Data.Containers.ListUtils (nubOrd)
 import Data.IntMap.Strict (IntMap)
 import Data.IntMap.Strict qualified as IntMap
-import Data.Containers.ListUtils (nubOrd)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes)
-import Data.Serialize (encode)
+import Data.Persist (encode)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Vector.Storable qualified as VS
@@ -130,8 +130,9 @@ import Haskoin.Indexer.Wallet.Rest.Block (BlockInput (..), BlockOutput (..), Che
 import Haskoin.Indexer.Wallet.Tip.Match (Match (..), blockMatch)
 import Haskoin.Indexer.Wallet.Window (Window, watchedKeyOf, watchedOutput, watchedSpent, windowTable)
 import Haskoin.Indexer.Work (headerWork)
+import Haskoin.Network.Data (KnownChain, Network)
 import Haskoin.Store.Data (Prev (..))
-import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash, TxIn (..), TxOut (..))
+import Haskoin.Transaction.Common (OutPoint (..), Satoshi (..), Tx (..), TxHash, TxIn (..), TxOut (..))
 
 -- | A block of the tip layer.
 data TipBlock = TipBlock
@@ -278,7 +279,7 @@ recordsOf entry block kinds =
         kind,
         txid = (block.scan.txs VS.! at).txid,
         raw = BS.copy (txBytes block at),
-        prevs = [Prev {script = BS.copy (spentScript block input), value = input.spent.value} | input <- VS.toList (inputsOf block at)]
+        prevs = [Prev {script = BS.copy (spentScript block input), value = Satoshi input.spent.value} | input <- VS.toList (inputsOf block at)]
       }
   | (at, kind) <- IntMap.toList kinds
   ]
@@ -319,9 +320,9 @@ noEffects = Effects {changes = [], spendings = []}
 -- | The ids of the transactions whose outputs the records spend, each
 -- once: the caller gives 'effectsOf' where each one that the wallet
 -- keeps is.
-fundingsWanted :: [Record] -> Either String [TxHash]
-fundingsWanted records = do
-  txs <- mapM recordTx records
+fundingsWanted :: forall n. (KnownChain n) => Network n -> [Record] -> Either String [TxHash]
+fundingsWanted _ records = do
+  txs <- mapM (recordTx @n) records
   pure (nubOrd [input.outpoint.hash | (record, tx) <- zip records txs, record.position > 0, input <- tx.inputs])
 
 -- | The effects of the records of a block (see the head of the module),
@@ -331,12 +332,21 @@ fundingsWanted records = do
 -- past is in folded blocks, and its record is never answered. For any
 -- other key it is a defect, with the reason: the wallet kept every
 -- transaction that paid it.
-effectsOf :: AddressKinds -> Window -> Set AddressKey -> Map TxHash Funding -> [Record] -> Either String Effects
-effectsOf kinds window unknown fundings records = do
+effectsOf ::
+  forall n.
+  (KnownChain n) =>
+  Network n ->
+  AddressKinds ->
+  Window ->
+  Set AddressKey ->
+  Map TxHash Funding ->
+  [Record] ->
+  Either String Effects
+effectsOf _ kinds window unknown fundings records = do
   perRecord <- forM records $ \record -> do
-    tx <- recordTx record
+    tx <- recordTx @n record
     let paid =
-          [ (key, Output {tx = record.number, position = record.firstOutput + vout, amount = marked tokens out.value})
+          [ (key, Output {tx = record.number, position = record.firstOutput + vout, amount = marked tokens out.value.get})
           | record.kind == WalletTx,
             (vout, out) <- zip [0 ..] tx.outputs,
             Just (key, tokens) <- [watchedKeyOf kinds window out.script]
@@ -344,7 +354,7 @@ effectsOf kinds window unknown fundings records = do
         inputs = if record.position == 0 then [] else zip3 [0 ..] tx.inputs record.prevs
     spent <- fmap catMaybes . forM inputs $ \(_, input, prev) -> case watchedKeyOf kinds window prev.script of
       Just (key, tokens) -> case Map.lookup input.outpoint.hash fundings of
-        Just at -> pure (Just (key, (Output {tx = at.number, position = at.firstOutput + input.outpoint.index, amount = marked tokens prev.value}, record.number)))
+        Just at -> pure (Just (key, (Output {tx = at.number, position = at.firstOutput + input.outpoint.index, amount = marked tokens prev.value.get}, record.number)))
         Nothing
           | Set.member key unknown -> pure Nothing
           | otherwise -> Left ("transaction " <> show record.number <> " spends an output of a watched address from a transaction that the wallet does not keep")

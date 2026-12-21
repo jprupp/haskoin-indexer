@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
-{-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Follow.Course
@@ -155,16 +155,16 @@ where
 
 import Data.Aeson (Value (..), withObject, (.:))
 import Data.Aeson.Types (parseEither)
+import Data.Bifunctor (first)
 import Data.IntSet qualified as IntSet
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Bifunctor (first)
 import Haskoin.Block.Common (BlockHash, BlockHeight, blockHashToHex)
 import Haskoin.Indexer.Follow.Node (RunBy (..), inFirstDownload)
 import Haskoin.Indexer.Managed.Sync (ChainState (..), downloaded)
 import Haskoin.Indexer.Node.Rpc (NodeFacts (..))
 import Haskoin.Indexer.Wallet.Index (Wallet, newestHeight)
-import Haskoin.Indexer.Wallet.Node.Kind (KindRefusal (..), NodeBlocks, NodeKind (..), blocksOf, describeKindRefusal, kindOf, newSyncAdvice, SyncNode)
+import Haskoin.Indexer.Wallet.Node.Kind (KindRefusal (..), NodeBlocks, NodeKind (..), SyncNode, blocksOf, describeKindRefusal, kindOf, newSyncAdvice)
 import Haskoin.Indexer.Wallet.Node.Network (NodeChain, chainRefusal, isChainOf)
 import Haskoin.Indexer.Wallet.Store.Small (Carried (..))
 import Haskoin.Network.Data (Network)
@@ -250,7 +250,7 @@ data Stage
 -- index holds, which the user compares with the node's height. The last
 -- fold decides that the node is behind ('isBehind'), but the blocks of
 -- the tip layer above it are the index's too: its answers hold them.
-behindStage :: Int -> Wallet -> Stage
+behindStage :: Int -> Wallet n -> Stage
 behindStage node wallet = NodeBehind node (newestHeight wallet)
 
 -- | A sentence that says where the follower stands.
@@ -379,7 +379,7 @@ afterLook looks best = case looks of
 -- sentence that refuses it, the one of the start of the program. A node
 -- of another network is refused whatever its kind, with the remedy of
 -- who runs it ('chainRefusal').
-nodeAtStart :: RunBy -> String -> Network -> String -> Maybe BlockHeight -> Bool -> NodeChain -> NodeBlocks -> Either String NodeKind
+nodeAtStart :: RunBy -> String -> Network n -> String -> Maybe BlockHeight -> Bool -> NodeChain -> NodeBlocks -> Either String NodeKind
 nodeAtStart runBy advice network node folded rest chain blocks =
   maybe (first (describeKindRefusal advice) (kindOf folded rest blocks)) Left (chainRefusal runBy network node chain)
 
@@ -390,7 +390,7 @@ nodeAtStart runBy advice network node folded rest chain blocks =
 -- network is never waited for: 'nodeAtStart' refuses it. The node that
 -- the indexer runs gets @-reindex@ from the indexer, and a start refuses
 -- it if it lacks them.
-blocksGoneAt :: RunBy -> Network -> String -> Maybe BlockHeight -> Bool -> NodeChain -> NodeBlocks -> Maybe Int
+blocksGoneAt :: RunBy -> Network n -> String -> Maybe BlockHeight -> Bool -> NodeChain -> NodeBlocks -> Maybe Int
 blocksGoneAt runBy network _ folded rest chain blocks = case (runBy, isChainOf network chain, kindOf folded rest blocks) of
   (RunByUser, True, Left (FirstBlocksGone lowest)) -> Just (fromIntegral lowest)
   _ -> Nothing
@@ -427,7 +427,7 @@ data SyncEnd
 -- the node is. A sync that carries no id more ends at the node's best
 -- block: the ids went to the recent ids before a stop that left the
 -- mark. The first sync of an index ends by the same rule, with no id.
-newSyncEnd :: Network -> Int -> Maybe Carried -> Bool -> Bool -> ChainState -> SyncEnd
+newSyncEnd :: Network n -> Int -> Maybe Carried -> Bool -> Bool -> ChainState -> SyncEnd
 newSyncEnd network newest carried marked whole node = case carried of
   Nothing | not marked -> NoNewSync
   Just c
@@ -469,7 +469,7 @@ data WaitReason
 -- is false, the log of a start says why it waits instead of that the
 -- index has the node's chain: on the node of the indexer, at a first
 -- start, for as long as the first download takes.
-nodeDownloads :: Network -> NodeFacts -> Int -> Bool
+nodeDownloads :: Network n -> NodeFacts -> Int -> Bool
 nodeDownloads network facts newest =
   inFirstDownload network facts || fromIntegral facts.headers > newest + 3
 

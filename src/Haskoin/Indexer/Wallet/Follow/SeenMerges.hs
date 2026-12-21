@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Follow.SeenMerges
@@ -266,7 +266,7 @@ instance Exception StepFileKept
 -- only where the delete may block, at the open of the manifest; it then
 -- ends the delete before its unlink, the only change that it makes, and
 -- goes out as the stop: the file stays to the next start.
-withWorker :: Context -> (Worker -> IO a) -> IO a
+withWorker :: Context n -> (Worker -> IO a) -> IO a
 withWorker context action = do
   requests <- newEmptyTMVarIO
   results <- newEmptyTMVarIO
@@ -291,7 +291,7 @@ rangeEnd ended kept = case (ended, kept) of
 -- state of the follower: why the file was kept, if it was. A delete that
 -- fails keeps the file too, with the failure as its reason. Runs once the
 -- worker has been joined: nothing writes the file any more.
-discardUntaken :: Context -> IORef (Maybe PlannedStep) -> IO (Maybe String)
+discardUntaken :: Context n -> IORef (Maybe PlannedStep) -> IO (Maybe String)
 discardUntaken context untaken =
   readIORef untaken >>= \case
     Nothing -> pure Nothing
@@ -301,7 +301,7 @@ discardUntaken context untaken =
 
 -- | The loop of the worker: the file of each step given written, between
 -- the gates of the context.
-work :: Context -> TMVar PlannedStep -> TMVar (Either SomeException (Either String WrittenStep)) -> IO ()
+work :: Context n -> TMVar PlannedStep -> TMVar (Either SomeException (Either String WrittenStep)) -> IO ()
 work context requests results = forever $ do
   planned <- atomically (takeTMVar requests)
   context.gate BeforeWrite
@@ -318,7 +318,7 @@ awaitResult worker = atomically (void (readTMVar worker.results) `orElse` void (
 -- given the height of the node's best block, the top of the range, and
 -- whether the block is the last of the range, with the folds that are
 -- due: whether a fold ran, or why a fold was refused.
-afterBlock :: Context -> Worker -> Int -> Bool -> IO (Either String Bool)
+afterBlock :: Context n -> Worker -> Int -> Bool -> IO (Either String Bool)
 afterBlock context worker best lastOfRange = go False
   where
     go folded = do
@@ -340,7 +340,7 @@ afterBlock context worker best lastOfRange = go False
 
 -- | The merges when the read of a range ends, level with the node's best
 -- block or not.
-rangeEnds :: Context -> Worker -> Bool -> IO ()
+rangeEnds :: Context n -> Worker -> Bool -> IO ()
 rangeEnds context worker level = do
   follower <- currentState context
   facts <- factsOf context worker Nothing follower
@@ -352,7 +352,7 @@ rangeEnds context worker level = do
 
 -- | The facts of a follower, given the node's best block after a block,
 -- for the folds; none at the end of a range.
-factsOf :: Context -> Worker -> Maybe Int -> Follower -> IO Facts
+factsOf :: Context n -> Worker -> Maybe Int -> Follower n -> IO Facts
 factsOf context worker best follower = do
   inFlight <- isJust <$> readIORef worker.untaken
   -- A worker that died ended its step too: its exception is taken then
@@ -374,21 +374,24 @@ factsOf context worker best follower = do
 -- design in the head of the module). With a step in flight it throws, a
 -- defect of 'decide': the worker takes one step at a time, so the thread
 -- of the steps would wait for ever to give it a second one.
-giveStep :: Context -> Worker -> Follower -> IO ()
+giveStep :: Context n -> Worker -> Follower n -> IO ()
 giveStep context worker follower = do
   inFlight <- isJust <$> readIORef worker.untaken
   when inFlight (throwIO (userError "A step of a merge of the seen set was given to the worker while another is in flight."))
-  planStep context follower >>= mapM_ (\planned -> do
-    writeIORef worker.untaken (Just planned)
-    atomically (putTMVar worker.requests planned)
-    context.gate (StepGiven (awaitResult worker)))
+  planStep context follower
+    >>= mapM_
+      ( \planned -> do
+          writeIORef worker.untaken (Just planned)
+          atomically (putTMVar worker.requests planned)
+          context.gate (StepGiven (awaitResult worker))
+      )
 
 -- | Waits for the step in flight, and commits it on the follower's state
 -- now. The worker forgets the step as soon as its result is taken,
 -- before the commit: see the failures in the head of the module. A write
 -- that threw throws again here; a worker that ended throws, and leaves
 -- its step to the end of the range, as a step whose result never came.
-takeStep :: Context -> Worker -> IO ()
+takeStep :: Context n -> Worker -> IO ()
 takeStep context worker = do
   context.gate StepAwaited
   result <- atomically ((Right <$> takeTMVar worker.results) `orElse` (Left <$> waitCatchSTM worker.thread))
@@ -402,11 +405,11 @@ takeStep context worker = do
         Right (Right written) -> currentState context >>= \follower -> commitStep context follower written
 
 -- | The next step that is due, written and committed in line.
-stepInLine :: Context -> Follower -> IO ()
+stepInLine :: Context n -> Follower n -> IO ()
 stepInLine context follower = mergeStep context follower >>= mapM_ (refuse context)
 
 -- | A step refused: logged, and no step starts before the next fold.
-refuse :: Context -> String -> IO ()
+refuse :: Context n -> String -> IO ()
 refuse context why = writeIORef context.mergeRefused True >> context.logLine (mergeLater why)
 
 -- | The sentence of a step of a merge of the seen set that was refused.

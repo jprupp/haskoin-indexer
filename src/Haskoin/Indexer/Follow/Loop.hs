@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Follow.Loop
@@ -108,6 +108,7 @@ import Haskoin.Indexer.Follow.Watch (WatchFailure (..))
 import Haskoin.Indexer.Layers (confirmed)
 import Haskoin.Indexer.Settled.Confirmed (Confirmed (..))
 import Haskoin.Indexer.Settled.Index (Failure (..))
+import Haskoin.Network.Constants (KnownNetwork)
 import Text.Printf (printf)
 
 -- | When the loop calls the follower.
@@ -146,7 +147,7 @@ retrySeconds = 60
 -- changed ('followedLines', 'joiningLines') and each failure that a
 -- later call may mend ('retryLine', 'joinRetryLine'), until a 'lasting'
 -- failure, which it gives: see the head of the module.
-followLoop :: (String -> IO ()) -> Timing -> Follower -> IO FollowFailure
+followLoop :: (KnownNetwork n) => (String -> IO ()) -> Timing -> Follower n -> IO FollowFailure
 followLoop logLine timing follower = do
   -- Whether a fold may have fallen due since the last one
   due <- newTVarIO True

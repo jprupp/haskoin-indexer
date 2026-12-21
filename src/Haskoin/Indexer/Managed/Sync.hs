@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Managed.Sync
@@ -108,7 +108,7 @@ chainStateOf = either (Left . Unreadable) Right . parseEither (withObject "info"
 
 -- | Whether a node of a network has the chain: its first download is
 -- over, or the network is regtest, which has none.
-downloaded :: Network -> ChainState -> Bool
+downloaded :: Network n -> ChainState -> Bool
 downloaded network state = (factsOf network).regtest || not state.initial
 
 -- | The hundredths of the chain that a node has checked, rounded down:
@@ -126,7 +126,7 @@ describeChainState state = "The node has checked " <> show (percentOf state) <> 
 -- RPC that does not answer is asked again: the indexer starts its node
 -- again when it ends. 'Nothing' for a node past its date of expiry,
 -- which answers no call.
-awaitChain :: Network -> Rpc -> (String -> IO ()) -> IO (Maybe (Bool, ChainState))
+awaitChain :: Network n -> Rpc -> (String -> IO ()) -> IO (Maybe (Bool, ChainState))
 awaitChain network rpc tell = go Nothing
   where
     go said =

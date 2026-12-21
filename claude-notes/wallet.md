@@ -18,6 +18,10 @@ The start of a node in C: `managed.md`.
   bytes against the network, the fields of a master key and the public
   key. A key of SLIP-132 is read after its version bytes are replaced by
   those of BIP 32 (`readKey`).
+- With haskoin-core 5, a record's transaction is read in the format of
+  its network (`recordTx` asks for `KnownChain n`), so the settings of a
+  wallet index hold the network (`walletSettings network`), and
+  `WalletSettings n`, `Wallet n` and `Readers n a` are typed by it.
 
 ## The library
 

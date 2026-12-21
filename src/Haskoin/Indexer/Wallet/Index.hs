@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Index
@@ -306,14 +306,16 @@ import Data.Foldable (toList)
 import Data.IntMap.Strict qualified as IntMap
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Persist (encode)
 import Data.Sequence (Seq (..))
 import Data.Sequence qualified as Seq
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Haskoin.Block.Common (BlockHash, BlockHeader (..), headerHash)
+import Haskoin.Indexer.Build.Drive (removeIfThere)
 import Haskoin.Indexer.Files.Address.Record (AddressData (..))
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..))
-import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds)
+import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds, addressKinds)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..))
 import Haskoin.Indexer.Wallet.KeyTable (KeyTable, bytesWords, emptyTable, insertKeys, packKeys, unpackKeys)
 import Haskoin.Indexer.Wallet.Record (Record (..), RecordKind (..))
@@ -326,9 +328,8 @@ import Haskoin.Indexer.Wallet.Store.Small
 import Haskoin.Indexer.Wallet.Tip
 import Haskoin.Indexer.Wallet.Tip.KeySets (KeySets, mappedKeySets, sortedKeySets)
 import Haskoin.Indexer.Wallet.Window
+import Haskoin.Network.Data (KnownChain, Net, Network)
 import Haskoin.Transaction.Common (TxHash)
-import Data.Serialize (encode)
-import Haskoin.Indexer.Build.Drive (removeIfThere)
 import System.Directory (doesFileExist)
 import System.FilePath ((</>))
 
@@ -342,8 +343,11 @@ data JournalKeep
   deriving (Eq, Show)
 
 -- | The settings of a wallet index.
-data WalletSettings = WalletSettings
-  { window :: !WindowSettings,
+data WalletSettings (n :: Net) = WalletSettings
+  { -- | the network of the index: its records hold transactions in the
+    -- format of this network
+    network :: !(Network n),
+    window :: !WindowSettings,
     -- | the blocks that the tip layer keeps after a fold: 100
     keep :: !Int,
     -- | the blocks of a fold: 144
@@ -371,9 +375,9 @@ data WalletSettings = WalletSettings
     pileBound :: !Int
   }
 
--- | The settings of wallet mode, for the kinds of address of a network.
-walletSettings :: AddressKinds -> WalletSettings
-walletSettings kinds = WalletSettings {window = windowSettings, keep = 100, foldSize = 144, farFoldSize = 432, farBehind = 4032, journalKeep = ToPruneHeight, kinds, cores = 4, seenPolicy = defaultPolicy, pileBound = 32}
+-- | The settings of wallet mode, for a network and its kinds of address.
+walletSettings :: Network n -> WalletSettings n
+walletSettings network = WalletSettings {network, window = windowSettings, keep = 100, foldSize = 144, farFoldSize = 432, farBehind = 4032, journalKeep = ToPruneHeight, kinds = addressKinds network, cores = 4, seenPolicy = defaultPolicy, pileBound = 32}
 
 -- | A chain that the caller follows: its label, which names it in the
 -- file @window@ (no space, no line break), its keys, and the script of
@@ -386,8 +390,8 @@ data ChainSetting = ChainSetting
   }
 
 -- | The wallet index: see the head of the module.
-data Wallet = Wallet
-  { settings :: !WalletSettings,
+data Wallet (n :: Net) = Wallet
+  { settings :: !(WalletSettings n),
     labels :: ![ByteString],
     store :: !Store,
     -- | the watched keys
@@ -408,15 +412,15 @@ data Wallet = Wallet
   }
 
 -- | The store of a wallet.
-walletStore :: Wallet -> Store
+walletStore :: Wallet n -> Store
 walletStore wallet = wallet.store
 
 -- | The window of a wallet.
-walletWindow :: Wallet -> Window
+walletWindow :: Wallet n -> Window
 walletWindow wallet = wallet.watched
 
 -- | The tip layer of a wallet, oldest block first.
-walletTip :: Wallet -> [TipBlock]
+walletTip :: Wallet n -> [TipBlock]
 walletTip wallet = toList wallet.tip
 
 -- | The block of the tip layer of a wallet at a height, if the layer
@@ -426,20 +430,20 @@ walletTip wallet = toList wallet.tip
 -- blocks for each block of a first sync of Bitcoin Cash
 -- ('Haskoin.Indexer.Wallet.View.walletSwitch'), and the layer then holds
 -- up to 531.
-walletTipAt :: Wallet -> Int -> Maybe TipBlock
+walletTipAt :: Wallet n -> Int -> Maybe TipBlock
 walletTipAt wallet height = Seq.lookup (height - storeHeight wallet.store - 1) wallet.tip
 
 -- | The unknown addresses of a wallet.
-walletUnknown :: Wallet -> Map AddressKey Unknown
+walletUnknown :: Wallet n -> Map AddressKey Unknown
 walletUnknown wallet = wallet.unknown
 
 -- | The recent ids and the left ids of a wallet.
-walletRecent, walletLeft :: Wallet -> Set TxHash
+walletRecent, walletLeft :: Wallet n -> Set TxHash
 walletRecent wallet = wallet.recent
 walletLeft wallet = wallet.left
 
 -- | The ids that a new first sync carries, until 'endCarry'.
-walletCarried :: Wallet -> Maybe Carried
+walletCarried :: Wallet n -> Maybe Carried
 walletCarried wallet = wallet.carried
 
 -- | A sync of the index that has not ended: see the head of the module.
@@ -451,29 +455,29 @@ data WalletSync
   deriving (Eq, Show)
 
 -- | The sync of a wallet that has not ended, if one has not.
-walletSync :: Wallet -> Maybe WalletSync
+walletSync :: Wallet n -> Maybe WalletSync
 walletSync wallet
   | wallet.firstSync = Just FirstSyncRuns
   | otherwise = NewSyncRuns <$ wallet.carried
 
 -- | The settings of a wallet.
-walletSettingsOf :: Wallet -> WalletSettings
+walletSettingsOf :: Wallet n -> WalletSettings n
 walletSettingsOf wallet = wallet.settings
 
 -- | The height of the newest block of a wallet: -1 before the first.
-newestHeight :: Wallet -> Int
+newestHeight :: Wallet n -> Int
 newestHeight wallet = case wallet.tip of
   _ :|> newest -> newest.height
   Empty -> storeHeight wallet.store
 
 -- | The hash of the newest block of a wallet, if it has one.
-newestHash :: Wallet -> Maybe BlockHash
+newestHash :: Wallet n -> Maybe BlockHash
 newestHash wallet = case wallet.tip of
   _ :|> newest -> Just newest.hash
   Empty -> headerHash . (\line -> line.header) <$> storeLastEntry wallet.store
 
 -- | The line of the newest block.
-newestEntry :: Wallet -> Maybe BlockEntry
+newestEntry :: Wallet n -> Maybe BlockEntry
 newestEntry wallet = case wallet.tip of
   _ :|> newest -> Just newest.entry
   Empty -> storeLastEntry wallet.store
@@ -526,7 +530,14 @@ quietHooks = Hooks {point = \_ -> pure (), mempoolUses = \_ _ _ -> pure []}
 -- window of other chains than the first of these, a store that holds
 -- blocks without the file @window@, and files that do not read. A wallet
 -- that is refused, or whose opening throws, holds no file open.
-openWallet :: WalletSettings -> Width -> FilePath -> [ChainSetting] -> Hooks -> IO (Either String Wallet)
+openWallet ::
+  (KnownChain n) =>
+  WalletSettings n ->
+  Width ->
+  FilePath ->
+  [ChainSetting] ->
+  Hooks ->
+  IO (Either String (Wallet n))
 openWallet settings width folder chains hooks =
   openStore settings.seenPolicy width folder >>= \case
     Left why -> pure (Left why)
@@ -536,7 +547,14 @@ openWallet settings width folder chains hooks =
       pure opened
 
 -- | The steps of 'openWallet' after its store opened.
-startWallet :: WalletSettings -> FilePath -> [ChainSetting] -> Hooks -> Store -> ExceptT String IO Wallet
+startWallet ::
+  (KnownChain n) =>
+  WalletSettings n ->
+  FilePath ->
+  [ChainSetting] ->
+  Hooks ->
+  Store ->
+  ExceptT String IO (Wallet n)
 startWallet settings folder chains hooks store = do
   lines' <- ExceptT (readWindow folder)
   (starts, added) <- case lines' of
@@ -602,7 +620,7 @@ writeWindowOf folder labels window = writeWindow folder [ChainLine {label, used 
 
 -- | Closes the files of a wallet, those that older wallets of its store
 -- read too: after the last reader.
-closeWallet :: Wallet -> IO ()
+closeWallet :: Wallet n -> IO ()
 closeWallet wallet = closeStore wallet.store
 
 -- | What the readers are given: the caller's value of one moment, of
@@ -610,14 +628,14 @@ closeWallet wallet = closeStore wallet.store
 -- See the readers in the head of the module. Not a value of a wallet
 -- alone: the answers read the mempool, or the state of the follower, of
 -- the same moment, and one variable holds them all.
-data Readers a = Readers
+data Readers (n :: Net) a = Readers
   { current :: !(TVar a),
-    walletOf :: a -> Wallet
+    walletOf :: a -> Wallet n
   }
 
 -- | What the readers are given first, with the function that finds the
 -- wallet in it.
-newReaders :: (a -> Wallet) -> a -> IO (Readers a)
+newReaders :: (a -> Wallet n) -> a -> IO (Readers n a)
 newReaders walletOf value = atomically $ do
   showStore (walletOf value).store
   current <- newTVar value
@@ -631,7 +649,7 @@ newReaders walletOf value = atomically $ do
 -- limit of time is set: the next fold writes over the lines that such a
 -- reader reads, so the follower cannot go on before it ends. An undo of
 -- a folded block comes from a reorganisation deeper than the tip layer.
-giveReaders :: Readers a -> a -> IO ()
+giveReaders :: Readers n a -> a -> IO ()
 giveReaders readers value = do
   let store = (readers.walletOf value).store
   atomically (showStore store >> writeTVar readers.current value)
@@ -641,7 +659,7 @@ giveReaders readers value = do
 -- that moment until the reader ends. The action computes the whole
 -- answer, and the caller sends it after: see the readers in the head of
 -- the module.
-withReader :: Readers a -> (a -> IO b) -> IO b
+withReader :: Readers n a -> (a -> IO b) -> IO b
 withReader readers = bracket acquire (\value -> letGoStore (readers.walletOf value).store)
   where
     acquire = atomically $ do
@@ -651,19 +669,19 @@ withReader readers = bracket acquire (\value -> letGoStore (readers.walletOf val
 
 -- | The value given last, not held: for what reads no file of its
 -- wallet's store.
-peekReaders :: Readers a -> IO a
+peekReaders :: Readers n a -> IO a
 peekReaders readers = readTVarIO readers.current
 
 -- | The seen set of the commit of a wallet's store: for an address that
 -- the wallet does not watch, whether a folded block paid it. Readable as
 -- long as the wallet is.
-walletSeen :: Wallet -> Snapshot
+walletSeen :: Wallet n -> Snapshot
 walletSeen wallet = storeSnapshot wallet.store
 
 -- | How deep the journal of the next folds reaches, which the kind of the
 -- node decides at each start: it may differ from the start before, when
 -- the user changed the node's setting.
-setJournalKeep :: JournalKeep -> Wallet -> Wallet
+setJournalKeep :: JournalKeep -> Wallet n -> Wallet n
 setJournalKeep journalKeep wallet = wallet {settings = wallet.settings {journalKeep}}
 
 -- | Uses that transactions of the mempool count, at watched keys: @u@
@@ -671,7 +689,7 @@ setJournalKeep journalKeep wallet = wallet {settings = wallet.settings {journalK
 -- caller's pass over the mempool included), which writes the ids of the
 -- records that it adds; then the window and the unknown addresses are
 -- written, before the caller gives the wallet to the readers.
-useKeys :: Hooks -> BlockSource -> Wallet -> [AddressKey] -> IO (Either String Wallet)
+useKeys :: (KnownChain n) => Hooks -> BlockSource -> Wallet n -> [AddressKey] -> IO (Either String (Wallet n))
 useKeys hooks source wallet keys = runExceptT $ do
   let grown = noteUses wallet.watched keys
       moved = wallet {watched = grown.window}
@@ -681,7 +699,7 @@ useKeys hooks source wallet keys = runExceptT $ do
 -- | Ids that an answer may show from now on, of transactions of the
 -- mempool, among the recent ids: written before the caller gives the
 -- wallet to the readers.
-noteRecent :: Hooks -> Set TxHash -> Wallet -> IO Wallet
+noteRecent :: Hooks -> Set TxHash -> Wallet n -> IO (Wallet n)
 noteRecent hooks ids wallet
   | ids `Set.isSubsetOf` wallet.recent = pure wallet
   | otherwise = do
@@ -696,7 +714,7 @@ noteRecent hooks ids wallet
 -- while the indexer was stopped (see the head of the module). To the left
 -- ids, then out of the recent ids, but those that a block of the tip
 -- layer records.
-noteLeft :: Hooks -> Set TxHash -> Wallet -> IO Wallet
+noteLeft :: Hooks -> Set TxHash -> Wallet n -> IO (Wallet n)
 noteLeft hooks ids wallet = do
   let gone = Set.intersection ids wallet.recent
       recorded = Set.fromList [record.txid | block <- toList wallet.tip, record <- block.records]
@@ -712,7 +730,7 @@ noteLeft hooks ids wallet = do
 -- calls it once the sync has read the chain again past their height, on a
 -- node that holds every block that it knows, and then names left the
 -- recent ids that nothing holds.
-endCarry :: Hooks -> Wallet -> IO Wallet
+endCarry :: Hooks -> Wallet n -> IO (Wallet n)
 endCarry hooks wallet = case wallet.carried of
   Nothing -> pure wallet
   Just carried -> do
@@ -725,7 +743,7 @@ endCarry hooks wallet = case wallet.carried of
 -- | The end of the first sync of an index: its mark goes ('firstSyncName').
 -- The caller calls it once the sync has read the node's whole chain,
 -- as the end of a new first sync ('endCarry').
-endFirstSync :: Hooks -> Wallet -> IO Wallet
+endFirstSync :: Hooks -> Wallet n -> IO (Wallet n)
 endFirstSync hooks wallet
   | not wallet.firstSync = pure wallet
   | otherwise = do
@@ -734,7 +752,7 @@ endFirstSync hooks wallet
 
 -- | The prune height that the node gave back after a prune: the journal
 -- of a pruned node keeps the folds of the blocks from there on.
-setPrunedBelow :: Int -> Wallet -> Wallet
+setPrunedBelow :: Int -> Wallet n -> Wallet n
 setPrunedBelow height wallet = wallet {prunedBelow = max wallet.prunedBelow height}
 
 -- | Writes the window and the unknown addresses of a wallet when they
@@ -743,7 +761,7 @@ setPrunedBelow height wallet = wallet {prunedBelow = max wallet.prunedBelow heig
 -- wallet as written. The unknown addresses first: a start that finds a
 -- key in the window must find it unknown when it is, or it would take
 -- the key's record for whole.
-saveSmall :: Hooks -> Wallet -> Wallet -> IO Wallet
+saveSmall :: Hooks -> Wallet n -> Wallet n -> IO (Wallet n)
 saveSmall hooks before grown = do
   let ends w = [(chainUsed w n, chainEnd w n) | n <- [0 .. chainCount w - 1]]
       folder = storeFolder grown.store
@@ -774,7 +792,14 @@ withShared window keys unknown = foldr (\key -> Map.insertWith (\_ old -> old) k
 -- reads again add are among the recent ids, on the drive, when it
 -- returns; the window and the unknown addresses are the caller's to
 -- write.
-enterKeys :: Hooks -> BlockSource -> Wallet -> Maybe Int -> Entered -> IO (Either String Wallet)
+enterKeys ::
+  (KnownChain n) =>
+  Hooks ->
+  BlockSource ->
+  Wallet n ->
+  Maybe Int ->
+  Entered ->
+  IO (Either String (Wallet n))
 enterKeys hooks source wallet current keys = runExceptT $ do
   (entered, from) <- enterRounds hooks source wallet current keys
   -- The effects of the blocks read again, now that every round kept
@@ -784,7 +809,7 @@ enterKeys hooks source wallet current keys = runExceptT $ do
 
 -- | The rounds of 'enterKeys', without the effects: the wallet, and the
 -- earliest block of the tip layer that a round read again.
-enterRounds :: Hooks -> BlockSource -> Wallet -> Maybe Int -> Entered -> ExceptT String IO (Wallet, Maybe Int)
+enterRounds :: Hooks -> BlockSource -> Wallet n -> Maybe Int -> Entered -> ExceptT String IO (Wallet n, Maybe Int)
 enterRounds hooks source wallet current entered = do
   let keys = entered.new <> entered.joined
       earliest = Seq.findIndexL (\block -> Just block.height /= current && holdsAny block keys) wallet.tip
@@ -815,7 +840,7 @@ seenWhenEntered keys unknown = foldr (\key -> Map.insertWith (\_ old -> old) key
 -- | Reads a block of the tip layer again, in passes: the wallet, the
 -- keys that entered meanwhile, and whether it keeps more than before: a
 -- new record, or a spender record that became a wallet transaction.
-rereadAt :: BlockSource -> Maybe Int -> (Wallet, Entered, Bool) -> Int -> ExceptT String IO (Wallet, Entered, Bool)
+rereadAt :: BlockSource -> Maybe Int -> (Wallet n, Entered, Bool) -> Int -> ExceptT String IO (Wallet n, Entered, Bool)
 rereadAt source current (wallet, entered, found) at = do
   let block = Seq.index wallet.tip at
   if Just block.height == current
@@ -831,7 +856,7 @@ rereadAt source current (wallet, entered, found) at = do
 -- | Passes over a block until one keeps nothing new and moves no @u@,
 -- with no 'enterKeys' between them: the wallet with the window after its
 -- uses, the kinds, and the keys that entered.
-settle :: Wallet -> CheckedBlock -> Kinds -> (Wallet, Kinds, Entered)
+settle :: Wallet n -> CheckedBlock -> Kinds -> (Wallet n, Kinds, Entered)
 settle wallet block = go wallet mempty
   where
     go w entered kinds =
@@ -842,24 +867,24 @@ settle wallet block = go wallet mempty
 
 -- | The wallet with the table of the ids of the wallet transactions of
 -- its tip layer built again.
-withTipIds :: Wallet -> Wallet
+withTipIds :: Wallet n -> Wallet n
 withTipIds wallet = wallet {tipIds = insertKeys emptyTable [bytesWords (encode record.txid) 0 | block <- toList wallet.tip, record <- block.records, record.kind == WalletTx]}
 
 -- | The effects of the blocks of the tip layer from a position on, but
 -- the block at a height, computed again.
-refreshFrom :: Wallet -> Int -> Maybe Int -> IO (Either String Wallet)
+refreshFrom :: (KnownChain n) => Wallet n -> Int -> Maybe Int -> IO (Either String (Wallet n))
 refreshFrom wallet from current = runExceptT $ do
   blocks <- forM (zip [0 ..] (toList wallet.tip)) $ \(at, block) ->
     if at < from || Just block.height == current then pure block else ExceptT (withEffects wallet block)
   pure wallet {tip = Seq.fromList blocks}
 
 -- | A block of the tip layer with its effects computed from its records.
-withEffects :: Wallet -> TipBlock -> IO (Either String TipBlock)
+withEffects :: (KnownChain n) => Wallet n -> TipBlock -> IO (Either String TipBlock)
 withEffects wallet block = runExceptT $ do
-  wanted <- either throwE pure (fundingsWanted block.records)
+  wanted <- either throwE pure (fundingsWanted wallet.settings.network block.records)
   let inTip = Map.fromList [(record.txid, Funding {number = record.number, firstOutput = record.firstOutput, kind = record.kind}) | other <- toList wallet.tip <> [block], record <- other.records]
   fromStore <- lift (lookupFundings wallet.store [txid | txid <- wanted, Map.notMember txid inTip])
-  effects <- either throwE pure (effectsOf wallet.settings.kinds wallet.watched (Map.keysSet wallet.unknown) (Map.union inTip fromStore) block.records)
+  effects <- either throwE pure (effectsOf wallet.settings.network wallet.settings.kinds wallet.watched (Map.keysSet wallet.unknown) (Map.union inTip fromStore) block.records)
   pure block {effects} :: ExceptT String IO TipBlock
 
 -- | A block that follows the newest one: the wallet with the
@@ -870,7 +895,7 @@ withEffects wallet block = runExceptT $ do
 -- key sets of the block cannot be written or mapped
 -- ("Haskoin.Indexer.Wallet.Tip.KeySets"). It sorts the key sets of the
 -- block itself: 'connectBlockWith' takes them sorted.
-connectBlock :: Hooks -> BlockSource -> Wallet -> CheckedBlock -> IO (Either String Wallet)
+connectBlock :: (KnownChain n) => Hooks -> BlockSource -> Wallet n -> CheckedBlock -> IO (Either String (Wallet n))
 connectBlock hooks source wallet block = connectBlockWith hooks source wallet block (sortedKeySets block)
 
 -- | 'connectBlock' with the key sets of the block, sorted
@@ -878,7 +903,14 @@ connectBlock hooks source wallet block = connectBlockWith hooks source wallet bl
 -- the thread that runs the steps, the limit of a first sync, only writes
 -- them. Key sets of another block would make the tip layer search the
 -- wrong keys.
-connectBlockWith :: Hooks -> BlockSource -> Wallet -> CheckedBlock -> KeySets -> IO (Either String Wallet)
+connectBlockWith ::
+  (KnownChain n) =>
+  Hooks ->
+  BlockSource ->
+  Wallet n ->
+  CheckedBlock ->
+  KeySets ->
+  IO (Either String (Wallet n))
 connectBlockWith hooks source wallet block sorted = runExceptT $ do
   unless (Just block.header.prev == newestHash wallet || (newestHash wallet == Nothing && newestHeight wallet == -1)) $
     throwE "the block does not follow the newest block of the wallet"
@@ -909,19 +941,19 @@ connectBlockWith hooks source wallet block sorted = runExceptT $ do
 -- recent ids, written before it returns when some were not: an answer
 -- may show any record of the tip layer, and after a stop the layer is
 -- empty until the node gives its blocks again.
-noteTipRecords :: Hooks -> Wallet -> IO Wallet
+noteTipRecords :: Hooks -> Wallet n -> IO (Wallet n)
 noteTipRecords hooks wallet = noteRecent hooks (Set.fromList [record.txid | block <- toList wallet.tip, record <- block.records]) wallet
 
 -- | Whether the tip layer holds enough blocks for a fold, given the
 -- height of the node's best block, as the read that runs names it: see
 -- "Larger folds far behind the node" in the head of the module. A caller
 -- with no node gives the height of the newest block.
-foldDue :: Int -> Wallet -> Bool
+foldDue :: Int -> Wallet n -> Bool
 foldDue best wallet = Seq.length wallet.tip >= wallet.settings.keep + dueSize wallet.settings (best - newestHeight wallet)
 
 -- | The blocks above 'keep' that make a fold due, given how many blocks
 -- the newest block of the index is below the node's best block.
-dueSize :: WalletSettings -> Int -> Int
+dueSize :: WalletSettings n -> Int -> Int
 dueSize settings behind
   | behind > settings.farBehind = settings.farFoldSize
   | otherwise = settings.foldSize
@@ -931,7 +963,7 @@ dueSize settings behind
 -- ('foldDue'): the wallet after the commit, and the ids of the folded
 -- records, which the caller drops from the recent ids with
 -- 'forgetFolded' once it published the wallet.
-foldTip :: Hooks -> Int -> Wallet -> IO (Either String (Wallet, Set TxHash))
+foldTip :: Hooks -> Int -> Wallet n -> IO (Either String (Wallet n, Set TxHash))
 foldTip hooks best wallet
   | not (foldDue best wallet) = pure (Right (wallet, Set.empty))
   | otherwise = runExceptT $ do
@@ -950,7 +982,7 @@ foldTip hooks best wallet
 -- again; an undo of that block puts the id back among the left ids
 -- first ('disconnectBlock'). So the left ids hold only transactions that
 -- the store does not hold, and do not grow with every reorganisation.
-forgetFolded :: Hooks -> Set TxHash -> Wallet -> IO Wallet
+forgetFolded :: Hooks -> Set TxHash -> Wallet n -> IO (Wallet n)
 forgetFolded hooks ids wallet = do
   let folder = storeFolder wallet.store
       recent = Set.difference wallet.recent ids
@@ -964,7 +996,7 @@ forgetFolded hooks ids wallet = do
 -- 'Nothing' when no step is due, or why the step failed, before its
 -- commit. That wallet reads a new snapshot of the seen set, and those
 -- before stay readable for the readers that hold them.
-mergeSeenStep :: Hooks -> Wallet -> IO (Either String (Maybe Wallet))
+mergeSeenStep :: Hooks -> Wallet n -> IO (Either String (Maybe (Wallet n)))
 mergeSeenStep hooks wallet = fmap (fmap (\store -> wallet {store})) <$> mergeSeen wallet.store (hooks.point . StoreAt)
 
 -- | Runs the merges of the seen set that are due, each step committed
@@ -973,7 +1005,7 @@ mergeSeenStep hooks wallet = fmap (fmap (\store -> wallet {store})) <$> mergeSee
 -- those before it in the call did: the caller goes on with the wallet
 -- given back, whatever the reason, and the next call runs that step
 -- again.
-mergeSeenSteps :: Hooks -> Wallet -> IO (Wallet, Maybe String)
+mergeSeenSteps :: Hooks -> Wallet n -> IO (Wallet n, Maybe String)
 mergeSeenSteps hooks wallet =
   mergeSeenStep hooks wallet >>= \case
     Left why -> pure (wallet, Just why)
@@ -985,7 +1017,7 @@ mergeSeenSteps hooks wallet =
 -- ('Haskoin.Indexer.Wallet.Store.planSeenStep'): the caller goes on with
 -- that wallet, and gives it to the readers before the step goes to
 -- another thread, so that the folds after the plan take later names.
-planMergeStep :: Wallet -> Maybe (PlannedStep, Wallet)
+planMergeStep :: Wallet n -> Maybe (PlannedStep, Wallet n)
 planMergeStep wallet = (\(planned, store) -> (planned, wallet {store})) <$> planSeenStep wallet.store
 
 -- | Commits a step of a merge of the seen set that was planned on a
@@ -995,16 +1027,16 @@ planMergeStep wallet = (\(planned, store) -> (planned, wallet {store})) <$> plan
 -- plan. Throws, and commits nothing, when more than folds came since the
 -- step was planned, or its file is not whole
 -- ('Haskoin.Indexer.Wallet.Store.commitSeenStep').
-commitWrittenStep :: Hooks -> Wallet -> WrittenStep -> IO Wallet
+commitWrittenStep :: Hooks -> Wallet n -> WrittenStep -> IO (Wallet n)
 commitWrittenStep hooks wallet written = (\store -> wallet {store}) <$> commitSeenStep wallet.store written (hooks.point . StoreAt)
 
 -- | Whether a step of a merge of the seen set of a wallet is due.
-walletMergeDue :: Wallet -> Bool
+walletMergeDue :: Wallet n -> Bool
 walletMergeDue wallet = seenMergeDue wallet.store
 
 -- | The pile of the seen set of a wallet: its runs outside the merge of
 -- several steps that runs ('Haskoin.Indexer.Wallet.Seen.State.pileOf').
-walletPile :: Wallet -> Int
+walletPile :: Wallet n -> Int
 walletPile wallet = seenPile wallet.store
 
 -- | Step E: the newest block leaves the chain: its ids go to the left
@@ -1012,7 +1044,7 @@ walletPile wallet = seenPile wallet.store
 -- store by its journal; then its ids leave the recent ids. Refused: a
 -- wallet with no block, and a folded block that the journal does not
 -- hold, which the caller must answer with a new first sync.
-disconnectBlock :: Hooks -> Wallet -> IO (Either String Wallet)
+disconnectBlock :: Hooks -> Wallet n -> IO (Either String (Wallet n))
 disconnectBlock hooks wallet = runExceptT $ do
   (ids, leave) <- case wallet.tip of
     rest :|> top -> pure ([record.txid | record <- top.records], pure (withTipIds wallet {tip = rest}))

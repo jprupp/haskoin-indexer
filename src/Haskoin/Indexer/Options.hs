@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Options
@@ -61,13 +61,13 @@ import Data.List (intercalate)
 import Data.Version (showVersion)
 import Data.Word (Word64)
 import GHC.Records (HasField)
-import Haskoin.Indexer.Node.Rpc (RpcAddress, parseRpcAddress)
 import Haskoin.Indexer.Networks (NetworkFacts (..), factsOf, knownNetworks, networkNamed)
+import Haskoin.Indexer.Node.Rpc (RpcAddress, parseRpcAddress)
 import Haskoin.Indexer.Wallet.Input (Source (..))
 import Haskoin.Indexer.Wallet.Mode.File (Width, widthOf)
 import Haskoin.Indexer.Web.Health (BlockLimit (..), readBlockLimit)
-import Haskoin.Network.Constants (btc)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Constants (SomeNetwork (..), btc, withNetwork)
+import Haskoin.Network.Data (Network)
 import Options.Applicative
 import Paths_haskoin_indexer (version)
 import System.FilePath ((</>))
@@ -76,7 +76,7 @@ import Text.Read (readMaybe)
 -- | What the command line asks.
 data Options = Options
   { -- | the network of the node
-    network :: !Network,
+    network :: !SomeNetwork,
     -- | The data folder of a node that the user runs, or its
     -- @-blocksdir@. Without it, the indexer runs a node of its own.
     node :: !(Maybe FilePath),
@@ -163,7 +163,7 @@ parser =
       (eitherReader (\name -> maybe (Left ("The network must be " <> names <> ".")) Right (networkNamed name)))
       ( long "net"
           <> metavar "NAME"
-          <> value btc
+          <> value (SomeNetwork btc)
           <> showDefaultWith (.name)
           <> help ("the network of the node: " <> names)
       )
@@ -210,23 +210,23 @@ serverCoresOn machine options = min machine options.cores
 -- | The folder of the block files of a node of a network, from its data
 -- folder or its @-blocksdir@, as Bitcoin Core and Bitcoin Cash Node place
 -- it.
-blocksPath :: Network -> FilePath -> FilePath
+blocksPath :: Network n -> FilePath -> FilePath
 blocksPath network folder = networkFolder network folder </> "blocks"
 
 -- | The cookie file of the RPC of a node of a network, from its data
 -- folder, as Bitcoin Core and Bitcoin Cash Node place it.
-cookiePath :: Network -> FilePath -> FilePath
+cookiePath :: Network n -> FilePath -> FilePath
 cookiePath network folder = networkFolder network folder </> ".cookie"
 
 -- | The folder of a network in a folder of a node.
-networkFolder :: Network -> FilePath -> FilePath
+networkFolder :: Network n -> FilePath -> FilePath
 networkFolder network folder = maybe folder (folder </>) (factsOf network).subfolder
 
 -- | The address of the RPC of the node that the options give, or why it
 -- is none: by default, this machine on the port of the program of the
 -- network.
 rpcAddressOf :: Options -> Either String RpcAddress
-rpcAddressOf options = case parseRpcAddress (factsOf options.network).rpcPort (maybe "http://127.0.0.1" id options.nodeRpc) of
+rpcAddressOf options = case parseRpcAddress (withNetwork options.network (\network -> (factsOf network).rpcPort)) (maybe "http://127.0.0.1" id options.nodeRpc) of
   Left why -> Left ("The option --node-rpc is wrong: " <> why <> ".")
   Right address -> Right address
 
