@@ -15,12 +15,13 @@
 -- for transaction 1.
 module Haskoin.Indexer.Build.TwinsSpec (spec) where
 
-import Data.Serialize (decode)
+import Data.Persist (decode)
 import Haskoin.Block.Common (Block (..))
 import Haskoin.Indexer.Build.SpendJoin (SpendRefusal (..))
 import Haskoin.Indexer.Build.Twins
 import Haskoin.Indexer.RegtestData (loadBlockAt)
 import Haskoin.Indexer.Scan.BuildRecord (SpendRecord (..))
+import Haskoin.Network.Data (Net (..))
 import Haskoin.Transaction.Common (Tx)
 import Test.Hspec
 
@@ -49,9 +50,9 @@ namedSpec = beforeAll loadBlock . describe "twinsNamed" $ do
     twinsNamed (SpendRecord "f697acc97c05d5b2" 127 0 143 0) (Block block.header [tx block 0, tx block 1, tx block 1, tx block 2]) (tx block 2)
       `shouldBe` [Twin 2 2, Twin 4 2]
   where
-    loadBlock :: IO Block
+    loadBlock :: IO (Block 'BtcRegTest)
     loadBlock = either fail pure . decode . snd =<< loadBlockAt 127
-    tx :: Block -> Int -> Tx
+    tx :: Block 'BtcRegTest -> Int -> Tx 'BtcRegTest
     tx block index = block.txs !! index
 
 -- | The twin that a record takes, on a made-up pair: the first twin at

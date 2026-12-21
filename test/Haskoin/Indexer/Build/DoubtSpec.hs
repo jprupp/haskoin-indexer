@@ -12,7 +12,17 @@ import Haskoin.Block.Common (Block (..), BlockHeader (..))
 import Haskoin.Indexer.Build.Doubt
 import Haskoin.Indexer.Kernel.ScanRecords (UndoPlace (..))
 import Haskoin.Indexer.Node.UndoFiles (SpentOutput (..))
-import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxIn (..), TxOut (..), txHash)
+import Haskoin.Network.Data (Net (..))
+import Haskoin.Transaction.Common
+  ( LockTime (..),
+    OutPoint (..),
+    Satoshi (..),
+    Sequence (..),
+    Tx (..),
+    TxIn (..),
+    TxOut (..),
+    txHash,
+  )
 import Test.Hspec
 
 spec :: Spec
@@ -68,30 +78,36 @@ spec = do
       holdsClaims funding [claim, Claim 7 False (OutPoint (txHash payment) 0) 1 "\x51"] `shouldBe` False
 
 -- | A block of the made-up chain: a coinbase and 'payment'.
-funding :: Block
+funding :: Block 'BtcRegTest
 funding = Block header [coinbaseTx, payment]
 
 -- | A block that spends output 1 of 'payment'.
-spending :: Block
+spending :: Block 'BtcRegTest
 spending = Block header [coinbaseTx, spender]
 
 -- | A coinbase of 50 coins to the script 51.
-coinbaseTx :: Tx
+coinbaseTx :: Tx 'BtcRegTest
 coinbaseTx = tx [OutPoint "0000000000000000000000000000000000000000000000000000000000000000" maxBound] [(5000000000, "\x51")]
 
 -- | A transaction with two outputs: 1,000 satoshis to an empty script,
 -- and 4,000 to the script 51.
-payment :: Tx
+payment :: Tx 'BtcRegTest
 payment = tx [OutPoint "1111111111111111111111111111111111111111111111111111111111111111" 0] [(1000, ""), (4000, "\x51")]
 
 -- | A transaction that spends output 1 of 'payment'.
-spender :: Tx
+spender :: Tx 'BtcRegTest
 spender = tx [OutPoint (txHash payment) 1] [(3000, "")]
 
 -- | A transaction of version 1 with no witness, from the outputs that it
 -- spends and the amounts and scripts of its outputs.
-tx :: [OutPoint] -> [(Word64, ByteString)] -> Tx
-tx spent outputs = Tx 1 [TxIn outpoint "" (maxBound :: Word32) | outpoint <- spent] [TxOut value script | (value, script) <- outputs] [] 0
+tx :: [OutPoint] -> [(Word64, ByteString)] -> Tx 'BtcRegTest
+tx spent outputs =
+  Tx
+    1
+    [TxIn outpoint "" (Sequence (maxBound :: Word32)) | outpoint <- spent]
+    [TxOut (Satoshi value) script | (value, script) <- outputs]
+    []
+    (LockTime 0)
 
 -- | A header that nothing reads.
 header :: BlockHeader

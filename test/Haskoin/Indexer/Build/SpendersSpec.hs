@@ -23,8 +23,8 @@ import Data.Either (isRight)
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.List (elemIndex, isPrefixOf, sort)
 import Data.Map.Strict qualified as Map
-import Data.Serialize (encode)
 import Data.Maybe (fromMaybe)
+import Data.Persist (encode)
 import Data.Word (Word16, Word32)
 import Haskoin.Indexer.Build.Runs
 import Haskoin.Indexer.Build.Scan (describeFailure, releaseParts)
