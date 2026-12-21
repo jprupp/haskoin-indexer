@@ -21,7 +21,7 @@
     # release on Hackage). When a library is released, take it from its tag
     # (github:jprupp/NAME/vX.Y.Z) and update stack.yaml likewise.
     haskoin-core = {
-      url = "github:jprupp/haskoin-core/363623f07153c2dcde857838dfd79e35074035c4";
+      url = "github:jprupp/haskoin-core/7360b79b648c678cab595a8121e643272720d250";
       flake = false;
     };
     haskoin-client = {

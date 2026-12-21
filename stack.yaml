@@ -23,9 +23,10 @@ extra-deps:
   # (haskoin-core-5.0.0, haskoin-client-1.0.0, ...) and its input of
   # flake.nix with the tag.
   # haskoin-core 5.0.0: persist instead of cereal, typed networks, JSON
-  # written once, no Haskoin.Store.* (jprupp/haskoin-core#515).
+  # written once, no Haskoin.Store.* (jprupp/haskoin-core#515), one address
+  # encoder (#519).
   - git: https://github.com/jprupp/haskoin-core
-    commit: 363623f07153c2dcde857838dfd79e35074035c4
+    commit: 7360b79b648c678cab595a8121e643272720d250
   # haskoin-client 1.0.0: Haskoin.Store.*, the types and the JSON of the
   # answers of Haskoin Store, which were part of haskoin-core 4.
   - git: https://github.com/jprupp/haskoin-client
