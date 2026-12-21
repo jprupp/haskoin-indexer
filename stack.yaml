@@ -26,20 +26,20 @@ extra-deps:
   # written once, no Haskoin.Store.* (jprupp/haskoin-core#515), one address
   # encoder (#519).
   - git: https://github.com/jprupp/haskoin-core
-    commit: 7360b79b648c678cab595a8121e643272720d250
+    commit: fea3f380a4a23cca2f8c8bf831099452de0a3922
   # haskoin-client 1.0.0: Haskoin.Store.*, the types and the JSON of the
   # answers of Haskoin Store, which were part of haskoin-core 4.
   - git: https://github.com/jprupp/haskoin-client
-    commit: e91f00a0bbca1db5b636591c251788021fd6f176
+    commit: 70c806aef7b273a86696cbb688e2fb23ee0f26c3
   # What haskoin-core and haskoin-client link; master is 3.2.0 with plain IO.
   - git: https://github.com/jprupp/secp256k1-haskell
-    commit: 1d40c03112977fa687ced923b5b92a297f9ab60b
+    commit: bf00cd232cf9e97f457057be6996835230fcb460
   - git: https://github.com/jprupp/murmur3
-    commit: debb5b441085f172c7b66c3cecfee19e62ff80c9
+    commit: 0ab46e0e5d43df7194320bba07df7df1f09e45a9
   # warpy describes the endpoints of Haskoin Store (haskoin-client uses it);
   # the indexer imports nothing of it.
   - git: https://github.com/jprupp/warpy
-    commit: 7a5736e8160565b9a430d458c32b87961abc037c
+    commit: 8521b9528e8cb1e604c407cb6fc873de85e236e9
   # warpy-server, whose middleware Warpy.Compression compresses the answers
   # with zstd or gzip by the rules of Haskoin Store. The middleware sizes its
   # buffers for the body and keeps a compressor for each capability: before
@@ -47,7 +47,7 @@ extra-deps:
   # /health with a coding, against 118 MB (docs/design/http.md, "The buffers
   # and the compressors of the middleware").
   - git: https://github.com/jprupp/warpy-server
-    commit: e26c19de7fff27a1bd7bcb3ba75e01953c2e2725
+    commit: 6cfde57826b103dea315af01d19a469ed2b90c72
   # Warp receives each connection into blocks of 16 KiB that recv takes with
   # malloc, outside GHC's heap: a dead block waits for a major collection,
   # which a load of small requests brings too seldom. Under /health with 16
@@ -64,4 +64,4 @@ extra-deps:
   # benchmarks store-compare and cash-test-data (bench/trials) use it,
   # which are never released.
   - git: https://github.com/jprupp/testbed
-    commit: 4edb68bd26154e995cd826b71487fc0f063b783b
+    commit: 641923bbbbdb27056be30470e4413e1ef4b897d5
