@@ -21,10 +21,10 @@ import Haskoin.Network.Constants (btcRegTest)
 import System.Directory (canonicalizePath, createDirectory, createDirectoryIfMissing, doesDirectoryExist, doesFileExist, findExecutable, listDirectory, removeDirectoryRecursive)
 import System.Exit (ExitCode (..))
 import System.FilePath (takeDirectory, (</>))
+import System.IO (readFile')
 import System.Posix.Files (createSymbolicLink, fileMode, getFileStatus, nullFileMode, ownerExecuteMode, ownerReadMode, setFileMode, unionFileModes)
 import System.Posix.Signals (sigKILL, sigTERM, signalProcess)
 import System.Posix.User (getEffectiveUserID)
-import System.IO (readFile')
 import System.Process (CreateProcess (..), StdStream (..), getPid, proc, waitForProcess, withCreateProcess)
 import Test.Hspec
 
@@ -319,7 +319,7 @@ programSpec = describe "a start of the program" $ do
       next <- running.start "next" "index" []
       flip finally (stopStarted next) $ do
         let found = "The node of the indexer runs already, with its files in " <> running.node <> ": the indexer uses it."
-        eventually 20 (elem found . lines <$> readFile' next.output)
+        eventually (elem found . lines <$> readFile' next.output)
         Just pid <- getPid next.process
         signalProcess sigTERM pid
         code <- waitForProcess next.process
@@ -351,7 +351,7 @@ withRunning check =
         node = scratch </> "index" </> "node"
     first <- start "first" "index" []
     flip finally (stopStarted first >> stopNodeIn node) $ do
-      eventually 20 (doesFileExist (node </> "indexer-node"))
+      eventually (doesFileExist (node </> "indexer-node"))
       check Running {start, first, node}
 
 -- | Runs a case on a new scratch folder with the folder of the locks of
@@ -360,4 +360,3 @@ withRunning check =
 -- specs share one process, with a limit of descriptors.
 withPlaces :: (FilePath -> FilePath -> IO a) -> IO a
 withPlaces action = withFolderOf [] $ \scratch -> action (scratch </> "locks") (scratch </> "folder") `finally` closeOpenIn scratch
-

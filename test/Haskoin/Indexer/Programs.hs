@@ -37,19 +37,19 @@ module Haskoin.Indexer.Programs
   )
 where
 
-import Control.Concurrent (threadDelay)
 import Control.Exception (IOException, bracket, finally, try)
 import Control.Monad (filterM, unless, void, when)
 import Data.Aeson (Value (..), decode)
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Char8 qualified as C
+import Data.Foldable (toList)
 import Data.IORef (IORef, atomicModifyIORef')
 import Data.List (isPrefixOf)
-import Data.Foldable (toList)
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import GHC.Stack (HasCallStack)
 import Haskoin.Indexer.Audience (Audience (..))
+import Haskoin.Indexer.Backoff (waitFor)
 import Haskoin.Indexer.Managed.Command (NodeSettings (..), Ports (..))
 import Haskoin.Indexer.Managed.IndexId (newIndexId)
 import Haskoin.Indexer.Managed.Node (NodeEvent (..), NodeFile (..), checkNodeFolder, describeStartFailure, parseNodeFile, runsOn, withManagedNode, withWalletNode)
@@ -76,23 +76,19 @@ import System.Process (ProcessHandle, StdStream (..), getPid, waitForProcess)
 import Test.Hspec (expectationFailure, pendingWith)
 import Text.Read (readMaybe)
 
--- | Waits for a condition, for so many seconds at most, and fails the
--- case at the line of its call when the condition still does not hold.
--- A wait that gave up in silence let the case go on, and fail later on
--- a check that hid the cause, or pass with no proof.
-eventually :: (HasCallStack) => Int -> IO Bool -> IO ()
-eventually seconds condition = void (eventuallyGives seconds id condition)
+-- | Waits for a condition, which it checks again with a pause that grows
+-- from 20 ms to 250 ms ('waitFor'), and fails the case at the line of its
+-- call when the backstop of "Haskoin.Indexer.Backoff" ends first. A wait
+-- that gave up in silence let the case go on, and fail later on a check
+-- that hid the cause, or pass with no proof.
+eventually :: (HasCallStack) => IO Bool -> IO ()
+eventually condition = void (eventuallyGives id condition)
 
 -- | Waits, as 'eventually', until an action gives a value that meets a
 -- condition, and gives that value: the first one read that meets it, for
 -- a case that checks more of it than the condition.
-eventuallyGives :: (HasCallStack) => Int -> (a -> Bool) -> IO a -> IO a
-eventuallyGives seconds holds action = go (seconds * 10 :: Int)
-  where
-    go left = action >>= \value -> if holds value then pure value else next left
-    next left
-      | left == 0 = let why = "The condition still did not hold after " <> show seconds <> " seconds." in expectationFailure why >> fail why
-      | otherwise = threadDelay 100000 >> go (left - 1)
+eventuallyGives :: (HasCallStack) => (a -> Bool) -> IO a -> IO a
+eventuallyGives = waitFor "a condition to hold"
 
 -- | Whether a process runs as a node on a folder.
 runsNode :: FilePath -> ProcessID -> IO Bool
@@ -136,9 +132,12 @@ stopNodeIn :: FilePath -> IO ()
 stopNodeIn folder = do
   there <- doesFileExist (folder </> "indexer-node")
   when there $
-    (parseNodeFile <$> readFile' (folder </> "indexer-node")) >>= mapM_ (\noted -> do
-      alive <- runsNode folder noted.pid
-      when alive (terminate noted.pid >> eventually 10 (not <$> runsNode folder noted.pid)))
+    (parseNodeFile <$> readFile' (folder </> "indexer-node"))
+      >>= mapM_
+        ( \noted -> do
+            alive <- runsNode folder noted.pid
+            when alive (terminate noted.pid >> eventually (not <$> runsNode folder noted.pid))
+        )
 
 -- | A port of the loopback where nothing listens: one that the system gave
 -- a socket, which is closed again. A program may listen there, and a

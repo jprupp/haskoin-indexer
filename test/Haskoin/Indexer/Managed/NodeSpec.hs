@@ -133,7 +133,7 @@ runSpec = describe "the node of the indexer" $ do
         Just first <- parseNodeFile <$> readFile (folder </> "indexer-node")
         signalProcess sigKILL first.pid
         -- The node starts again after 5 seconds
-        eventually 20 (elem Again <$> readIORef events)
+        eventually (elem Again <$> readIORef events)
         Just second <- parseNodeFile <$> readFile (folder </> "indexer-node")
         (,) (second.pid /= first.pid, second.ports == first.ports) <$> runsNode folder second.pid
       again `shouldBe` Right ((True, True), True)

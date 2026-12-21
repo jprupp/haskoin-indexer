@@ -9,10 +9,10 @@
 -- RPC: a run waits for its node until a signal stops it.
 module Haskoin.Indexer.EmbeddedSpec (spec) where
 
-import Control.Concurrent (readMVar)
-import Control.Concurrent.Async (poll, wait, withAsync)
-import Control.Exception (IOException, bracket, finally, try)
-import Control.Monad (forM_, when)
+import Control.Concurrent (newEmptyMVar, readMVar, takeMVar, tryPutMVar)
+import Control.Concurrent.Async (AsyncCancelled (..), cancel, poll, wait, waitCatch, withAsync)
+import Control.Exception (IOException, bracket, finally, fromException, try)
+import Control.Monad (forM_, void, when)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.Dynamic (toDyn)
@@ -28,6 +28,7 @@ import Foreign.Ptr (Ptr, nullPtr)
 import GHC.Conc.Signal (setHandler)
 import Haskoin.Address (addrToText, scriptToAddressBS)
 import Haskoin.Indexer.Audience (Audience (..))
+import Haskoin.Indexer.Backoff (backstop, backstopSeconds, newChildOf)
 import Haskoin.Indexer.Embedded
 import Haskoin.Indexer.FolderLock (lockFolder, releaseFolder)
 import Haskoin.Indexer.Hex (hex)
@@ -250,7 +251,7 @@ optionsSpec = describe "the sentences of the indexer, which name no option of th
     withHwCase $ \c -> do
       setUp c
       told <- newIORef []
-      result <- withLeftNode c (timeout 30000000 (deleteWalletIndex c.settings.folders (tellInto told)))
+      result <- withLeftNode c (timeout (backstopSeconds * 1000000) (deleteWalletIndex c.settings.folders (tellInto told)))
       lines' <- readIORef told
       (result, filter namesOption lines') `shouldBe` (Just (Right ()), [])
   it "name none in the failure of a download" $
@@ -341,7 +342,7 @@ runSpec = describe "runWalletIndex" $ do
       _ <- whileRunning c (\ended -> raiseSignal sigTERM >> ended)
       -- The first signal went to the run, this one to the caller's handler
       raiseSignal sigTERM
-      eventually 5 ((== 1) <$> readIORef caught)
+      eventually ((== 1) <$> readIORef caught)
   it "puts GHC's own handler of SIGINT back before it returns: one that the system resets as it runs it, so that a second Ctrl-C ends the process" $
     withCase $ \c -> withOwnHandler $ \_ -> withRuntimeInterrupt $ do
       setUp c
@@ -366,7 +367,7 @@ runSpec = describe "runWalletIndex" $ do
     withCase $ \c -> do
       setUp c
       -- A run that went on would wait for the fake node until the timeout
-      result <- timeout 10000000 (runWalletIndex c.settings RunOptions {cores = 0} [])
+      result <- timeout (backstopSeconds * 1000000) (runWalletIndex c.settings RunOptions {cores = 0} [])
       started <- doesFileExist (c.settings.folders.node </> "indexer-node")
       (result, started) `shouldBe` (Just (Left (TooFewCores 0)), False)
 
@@ -461,7 +462,7 @@ deleteSpec = describe "deleteWalletIndex" $ do
     withHwCase $ \c -> do
       setUp c
       (result, running) <- withLeft c c.settings.nodeProgram ["-datadir=" <> c.settings.folders.node] $ \left -> do
-        result <- timeout 30000000 (deleteWalletIndex c.settings.folders ignoreLine)
+        result <- timeout (backstopSeconds * 1000000) (deleteWalletIndex c.settings.folders ignoreLine)
         (result,) <$> runsNode c.settings.folders.node left.pid
       (result, running) `shouldBe` (Just (Right ()), False)
       doesPathExist c.settings.folders.index `shouldReturn` False
@@ -469,7 +470,7 @@ deleteSpec = describe "deleteWalletIndex" $ do
     withHwCase $ \c -> do
       setUp c
       told <- newIORef []
-      _ <- withLeftNode c (timeout 30000000 (deleteWalletIndex c.settings.folders (tellInto told)))
+      _ <- withLeftNode c (timeout (backstopSeconds * 1000000) (deleteWalletIndex c.settings.folders (tellInto told)))
       readIORef told
         `shouldReturn` [ "A node that an earlier run of the indexer started still runs, with its files in " <> Text.pack c.settings.folders.node <> ": the indexer stops it before it deletes the index.",
                          "Stopping the node, which writes its data to the drive first: this can take minutes.",
@@ -481,11 +482,20 @@ deleteSpec = describe "deleteWalletIndex" $ do
       held <- sort <$> listDirectory c.settings.folders.index
       Just shell <- findExecutable "sh"
       -- A node that ignores SIGTERM: the wait for its end has no end
-      result <- withLeft c shell ["-c", "trap '' TERM; while :; do sleep 0.1; done", "-datadir=" <> c.settings.folders.node] $ \_ ->
-        timeout 2000000 (deleteWalletIndex c.settings.folders ignoreLine)
+      stopping <- newEmptyMVar
+      let told line = when ("Stopping the node" `Text.isPrefixOf` line) (void (tryPutMVar stopping ()))
+      result <- withLeft c shell ["-c", "trap '' TERM; while :; do sleep 0.1; done", "-datadir=" <> c.settings.folders.node] $ \shellNode -> do
+        -- The shell has set its trap once it runs its first child: a
+        -- SIGTERM before would end it
+        _ <- newChildOf shellNode.pid Nothing
+        withAsync (deleteWalletIndex c.settings.folders told) $ \deleting -> do
+          -- The caller interrupts the deletion once it stops the node
+          backstop "the deletion to stop the node left running" (takeMVar stopping)
+          cancel deleting
+          waitCatch deleting
       left <- sort <$> listDirectory c.settings.folders.index
       unlocked <- (,) <$> canLock c IndexFolder c.settings.folders.index <*> canLock c NodeFolder c.settings.folders.node
-      (result, left == held, unlocked) `shouldBe` (Nothing, True, (True, True))
+      (either (\e -> fromException e == Just AsyncCancelled) (const False) result, left == held, unlocked) `shouldBe` (True, True, (True, True))
   it "is refused to a start at its first removal, and just before each lock file goes" $
     withHwCase $ \c -> do
       setUp c
@@ -870,7 +880,7 @@ whileRunningWith c accounts action = do
   earlier <- noted
   withAsync (runWalletIndex c.settings defaultRunOptions accounts) $ \run -> do
     -- Once this run's node is noted: the run has caught the signals before
-    eventually 20 ((||) <$> ((/= earlier) <$> noted) <*> (not . isNothing <$> poll run))
+    eventually ((||) <$> ((/= earlier) <$> noted) <*> (not . isNothing <$> poll run))
     action (wait run)
   where
     file = c.settings.folders.node </> "indexer-node"

@@ -8,8 +8,7 @@
 -- the fold and of its undo, and a stop at each write.
 module Haskoin.Indexer.Wallet.CasesSpec (spec) where
 
-import Control.Concurrent (threadDelay)
-import Control.Concurrent.Async (async, mapConcurrently, poll, wait)
+import Control.Concurrent.Async (async, asyncThreadId, mapConcurrently, wait)
 import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (IOException, bracket, throwIO, try)
 import Control.Monad (foldM, forM_, unless, when)
@@ -20,6 +19,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, isNothing)
 import Data.Set qualified as Set
 import Data.Vector.Unboxed qualified as VU
+import Haskoin.Indexer.Backoff (blockedOnStm)
 import Haskoin.Indexer.Files.Address.Record (AddressData (..), Output (..))
 import Haskoin.Indexer.Files.Manifest (fileNameText)
 import Haskoin.Indexer.Kernel.ScanRecords (addressKinds)
@@ -42,7 +42,7 @@ import Haskoin.Network.Constants (bchRegTest, btcRegTest)
 import Haskoin.Network.Data (KnownChain, Net (..), Network)
 import Haskoin.Store.Data (Balance (..), BlockRef (..), Transaction (..), TxRef (..), Unspent (..))
 import Haskoin.Transaction.Common (LockTime (..), OutPoint (..), Satoshi (..), Tx (..), TxIn (..), TxOut (..), finalSequence, txHash)
-import System.Directory (createDirectory, listDirectory, removeDirectory, removeFile, renameFile)
+import System.Directory (createFileLink, listDirectory, removeFile, renameFile)
 import System.FilePath ((</>))
 import System.Posix.Files (createLink)
 import Test.Hspec
@@ -682,8 +682,8 @@ heldThroughUndo folder = do
   takeMVar holding
   undone <- stepsOf quietHooks (sourceOfMade made) older (replicate 4 Disconnect)
   publishing <- async (giveReaders readers undone)
-  threadDelay 100000
-  waited <- isNothing <$> poll publishing
+  -- It waits for the reader, in the memory of the thread
+  waited <- blockedOnStm (asyncThreadId publishing)
   putMVar go ()
   answer <- fmap (\t -> t.block) <$> wait reader
   wait publishing
@@ -897,11 +897,13 @@ seenThrows folder = do
   let aside name = folder </> name <> ".aside"
       swap = do
         writeIORef swapped True
-        forM_ runs (\name -> renameFile (folder </> name) (aside name) >> createDirectory (folder </> name))
+        -- A link to nothing: its open fails on every file system, where an
+        -- empty folder in its place reads as no bytes on some (btrfs)
+        forM_ runs (\name -> renameFile (folder </> name) (aside name) >> createFileLink (folder </> "nowhere") (folder </> name))
       hooks = quietHooks {mempoolUses = \_ _ _ -> (readIORef swapped >>= (`unless` swap)) >> pure []}
       noSource _ = pure (Left "no block is read again")
   result <- try @IOException (useKeys hooks noSource ran.wallet [keyOfName kinds "w2"])
-  forM_ runs (\name -> removeDirectory (folder </> name) >> renameFile (aside name) (folder </> name))
+  forM_ runs (\name -> removeFile (folder </> name) >> renameFile (aside name) (folder </> name))
   openAfter <- sort <$> filesOpenIn folder
   closeWallet ran.wallet
   case result of

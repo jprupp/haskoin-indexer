@@ -2,9 +2,10 @@
 -- through.
 module Haskoin.Indexer.ExceptionsSpec (spec) where
 
-import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar, threadDelay, throwTo)
+import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar, throwTo)
 import Control.Exception (AsyncException (..), IOException, displayException, try)
 import Data.IORef (modifyIORef', newIORef, readIORef)
+import Haskoin.Indexer.Backoff (hang)
 import Haskoin.Indexer.Exceptions (closeEach, finallyEach, trySync)
 import Test.Hspec
 
@@ -18,7 +19,7 @@ spec = do
       inside <- newEmptyMVar
       outcome <- newEmptyMVar
       thread <- forkIO $ do
-        ended <- try (trySync (putMVar inside () >> threadDelay 10000000))
+        ended <- try (trySync (putMVar inside () >> hang))
         putMVar outcome (either (\(stop :: AsyncException) -> show stop) (const "caught by trySync") ended)
       takeMVar inside
       throwTo thread UserInterrupt
@@ -45,7 +46,7 @@ spec = do
       outcome <- newEmptyMVar
       closed <- newIORef False
       thread <- forkIO $ do
-        ended <- try ((putMVar inside () >> threadDelay 10000000) `finallyEach` [modifyIORef' closed (const True)])
+        ended <- try ((putMVar inside () >> hang) `finallyEach` [modifyIORef' closed (const True)])
         putMVar outcome (either (\(stop :: AsyncException) -> show stop) (const "no stop") ended)
       takeMVar inside
       throwTo thread UserInterrupt

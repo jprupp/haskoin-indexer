@@ -293,11 +293,13 @@ benchmarks:
   # neither builds nor runs it (claude-notes/compare.md says how).
   store-compare:
     main: StoreCompare.hs
-    # The helpers of the specs that start the indexer and find a bitcoind
+    # The helpers of the specs that start the indexer and find a bitcoind,
+    # and the one module of pauses that they use
     source-dirs:
       - bench/trials
       - test
     other-modules:
+      - Haskoin.Indexer.Backoff
       - Haskoin.Indexer.Started
       - Haskoin.Indexer.TestBitcoind
       - Trial.Addresses
@@ -354,6 +356,7 @@ benchmarks:
       - bench/trials
       - test
     other-modules:
+      - Haskoin.Indexer.Backoff
       - Haskoin.Indexer.TestBitcoind
       - Trial.Cash.Chain
       - Trial.Cash.Kit

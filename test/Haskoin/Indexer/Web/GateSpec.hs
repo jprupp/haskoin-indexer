@@ -9,11 +9,12 @@
 -- actions that the test holds in their turn until it lets them end.
 module Haskoin.Indexer.Web.GateSpec (spec) where
 
-import Control.Concurrent (forkIO, forkOn, killThread, myThreadId, newEmptyMVar, putMVar, takeMVar, threadCapability, threadDelay, tryReadMVar)
+import Control.Concurrent (forkIO, forkOn, killThread, myThreadId, newEmptyMVar, putMVar, takeMVar, threadCapability, tryReadMVar)
 import Control.Exception (ErrorCall (..), finally, throwIO, try)
-import Control.Monad (unless, void)
+import Control.Monad (void)
 import Data.IORef (atomicModifyIORef', newIORef, readIORef)
 import Data.Text qualified as T
+import Haskoin.Indexer.Backoff (backstopSeconds, hang, waitFor)
 import Haskoin.Indexer.Hex (txHash)
 import Haskoin.Indexer.RegtestAddresses (named)
 import Haskoin.Indexer.Web.Gate (Gate, Weight (..), countsOf, inTurn, newGate, weightOf)
@@ -74,7 +75,7 @@ gateSpec = describe "the gate" $ do
     gate <- newGate 1
     release <- held gate (admitting 1)
     answer <- newEmptyMVar
-    _ <- forkIO (inTurn (admitting 1) {wait = 10000000} gate Heavy (pure "answered") >>= putMVar answer)
+    _ <- forkIO (inTurn (admitting 1) {wait = backstopSeconds * 1000000} gate Heavy (pure "answered") >>= putMVar answer)
     release
     takeMVar answer `shouldReturn` Just "answered"
   it "gives room to the questions at the door in the order in which they came" $ do
@@ -82,7 +83,7 @@ gateSpec = describe "the gate" $ do
     release <- held gate (admitting 1)
     order <- newIORef []
     ends <- newEmptyMVar
-    let question name = forkIO (inTurn (admitting 1) {wait = 10000000} gate Heavy (atomicModifyIORef' order (\names -> (names <> [name], ()))) >> putMVar ends ())
+    let question name = forkIO (inTurn (admitting 1) {wait = backstopSeconds * 1000000} gate Heavy (atomicModifyIORef' order (\names -> (names <> [name], ()))) >> putMVar ends ())
     mapM_ (\(name, door) -> question name >> waitAtDoor gate door) [("second", 1), ("third", 2)]
     release
     mapM_ (const (takeMVar ends)) [1, 2 :: Int]
@@ -106,7 +107,7 @@ gateSpec = describe "the gate" $ do
     gate <- newGate 1
     _ <- held gate (admitting 2)
     -- bounded, so that a light question that waits fails the test
-    timeout 10000000 (inTurn (admitting 2) gate Light (pure "answered")) `shouldReturn` Just (Just "answered")
+    timeout (backstopSeconds * 1000000) (inTurn (admitting 2) gate Light (pure "answered")) `shouldReturn` Just (Just "answered")
   it "counts a light question that runs among those admitted" $ do
     gate <- newGate 1
     _ <- held gate (admitting 1)
@@ -115,7 +116,7 @@ gateSpec = describe "the gate" $ do
     gate <- newGate 1
     release <- held gate (admitting 1)
     answer <- newEmptyMVar
-    _ <- forkIO (inTurn (admitting 1) {wait = 10000000} gate Light (pure "answered") >>= putMVar answer)
+    _ <- forkIO (inTurn (admitting 1) {wait = backstopSeconds * 1000000} gate Light (pure "answered") >>= putMVar answer)
     waitAtDoor gate 1
     release
     takeMVar answer `shouldReturn` Just "answered"
@@ -130,7 +131,7 @@ gateSpec = describe "the gate" $ do
     gate <- newGate 3
     _ <- heldAs Huge gate (admitting 2)
     -- bounded, so that a heavy question that waits fails the test
-    timeout 10000000 (inTurn (admitting 2) gate Heavy (pure "answered")) `shouldReturn` Just (Just "answered")
+    timeout (backstopSeconds * 1000000) (inTurn (admitting 2) gate Heavy (pure "answered")) `shouldReturn` Just (Just "answered")
   it "runs a heavy question after a huge one that came before it and waits for its second turn" $ do
     gate <- newGate 2
     release <- held gate (admitting 3)
@@ -143,7 +144,7 @@ gateSpec = describe "the gate" $ do
     readIORef order `shouldReturn` ["huge", "heavy"]
   it "runs a huge question in a gate of one turn" $ do
     gate <- newGate 1
-    timeout 10000000 (inTurn (admitting 1) gate Huge (pure "answered")) `shouldReturn` Just (Just "answered")
+    timeout (backstopSeconds * 1000000) (inTurn (admitting 1) gate Huge (pure "answered")) `shouldReturn` Just (Just "answered")
   it "gives back the turn of a question that throws" $ do
     gate <- newGate 1
     _ <- try @ErrorCall (inTurn (admitting 1) gate Heavy (throwIO (ErrorCall "a failure in the question")))
@@ -157,7 +158,7 @@ gateSpec = describe "the gate" $ do
     gate <- newGate 4
     running <- newEmptyMVar
     ended <- newEmptyMVar
-    asker <- forkIO (void (inTurn (admitting 4) gate Huge ((putMVar running () >> threadDelay 100000000) `finally` putMVar ended ())))
+    asker <- forkIO (void (inTurn (admitting 4) gate Huge ((putMVar running () >> hang) `finally` putMVar ended ())))
     takeMVar running
     killThread asker
     waitAdmitted gate 0
@@ -182,10 +183,10 @@ gateSpec = describe "the gate" $ do
   it "gives the room of a question stopped at the door to the one after it" $ do
     gate <- newGate 1
     release <- held gate (admitting 1)
-    stopped <- forkIO (void (inTurn (admitting 1) {wait = 10000000} gate Heavy (pure ())))
+    stopped <- forkIO (void (inTurn (admitting 1) {wait = backstopSeconds * 1000000} gate Heavy (pure ())))
     waitAtDoor gate 1
     answer <- newEmptyMVar
-    _ <- forkIO (inTurn (admitting 1) {wait = 10000000} gate Heavy (pure "answered") >>= putMVar answer)
+    _ <- forkIO (inTurn (admitting 1) {wait = backstopSeconds * 1000000} gate Heavy (pure "answered") >>= putMVar answer)
     waitAtDoor gate 2
     killThread stopped
     waitAtDoor gate 1
@@ -221,20 +222,16 @@ heldAs weight gate limits = do
   pure (putMVar released ())
 
 -- | Waits until a gate holds so many questions, those that run and those
--- that wait to run, or fails after 10 s.
+-- that wait to run, or fails at the backstop.
 waitAdmitted :: Gate -> Int -> IO ()
 waitAdmitted gate count = waitUntil ("the gate never held " <> show count <> " questions") (\(admitted, _, _) -> admitted == count) gate
 
 -- | Waits until so many questions wait for room at the door of a gate,
--- or fails after 10 s.
+-- or fails at the backstop.
 waitAtDoor :: Gate -> Int -> IO ()
 waitAtDoor gate count = waitUntil (show count <> " questions never waited at the door") (\(_, _, door) -> door == count) gate
 
--- | Waits until the counts of a gate pass a test, or fails after 10 s
--- with a message.
+-- | Waits until the counts of a gate pass a test, which it reads again
+-- with a growing pause ('waitFor'), or fails with a message.
 waitUntil :: String -> ((Int, Int, Int) -> Bool) -> Gate -> IO ()
-waitUntil message passes gate = timeout 10000000 go >>= maybe (expectationFailure message) pure
-  where
-    go = do
-      counts <- countsOf gate
-      unless (passes counts) (threadDelay 100 >> go)
+waitUntil message passes gate = void (waitFor message passes (countsOf gate))

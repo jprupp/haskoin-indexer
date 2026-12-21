@@ -11,6 +11,7 @@ module Haskoin.Indexer.LogSpec (spec) where
 
 import Control.Exception (finally)
 import Data.Aeson (Value (..))
+import Haskoin.Indexer.Backoff (backstopSeconds)
 import Haskoin.Indexer.Managed.Node (NodeFile (..), parseNodeFile)
 import Haskoin.Indexer.Managed.Nodes (LinkedNode (..))
 import Haskoin.Indexer.Node.Rpc (call)
@@ -28,12 +29,12 @@ spec = describe "a log that nobody reads" $ do
   it "the indexer goes on following its node when nobody reads its log" $
     withServing ErrorsBroken 0 $ \node serving -> do
       mine node.rpc 1
-      eventually 30 ((== Just 1) <$> bestServed serving.port)
+      eventually ((== Just 1) <$> bestServed serving.port)
       bestServed serving.port `shouldReturn` Just 1
   it "the indexer goes on following its node when its log is a full pipe that nobody reads" $
     withServing ErrorsFull 0 $ \node serving -> do
       mine node.rpc 1
-      eventually 30 ((== Just 1) <$> bestServed serving.port)
+      eventually ((== Just 1) <$> bestServed serving.port)
       bestServed serving.port `shouldReturn` Just 1
   it "a failure of the follower stops the indexer when nobody reads its log" $
     -- With 102 blocks, the build settles blocks 0 to 2. A node that takes
@@ -46,7 +47,7 @@ spec = describe "a log that nobody reads" $ do
       Right one <- call node.rpc "getblockhash" [Number 1]
       _ <- call node.rpc "invalidateblock" [one]
       mustCall node.rpc "generatetoaddress" [Number 1, String "bcrt1qf8myx27dfw02y2r4dqgt6u2muvf8xyzkwzanxj"]
-      timeout 60000000 (waitForProcess serving.process) `shouldReturn` Just (ExitFailure 1)
+      timeout (backstopSeconds * 1000000) (waitForProcess serving.process) `shouldReturn` Just (ExitFailure 1)
   it "the indexer starts its node again when the node ends and nobody reads its log" $
     withProgram $ \program scratch -> withBitcoind $ \bitcoind -> do
       port <- freePort
@@ -63,7 +64,7 @@ spec = describe "a log that nobody reads" $ do
                   Just now | now.pid /= first.pid -> runsNode node now.pid
                   _ -> pure False
           -- The indexer starts its node again 5 seconds after its end
-          eventually 30 restarted
+          eventually restarted
           again <- restarted
           stop process
           again `shouldBe` True

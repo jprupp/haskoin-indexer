@@ -24,15 +24,16 @@
 -- that comes from another thread, as a stop of the program does.
 module Haskoin.Indexer.Wallet.Follow.StopsSpec (spec) where
 
-import Control.Concurrent (forkIO, myThreadId, threadDelay, throwTo)
+import Control.Concurrent (forkIO, myThreadId, throwTo)
 import Control.Exception (Exception (..), SomeException, asyncExceptionFromException, asyncExceptionToException, throwIO, try)
-import Control.Monad (forM, forM_, forever, unless, when)
+import Control.Monad (forM, forM_, unless, when)
 import Data.ByteString (ByteString)
 import Data.IORef (IORef, atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Vector.Storable qualified as VS
+import Haskoin.Indexer.Backoff (hang)
 import Haskoin.Indexer.Files.Manifest (fileNameText)
 import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds, addressKinds)
 import Haskoin.Indexer.Layers.Mempool (AddressPool (..), addressPool)
@@ -190,7 +191,7 @@ stopFromAfar :: IO ()
 stopFromAfar = do
   steps <- myThreadId
   _ <- forkIO (throwTo steps FromAfar)
-  within "the stop from another thread" (forever (threadDelay 1000000))
+  within "the stop from another thread" hang
 
 -- | Whether an exception is a stop of the follower, of either kind.
 isStop :: SomeException -> Bool

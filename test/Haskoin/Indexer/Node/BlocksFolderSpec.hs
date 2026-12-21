@@ -8,7 +8,7 @@
 -- node of Bitcoin Cash Node.
 module Haskoin.Indexer.Node.BlocksFolderSpec (spec) where
 
-import Control.Concurrent (myThreadId, threadDelay)
+import Control.Concurrent (myThreadId)
 import Control.Monad (forM, forM_)
 import Data.ByteString qualified as BS
 import Data.IORef (atomicModifyIORef', newIORef, readIORef)
@@ -16,6 +16,7 @@ import Data.List (sort)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromJust, fromMaybe)
 import Haskoin.Block.Common (BlockHeader (..), blockHashToHex)
+import Haskoin.Indexer.Backoff (stagger)
 import Haskoin.Indexer.Hex (hex)
 import Haskoin.Indexer.Node.BlockFiles
 import Haskoin.Indexer.Node.BlocksFolder
@@ -300,7 +301,7 @@ spec = do
   describe "pooled" $ do
     it "gives the results in the order of the items, though the later items end first" $
       -- Item i waits (41 - i) × 100 µs, and gives i × 10
-      pooled 4 [1 .. 40 :: Int] (\item -> threadDelay ((41 - item) * 100) >> pure (item * 10)) `shouldReturn` [10, 20 .. 400]
+      pooled 4 [1 .. 40 :: Int] (\item -> stagger ((41 - item) * 100) >> pure (item * 10)) `shouldReturn` [10, 20 .. 400]
     it "runs the action once for each item" $ do
       runs <- newIORef (0 :: Int)
       _ <- pooled 8 [1 .. 1000 :: Int] (\_ -> atomicModifyIORef' runs (\count -> (count + 1, ())))
@@ -310,7 +311,7 @@ spec = do
       running <- newIORef (0 :: Int, 0 :: Int)
       let enter = atomicModifyIORef' running (\(now, most) -> ((now + 1, max most (now + 1)), ()))
           leave = atomicModifyIORef' running (\(now, most) -> ((now - 1, most), ()))
-      _ <- pooled 3 [1 .. 30 :: Int] (\_ -> enter >> threadDelay 200 >> leave)
+      _ <- pooled 3 [1 .. 30 :: Int] (\_ -> enter >> stagger 200 >> leave)
       snd <$> readIORef running >>= (`shouldSatisfy` (<= 3))
     it "gives no result for no item" $
       pooled 4 ([] :: [Int]) pure `shouldReturn` []

@@ -43,10 +43,10 @@ module Haskoin.Indexer.TestBitcoind
   )
 where
 
-import Control.Concurrent (threadDelay)
 import Control.Exception (bracket)
 import Data.Maybe (isJust)
 import Data.Text qualified as Text
+import Haskoin.Indexer.Backoff (retrying)
 import Haskoin.Indexer.Embedded (Folders (..), NodeProgram (..), Place (..), describeFailure, downloadNode, findNode)
 import Haskoin.Indexer.FolderLock (LockFailure (..), lockFile, releaseLock)
 import Haskoin.Network.Constants (btcRegTest)
@@ -113,12 +113,13 @@ withoutNode ci reason
 
 -- | Runs an action under the lock of a file, which it waits for, or why
 -- the lock cannot be taken. The lock of the indexer's folders
--- ('lockFile'), which does not wait, is tried again each second.
+-- ('lockFile'), which does not wait, is tried again ('retrying'); it waits as long as another process holds
+-- it, with no backstop, since that process may run a long spec.
 whileLocked :: FilePath -> IO (Either String a) -> IO (Either String a)
-whileLocked path action = bracket acquire (either (\_ -> pure ()) releaseLock) (either (pure . Left) (\_ -> action))
+whileLocked path action = bracket (retrying acquire) (either (\_ -> pure ()) releaseLock) (either (pure . Left) (\_ -> action))
   where
     acquire =
       lockFile path >>= \case
-        Left Held -> threadDelay 1000000 >> acquire
-        Left failure -> pure (Left ("The lock " <> path <> " cannot be taken: " <> show failure <> "."))
-        Right lock -> pure (Right lock)
+        Left Held -> pure Nothing
+        Left failure -> pure (Just (Left ("The lock " <> path <> " cannot be taken: " <> show failure <> ".")))
+        Right lock -> pure (Just (Right lock))
