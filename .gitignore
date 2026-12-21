@@ -29,4 +29,3 @@ TAGS
 # unoptimised build of haskell-dev in .stack-work
 .stack-work-release/
 # written from package.yaml by hpack, never committed
-*.cabal
