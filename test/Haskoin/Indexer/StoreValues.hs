@@ -25,7 +25,6 @@ module Haskoin.Indexer.StoreValues
     txRefOf,
     balanceOf,
     blockDataOf,
-    leadingZeros,
     fewOf,
     healthReportOf,
     checkOf,
@@ -48,13 +47,12 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Int (Int64)
 import Data.Maybe (fromMaybe)
-import Data.Persist (decode, encode)
+import Data.Persist (encode)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Vector qualified as V
 import Data.Word (Word32, Word64)
 import Haskoin.Address (Address, scriptToAddressBS)
-import Haskoin.Crypto.Hash (Hash160)
 import Haskoin.Network.Constants (KnownNetwork, SomeNetwork, allNets)
 import Haskoin.Network.Data (Network)
 import Haskoin.Script.CashToken (encodeTokenPrefix)
@@ -196,15 +194,6 @@ bytes = B.pack <$> (chooseInt (0, 100) >>= vector)
 -- | An amount in satoshis: none, the largest, or any.
 amount :: Gen Word64
 amount = oneof [pure 0, pure maxBound, arbitrary, fromIntegral <$> (arbitrary :: Gen Word32)]
-
--- | A hash of 20 bytes that starts with up to 20 zero bytes, which Base58
--- writes as so many @1@ after the version: decoded from its bytes, as a
--- hash has no constructor.
-leadingZeros :: Gen Hash160
-leadingZeros = do
-  zeros <- chooseInt (0, 20)
-  rest <- vector (20 - zeros)
-  either error pure (decode (B.replicate zeros 0 <> B.pack rest))
 
 -- | A report of @\/health@: a text, and none to 6 checks of any type.
 healthReportOf :: Gen Health

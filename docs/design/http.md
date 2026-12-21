@@ -53,13 +53,15 @@ node's files at the start ("Following the chain").
 
 The table above is of the encoders of haskoin-store-data. In them, the
 text of the addresses took 70 to 80% of the encoding of the large
-answers: 1.6 µs for each address in haskoin-core, which hashes the
-checksum of Base58 with `crypton` and divides an `Integer` for its
+answers: 1.6 µs for each address in haskoin-core 4, which hashed the
+checksum of Base58 with `crypton` and divided an `Integer` for its
 digits. The indexer writes the JSON of the large answers itself
-(`Haskoin.Indexer.Web.Json`), and the text of the addresses in Base58
-and Bech32 with the SHA-256 of the processor
-(`Haskoin.Indexer.Web.AddressText`): 0.36 µs for an address in Base58
-and 0.23 µs in Bech32, on the 20,476 addresses of the 6 latest blocks.
+(`Haskoin.Indexer.Web.Json`). Until haskoin-core 5 it also wrote the
+text of the addresses in Base58 and Bech32, with the SHA-256 of the
+processor: 0.36 µs for an address in Base58 and 0.23 µs in Bech32, on
+the 20,476 addresses of the 6 latest blocks. haskoin-core 5 took that
+encoder (`addrJson`, `addrJsonBytes` of `Haskoin.Address`), and the
+indexer calls it and has none of its own.
 The bytes are those of haskoin-core's encoders (haskoin-store-data
 until haskoin-core 4.0.0): the tests compare them on
 generated values of every network, the trial `store-compare`
