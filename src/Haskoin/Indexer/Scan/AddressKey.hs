@@ -61,10 +61,11 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Short (ShortByteString, fromShort, toShort)
 import Data.Maybe (fromMaybe)
-import Data.Serialize (encode)
+import Data.Persist (encode)
 import Data.String (IsString (..))
 import Haskoin.Address (Address, addressToScriptBS, isCashAddress, scriptToAddressBS)
 import Haskoin.Crypto.Hash (sha256)
+import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Network.Data (Network)
 import Haskoin.Util (decodeHex, eitherToMaybe, encodeHex)
 
@@ -96,8 +97,10 @@ addressKeySize = 12
 -- that was given in every case but one: on Bitcoin Cash, the script
 -- field of an output that holds tokens starts with a token prefix, and
 -- its address is the one of the script after the prefix.
-addressKey :: Network -> ByteString -> Maybe AddressKey
-addressKey network script = scriptKey <$> (eitherToMaybe (scriptToAddressBS network script) >>= addressToScriptBS)
+--
+-- The network is in the type: the value only says which one is meant.
+addressKey :: forall n. (KnownNetwork n) => Network n -> ByteString -> Maybe AddressKey
+addressKey _ script = scriptKey <$> (eitherToMaybe (scriptToAddressBS @n script) >>= addressToScriptBS)
 
 -- | The script of the outputs that the index lists under an address, or
 -- 'Nothing' for an address that has none: the script of its key.
@@ -110,7 +113,7 @@ addressKey network script = scriptKey <$> (eitherToMaybe (scriptToAddressBS netw
 -- address as 'scriptToAddressBS' gives it, which is never such an
 -- address: it answers a token-aware address with an empty list and a
 -- zero balance, and so does the index.
-addressScript :: Address -> Maybe ByteString
+addressScript :: Address n -> Maybe ByteString
 addressScript address
   | isCashAddress address = Nothing
   | otherwise = addressToScriptBS address

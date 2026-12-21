@@ -67,7 +67,7 @@ import Data.ByteString.Lazy qualified as L
 import Data.ByteString.Short (ShortByteString)
 import Data.ByteString.Short qualified as SBS
 import Data.ByteString.Unsafe qualified as BU
-import Data.Maybe (fromMaybe, isJust)
+import Data.Maybe (isJust)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
 import Data.Word (Word32, Word64, Word8)
@@ -76,15 +76,16 @@ import Foreign.Ptr (Ptr, minusPtr, plusPtr)
 import Foreign.Storable (peekElemOff, pokeByteOff, pokeElemOff)
 import Haskoin.Address (Address (..), addrToText)
 import Haskoin.Indexer.Kernel.Sha256 (doubleSha256)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Constants (KnownNetwork)
+import Haskoin.Network.Data (Network)
 
 -- | The text of an address on a network, as the bytes of its characters,
 -- or 'Nothing' when the network has no text for it: what 'addrToText'
 -- gives, encoded in UTF-8.
-addressText :: Network -> Address -> Maybe ByteString
+addressText :: (KnownNetwork n) => Network n -> Address n -> Maybe ByteString
 addressText network address = case formOf network address of
   Written form -> Just (L.toStrict (toLazyByteString (primBounded (formPrim False) form)))
-  Other -> encodeUtf8 <$> addrToText network address
+  Other -> Just (encodeUtf8 (addrToText address))
 
 -- | The text of an address on a network as a string of JSON: between
 -- quotes, and with nothing to escape, since every character of an
@@ -93,29 +94,27 @@ addressText network address = case formOf network address of
 -- An address without text on its network is a fault of the code, as in
 -- haskoin-core: an 'error' with its words, which the server answers as
 -- its own error.
-addressJson :: Network -> Address -> Builder
+addressJson :: (KnownNetwork n) => Network n -> Address n -> Builder
 addressJson network address = case formOf network address of
   Written form -> primBounded (formPrim True) form
-  Other -> byteString (haskoinJson network address)
+  Other -> byteString (haskoinJson address)
 
 -- | The string of 'addressJson' as bytes of its own, to make once and copy
 -- into each place that names the address. The bytes are written straight
 -- into a string of the most that they take, which is then cut to their
 -- length: no buffer of a 'Builder'.
-addressJsonBytes :: Network -> Address -> ByteString
+addressJsonBytes :: (KnownNetwork n) => Network n -> Address n -> ByteString
 addressJsonBytes network address = case formOf network address of
   Written form -> BI.unsafeCreateUptoN (sizeBound prim) $ \start -> (`minusPtr` start) <$> runB prim form start
-  Other -> haskoinJson network address
+  Other -> haskoinJson address
   where
     prim = formPrim True
 
 -- | The text of haskoin-core between quotes, for an address that this
--- module does not write: an 'error' for an address without text on its
--- network.
-haskoinJson :: Network -> Address -> ByteString
-haskoinJson network address = "\"" <> encodeUtf8 (fromMaybe (error missing) (addrToText network address)) <> "\""
-  where
-    missing = "Address " <> show address <> " has no text form on network " <> network.name
+-- module does not write. The type of an address says its network, so it
+-- has a text there.
+haskoinJson :: (KnownNetwork n) => Address n -> ByteString
+haskoinJson address = "\"" <> encodeUtf8 (addrToText address) <> "\""
 
 -- | How an address is written: by this module, or by haskoin-core.
 data Form = Written !Written | Other
@@ -133,7 +132,7 @@ data Written
 -- 'addrToText': CashAddr on a network that has it, else Base58 for the
 -- hashes of a public key or of a script, else Bech32 when the network
 -- has SegWit and the program has a length that its version allows.
-formOf :: Network -> Address -> Form
+formOf :: Network n -> Address n -> Form
 formOf network address
   | isJust network.cashAddrPrefix = Other
   | otherwise = case address of

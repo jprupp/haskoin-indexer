@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Store.Small
@@ -77,9 +77,10 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Short qualified as SBS
 import Data.ByteString.Unsafe (unsafeUseAsCStringLen)
+import Data.Int (Int64)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Serialize (decode, encode, getInt64be, putInt64be, runGet, runPut)
+import Data.Persist (decode, encode, getBE, putBE, runGet, runPut)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Foreign.Ptr (castPtr)
@@ -236,7 +237,9 @@ carriedName = "carried-ids"
 -- | Writes the carried ids of a generation.
 writeCarried :: FilePath -> Carried -> IO ()
 writeCarried folder carried =
-  writeDurably (folder </> carriedName) (BS.concat (runPut (putInt64be (fromIntegral carried.reach)) : map encode (Set.toAscList carried.ids)))
+  writeDurably
+    (folder </> carriedName)
+    (BS.concat (runPut (putBE @Int64 (fromIntegral carried.reach)) : map encode (Set.toAscList carried.ids)))
 
 -- | The carried ids of a generation, or 'Nothing' when it has none.
 -- Refused: a file that is not a height and whole ids. Never read as a
@@ -253,7 +256,7 @@ readCarried folder = do
         if BS.length bytes < 8 || (BS.length bytes - 8) `mod` 32 /= 0
           then Left (carriedName <> " of the wallet is not whole")
           else do
-            reach <- runGet getInt64be (BS.take 8 bytes)
+            reach <- runGet (getBE @Int64) (BS.take 8 bytes)
             ids <- mapM (\n -> decode (BS.take 32 (BS.drop (8 + n * 32) bytes))) [0 .. (BS.length bytes - 8) `div` 32 - 1]
             Right (Just Carried {reach = fromIntegral reach, ids = Set.fromList ids})
 

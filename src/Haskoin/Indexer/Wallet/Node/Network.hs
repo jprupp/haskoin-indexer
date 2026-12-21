@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Node.Network
@@ -64,7 +64,7 @@ import Data.Text qualified as T
 import Haskoin.Block.Common (BlockHash, blockHashToHex, headerHash, hexToBlockHash)
 import Haskoin.Indexer.Audience (RunBy (..), networkNamed, readerOf)
 import Haskoin.Indexer.Networks (NetworkFacts (..), factsOf)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Network)
 
 -- | What a node says of its chain.
 data NodeChain = NodeChain
@@ -87,18 +87,25 @@ nodeChainOf hashAnswer info = do
 
 -- | Whether a node follows the chain of the network: its block 0 and the
 -- name of its chain.
-isChainOf :: Network -> NodeChain -> Bool
+isChainOf :: Network n -> NodeChain -> Bool
 isChainOf network chain = chain.first == genesisOf network && chain.name == (factsOf network).chainName
 
 -- | 'Nothing' when a node is a node of the network, given who runs it and
 -- how the program names the node; else the sentence that refuses it. See
 -- the head of the module.
-chainRefusal :: RunBy -> Network -> String -> NodeChain -> Maybe String
+chainRefusal :: RunBy -> Network n -> String -> NodeChain -> Maybe String
 chainRefusal runBy network node chain
   | isChainOf network chain = Nothing
   | otherwise =
       Just
-        ( "The node at " <> node <> " follows the chain \"" <> T.unpack chain.name <> "\" (block 0: " <> hex chain.first <> "), not the chain of " <> networkNamed (readerOf runBy) network
+        ( "The node at "
+            <> node
+            <> " follows the chain \""
+            <> T.unpack chain.name
+            <> "\" (block 0: "
+            <> hex chain.first
+            <> "), not the chain of "
+            <> networkNamed (readerOf runBy) network
             <> ", \""
             <> T.unpack expected
             <> "\" (block 0: "
@@ -111,7 +118,7 @@ chainRefusal runBy network node chain
 
 -- | 'Nothing' when a block read as block 0 is the first block of the
 -- network; else the sentence that refuses the node, given who runs it.
-firstBlockRefusal :: RunBy -> Network -> BlockHash -> Maybe String
+firstBlockRefusal :: RunBy -> Network n -> BlockHash -> Maybe String
 firstBlockRefusal runBy network hash
   | hash == genesisOf network = Nothing
   | otherwise = Just ("The node gave the block " <> hex hash <> " as its block 0, and the block 0 of " <> networkNamed (readerOf runBy) network <> " is " <> hex (genesisOf network) <> ": the node follows another network." <> advice runBy network)
@@ -121,13 +128,13 @@ firstBlockRefusal runBy network hash
 -- node that the indexer runs has neither to give, for either reader: the
 -- indexer starts it on the network of the index, so the sentence says the
 -- fact alone.
-advice :: RunBy -> Network -> String
+advice :: RunBy -> Network n -> String
 advice runBy network = case runBy of
   RunByUser -> " Give the indexer a node of " <> network.name <> " (--node, --node-rpc), or give --net the network of that node."
   RunByIndexer _ -> ""
 
 -- | The hash of the first block of a network, as haskoin-core keeps it.
-genesisOf :: Network -> BlockHash
+genesisOf :: Network n -> BlockHash
 genesisOf network = headerHash network.genesisHeader
 
 -- | A hash as the node writes it.

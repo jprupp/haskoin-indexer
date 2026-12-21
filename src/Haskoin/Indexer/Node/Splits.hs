@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Node.Splits
@@ -52,12 +52,14 @@ import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text qualified as T
 import Haskoin.Block.Common (BlockHash, BlockHeight, blockHashToHex)
 import Haskoin.Indexer.Networks (Client (..), NetworkFacts (..), Proof (..), Split (..), factsOf)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Constants (SomeNetwork (..))
+import Haskoin.Network.Data (Network)
 
 -- | A proof of a network that a chain fails: the block of the chain at the
 -- height of the split.
 data ChainMismatch = ChainMismatch
-  { network :: !Network,
+  { -- | the network, without its type: a failure names it and no more
+    network :: !SomeNetwork,
     proof :: !Proof,
     found :: !BlockHash
   }
@@ -65,12 +67,19 @@ data ChainMismatch = ChainMismatch
 
 -- | The first proof of the network that a chain fails, given the hash of
 -- the block of the chain at a height, if the chain is that high.
-chainMismatch :: Network -> (BlockHeight -> Maybe BlockHash) -> Maybe ChainMismatch
-chainMismatch network hashAt = listToMaybe (mapMaybe failed (factsOf network).proofs)
+chainMismatch :: Network n -> (BlockHeight -> Maybe BlockHash) -> Maybe ChainMismatch
+chainMismatch network hashAt = listToMaybe (mapMaybe failed facts.proofs)
   where
+    facts = factsOf network
     failed proof = case proof of
-      Holds split | Just found <- hashAt split.height, found /= split.block -> Just ChainMismatch {network, proof, found}
-      Lacks split | Just found <- hashAt split.height, found == split.block -> Just ChainMismatch {network, proof, found}
+      Holds split
+        | Just found <- hashAt split.height,
+          found /= split.block ->
+            Just ChainMismatch {network = facts.network, proof, found}
+      Lacks split
+        | Just found <- hashAt split.height,
+          found == split.block ->
+            Just ChainMismatch {network = facts.network, proof, found}
       _ -> Nothing
 
 -- | The sentence that refuses the block files of a folder, for the user.
@@ -81,7 +90,7 @@ describeMismatch folder mismatch = case mismatch.proof of
   Holds split ->
     "The block files in " <> folder <> " do not hold the chain of " <> expected.chain <> ", which --net " <> mismatch.network.name <> " names: their block " <> grouped split.height <> " is " <> hex mismatch.found <> ", and the one of Bitcoin Cash is " <> hex split.block <> ", its first block after its split from " <> split.other <> ". " <> advice
   where
-    expected = (factsOf mismatch.network).client
+    expected = (case mismatch.network of SomeNetwork network -> factsOf network).client
     advice = "Give the data folder of a node that runs " <> expected.name <> "."
     hex = T.unpack . blockHashToHex
 

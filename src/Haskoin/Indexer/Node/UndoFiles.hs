@@ -134,17 +134,16 @@ where
 
 import Control.DeepSeq (NFData (..), rwhnf)
 import Control.Monad (replicateM, unless, void, when, (>=>))
+import Crypto.Secp256k1 (exportPubKey, importPubKey)
 import Data.Bits (shiftL, shiftR, (.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Serialize (encode)
 import Data.ByteString.Unsafe qualified as BS (unsafeIndex)
-import Data.Serialize.Get (Get, getByteString, getWord8, remaining, runGet, runGetState)
+import Data.Persist (Get, encode, get, getByteString, remaining, runGet)
 import Data.Vector.Generic qualified as VG
 import Data.Vector.Generic.Mutable qualified as VGM
 import Data.Vector.Unboxed qualified as VU
 import Data.Word (Word32, Word64, Word8)
-import Crypto.Secp256k1 (exportPubKey, importPubKey)
 import Haskoin.Block.Common (BlockHash)
 import Haskoin.Indexer.Kernel.Sha256 (doubleSha256Pieces)
 import Haskoin.Indexer.Node.BlockFiles
@@ -199,7 +198,7 @@ instance VU.Unbox UndoRecord
 undoRecords ::
   (Monad m, Monoid records) =>
   ([UndoRecord] -> records) ->
-  Network ->
+  Network n ->
   XorKey ->
   Int ->
   File m ->
@@ -210,7 +209,7 @@ undoRecords pack net key number = undoRecordsFrom pack net key number 0
 undoRecordsFrom ::
   (Monad m, Monoid records) =>
   ([UndoRecord] -> records) ->
-  Network ->
+  Network n ->
   XorKey ->
   -- | the number in the name of the file
   Int ->
@@ -431,9 +430,9 @@ countAt :: ByteString -> Int -> (String -> r) -> (Int -> Int -> r) -> r
 countAt bytes at refused found
   | at >= BS.length bytes = refused "the undo data ends before a count"
   | first < 0xfd = found (fromIntegral first) (at + 1)
-  | otherwise = case runGetState compactSize (BS.drop at bytes) 0 of
+  | otherwise = case runGet ((,) <$> compactSize <*> remaining) (BS.drop at bytes) of
       Left why -> refused why
-      Right (count, rest) -> found count (BS.length bytes - BS.length rest)
+      Right (count, left) -> found count (BS.length bytes - left)
   where
     first = BS.unsafeIndex bytes at
 {-# INLINE countAt #-}
@@ -463,7 +462,7 @@ varInt :: Get Word64
 varInt = go 0
   where
     go n = do
-      byte <- getWord8
+      byte <- get @Word8
       when (n > maxBound `shiftR` 7) tooLarge
       let n' = n `shiftL` 7 .|. fromIntegral (byte .&. 0x7f)
       if byte .&. 0x80 == 0

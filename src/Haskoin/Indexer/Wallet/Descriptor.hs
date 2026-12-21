@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Descriptor
@@ -80,8 +80,8 @@ where
 import Control.Monad (unless, when)
 import Data.ByteString qualified as BS
 import Data.Char (isAsciiLower, isAsciiUpper, isDigit, isHexDigit)
+import Data.Persist (putBE, runPut)
 import Data.Text (Text)
-import Data.Serialize (encode)
 import Data.Text qualified as Text
 import Data.Word (Word32)
 import Haskoin.Address.Base58 (decodeBase58Check)
@@ -100,7 +100,7 @@ import Haskoin.Crypto.Keys.Extended
   )
 import Haskoin.Indexer.Wallet.Descriptor.Checksum (checksum)
 import Haskoin.Indexer.Wallet.Descriptor.Refusal (Refusal (..))
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Network)
 import Haskoin.Util (unmarshal)
 
 -- | The type of the addresses of an account: the script that pays each
@@ -190,7 +190,7 @@ accountLabel descriptor = scriptName descriptor.script <> maybe "" ((" " <>) . o
 -- | The descriptor of one line, for a network: a descriptor of one of the
 -- three types, or a key of SLIP-132 alone. The line has no spaces around
 -- it.
-parseDescriptor :: Network -> Text -> Either Refusal Descriptor
+parseDescriptor :: Network n -> Text -> Either Refusal Descriptor
 parseDescriptor network line = do
   body <- withoutChecksum line
   (functions, expression) <- peeled body
@@ -213,7 +213,7 @@ parseDescriptor network line = do
 -- | A descriptor as Bitcoin Core writes it, on the network of the index:
 -- the key as an @xpub@ or a @tpub@, @h@ for a hardened step, and the
 -- checksum.
-descriptorText :: Network -> Descriptor -> Text
+descriptorText :: Network n -> Descriptor -> Text
 descriptorText network descriptor = maybe body (\sum' -> body <> "#" <> sum') (checksum body)
   where
     body = wrapped descriptor.script (maybe "" originText descriptor.origin <> xPubExport network descriptor.key <> pathOf (map (.branch) descriptor.chains))
@@ -250,7 +250,8 @@ peeled = go []
   where
     go functions text = case Text.breakOn "(" text of
       (name, rest)
-        | not (Text.null rest), isName name -> case Text.stripSuffix ")" (Text.drop 1 rest) of
+        | not (Text.null rest),
+          isName name -> case Text.stripSuffix ")" (Text.drop 1 rest) of
             Just inner -> go (name : functions) inner
             Nothing -> Left UnclosedParenthesis
       _ -> Right (reverse functions, text)
@@ -330,7 +331,7 @@ chainOf script account branch = case pubSubKey account =<< maybe (Left "") Right
 -- | The extended public key of a text, with the type that its version
 -- bytes say, if they say one. It must be a key of the side of the
 -- network, mainnet or the test networks, and BIP 32 must accept it.
-readKey :: Network -> Text -> Either Refusal (Maybe ScriptType, XPubKey)
+readKey :: Network n -> Text -> Either Refusal (Maybe ScriptType, XPubKey)
 readKey network text
   | Text.null text = Left KeyMissing
   | otherwise = case decoded of
@@ -345,7 +346,8 @@ readKey network text
             Just MultisigVersion -> Left Multisig
             Just (PublicVersion side says)
               | side /= network.xPubPrefix -> Left (KeyOfOtherNetwork (side == mainnetSide) network.name)
-              | otherwise -> case unmarshal network (encode side <> BS.drop 4 bytes) of
+              -- the version of the side in 4 bytes, big-endian, as BIP 32 writes it
+              | otherwise -> case unmarshal network (runPut (putBE side) <> BS.drop 4 bytes) of
                   Left _ -> Left KeyInvalid
                   Right key -> Right (says, key)
   where

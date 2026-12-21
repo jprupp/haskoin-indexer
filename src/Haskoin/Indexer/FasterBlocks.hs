@@ -92,7 +92,7 @@ import Haskoin.Network.Ticks (fasterBlocksHeight)
 -- The times are read through an action, so that a chain in memory
 -- ('Data.Functor.Identity.Identity', or 'Maybe' for a reader that may
 -- lack a block) and a chain in a file are searched by one code.
-chainSwitch :: (Monad m) => Network -> (BlockHeight -> m Word32) -> BlockHeight -> m (Maybe BlockHeight)
+chainSwitch :: (Monad m) => Network n -> (BlockHeight -> m Word32) -> BlockHeight -> m (Maybe BlockHeight)
 chainSwitch = fasterBlocksHeight
 
 -- | 'chainSwitch' for a chain that follows another one, given what
@@ -101,7 +101,14 @@ chainSwitch = fasterBlocksHeight
 -- switched at or below that block, with no read, and a search otherwise
 -- (the head of the module says why this is sound). The reader and the
 -- height of the best block are those of the new chain.
-switchAfter :: (Monad m) => Network -> (BlockHeight -> m Word32) -> Maybe BlockHeight -> BlockHeight -> BlockHeight -> m (Maybe BlockHeight)
+switchAfter ::
+  (Monad m) =>
+  Network n ->
+  (BlockHeight -> m Word32) ->
+  Maybe BlockHeight ->
+  BlockHeight ->
+  BlockHeight ->
+  m (Maybe BlockHeight)
 switchAfter network timeAt before kept best = case before of
   Just switched | switched <= kept -> pure before
   _ -> chainSwitch network timeAt best

@@ -87,7 +87,7 @@ import Control.Monad (unless, when)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Short (toShort)
-import Data.Serialize (Get, encode, get, runGetState)
+import Data.Persist (Get, encode, get, remaining, runGet)
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash, BlockHeader, BlockHeight)
@@ -100,8 +100,9 @@ import Haskoin.Indexer.Scan.BuildRecord
 import Haskoin.Indexer.Scan.Record
 import Haskoin.Indexer.Scan.Tokens (marked, scriptHoldsTokens)
 import Haskoin.Network.Common (VarInt (..), maxListSize)
-import Haskoin.Network.Data (Network)
-import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxIn (..), TxOut (..), txHash)
+import Haskoin.Network.Constants (KnownNetwork)
+import Haskoin.Network.Data (Net (..), Network)
+import Haskoin.Transaction.Common (OutPoint (..), Satoshi (..), Tx (..), TxIn (..), TxOut (..), encodeTx, txHash)
 
 -- | The scan of the bytes of one block that must have this count of
 -- transactions, or why the bytes are not such a block.
@@ -118,11 +119,17 @@ scanBlock expected bytes = do
         outputCount = sum (map (.outputCount) decoded.records)
       }
 
+-- | A transaction of any network, read by the rules of Bitcoin, as the
+-- kernel reads it: the format with witnesses starts as a transaction
+-- without inputs would, which no network has, so these rules read the
+-- transactions of Bitcoin Cash too.
+type AnyTx = Tx 'Btc
+
 -- | A block that haskoin-core decoded, and that is a block as the head
 -- of the module says.
 data DecodedBlock = DecodedBlock
   { -- | the transactions, in the order of the block
-    txs :: [Tx],
+    txs :: [AnyTx],
     -- | the record of each transaction
     records :: [TxRecord],
     merkleRoot :: Hash256,
@@ -136,15 +143,15 @@ data DecodedBlock = DecodedBlock
 -- of them, or why the bytes are not such a block.
 decodeBlock :: Int -> ByteString -> Either String DecodedBlock
 decodeBlock expected bytes = do
-  (_, afterHeader) <- runGetState (get :: Get BlockHeader) bytes 0
-  (VarInt count, afterCount) <- runGetState get afterHeader 0
+  (_, afterHeader) <- taking (get @BlockHeader) bytes
+  (VarInt count, afterCount) <- taking get afterHeader
   when (count > maxListSize) $ Left "the count of transactions is above the largest of Bitcoin Core"
   unless (count > 0 && toInteger count == toInteger expected) $
     Left ("the block has " <> show count <> " transactions, not " <> show expected)
   (placed, rest) <- transactions expected (BS.length bytes - BS.length afterCount) afterCount
   unless (BS.null rest) $ Left "bytes follow the last transaction"
   let txs = map snd placed
-      total = sum [toInteger output.value | tx <- txs, output <- tx.outputs]
+      total = sum [toInteger output.value.get | tx <- txs, output <- tx.outputs]
   when (any (null . (.inputs)) txs) $ Left "a transaction has no input"
   when (any (null . (.outputs)) txs) $ Left "a transaction has no output"
   amount <- in64Bits "the amounts of the outputs" total
@@ -166,27 +173,33 @@ in64Bits what total
   | total > toInteger (maxBound :: Word64) = Left (what <> " do not sum in 64 bits")
   | otherwise = Right (fromInteger total)
 
+-- | A value from the start of bytes, and the bytes after it.
+taking :: Get a -> ByteString -> Either String (a, ByteString)
+taking item bytes = do
+  (value, left) <- runGet ((,) <$> item <*> remaining) bytes
+  pure (value, BS.drop (BS.length bytes - left) bytes)
+
 -- | This count of transactions from the start of the bytes, each with
 -- its offset and its size in the block, and the bytes after them. The
 -- size of a transaction is what the decoder took, not what an encoder
 -- would write.
-transactions :: Int -> Int -> ByteString -> Either String ([((Int, Int), Tx)], ByteString)
+transactions :: Int -> Int -> ByteString -> Either String ([((Int, Int), AnyTx)], ByteString)
 transactions 0 _ bytes = Right ([], bytes)
 transactions count offset bytes = do
-  (tx, rest) <- runGetState get bytes 0
+  (tx, rest) <- taking get bytes
   let size = BS.length bytes - BS.length rest
   (later, end) <- transactions (count - 1) (offset + size) rest
   pure (((offset, size), tx) : later, end)
 
 -- | The record of a transaction from its place and its value. Its size
 -- without the witness is the size of the transaction written without it.
-record :: (Int, Int) -> Tx -> TxRecord
+record :: (Int, Int) -> AnyTx -> TxRecord
 record (offset, size) tx =
   TxRecord
     { txid = txHash tx,
       offset,
       size,
-      baseSize = BS.length (encode (tx {witness = []} :: Tx)),
+      baseSize = BS.length (encodeTx tx {witness = []}),
       inputCount = length tx.inputs,
       outputCount = length tx.outputs
     }
@@ -194,8 +207,9 @@ record (offset, size) tx =
 -- | The records of step 2 of the first build for one block, or why the
 -- block and its undo record give none: see the head of the module.
 scanRecords ::
+  (KnownNetwork n) =>
   -- | the network, which decides the scripts that have an address
-  Network ->
+  Network n ->
   -- | the count of undo entries of a group, or 0 for no group
   Int ->
   -- | the count of transactions that the block must have
@@ -238,7 +252,7 @@ scanRecords network groupSize expected height firstTx previous root bytes undoRe
       -- The position of an output is its rank among the outputs of the
       -- block
       fundings =
-        [ FundingRecord key number position (marked (scriptHoldsTokens network output.script) output.value)
+        [ FundingRecord key number position (marked (scriptHoldsTokens network output.script) output.value.get)
         | (position, (number, output)) <- zip [0 ..] [(number, output) | (number, tx) <- zip numbers block.txs, output <- tx.outputs],
           Just key <- [addressKey network output.script]
         ]
@@ -291,7 +305,7 @@ data Entry = Entry
 -- height, from its number, its offset in the block and the outputs that
 -- the undo data says it spends, or why the undo data is not the one of
 -- this transaction.
-entry :: BlockHeight -> Word32 -> Tx -> Int -> [StoredOutput] -> Either String Entry
+entry :: BlockHeight -> Word32 -> AnyTx -> Int -> [StoredOutput] -> Either String Entry
 entry height number tx offset outputs = do
   unless (length outputs == length tx.inputs) $
     Left (at <> " has " <> show (length tx.inputs) <> " inputs, and the undo data " <> show (length outputs) <> " outputs for it")
@@ -307,13 +321,13 @@ entry height number tx offset outputs = do
   where
     at = "the transaction at offset " <> show offset
     spent = sum [toInteger output.amount | output <- outputs]
-    paid = sum [toInteger output.value | output <- tx.outputs]
+    paid = sum [toInteger output.value.get | output <- tx.outputs]
 
 -- | The address key of a spent output, from its script as the undo data
 -- stores it. A key hash and a script hash are the two short forms of a
 -- script that has an address. A public key is a script that pays to that
 -- key, which has none.
-storedKey :: Network -> StoredOutput -> Maybe AddressKey
+storedKey :: (KnownNetwork n) => Network n -> StoredOutput -> Maybe AddressKey
 storedKey network output = case output.script of
   PublicKeyForm _ _ -> Nothing
   stored -> either (const Nothing) (addressKey network) (restoreScript stored)

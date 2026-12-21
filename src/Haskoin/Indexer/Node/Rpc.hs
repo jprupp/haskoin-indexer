@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Node.Rpc
@@ -108,14 +108,13 @@ import Data.ByteString.Lazy qualified as L
 import Data.List (isPrefixOf, sortOn)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Serialize qualified as Serialize
 import Data.Word (Word32, Word64)
+import GHC.IO.Exception (IOException (..))
 import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Indexer.Audience (RunBy (..))
 import Haskoin.Indexer.Node.Version (NodeVersion (..))
-import Haskoin.Transaction.Common (Tx, TxHash, txHashToHex)
+import Haskoin.Transaction.Common (Tx, TxHash, encodeTx, txHashToHex)
 import Haskoin.Util (decodeHex, encodeHex)
-import GHC.IO.Exception (IOException (..))
 import Network.HTTP.Client (HttpException (..), HttpExceptionContent (..), Manager, Request (..), RequestBody (..), Response (..), applyBasicAuth, defaultManagerSettings, defaultRequest, httpLbs, managerResponseTimeout, newManager, responseTimeoutMicro)
 import Network.HTTP.Types (statusCode)
 import Text.Read (readMaybe)
@@ -472,8 +471,8 @@ data Sent
   deriving (Eq, Show)
 
 -- | Hands a transaction to the node (@sendrawtransaction@).
-sendTransaction :: Rpc -> Tx -> IO (Either RpcFailure Sent)
-sendTransaction rpc tx = sentOf <$> call rpc "sendrawtransaction" [String (encodeHex (Serialize.encode tx))]
+sendTransaction :: Rpc -> Tx n -> IO (Either RpcFailure Sent)
+sendTransaction rpc tx = sentOf <$> call rpc "sendrawtransaction" [String (encodeHex (encodeTx tx))]
 
 -- | What the node did with a transaction, from its answer. A node that
 -- still loads ('loading') or that is past its date of expiry ('expired')

@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Derive
@@ -61,7 +61,8 @@ import Haskoin.Address (Address, addressToScriptBS, payToScriptAddress)
 import Haskoin.Crypto.Keys.Extended (KeyIndex, XPubKey, pathIndex, pubSubKey, xPubAddr, xPubKeyHash, xPubWitnessAddr)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey, addressKey)
 import Haskoin.Indexer.Wallet.Descriptor (Chain (..), ScriptType (..))
-import Haskoin.Network.Data (Network)
+import Haskoin.Network.Constants (KnownNetwork)
+import Haskoin.Network.Data (Net (..), Network)
 import Haskoin.Script.Standard (ScriptOutput (..))
 import Haskoin.Util (eitherToMaybe)
 
@@ -73,7 +74,9 @@ chainScript chain index = do
   key <- eitherToMaybe (pubSubKey chain.key step)
   addressToScriptBS =<< address chain.script key
   where
-    address :: ScriptType -> XPubKey -> Maybe Address
+    -- The script of an address is the same on every network: Bitcoin is
+    -- named only because its type has the SegWit forms.
+    address :: ScriptType -> XPubKey -> Maybe (Address 'Btc)
     address script key = case script of
       Pkh -> Just (xPubAddr key)
       Wpkh -> Just (xPubWitnessAddr key)
@@ -81,12 +84,12 @@ chainScript chain index = do
 
 -- | The address key of an index of a chain on a network, or 'Nothing'
 -- where the chain has no key.
-chainAddressKey :: Network -> Chain -> KeyIndex -> Maybe AddressKey
+chainAddressKey :: (KnownNetwork n) => Network n -> Chain -> KeyIndex -> Maybe AddressKey
 chainAddressKey network chain index = addressKey network =<< chainScript chain index
 
 -- | The address keys of the indexes of a range of a chain, the first and
 -- the last included, each with its index, in the order of the indexes: a
 -- lazy list, which costs memory only for what its user keeps.
-addressKeys :: Network -> Chain -> KeyIndex -> KeyIndex -> [(KeyIndex, AddressKey)]
+addressKeys :: (KnownNetwork n) => Network n -> Chain -> KeyIndex -> KeyIndex -> [(KeyIndex, AddressKey)]
 addressKeys network chain from to =
   [(index, key) | index <- [from .. min to 0x7fffffff], Just key <- [chainAddressKey network chain index]]

@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Layers.Mempool
@@ -110,9 +110,10 @@ import Data.Word (Word64)
 import Haskoin.Address (scriptToAddressBS)
 import Haskoin.Indexer.Layers.Outputs (Coin (..), OutputStarts, outputIn)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey, addressKey)
-import Haskoin.Network.Data (ChainFamily (..), Network (..))
+import Haskoin.Network.Constants (KnownNetwork)
+import Haskoin.Network.Data (ChainFamily (..), KnownChain, Net, Network)
 import Haskoin.Store.Data (BlockRef (..), Prev (..), Spender (..), TxData (..), Unspent (..))
-import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash, TxIn (..), TxOut (..), decodeTx)
+import Haskoin.Transaction.Common (OutPoint (..), Satoshi (..), Tx (..), TxHash, TxIn (..), TxOut (..), decodeTx)
 import Haskoin.Util (eitherToMaybe)
 
 -- | A transaction of the mempool.
@@ -142,8 +143,8 @@ data AddressPool = AddressPool
   deriving (Eq, Show)
 
 -- | The mempool layer: see the head of the module.
-data Mempool = Mempool
-  { network :: !Network,
+data Mempool (n :: Net) = Mempool
+  { network :: !(Network n),
     members :: !(Map TxHash Member),
     -- | the input that spends each output
     spenders :: !(Map OutPoint Spender),
@@ -154,30 +155,30 @@ data Mempool = Mempool
   }
 
 -- | A mempool of a network with no transaction.
-emptyMempool :: Network -> Mempool
+emptyMempool :: Network n -> Mempool n
 emptyMempool network = Mempool {network, members = Map.empty, spenders = Map.empty, addresses = Map.empty, times = Map.empty}
 
 -- | The network of the transactions of a mempool.
-mempoolNetwork :: Mempool -> Network
+mempoolNetwork :: Mempool n -> Network n
 mempoolNetwork mempool = mempool.network
 
 -- | The count of transactions of a mempool.
-mempoolSize :: Mempool -> Int
+mempoolSize :: Mempool n -> Int
 mempoolSize mempool = Map.size mempool.members
 
 -- | The ids of the transactions of a mempool, in their order.
-memberIds :: Mempool -> [TxHash]
+memberIds :: Mempool n -> [TxHash]
 memberIds mempool = Map.keys mempool.members
 
 -- | The second that the newest transaction came, if the mempool has one.
-newestTime :: Mempool -> Maybe Word64
+newestTime :: Mempool n -> Maybe Word64
 newestTime mempool = fst <$> Map.lookupMax mempool.times
 
 -- | The mempool with one more transaction, of this id, decoded from the
 -- bytes of the member. A transaction that the mempool has stays as it
 -- is, and so does one whose coins are not one for each input: no answer
 -- could show its inputs.
-addTx :: TxHash -> Tx -> Member -> Mempool -> Mempool
+addTx :: (KnownNetwork n) => TxHash -> Tx n -> Member -> Mempool n -> Mempool n
 addTx txid tx member mempool
   | Map.member txid mempool.members || length member.coins /= length tx.inputs = mempool
   | otherwise =
@@ -192,7 +193,7 @@ addTx txid tx member mempool
 -- | The mempool without the transaction of an id, if it has it. The
 -- transactions that spend its outputs stay: the node says when each
 -- leaves.
-removeTx :: TxHash -> Mempool -> Mempool
+removeTx :: (KnownNetwork n) => TxHash -> Mempool n -> Mempool n
 removeTx txid mempool = case Map.lookup txid mempool.members >>= \member -> (member,) <$> eitherToMaybe (decodeTx (fromShort member.raw)) of
   Nothing -> mempool
   Just (member, tx) ->
@@ -211,7 +212,14 @@ removeTx txid mempool = case Map.lookup txid mempool.members >>= \member -> (mem
 -- | What a transaction adds to the pool of each address that it touches,
 -- or takes away from it: the transaction itself, the outputs that it pays
 -- to the address, and the outputs of the address that it spends.
-addressChanges :: Network -> TxHash -> Tx -> Member -> Bool -> [(AddressKey, AddressPool -> AddressPool)]
+addressChanges ::
+  (KnownNetwork n) =>
+  Network n ->
+  TxHash ->
+  Tx n ->
+  Member ->
+  Bool ->
+  [(AddressKey, AddressPool -> AddressPool)]
 addressChanges network txid tx member adding =
   [(key, \pool -> AddressPool {txs = change (Set.insert entry) (Set.delete entry) pool.txs, paid = pool.paid, spent = pool.spent}) | key <- nubOrd (map fst paying <> map fst spending)]
     <> [(key, \pool -> AddressPool {txs = pool.txs, paid = change (Map.insert outpoint (member.time, value)) (Map.delete outpoint) pool.paid, spent = pool.spent}) | (key, (outpoint, value)) <- paying]
@@ -220,7 +228,11 @@ addressChanges network txid tx member adding =
     entry = (Down member.time, txid)
     change :: a -> a -> a
     change add remove = if adding then add else remove
-    paying = [(key, (OutPoint txid at, output.value)) | (at, output) <- zip [0 ..] tx.outputs, Just key <- [addressKey network output.script]]
+    paying =
+      [ (key, (OutPoint txid at, output.value.get))
+      | (at, output) <- zip [0 ..] tx.outputs,
+        Just key <- [addressKey network output.script]
+      ]
     spending = [(key, (input.outpoint, coin.value)) | (input, coin) <- zip tx.inputs member.coins, Just key <- [addressKey network (fromShort coin.script)]]
 
 -- | A pool with nothing.
@@ -233,7 +245,7 @@ noPool = AddressPool {txs = Set.empty, paid = Map.empty, spent = Map.empty}
 -- that spends theirs (@removeForBlock@ of Bitcoin Core). The transactions
 -- that spend the outputs of a transaction of the block stay: their coins
 -- are now in the block.
-afterBlock :: [(TxHash, Tx)] -> Mempool -> Mempool
+afterBlock :: (KnownNetwork n) => [(TxHash, Tx n)] -> Mempool n -> Mempool n
 afterBlock block mempool = foldl' (flip removeTx) mempool (confirmedHere <> descendants conflicts mempool)
   where
     ids = Set.fromList (map fst block)
@@ -259,7 +271,7 @@ afterBlock block mempool = foldl' (flip removeTx) mempool (confirmedHere <> desc
 -- transaction and each input that spends it is taken once: a parent of
 -- many children, or a long chain, costs what it holds, times the
 -- logarithm of the size of the mempool.
-descendants :: [TxHash] -> Mempool -> [TxHash]
+descendants :: [TxHash] -> Mempool n -> [TxHash]
 descendants roots mempool = walk [] Set.empty (map Enter roots)
   where
     walk noted _ [] = noted
@@ -273,31 +285,31 @@ descendants roots mempool = walk [] Set.empty (map Enter roots)
 data Step = Enter !TxHash | Leave !TxHash
 
 -- | A transaction of the mempool, by its id.
-memberOf :: Mempool -> TxHash -> Maybe Member
+memberOf :: Mempool n -> TxHash -> Maybe Member
 memberOf mempool txid = Map.lookup txid mempool.members
 
 -- | Whether the mempool has the transaction of an id.
-hasTx :: Mempool -> TxHash -> Bool
+hasTx :: Mempool n -> TxHash -> Bool
 hasTx mempool txid = Map.member txid mempool.members
 
 -- | The transaction of a member, decoded. The bytes came from the node and
 -- were decoded once when it came, so they decode again.
-memberTx :: Member -> Maybe Tx
+memberTx :: (KnownChain n) => Member -> Maybe (Tx n)
 memberTx member = eitherToMaybe (decodeTx (fromShort member.raw))
 
 -- | The output that an outpoint names, when a transaction of the mempool
 -- has it: read from the bytes of the transaction, with no decode.
-outputOf :: Mempool -> OutPoint -> Maybe Coin
+outputOf :: Mempool n -> OutPoint -> Maybe Coin
 outputOf mempool outpoint = memberOf mempool outpoint.hash >>= \member -> outputIn member.raw member.starts outpoint.index
 
 -- | The input of the mempool that spends an output, if one does.
-spenderOf :: Mempool -> OutPoint -> Maybe Spender
+spenderOf :: Mempool n -> OutPoint -> Maybe Spender
 spenderOf mempool outpoint = Map.lookup outpoint mempool.spenders
 
 -- | The inputs of the mempool that spend outputs of a transaction, by the
 -- index of the output. The transaction may be in the mempool or in a
 -- block.
-spendersOfTx :: Mempool -> TxHash -> IntMap Spender
+spendersOfTx :: Mempool n -> TxHash -> IntMap Spender
 spendersOfTx mempool txid =
   IntMap.fromList
     [ (fromIntegral outpoint.index, spender)
@@ -309,12 +321,14 @@ spendersOfTx mempool txid =
 -- replaceable when the network replaces unconfirmed transactions by fee
 -- (every one on Bitcoin since Bitcoin Core 28), with the outputs that it
 -- spends and the inputs of the mempool that spend its outputs.
-memTxData :: Mempool -> TxHash -> Tx -> Member -> TxData
+memTxData :: Mempool n -> TxHash -> Tx n -> Member -> TxData n
 memTxData mempool txid tx member =
   TxData
     { block = MemRef member.time,
       tx,
-      prevs = IntMap.fromList (zip [0 ..] [Prev {script = fromShort coin.script, value = coin.value} | coin <- member.coins]),
+      prevs =
+        IntMap.fromList
+          (zip [0 ..] [Prev {script = fromShort coin.script, value = Satoshi coin.value} | coin <- member.coins]),
       deleted = False,
       rbf = mempool.network.chain == Bitcoin,
       timestamp = member.time,
@@ -322,7 +336,7 @@ memTxData mempool txid tx member =
     }
 
 -- | What the mempool holds for the address of a key, if anything.
-addressPool :: Mempool -> AddressKey -> Maybe AddressPool
+addressPool :: Mempool n -> AddressKey -> Maybe AddressPool
 addressPool mempool key = Map.lookup key mempool.addresses
 
 -- | The sums of what the mempool does at an address, as haskoin-store
@@ -361,14 +375,14 @@ summaryOf pool =
 
 -- | The outputs that the mempool pays to an address and does not spend,
 -- as unspent outputs in the mempool, in no order.
-unspentOf :: Mempool -> AddressPool -> [Unspent]
+unspentOf :: (KnownNetwork n) => Mempool n -> AddressPool -> [Unspent n]
 unspentOf mempool pool =
   [ Unspent
       { block = MemRef time,
         outpoint,
-        value,
+        value = Satoshi value,
         script,
-        address = eitherToMaybe (scriptToAddressBS mempool.network script)
+        address = eitherToMaybe (scriptToAddressBS script)
       }
   | (outpoint, (time, value)) <- Map.toList pool.paid,
     Map.notMember outpoint mempool.spenders,

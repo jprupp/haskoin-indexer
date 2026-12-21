@@ -100,8 +100,7 @@ where
 
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Serialize.Get (getWord32le, runGet)
-import Data.Serialize.Put (putWord32le, runPut)
+import Data.Persist (getLE, putLE, runGet, runPut)
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word32)
 import Haskoin.Indexer.Node.BlockFiles (File (..))
@@ -123,13 +122,13 @@ undoGroupOffset number = undoGroupSize * fromIntegral number
 
 -- | The 8 bytes of a record.
 encodeUndoGroup :: UndoGroup -> ByteString
-encodeUndoGroup group = runPut (putWord32le group.offset >> putWord32le group.crc)
+encodeUndoGroup group = runPut (putLE @Word32 group.offset >> putLE @Word32 group.crc)
 
 -- | A record from its 8 bytes. Bytes that are fewer are refused.
 decodeUndoGroup :: ByteString -> Either String UndoGroup
 decodeUndoGroup bytes
   | BS.length bytes < undoGroupSize = Left "a record of the file of undo groups is cut short"
-  | otherwise = runGet (UndoGroup <$> getWord32le <*> getWord32le) bytes
+  | otherwise = runGet (UndoGroup <$> getLE @Word32 <*> getLE @Word32) bytes
 
 -- | The records of groups that follow each other, with one read: those
 -- of so many numbers from a first one, and none at or above the count of

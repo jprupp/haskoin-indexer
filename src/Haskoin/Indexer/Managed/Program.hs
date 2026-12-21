@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Managed.Program
@@ -63,7 +63,7 @@ import Data.List (find, isPrefixOf, partition)
 import Data.Maybe (catMaybes, isJust, listToMaybe)
 import Haskoin.Indexer.Audience (Audience, byAudience, networkNamed)
 import Haskoin.Indexer.Networks (Client (..), NetworkFacts (..), clients, factsOf)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Network)
 
 -- | What a program says that it is, by the first line of what it writes
 -- for @--version@.
@@ -97,7 +97,7 @@ identityOf output = case lines output of
 
 -- | The program of another chain than the network, with its version,
 -- when a program says that it is one.
-otherChain :: Network -> Identity -> Maybe (Client, String)
+otherChain :: Network n -> Identity -> Maybe (Client, String)
 otherChain network = \case
   Known client version | client.chain /= (factsOf network).client.chain -> Just (client, version)
   _ -> Nothing
@@ -134,7 +134,13 @@ data Bitcoind = Bitcoind
 -- lines that say which programs were passed over, and the program, or
 -- 'Nothing' when there is none to run, which asks for a download. The
 -- sentences are for a reader ("Haskoin.Indexer.Audience").
-choose :: Audience -> Network -> Maybe Bitcoind -> Maybe Bitcoind -> Maybe Bitcoind -> Either String ([String], Maybe Bitcoind)
+choose ::
+  Audience ->
+  Network n ->
+  Maybe Bitcoind ->
+  Maybe Bitcoind ->
+  Maybe Bitcoind ->
+  Either String ([String], Maybe Bitcoind)
 choose audience network given onPath downloaded = case given of
   Just found -> maybe (Right ([], Just found)) (Left . refusal found) (otherChain network found.identity)
   Nothing ->
@@ -149,11 +155,17 @@ choose audience network given onPath downloaded = case given of
 
 -- | The line that says which program the node of a network runs, for a
 -- reader.
-describeBitcoind :: Audience -> Network -> Bitcoind -> String
+describeBitcoind :: Audience -> Network n -> Bitcoind -> String
 describeBitcoind audience network found = case found.identity of
   Known client version -> "The node of the indexer is " <> client.name <> " " <> version <> ", the bitcoind " <> whereFound audience found.place <> ": " <> found.path <> "."
   Unknown line ->
-    "The node of the indexer is the bitcoind " <> whereFound audience found.place <> ": " <> found.path <> ". It does not name itself " <> expected.name <> ": "
+    "The node of the indexer is the bitcoind "
+      <> whereFound audience found.place
+      <> ": "
+      <> found.path
+      <> ". It does not name itself "
+      <> expected.name
+      <> ": "
       <> if null line then "its --version says nothing." else "its --version says \"" <> line <> "\"."
   where
     expected = (factsOf network).client

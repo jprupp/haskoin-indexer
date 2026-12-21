@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Mode.File
@@ -136,13 +136,15 @@ import Data.Maybe (fromMaybe, isJust)
 import Haskoin.Indexer.Networks (knownNetworks, networkNamed)
 import Haskoin.Indexer.Wallet.Mode.Request (RequestId, parseRequestId, requestIdText)
 import Haskoin.Indexer.Wallet.Seen.Coder qualified as Coder
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Constants (KnownNetwork, SomeNetwork (..))
+import Haskoin.Network.Data (Network)
 import System.FilePath ((</>))
 import Text.Read (readMaybe)
 
 -- | What the mode file says.
 data ModeFile = ModeFile
-  { network :: !Network,
+  { -- | the network, without its type: the file names it
+    network :: !SomeNetwork,
     width :: !Width,
     -- | the generation that answers
     live :: !Generation,
@@ -176,9 +178,16 @@ reindexArguments reindex = ["-reindex" | reindex == Just ReindexWanted]
 
 -- | The mode file of the first start of wallet mode: the first
 -- generation, and nothing else.
-newModeFile :: Network -> Width -> ModeFile
+newModeFile :: (KnownNetwork n) => Network n -> Width -> ModeFile
 newModeFile network width =
-  ModeFile {network, width, live = firstGeneration, reindex = Nothing, offline = False, request = Nothing}
+  ModeFile
+    { network = SomeNetwork network,
+      width,
+      live = firstGeneration,
+      reindex = Nothing,
+      offline = False,
+      request = Nothing
+    }
 
 -- | The mode file of a folder: its file @wallet@.
 modeFilePath :: FilePath -> FilePath

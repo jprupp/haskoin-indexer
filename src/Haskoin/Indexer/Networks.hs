@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Networks
@@ -84,14 +84,14 @@ import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash, BlockHeight)
-import Haskoin.Network.Constants (bch, bchRegTest, bchTest4, btc, btcRegTest, btcTest4)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Constants (SomeNetwork (..), bch, bchRegTest, bchTest4, btc, btcRegTest, btcTest4)
+import Haskoin.Network.Data (Network)
 
 -- | What the indexer knows of a network.
 data NetworkFacts = NetworkFacts
   { -- | the network of haskoin-core, whose name is the name that @--net@
     -- takes
-    network :: !Network,
+    network :: !SomeNetwork,
     -- | the 4 magic bytes at the start of each record of the block and
     -- undo files, as a number read from them in their order
     fileMagic :: !Word32,
@@ -406,7 +406,7 @@ fromBitcoin = Split {height = 478559, block = "000000000000000000651ef99cb9fcbe0
 allFacts :: [NetworkFacts]
 allFacts =
   [ NetworkFacts
-      { network = btc,
+      { network = SomeNetwork btc,
         fileMagic = 0xf9beb4d9,
         subfolder = Nothing,
         rpcPort = 8332,
@@ -418,7 +418,7 @@ allFacts =
         proofs = [Lacks fromBitcoin]
       },
     NetworkFacts
-      { network = btcTest4,
+      { network = SomeNetwork btcTest4,
         fileMagic = 0x1c163f28,
         subfolder = Just "testnet4",
         rpcPort = 48332,
@@ -430,7 +430,7 @@ allFacts =
         proofs = []
       },
     NetworkFacts
-      { network = btcRegTest,
+      { network = SomeNetwork btcRegTest,
         fileMagic = 0xfabfb5da,
         subfolder = Just "regtest",
         rpcPort = 18443,
@@ -442,7 +442,7 @@ allFacts =
         proofs = []
       },
     NetworkFacts
-      { network = bch,
+      { network = SomeNetwork bch,
         fileMagic = 0xf9beb4d9,
         subfolder = Nothing,
         rpcPort = 8332,
@@ -454,7 +454,7 @@ allFacts =
         proofs = map Holds bitcoinCashSplits
       },
     NetworkFacts
-      { network = bchTest4,
+      { network = SomeNetwork bchTest4,
         fileMagic = 0xcd22a792,
         subfolder = Just "testnet4",
         rpcPort = 28332,
@@ -466,7 +466,7 @@ allFacts =
         proofs = []
       },
     NetworkFacts
-      { network = bchRegTest,
+      { network = SomeNetwork bchRegTest,
         fileMagic = 0xfabfb5da,
         subfolder = Just "regtest",
         rpcPort = 18443,
@@ -481,18 +481,18 @@ allFacts =
 
 -- | The six networks: Bitcoin, then Bitcoin Cash, mainnet first. These are
 -- the networks that @--net@ takes.
-knownNetworks :: [Network]
+knownNetworks :: [SomeNetwork]
 knownNetworks = map (.network) allFacts
 
 -- | A network that the indexer knows, by its name: what @--net@ reads.
-networkNamed :: String -> Maybe Network
+networkNamed :: String -> Maybe SomeNetwork
 networkNamed name = (.network) <$> find (\facts -> facts.network.name == name) allFacts
 
 -- | The networks whose block and undo files start each record with these
 -- magic bytes ('fileMagic'), in the order of 'knownNetworks'. The two
 -- testnet4 have magic bytes of their own; mainnet and regtest share
 -- theirs with the network of the same kind of the other chain.
-networksOfMagic :: Word32 -> [Network]
+networksOfMagic :: Word32 -> [SomeNetwork]
 networksOfMagic magic = [facts.network | facts <- allFacts, facts.fileMagic == magic]
 
 -- | Whether an output of a network can hold tokens (CashTokens), at the
@@ -504,14 +504,14 @@ networksOfMagic magic = [facts.network | facts <- allFacts, facts.fileMagic == m
 -- CashAddr prefix (@scriptToAddressBS@, @tokenPairs@), and the index must
 -- give the addresses and the JSON that they give, so this is the same
 -- test, and not a field of t'NetworkFacts' that could say otherwise.
-hasTokens :: Network -> Bool
+hasTokens :: Network n -> Bool
 hasTokens network = isJust network.cashAddrPrefix
 
 -- | The facts of a network that the indexer knows. A network of
 -- haskoin-core that is not one of 'knownNetworks', such as a testnet3,
 -- is a mistake of the code: nothing reads its name from the user but
 -- through 'networkNamed'.
-factsOf :: Network -> NetworkFacts
+factsOf :: Network n -> NetworkFacts
 factsOf network = case find (\facts -> facts.network.name == network.name) allFacts of
   Just facts -> facts
   Nothing -> error ("the indexer knows no network " <> network.name)

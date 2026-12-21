@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Managed.Room
@@ -57,11 +57,11 @@ where
 import Data.Word (Word64)
 import Haskoin.Indexer.Audience (Audience (..), byAudience)
 import Haskoin.Indexer.Networks (Need (..), NetworkFacts (..), OwnNode (..), WalletNode (..), factsOf)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Network)
 
 -- | The room that a network took, as measured: see the head of the
 -- module, and the measures in "Haskoin.Indexer.Networks".
-needOf :: Network -> Need
+needOf :: Network n -> Need
 needOf network = (factsOf network).ownNode.room
 
 -- | The room that is free for the two folders, in bytes.
@@ -104,19 +104,19 @@ data ShortFor
 -- | The drive that lacks room for a first start, given the two folders,
 -- or 'Nothing' when the drives have the room of 'needOf'. In the words
 -- of the program, which alone builds a whole index.
-shortage :: Network -> FilePath -> FilePath -> Drives -> Maybe Short
+shortage :: Network n -> FilePath -> FilePath -> Drives -> Maybe Short
 shortage network = shortFor ProgramUser "the first build of the index" network (needOf network)
 
 -- | The drive that lacks room for the first start of wallet mode with
 -- the node that the indexer runs, as 'shortage' finds it, with the room
 -- of the pruned node and of the wallet index, for a reader.
-walletShortage :: Audience -> Network -> FilePath -> FilePath -> Drives -> Maybe Short
+walletShortage :: Audience -> Network n -> FilePath -> FilePath -> Drives -> Maybe Short
 walletShortage audience network = shortFor audience "the wallet index" network (factsOf network).walletNode.room
 
 -- | The drive that lacks room for the first start of wallet mode with a
 -- node that the user runs, given the folder of the index and the bytes
 -- free on its drive.
-walletIndexShortage :: Network -> FilePath -> Word64 -> Maybe Short
+walletIndexShortage :: Network n -> FilePath -> Word64 -> Maybe Short
 walletIndexShortage network indexFolder free
   | gb free < need = Just (Short indexFolder IndexOnly free (bytes need) ("The drive of " <> indexFolder <> " has " <> show (gb free) <> " GB free, and the wallet index needs " <> show need <> " GB there or more. Free some room, or give a folder on another drive with --dir."))
   | otherwise = Nothing
@@ -124,28 +124,30 @@ walletIndexShortage network indexFolder free
     need = (factsOf network).walletNode.room.build
 
 -- | The sentence of 'shortage'.
-shortOf :: Network -> FilePath -> FilePath -> Drives -> Maybe String
+shortOf :: Network n -> FilePath -> FilePath -> Drives -> Maybe String
 shortOf network nodeFolder indexFolder drives = (.sentence) <$> shortage network nodeFolder indexFolder drives
 
 -- | The sentence of 'walletShortage'.
-walletShortOf :: Audience -> Network -> FilePath -> FilePath -> Drives -> Maybe String
+walletShortOf :: Audience -> Network n -> FilePath -> FilePath -> Drives -> Maybe String
 walletShortOf audience network nodeFolder indexFolder drives = (.sentence) <$> walletShortage audience network nodeFolder indexFolder drives
 
 -- | The sentence of 'walletIndexShortage'.
-walletIndexShortOf :: Network -> FilePath -> Word64 -> Maybe String
+walletIndexShortOf :: Network n -> FilePath -> Word64 -> Maybe String
 walletIndexShortOf network indexFolder free = (.sentence) <$> walletIndexShortage network indexFolder free
 
 -- | 'shortage', given the reader, what the folder of the index holds, in
 -- a few words, and the room needed.
-shortFor :: Audience -> String -> Network -> Need -> FilePath -> FilePath -> Drives -> Maybe Short
+shortFor :: Audience -> String -> Network n -> Need -> FilePath -> FilePath -> Drives -> Maybe Short
 shortFor audience what network need nodeFolder indexFolder drives
-  | drives.same, gb drives.node < need.node + need.build =
+  | drives.same,
+    gb drives.node < need.node + need.build =
       Just . Short nodeFolder NodeAndIndex drives.node (bytes (need.node + need.build)) $
         "The drive of " <> nodeFolder <> " has " <> show (gb drives.node) <> " GB free. The node of " <> network.name <> " needs " <> show need.node <> " GB there or more, and " <> what <> " " <> show need.build <> " GB: " <> show (need.node + need.build) <> " GB in all. " <> advice
   | gb drives.node < need.node =
       Just . Short nodeFolder NodeOnly drives.node (bytes need.node) $
         "The drive of " <> nodeFolder <> " has " <> show (gb drives.node) <> " GB free, and the node of " <> network.name <> " needs " <> show need.node <> " GB there or more. " <> advice
-  | not drives.same, gb drives.index < need.build =
+  | not drives.same,
+    gb drives.index < need.build =
       Just . Short indexFolder IndexOnly drives.index (bytes need.build) $
         "The drive of " <> indexFolder <> " has " <> show (gb drives.index) <> " GB free, and " <> what <> " needs " <> show need.build <> " GB there or more. " <> advice
   | otherwise = Nothing

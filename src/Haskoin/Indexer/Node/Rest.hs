@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Node.Rest
@@ -91,13 +91,14 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as C
 import Data.ByteString.Short (toShort)
 import Data.Containers.ListUtils (nubOrd)
+import Data.Int (Int32)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
-import Data.Serialize (Get, decode, getBytes, getInt32le, getWord64le, remaining, runGet, skip)
-import Data.Serialize qualified as Serialize
+import Data.Persist (Get, decode, encode, getBytes, getLE, remaining, runGet, skip)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
+import Data.Word (Word64)
 import Haskoin.Block.Common (BlockHash, BlockHeader (..), BlockHeight, blockHashToHex)
 import Haskoin.Indexer.Kernel.Scan (ScanError (..), scanTx)
 import Haskoin.Indexer.Kernel.Sha256 (doubleSha256)
@@ -105,7 +106,8 @@ import Haskoin.Indexer.Layers.Outputs (Coin (..))
 import Haskoin.Indexer.Node.BlockFiles (compactSize)
 import Haskoin.Indexer.Node.Rest.Client (Connection, Failure (..), get)
 import Haskoin.Indexer.Scan.Record (TxRecord (..))
-import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash, TxOut (..), decodeTx, txHashToHex)
+import Haskoin.Network.Data (KnownChain, Net (..))
+import Haskoin.Transaction.Common (OutPoint (..), Satoshi (..), Tx (..), TxHash, TxOut (..), decodeTx, txHashToHex)
 
 -- | What @\/rest\/chaininfo.json@ says of the node's chain.
 data ChainInfo = ChainInfo
@@ -190,13 +192,13 @@ headerFrom :: BlockHash -> ByteString -> Either Failure (Maybe BlockHeader)
 headerFrom hash bytes
   | BS.null bytes = Right Nothing
   | BS.length bytes /= 80 = Left (Unreadable ("a header of " <> show (BS.length bytes) <> " bytes"))
-  | doubleSha256 bytes /= Serialize.encode hash = Left (Unreadable "a header of another block")
+  | doubleSha256 bytes /= encode hash = Left (Unreadable "a header of another block")
   | otherwise = either (Left . Unreadable) (Right . Just) (decode bytes)
 
 -- | A transaction of the node's mempool, or of its chain where the node
 -- can find it: its bytes and the transaction, or 'Nothing' when the node
 -- does not have it.
-txOf :: Connection -> TxHash -> IO (Either Failure (Maybe (ByteString, Tx)))
+txOf :: (KnownChain n) => Connection -> TxHash -> IO (Either Failure (Maybe (ByteString, Tx n)))
 txOf connection txid =
   get connection largestAnswer ("/rest/tx/" <> encodeUtf8 (txHashToHex txid) <> ".bin") >>= \case
     Left (NotFound _) -> pure (Right Nothing)
@@ -205,7 +207,7 @@ txOf connection txid =
 
 -- | A transaction from its bytes, which must be one whole transaction with
 -- this id: the scanner checks the bytes and gives the id, as for a block.
-txFrom :: TxHash -> ByteString -> Either Failure Tx
+txFrom :: (KnownChain n) => TxHash -> ByteString -> Either Failure (Tx n)
 txFrom txid bytes = case scanTx bytes of
   Left refused -> Left (Unreadable ("not a transaction: " <> show refused.refusal <> " at byte " <> show refused.offset))
   Right record
@@ -243,12 +245,14 @@ spentCoins connection outpoints = runExceptT $ do
   let found = Map.fromList [(outpoint, coin) | (outpoint, Just coin) <- zip outpoints inChain]
       parents = nubOrd [outpoint.hash | outpoint <- outpoints, Map.notMember outpoint found]
   inMempool <- forM parents $ \txid ->
-    ExceptT (txOf connection txid) >>= \case
+    -- Only the outputs are read, which every network writes alike: the
+    -- rules of Bitcoin read the transaction of any network
+    ExceptT (txOf @'Btc connection txid) >>= \case
       Nothing -> pure []
       Just (_, tx) -> pure [(outpoint, coinOf output) | outpoint <- outpoints, outpoint.hash == txid, output <- take 1 (drop (fromIntegral outpoint.index) tx.outputs)]
   pure (Map.union found (Map.fromList (concat inMempool)))
   where
-    coinOf output = Coin {value = output.value, script = toShort output.script}
+    coinOf output = Coin {value = output.value.get, script = toShort output.script}
 
 -- | The path of @\/rest\/getutxos@ for these outpoints, without the
 -- mempool.
@@ -268,7 +272,7 @@ unspentFrom asked = either (Left . Unreadable . ("the unspent outputs: " <>)) Ri
   where
     answer :: Get [Maybe Coin]
     answer = do
-      _height <- getInt32le
+      _height <- getLE @Int32
       skip 32
       bitmap <- getBytes =<< compactSize
       unless (BS.length bitmap == (asked + 7) `div` 8) $ fail ("a bitmap of " <> show (BS.length bitmap) <> " bytes for " <> show asked <> " outpoints")
@@ -280,7 +284,7 @@ unspentFrom asked = either (Left . Unreadable . ("the unspent outputs: " <>)) Ri
       unless (left == 0) $ fail (show left <> " bytes after the outputs")
       pure (place hits coins)
     coin = do
-      value <- getWord64le
+      value <- getLE @Word64
       script <- getBytes =<< compactSize
       pure Coin {value, script = toShort script}
     place (True : hits) (found : coins) = Just found : place hits coins

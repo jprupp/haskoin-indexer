@@ -63,8 +63,7 @@ where
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.Maybe (listToMaybe)
-import Data.Serialize.Get (getWord32le, runGet)
-import Data.Serialize.Put (putWord32le, runPut)
+import Data.Persist (getLE, putLE, runGet, runPut)
 import Data.Word (Word32)
 import Haskoin.Indexer.Node.BlockFiles (File (..))
 import Haskoin.Indexer.Scan.BuildRecord (TxPlace (..))
@@ -79,13 +78,13 @@ txPlaceOffset number = txPlaceSize * fromIntegral number
 
 -- | The 8 bytes of a record.
 encodeTxPlace :: TxPlace -> ByteString
-encodeTxPlace place = runPut (putWord32le place.offset >> putWord32le place.firstOutput)
+encodeTxPlace place = runPut (putLE @Word32 place.offset >> putLE @Word32 place.firstOutput)
 
 -- | A record from its 8 bytes. Bytes that are fewer are refused.
 decodeTxPlace :: ByteString -> Either String TxPlace
 decodeTxPlace bytes
   | BS.length bytes < txPlaceSize = Left "a record of the file of transactions is cut short"
-  | otherwise = runGet (TxPlace <$> getWord32le <*> getWord32le) bytes
+  | otherwise = runGet (TxPlace <$> getLE @Word32 <*> getLE @Word32) bytes
 
 -- | The record of a transaction, with one read of 8 bytes.
 --
