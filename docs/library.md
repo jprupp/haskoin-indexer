@@ -28,7 +28,10 @@ extra-deps:
     subdirs:
       - .
       - vendor/recv-0.1.3
-  - haskoin-core-4.0.0
+  - git: https://github.com/jprupp/haskoin-core
+    commit: COMMIT
+  - git: https://github.com/jprupp/haskoin-client
+    commit: COMMIT
   - secp256k1-haskell-3.2.0
   - warpy-0.1.0
   - warpy-server-0.1.0
@@ -40,8 +43,10 @@ extra-deps:
   ([vendor/README.md](../vendor/README.md) says why it is there).
   Without it, the build takes recv of Hackage, and the server loses what
   the copy gives it.
-- The four other packages are releases of Hackage that the snapshot does
-  not have, or has in an older version.
+- haskoin-core 5 and haskoin-client are not on Hackage yet: use the commits
+  that this repository's `stack.yaml` names. The other packages are
+  releases of Hackage that the snapshot does not have, or has in an older
+  version.
 - The library needs the C libraries `secp256k1` and `zlib`
   ([Install](install.md)).
 - The program links with `-threaded`: the start of the node runs in a

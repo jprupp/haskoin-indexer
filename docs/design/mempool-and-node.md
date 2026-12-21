@@ -203,7 +203,7 @@ haskoin-store keeps it and marks it deleted. `hw` treats both the same:
 transaction that the store reports deleted or does not return.
 
 **Health.** `/health` answers in the format of Haskoin Store 3, the
-type `Health` of `Haskoin.Store.Data` in haskoin-core 4.0.0, in the
+type `Health` of `Haskoin.Store.Data` in haskoin-client, in the
 bytes of its encoder: a list of checks, each with a type, a state (passing,
 degraded, failing), a text for people and data for programs. The status
 is 200 when no check fails, and 503 with `Retry-After: 5` when one

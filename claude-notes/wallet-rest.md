@@ -43,9 +43,8 @@ through REST"; the answers and the words of the nodes are in
   `RestChain` is ambiguous in a spec: use `withoutSpent`.
 - A `ByteString` literal keeps the low byte of each character: write the
   `…` of Bitcoin Core's words with `encodeUtf8`.
-- The messages of cereal in a `Left` (`unspentFrom`): `Failed reading:
-  MSG\nEmpty call stack\n` for `fail`, `too few bytes\nFrom:\tdemandInput\n\n`
-  at the end.
+- The messages of persist in a `Left` (`unspentFrom`): `GenericGetException
+  OFFSET "Failed reading: MSG"` for `fail`.
 
 ## The code
 
@@ -55,8 +54,8 @@ through REST"; the answers and the words of the nodes are in
   checks inside `atomically`). The caller's function of `readRange` is
   `force`d in the reader the same way: its `NFData` must reach every byte
   (`Steps.BlockSorts`: `rwhnf` on strict fields of strict bytes).
-- The work for each output and input must not allocate: with cereal and
-  lists, testnet4 with 4 connections took 66 s and 117 s of processor (46 s
+- The work for each output and input must not allocate: with the old
+  cereal and lists, testnet4 with 4 connections took 66 s and 117 s of processor (46 s
   in the collector); loops into arrays, 41 s and 53 s. Since then it is the
   walk in C, `cbits/haskoin_indexer_walk.c`, and `+RTS -s` shows the rest.
 - The walk in C and `Wallet.Rest.Reference` (Haskell) must give the same
