@@ -78,16 +78,20 @@ dependencies:
   - async ^>= 2.2.6
   - base ^>= 4.21.2.0
   - bytestring ^>= 0.12.2.0
-  # The decoder of the records of the node's files
-  - cereal ^>= 0.5.8.3
   - containers ^>= 0.7
   # Results evaluated whole, so that they do not keep the bytes of a file
   - deepseq ^>= 1.5.1.0
   - directory ^>= 1.3.10.1
   - filepath ^>= 1.5.5.0
-  # The types of the chain (blocks, transactions, scripts, addresses), and
-  # the JSON of the answers, which is the one of Haskoin Store
-  - haskoin-core ^>= 4.0.0
+  # The types of the chain (blocks, transactions, scripts, addresses).
+  # TEMPORARY: haskoin-core 5.0.0 and haskoin-client 1.0.0 are not
+  # released, and haskoin-core's package.yaml still says 4.0.0 (stack.yaml
+  # and flake.nix take both from git commits). When they are on Hackage,
+  # make these ^>= 5.0.0 and ^>= 1.0.0.
+  - haskoin-core >= 4.0.0 && < 5.1
+  # The JSON of the answers and the parameters of the routes, which are
+  # those of Haskoin Store (Haskoin.Store.*, which left haskoin-core)
+  - haskoin-client >= 1.0.0 && < 1.1
   # The methods, statuses and queries of the routes
   - http-types ^>= 0.12.6
   # The RPC of the node, over HTTP on the machine: it is in the snapshot,
@@ -100,6 +104,9 @@ dependencies:
   # The sockets of the ZeroMQ subscriber, which speaks ZMTP itself
   - network ^>= 3.2.9.0
   - optparse-applicative ^>= 0.19.0.0
+  # The decoder of the records of the node's files and the coder of the
+  # files of the index
+  - persist ^>= 1.0.0.0
   # The node that the indexer runs: its start, and the wait for its end
   - process ^>= 1.6.26.1
   # The square root that gives a public key of the undo files back its y

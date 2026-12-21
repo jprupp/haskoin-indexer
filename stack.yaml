@@ -15,25 +15,38 @@ nix:
 packages:
   - .
 extra-deps:
-  # The snapshot has secp256k1-haskell 3.0.0, and haskoin-core 4.0.0 needs
-  # 3.2.0, the first release with no dependency on base16.
-  - secp256k1-haskell-3.2.0
-  # The snapshot has haskoin-core 3.0.1. 4.0.0 holds the types of the chain
-  # and, since the package haskoin-store-data went into it, the JSON of the
-  # answers of Haskoin Store. It is the version that haskoin-store 3.0.0
-  # links.
-  - haskoin-core-4.0.0
-  # warpy, which haskoin-core describes the endpoints of Haskoin Store
-  # with, is not in the snapshot. The indexer imports nothing of it.
-  - warpy-0.1.0
+  # TEMPORARY, every git entry below: the owner's libraries come from the
+  # commits of their masters, because their masters carry changes that no
+  # release has (some under the version number of the release on Hackage:
+  # a Hackage version would build the old code). flake.nix names the same
+  # commits. When a library is released, replace its entry with the release
+  # (haskoin-core-5.0.0, haskoin-client-1.0.0, ...) and its input of
+  # flake.nix with the tag.
+  # haskoin-core 5.0.0: persist instead of cereal, typed networks, JSON
+  # written once, no Haskoin.Store.* (jprupp/haskoin-core#515).
+  - git: https://github.com/jprupp/haskoin-core
+    commit: 363623f07153c2dcde857838dfd79e35074035c4
+  # haskoin-client 1.0.0: Haskoin.Store.*, the types and the JSON of the
+  # answers of Haskoin Store, which were part of haskoin-core 4.
+  - git: https://github.com/jprupp/haskoin-client
+    commit: e91f00a0bbca1db5b636591c251788021fd6f176
+  # What haskoin-core and haskoin-client link; master is 3.2.0 with plain IO.
+  - git: https://github.com/jprupp/secp256k1-haskell
+    commit: 1d40c03112977fa687ced923b5b92a297f9ab60b
+  - git: https://github.com/jprupp/murmur3
+    commit: debb5b441085f172c7b66c3cecfee19e62ff80c9
+  # warpy describes the endpoints of Haskoin Store (haskoin-client uses it);
+  # the indexer imports nothing of it.
+  - git: https://github.com/jprupp/warpy
+    commit: 7a5736e8160565b9a430d458c32b87961abc037c
   # warpy-server, whose middleware Warpy.Compression compresses the answers
-  # with zstd or gzip by the rules of Haskoin Store, is not in the snapshot.
-  # The middleware sizes its buffers for the body and keeps a compressor
-  # for each capability: before that, it held 176 MB with gzip and 210 MB
-  # with zstd under a load of /health with a coding, against 118 MB
-  # (docs/design/http.md, "The buffers and the compressors of the
-  # middleware").
-  - warpy-server-0.1.0
+  # with zstd or gzip by the rules of Haskoin Store. The middleware sizes its
+  # buffers for the body and keeps a compressor for each capability: before
+  # that, it held 176 MB with gzip and 210 MB with zstd under a load of
+  # /health with a coding, against 118 MB (docs/design/http.md, "The buffers
+  # and the compressors of the middleware").
+  - git: https://github.com/jprupp/warpy-server
+    commit: e26c19de7fff27a1bd7bcb3ba75e01953c2e2725
   # Warp receives each connection into blocks of 16 KiB that recv takes with
   # malloc, outside GHC's heap: a dead block waits for a major collection,
   # which a load of small requests brings too seldom. Under /health with 16
@@ -48,6 +61,6 @@ extra-deps:
   # haskoin-store in containers of Podman) for as long as the trial and
   # removes what a killed run left, is not in the snapshot. Only the
   # benchmarks store-compare and cash-test-data (bench/trials) use it,
-  # which are never released. It is the version that haskoin-core and
-  # haskoin-store pin.
-  - testbed-0.3.1
+  # which are never released.
+  - git: https://github.com/jprupp/testbed
+    commit: 4edb68bd26154e995cd826b71487fc0f063b783b
