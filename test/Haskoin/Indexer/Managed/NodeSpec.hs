@@ -23,6 +23,7 @@ import Haskoin.Indexer.Options (cookiePath)
 import Haskoin.Indexer.Programs (eventually, lifeOnly, runsNode, tellInto, withBitcoind)
 import Haskoin.Indexer.RegtestData (withFolderOf)
 import Haskoin.Network.Constants (btc, btcRegTest, btcTest4)
+import Haskoin.Network.Data (Net (..))
 import System.Directory (canonicalizePath, createDirectoryIfMissing, doesDirectoryExist, doesFileExist)
 import System.FilePath ((</>))
 import System.Posix.Signals (sigKILL, signalProcess)
@@ -184,7 +185,15 @@ bitcoindSpec = describe "a bitcoind that the indexer runs" $
 -- | Runs a case on a new data folder, with the events that the indexer
 -- tells, in their order, and a way to run an action beside a node of
 -- this program on that folder, whose RPC is in this state.
-withNode :: FilePath -> Readiness -> (FilePath -> IORef [NodeEvent] -> (forall a. (ManagedNode -> IO a) -> IO (Either StartFailure a)) -> IO ()) -> IO ()
+withNode ::
+  FilePath ->
+  Readiness ->
+  ( FilePath ->
+    IORef [NodeEvent] ->
+    (forall a. (ManagedNode 'BtcRegTest -> IO a) -> IO (Either StartFailure a)) ->
+    IO ()
+  ) ->
+  IO ()
 withNode program ready check = withFolderOf [] $ \scratch -> do
   folder <- canonicalizePath scratch
   binary <- if program == "/nowhere/bitcoind" then pure program else canonicalizePath program

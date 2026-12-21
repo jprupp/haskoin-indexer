@@ -19,6 +19,8 @@ import Haskoin.Indexer.Hex (blockHash, txHash)
 import Haskoin.Indexer.Layers (Layers)
 import Haskoin.Indexer.RegtestAddresses (addressAs, nodeAddresses)
 import Haskoin.Indexer.RegtestData (Fixture (..), NodeBlock (..), NodeTx (..), bitcoinRegtest, loadChainFrom, loadStaleFrom)
+import Haskoin.Network.Constants (KnownNetwork)
+import Haskoin.Network.Data (Net (..))
 
 -- | The answers of the layers to every question about the blocks and the
 -- transactions of the chain and of the stale blocks, and about the
@@ -27,7 +29,7 @@ import Haskoin.Indexer.RegtestData (Fixture (..), NodeBlock (..), NodeTx (..), b
 -- and the balance, the history and the unspent outputs of each address
 -- with several limits and starts. Each answer comes with its question,
 -- shown, so that a failed comparison names it.
-everyAnswer :: Layers -> IO [(String, String)]
+everyAnswer :: Layers 'BtcRegTest -> IO [(String, String)]
 everyAnswer = everyAnswerOf bitcoinRegtest Starts {heights = [150, 205, 211, 224, 230, 240, 1000], txsOf = [204, 205, 206]}
 
 -- | Where the lists of an address start, beside their newest entry: at
@@ -43,7 +45,7 @@ data Starts = Starts
 -- | 'everyAnswer' on the chain of a fixture, with these starts. The
 -- blocks are asked at each height of the chain and at 10 heights above
 -- it.
-everyAnswerOf :: Fixture -> Starts -> Layers -> IO [(String, String)]
+everyAnswerOf :: (KnownNetwork n) => Fixture n -> Starts -> Layers n -> IO [(String, String)]
 everyAnswerOf fixture at layers = do
   chain <- loadChainFrom fixture
   stale <- loadStaleFrom fixture

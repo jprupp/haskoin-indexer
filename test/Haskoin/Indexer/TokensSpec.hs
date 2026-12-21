@@ -44,6 +44,7 @@ import Haskoin.Indexer.RegtestIndex (followerSettings, withIndexCopy)
 import Haskoin.Indexer.Settled.Index (Index (..))
 import Haskoin.Indexer.Web.Limits (defaultLimits)
 import Haskoin.Indexer.WebCalls (Reply (..), get, serveLayersOn)
+import Haskoin.Network.Data (Net (..))
 import Test.Hspec
 
 spec :: Spec
@@ -136,7 +137,7 @@ steps =
       either (fail . describeFollowFailure) pure ran
 
 -- | See t'Answers'.
-answersOf :: Follower -> IO Answers
+answersOf :: Follower 'BchRegTest -> IO Answers
 answersOf follower = withLayers follower $ \layers -> do
   app <- serveLayersOn cashRegtest.network defaultLimits layers
   [unspent, balance, history, transaction] <-

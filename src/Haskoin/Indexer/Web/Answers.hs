@@ -56,6 +56,7 @@ module Haskoin.Indexer.Web.Answers
     nodeAnswers,
     noNode,
     layerAnswers,
+    layerTips,
     layerStart,
     lastBlockAtOrBefore,
     searchLastAtOrBefore,
@@ -219,9 +220,16 @@ layerAnswers node layers =
     }
   where
     chain = confirmed layers
-    -- The next block is a one-minute block once the chain has switched,
-    -- which the layers know: the report reads no block but the best one
-    tips = Tips {height = chain.best, blockTime = timestamp, faster = isJust layers.switched, txTime = newestTime layers.mempool}
+    tips = layerTips layers
+
+-- | The tips that the report of health reads in one value of the layers.
+-- The next block is a one-minute block once the chain has switched, which
+-- the layers know: the report reads no block but the best one.
+layerTips :: Layers n -> Tips
+layerTips layers =
+  Tips {height = chain.best, blockTime = timestamp, faster = isJust layers.switched, txTime = newestTime layers.mempool}
+  where
+    chain = confirmed layers
     timestamp = maybe 0 (\entry -> entry.header.timestamp) (chain.entryAt chain.best)
 
 -- | Where a list starts, as haskoin-store reads the parameter @height@

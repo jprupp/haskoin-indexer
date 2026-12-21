@@ -39,6 +39,7 @@ import Haskoin.Indexer.Wallet.Node.Claim (PruneRight (..))
 import Haskoin.Indexer.Wallet.Node.Kind (NodeBlocks (..), Pruning (..))
 import Haskoin.Indexer.Wallet.Node.Prune (Reach (..))
 import Haskoin.Network.Constants (btcRegTest, btcTest4)
+import Haskoin.Network.Data (Net (..))
 import System.Directory (canonicalizePath, createDirectoryIfMissing, doesFileExist)
 import System.Environment (getEnvironment, getExecutablePath, lookupEnv)
 import System.FilePath ((</>))
@@ -268,12 +269,27 @@ bitcoindSpec = describe "a bitcoind that wallet mode runs" $ do
 -- | Runs a case on a new folder of a node, with the id of its index, the
 -- events that the indexer tells, and a way to run an action
 -- beside the node of wallet mode there.
-withWalletFolder :: (FilePath -> IndexId -> IORef [NodeEvent] -> (forall a. (ManagedNode -> IO a) -> IO (Either StartFailure a)) -> IO ()) -> IO ()
+withWalletFolder ::
+  ( FilePath ->
+    IndexId ->
+    IORef [NodeEvent] ->
+    (forall a. (ManagedNode 'BtcRegTest -> IO a) -> IO (Either StartFailure a)) ->
+    IO ()
+  ) ->
+  IO ()
 withWalletFolder = withWalletFolderAdding (pure [])
 
 -- | 'withWalletFolder' for a node that gets at each start the arguments
 -- that an action gives then.
-withWalletFolderAdding :: IO [String] -> (FilePath -> IndexId -> IORef [NodeEvent] -> (forall a. (ManagedNode -> IO a) -> IO (Either StartFailure a)) -> IO ()) -> IO ()
+withWalletFolderAdding ::
+  IO [String] ->
+  ( FilePath ->
+    IndexId ->
+    IORef [NodeEvent] ->
+    (forall a. (ManagedNode 'BtcRegTest -> IO a) -> IO (Either StartFailure a)) ->
+    IO ()
+  ) ->
+  IO ()
 withWalletFolderAdding added check = withFolderOf [] $ \scratch -> do
   folder <- canonicalizePath scratch
   ownIndex <- newIndexId
@@ -310,7 +326,7 @@ parentSpec value = it "stands for an indexer that a kill ends" $ do
 -- | Starts this program of the specs as an indexer of a mode on a new
 -- folder, waits for its node, kills it with SIGKILL, and runs a case on
 -- the folder, what the node file said, and the settings of a node there.
-withKilledParent :: String -> (FilePath -> NodeFile -> (Ports -> NodeSettings) -> IO ()) -> IO ()
+withKilledParent :: String -> (FilePath -> NodeFile -> (Ports -> NodeSettings 'BtcRegTest) -> IO ()) -> IO ()
 withKilledParent mode check = withFolderOf [] $ \scratch -> do
   folder <- canonicalizePath scratch
   self <- getExecutablePath

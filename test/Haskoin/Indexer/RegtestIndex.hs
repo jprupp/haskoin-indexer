@@ -33,24 +33,25 @@ import Haskoin.Indexer.Build.FirstBuild qualified as FirstBuild
 import Haskoin.Indexer.Build.Runs (builtIndexAs, writtenFiles)
 import Haskoin.Indexer.CountedFile (countedReads)
 import Haskoin.Indexer.Follow (FollowSettings (..), followSettings)
+import Haskoin.Indexer.Layers (Layers, settledLayers)
 import Haskoin.Indexer.Node.BlockFiles (Place)
 import Haskoin.Indexer.Node.BlocksFolder (openBlocksFolder)
 import Haskoin.Indexer.RegtestData (Fixture (..), NodeBlock, bitcoinRegtest, blocksFolderOf, cashRegtest, loadChainFrom, regtestFiles, withFolderOf)
-import Haskoin.Indexer.Layers (Layers, settledLayers)
 import Haskoin.Indexer.Settled.Index
 import Haskoin.Network.Constants (btcRegTest)
+import Haskoin.Network.Data (KnownChain, Net (..))
 import System.Directory (copyFile, listDirectory)
 import System.FilePath ((</>))
 import Test.Hspec (SpecWith, it, shouldBe)
 
 -- | The index of the regtest chain, open, with what a spec compares it
 -- with.
-data Regtest = Regtest
+data Regtest (n :: Net) = Regtest
   { -- | the folder of the build, which holds the index in @index@
     folder :: FilePath,
-    index :: Index,
+    index :: Index n,
     -- | the index, with no block above its last settled block
-    layers :: Layers,
+    layers :: Layers n,
     -- | the main chain as the node describes it
     chain :: [NodeBlock]
   }
@@ -59,28 +60,33 @@ data Regtest = Regtest
 -- temporary folder, opens it on the regtest folder, and runs an action
 -- with it. For 'Test.Hspec.aroundAll': the build runs once for the specs
 -- that share it.
-withRegtestIndex :: (Regtest -> IO a) -> IO a
+withRegtestIndex :: (Regtest 'BtcRegTest -> IO a) -> IO a
 withRegtestIndex = withIndexOf bitcoinRegtest
 
 -- | 'withRegtestIndex' on the data of Bitcoin Cash Node: the 131 blocks
 -- of its chain, all settled.
-withCashRegtestIndex :: (Regtest -> IO a) -> IO a
+withCashRegtestIndex :: (Regtest 'BchRegTest -> IO a) -> IO a
 withCashRegtestIndex = withIndexOf cashRegtest
 
 -- | 'withRegtestIndex' on the data of the node of a fixture.
-withIndexOf :: Fixture -> (Regtest -> IO a) -> IO a
+withIndexOf :: (KnownChain n) => Fixture n -> (Regtest n -> IO a) -> IO a
 withIndexOf fixture = withBuiltIndex fixture id
 
 -- | The index of the chain of a fixture whose last settled block is at a
 -- height, with no block above it in its layers: the whole index as it
 -- was when the node's best block was at that height.
-withIndexAt :: Fixture -> Int -> (Regtest -> IO a) -> IO a
+withIndexAt :: (KnownChain n) => Fixture n -> Int -> (Regtest n -> IO a) -> IO a
 withIndexAt fixture height action = do
   chain <- loadChainFrom fixture
   withBuiltIndex fixture (\settings -> settings {FirstBuild.unsettledBlocks = length chain - 1 - height}) action
 
 -- | 'withIndexOf' with the settings of the build changed.
-withBuiltIndex :: Fixture -> (FirstBuild.Settings -> FirstBuild.Settings) -> (Regtest -> IO a) -> IO a
+withBuiltIndex ::
+  (KnownChain n) =>
+  Fixture n ->
+  (FirstBuild.Settings -> FirstBuild.Settings) ->
+  (Regtest n -> IO a) ->
+  IO a
 withBuiltIndex fixture changed action =
   builtIndexAs fixture.network changed (blocksFolderOf fixture) $ \out _ -> do
     node <- openBlocksFolder fixture.network (blocksFolderOf fixture)
@@ -91,7 +97,12 @@ withBuiltIndex fixture changed action =
 -- after a change to each copy, and runs an action with it: what the
 -- action gives, or why the copy does not open. Each change gets the
 -- folder of its copy.
-withChangedCopy :: FilePath -> (FilePath -> IO ()) -> (FilePath -> IO ()) -> (Index -> IO a) -> IO (Either OpenFailure a)
+withChangedCopy ::
+  FilePath ->
+  (FilePath -> IO ()) ->
+  (FilePath -> IO ()) ->
+  (Index 'BtcRegTest -> IO a) ->
+  IO (Either OpenFailure a)
 withChangedCopy out changeIndex changeNode action =
   withFolderOf regtestFiles $ \nodeCopy ->
     withIndexCopy out $ \indexCopy -> do
@@ -130,7 +141,7 @@ data Reads = Reads
 
 -- | An index that reads another and notes each of its reads of its base
 -- files, and the action that gives them.
-countedIndex :: Index -> IO (Index, IO Reads)
+countedIndex :: Index n -> IO (Index n, IO Reads)
 countedIndex index = do
   (txs, txsReads) <- countedReads index.txs
   (ids, idsReads) <- countedReads index.ids

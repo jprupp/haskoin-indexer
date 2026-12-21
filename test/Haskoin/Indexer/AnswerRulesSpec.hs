@@ -231,10 +231,11 @@ import Haskoin.Indexer.Wallet.Index (closeWallet, newestHeight, walletStore)
 import Haskoin.Indexer.Wallet.Store (storeHeight)
 import Haskoin.Indexer.Web.Answers (Answers (..), layerAnswers, noNode, withAnswers)
 import Haskoin.Indexer.Web.Health (defaultHealthLimits)
-import Haskoin.Network.Constants (bchRegTest, btcRegTest)
+import Haskoin.Network.Constants (KnownNetwork, bchRegTest, btcRegTest)
+import Haskoin.Network.Data (Net (..))
 import Haskoin.Store.Data (Balance (..), BlockRef (..), Spender (..), StoreInput (..), StoreOutput (..), Transaction (..), TxRef (..), Unspent (..))
 import Haskoin.Store.WebCommon (StartParam (..))
-import Haskoin.Transaction.Common (OutPoint (..), TxHash (..))
+import Haskoin.Transaction.Common (OutPoint (..), Satoshi (..), TxHash (..))
 import Test.Hspec
 
 spec :: Spec
@@ -254,41 +255,56 @@ spec = aroundAll withHoldings $ do
 
 {- The cases -}
 
--- | The chain of a path.
-data Chain = Bitcoin | BitcoinCash
-  deriving (Eq, Show)
+-- | The chain of a path, with the type of its network.
+data Chain (n :: Net) where
+  Bitcoin :: Chain 'BtcRegTest
+  BitcoinCash :: Chain 'BchRegTest
+
+deriving instance Eq (Chain n)
+
+deriving instance Show (Chain n)
 
 -- | What the mempool holds, on a chain at a height. The first four are on
 -- the regtest chain of Bitcoin Core at block 240, the last one on the
 -- regtest chain of Bitcoin Cash Node at block 117.
-data Case
-  = -- | 'spend': a payment that spends an output of block 206 and pays
-    -- change back to its address
-    Payment
-  | -- | 'spend' and 'child', which spends that change
-    ChangeSpent
-  | -- | 'fan' and its four descendants, on the same output of block 206
-    Family
-  | -- | 'sweep': a payment that spends two outputs of one address, of
-    -- blocks 215 and 124, and pays change back to it
-    TwoPlaces
-  | -- | Transaction 4 of block 118, which spends two outputs with tokens
-    -- of block 116 and pays three outputs with tokens
-    Tokens
-  deriving (Eq, Ord, Show, Enum, Bounded)
+-- The type of a case is the network of its chain, so that its addresses
+-- and its transactions cannot be asked of the other chain.
+data Case (n :: Net) where
+  -- | 'spend': a payment that spends an output of block 206 and pays
+  -- change back to its address
+  Payment :: Case 'BtcRegTest
+  -- | 'spend' and 'child', which spends that change
+  ChangeSpent :: Case 'BtcRegTest
+  -- | 'fan' and its four descendants, on the same output of block 206
+  Family :: Case 'BtcRegTest
+  -- | 'sweep': a payment that spends two outputs of one address, of
+  -- blocks 215 and 124, and pays change back to it
+  TwoPlaces :: Case 'BtcRegTest
+  -- | Transaction 4 of block 118, which spends two outputs with tokens
+  -- of block 116 and pays three outputs with tokens
+  Tokens :: Case 'BchRegTest
+
+deriving instance Eq (Case n)
+
+deriving instance Ord (Case n)
+
+deriving instance Show (Case n)
 
 -- | The chain of a case.
-chainOf :: Case -> Chain
+chainOf :: Case n -> Chain n
+chainOf Payment = Bitcoin
+chainOf ChangeSpent = Bitcoin
+chainOf Family = Bitcoin
+chainOf TwoPlaces = Bitcoin
 chainOf Tokens = BitcoinCash
-chainOf _ = Bitcoin
 
 -- | The data of the node of a chain.
-fixtureOf :: Chain -> Fixture
+fixtureOf :: Chain n -> Fixture n
 fixtureOf Bitcoin = bitcoinRegtest
 fixtureOf BitcoinCash = cashRegtest
 
 -- | A case in the words of a test name.
-nameOf :: Case -> String
+nameOf :: Case n -> String
 nameOf Payment = "a payment with change in the mempool"
 nameOf ChangeSpent = "a payment and the spend of its change in the mempool"
 nameOf Family = "a family of five transactions in the mempool"
@@ -296,7 +312,7 @@ nameOf TwoPlaces = "a payment that spends a new and an old output of one address
 nameOf Tokens = "a payment of tokens in the mempool"
 
 -- | The unconfirmed transactions of a case, in the order they came.
-txsOf :: Case -> IO [Pooled]
+txsOf :: Case n -> IO [Pooled n]
 txsOf Payment = pure [spend]
 txsOf ChangeSpent = pure [spend, child]
 txsOf Family = pure [fan, fanA, fanB, fanC, fanD]
@@ -304,27 +320,27 @@ txsOf TwoPlaces = pure [sweep]
 txsOf Tokens = (: []) <$> fromChainOf cashRegtest 118 4 1750150000
 
 -- | What is true of a case, whatever holds its chain.
-data Truth = Truth
+data Truth (n :: Net) = Truth
   { -- | the address that the rules ask about
-    subject :: Address,
-    balance :: Balance,
+    subject :: Address n,
+    balance :: Balance n,
     -- | The balance of another address that the case pays: one that no
     -- block pays, but for the case of Bitcoin Cash.
-    other :: Balance,
+    other :: Balance n,
     -- | its three newest transactions
     newestTxs :: [TxRef],
     -- | its three newest unspent outputs: where, which, how much
     newestUnspent :: [(BlockRef, OutPoint, Word64)],
     -- | Outputs that the case spends: the address, the output, and the
     -- input that spends it. The first one is an output of a block.
-    spent :: [(Address, OutPoint, Spender)],
+    spent :: [(Address n, OutPoint, Spender)],
     -- | the block of the first of them
     spentIn :: BlockHash,
     -- | An unconfirmed transaction: its id, the address and the amount of
     -- the output that each of its inputs spends, and its fee.
-    unconfirmed :: (TxHash, [(Maybe Address, Word64)], Word64),
+    unconfirmed :: (TxHash, [(Maybe (Address n), Word64)], Word64),
     -- | the addresses of a question about several
-    listed :: [Address],
+    listed :: [Address n],
     -- | the count of their unspent outputs
     listedUnspent :: Int
   }
@@ -336,16 +352,32 @@ data Truth = Truth
 -- has 184 transactions, has received 215,524,593,804 and holds
 -- 168,220,669,865 in 44 outputs. Those of the transactions are in the
 -- head of "Haskoin.Indexer.MempoolTxs".
-truth :: Case -> Truth
+truth :: Case n -> Truth n
 truth Payment =
   Truth
     { subject = mqxi,
       -- 5,999,989,223 - 2,499,990,000 that 'spend' spends = 3,499,999,223;
       -- 1,000,000,000 of change; 4 - 1 + 1 outputs; 260 + 1 transactions;
       -- 8,549,861,723 + 1,000,000,000 received
-      balance = Balance {address = mqxi, confirmed = 3499999223, unconfirmed = 1000000000, utxo = 4, txs = 261, received = 9549861723},
+      balance =
+        Balance
+          { address = mqxi,
+            confirmed = Satoshi 3499999223,
+            unconfirmed = Satoshi 1000000000,
+            utxo = 4,
+            txs = 261,
+            received = Satoshi 9549861723
+          },
       -- 'spend' pays mh5C 1,499,980,000
-      other = Balance {address = mh5c, confirmed = 0, unconfirmed = 1499980000, utxo = 1, txs = 1, received = 1499980000},
+      other =
+        Balance
+          { address = mh5c,
+            confirmed = Satoshi 0,
+            unconfirmed = Satoshi 1499980000,
+            utxo = 1,
+            txs = 1,
+            received = Satoshi 1499980000
+          },
       newestTxs = [TxRef (MemRef 1750150000) spendId, TxRef (BlockRef 209 1) tx209, TxRef (BlockRef 206 1) tx206],
       newestUnspent = [(MemRef 1750150000, OutPoint spendId 0, 1000000000), (BlockRef 133 1, OutPoint tx133 0, 499999223), (BlockRef 124 1, OutPoint tx124 0, 2000000000)],
       spent = [(mqxi, OutPoint tx206 1, Spender spendId 0)],
@@ -361,9 +393,25 @@ truth ChangeSpent =
     { subject = mqxi,
       -- 'child' spends the change: nothing unconfirmed, 4 - 1 outputs,
       -- 260 + 2 transactions
-      balance = Balance {address = mqxi, confirmed = 3499999223, unconfirmed = 0, utxo = 3, txs = 262, received = 9549861723},
+      balance =
+        Balance
+          { address = mqxi,
+            confirmed = Satoshi 3499999223,
+            unconfirmed = Satoshi 0,
+            utxo = 3,
+            txs = 262,
+            received = Satoshi 9549861723
+          },
       -- 1,499,980,000 of 'spend' + 999,990,000 of 'child' = 2,499,970,000
-      other = Balance {address = mh5c, confirmed = 0, unconfirmed = 2499970000, utxo = 2, txs = 2, received = 2499970000},
+      other =
+        Balance
+          { address = mh5c,
+            confirmed = Satoshi 0,
+            unconfirmed = Satoshi 2499970000,
+            utxo = 2,
+            txs = 2,
+            received = Satoshi 2499970000
+          },
       newestTxs = [TxRef (MemRef 1750150100) childId, TxRef (MemRef 1750150000) spendId, TxRef (BlockRef 209 1) tx209],
       newestUnspent = oldOfMqxi,
       spent = [(mqxi, OutPoint tx206 1, Spender spendId 0), (mqxi, OutPoint spendId 0, Spender childId 0)],
@@ -380,13 +428,29 @@ truth Family =
       -- 'fan' spends the 2,499,990,000 and pays mqxi 800,000,000, which
       -- 'fanA' spends: nothing unconfirmed, 4 - 1 outputs, 260 + 2
       -- transactions, 8,549,861,723 + 800,000,000 received
-      balance = Balance {address = mqxi, confirmed = 3499999223, unconfirmed = 0, utxo = 3, txs = 262, received = 9349861723},
+      balance =
+        Balance
+          { address = mqxi,
+            confirmed = Satoshi 3499999223,
+            unconfirmed = Satoshi 0,
+            utxo = 3,
+            txs = 262,
+            received = Satoshi 9349861723
+          },
       -- The five pay mh5C 700,000,000 + 999,980,000 ('fan') + 799,990,000
       -- ('fanA') + 1,499,980,000 ('fanB') + 999,970,000 ('fanC') +
       -- 999,960,000 ('fanD') = 5,999,880,000. Only the outputs of 'fanB'
       -- and of 'fanD' are not spent: 1,499,980,000 + 999,960,000 =
       -- 2,499,940,000.
-      other = Balance {address = mh5c, confirmed = 0, unconfirmed = 2499940000, utxo = 2, txs = 5, received = 5999880000},
+      other =
+        Balance
+          { address = mh5c,
+            confirmed = Satoshi 0,
+            unconfirmed = Satoshi 2499940000,
+            utxo = 2,
+            txs = 5,
+            received = Satoshi 5999880000
+          },
       newestTxs = [TxRef (MemRef 1750150500) fanAId, TxRef (MemRef 1750150400) fanId, TxRef (BlockRef 209 1) tx209],
       newestUnspent = oldOfMqxi,
       spent = [(mqxi, OutPoint tx206 1, Spender fanId 0), (mqxi, OutPoint fanId 1, Spender fanAId 0)],
@@ -406,9 +470,25 @@ truth TwoPlaces =
       -- 168,220,669,865 - 9,999,970,000 - 2,999,990,000 = 155,220,709,865;
       -- 1,000,000,000 of change; 44 - 2 + 1 outputs; 184 + 1
       -- transactions; 215,524,593,804 + 1,000,000,000 received
-      balance = Balance {address = qf8my, confirmed = 155220709865, unconfirmed = 1000000000, utxo = 43, txs = 185, received = 216524593804},
+      balance =
+        Balance
+          { address = qf8my,
+            confirmed = Satoshi 155220709865,
+            unconfirmed = Satoshi 1000000000,
+            utxo = 43,
+            txs = 185,
+            received = Satoshi 216524593804
+          },
       -- 'sweep' pays mh5C 11,999,950,000
-      other = Balance {address = mh5c, confirmed = 0, unconfirmed = 11999950000, utxo = 1, txs = 1, received = 11999950000},
+      other =
+        Balance
+          { address = mh5c,
+            confirmed = Satoshi 0,
+            unconfirmed = Satoshi 11999950000,
+            utxo = 1,
+            txs = 1,
+            received = Satoshi 11999950000
+          },
       -- The coinbases of blocks 235 and 229 pay bcrt1qf8my 2,500,000,000
       newestTxs = [TxRef (MemRef 1750150900) sweepId, TxRef (BlockRef 235 0) coinbase235, TxRef (BlockRef 229 0) coinbase229],
       newestUnspent = [(MemRef 1750150900, OutPoint sweepId 0, 1000000000), (BlockRef 235 0, OutPoint coinbase235 0, 2500000000), (BlockRef 229 0, OutPoint coinbase229 0, 2500000000)],
@@ -434,11 +514,27 @@ truth Tokens =
       -- pays it 3,000 with an NFT: 185,999,855,000 - 10,000 confirmed,
       -- 38 - 1 + 1 outputs, 37 + 1 transactions, 195,999,855,000 + 3,000
       -- received. No amount has the mark of the tokens.
-      balance = Balance {address = qputs, confirmed = 185999845000, unconfirmed = 3000, utxo = 38, txs = 38, received = 195999858000},
+      balance =
+        Balance
+          { address = qputs,
+            confirmed = Satoshi 185999845000,
+            unconfirmed = Satoshi 3000,
+            utxo = 38,
+            txs = 38,
+            received = Satoshi 195999858000
+          },
       -- At block 117, pvhz has 3 transactions, has received 5,000,020,000
       -- and holds 20,000 in 2 outputs with tokens. The transaction pays
       -- it 6,000 with tokens.
-      other = Balance {address = pvhz, confirmed = 20000, unconfirmed = 6000, utxo = 3, txs = 4, received = 5000026000},
+      other =
+        Balance
+          { address = pvhz,
+            confirmed = Satoshi 20000,
+            unconfirmed = Satoshi 6000,
+            utxo = 3,
+            txs = 4,
+            received = Satoshi 5000026000
+          },
       newestTxs = [TxRef (MemRef 1750150000) tokenTx, TxRef (BlockRef 117 8) tx117at8, TxRef (BlockRef 117 7) tx117at7],
       newestUnspent = [(MemRef 1750150000, OutPoint tokenTx 2, 3000), (BlockRef 117 8, OutPoint tx117at8 2, 2999990000), (BlockRef 117 7, OutPoint tx117at7 0, 1999990000)],
       spent = [(qputs, OutPoint tx116 0, Spender tokenTx 0), (qr9g, OutPoint tx116 1, Spender tokenTx 1)],
@@ -462,7 +558,7 @@ truth Tokens =
 -- | The addresses of the cases of Bitcoin: mqxi, which 260 transactions
 -- pay or spend from, and bcrt1qf8my, which has outputs at every height of
 -- the chain.
-mqxi, qf8my :: Address
+mqxi, qf8my :: Address 'BtcRegTest
 mqxi = named "mqxifWtrBAqDkQv2eh1jaPCKcqnLapRtGx"
 qf8my = named "bcrt1qf8myx27dfw02y2r4dqgt6u2muvf8xyzkwzanxj"
 
@@ -503,34 +599,38 @@ data Shape = Shape {settled :: BlockHeight, recent :: Bool, best :: BlockHeight}
   deriving (Eq, Show)
 
 -- | Where layers of the whole index have the blocks.
-shapeOf :: Layers -> Shape
+shapeOf :: Layers n -> Shape
 shapeOf layers = Shape {settled = layers.settled.manifest.height, recent = isJust layers.settled.addresses.recent, best = tipHeight layers.tip}
 
 -- | A holding, open: the answers that the routes ask of it with the
 -- transactions of a case in the mempool, and where it has the blocks.
-data Held = Held
-  { asking :: Case -> (Answers -> IO ()) -> IO (),
+data Held (n :: Net) = Held
+  { asking :: Case n -> (Answers n -> IO ()) -> IO (),
     shape :: Shape
   }
 
 -- | A way in which the indexer holds a chain.
-data Holding = Holding
+data Holding (n :: Net) = Holding
   { name :: String,
-    chain :: Chain,
+    chain :: Chain n,
     mode :: Mode,
     -- | what the name says, which the first group of tests checks
     shape :: Shape,
     -- | bring the index to that state, and run an action on it
-    open :: (Held -> IO ()) -> IO (),
-    elsewhere :: [(Rule, Case)]
+    open :: (Held n -> IO ()) -> IO (),
+    elsewhere :: [(Rule, Case n)]
   }
 
 -- | Every way in which the indexer holds the chain of a case. The spent
 -- outputs of the cases of Bitcoin are in blocks 206, 215 and 124, so each
 -- row puts them elsewhere: in the base files, in the tip layer, in the
 -- recent files. Those of the case of Bitcoin Cash are in block 116.
-holdings :: [Holding]
-holdings =
+holdings :: [AnyHolding]
+holdings = map AnyHolding bitcoinHoldings <> map AnyHolding cashHoldings
+
+-- | The holdings of the regtest chain of Bitcoin Core.
+bitcoinHoldings :: [Holding 'BtcRegTest]
+bitcoinHoldings =
   [ -- "Haskoin.Indexer.AnswersSpec" has these six cells, on the mempool
     -- of 'spend' and of 'spend' with 'child'
     Holding "the settled files hold every block" Bitcoin WholeIndex (Shape 240 False 240) (\action -> withRegtestIndex (\regtest -> held Bitcoin regtest.layers action)) [(BalanceIs, Payment), (BalanceIs, ChangeSpent), (OtherBalance, ChangeSpent), (NewestTxs, ChangeSpent), (NewestUnspent, Payment), (Spent, Payment)],
@@ -544,35 +644,65 @@ holdings =
     -- mode at the last block, with 'spend' and 'child' in the mempool,
     -- with the whole index of the first row: one page of each list.
     -- 19 folds of 12 blocks settled blocks 0 to 227.
-    Holding "wallet mode, whose store holds blocks 0 to 227" Bitcoin WalletMode (Shape 227 False 240) (walletMode Bitcoin 240) [(rule, ChangeSpent) | rule <- [minBound .. maxBound], rule `notElem` [TxPages, UnspentPages, AbsentId]],
+    Holding
+      "wallet mode, whose store holds blocks 0 to 227"
+      Bitcoin
+      WalletMode
+      (Shape 227 False 240)
+      (walletMode Bitcoin 240)
+      [(rule, ChangeSpent) | rule <- [minBound .. maxBound], rule `notElem` [TxPages, UnspentPages, AbsentId]]
+  ]
+  where
+    ignore _ = pure ()
+    joined follower = joinBeside follower >>= \joining -> joining `shouldBe` Right (Joined 224)
+
+-- | The holdings of the regtest chain of Bitcoin Cash Node.
+cashHoldings :: [Holding 'BchRegTest]
+cashHoldings =
+  [ -- The spent outputs of its case are in block 116
     Holding "Bitcoin Cash, the settled files hold every block" BitcoinCash WholeIndex (Shape 117 False 117) (\action -> withIndexAt cashRegtest 117 (\regtest -> held BitcoinCash regtest.layers action)) [],
     Holding "Bitcoin Cash, the tip layer holds blocks 106 to 117" BitcoinCash WholeIndex (Shape 105 False 117) (cashFollowed 105 (\settings -> settings {keep = 100})) [],
     Holding "Bitcoin Cash, a fold settled blocks 105 to 116 in the recent files" BitcoinCash WholeIndex (Shape 116 True 117) (cashFollowed 104 (\settings -> settings {keep = 1})) [],
     -- 9 folds of 12 blocks settled blocks 0 to 107
     Holding "Bitcoin Cash, wallet mode, whose store holds blocks 0 to 107" BitcoinCash WalletMode (Shape 107 False 117) (walletMode BitcoinCash 117) []
   ]
-  where
-    ignore _ = pure ()
-    joined follower = joinBeside follower >>= \joining -> joining `shouldBe` Right (Joined 224)
 
--- | Every holding, open, by its name.
-type Opened = Map String Held
+-- | A holding of either chain.
+data AnyHolding = forall n. AnyHolding (Holding n)
+
+-- | Every holding, open, by its name: those of each chain apart, as their
+-- types say.
+data Opened = Opened
+  { bitcoin :: Map String (Held 'BtcRegTest),
+    cash :: Map String (Held 'BchRegTest)
+  }
+
+-- | The open holdings of a chain.
+heldIn :: Chain n -> Opened -> Map String (Held n)
+heldIn Bitcoin opened = opened.bitcoin
+heldIn BitcoinCash opened = opened.cash
+
+-- | One more open holding of a chain.
+kept :: Chain n -> String -> Held n -> Opened -> Opened
+kept Bitcoin name one opened = Opened {bitcoin = Map.insert name one opened.bitcoin, cash = opened.cash}
+kept BitcoinCash name one opened = Opened {bitcoin = opened.bitcoin, cash = Map.insert name one opened.cash}
 
 -- | Opens every holding, and runs an action with them.
 withHoldings :: (Opened -> IO ()) -> IO ()
-withHoldings action = go Map.empty holdings
+withHoldings action = go (Opened Map.empty Map.empty) holdings
   where
     go opened [] = action opened
-    go opened (row : more) = row.open (\one -> go (Map.insert row.name one opened) more)
+    go opened (AnyHolding row : more) = row.open (\one -> go (kept row.chain row.name one opened) more)
 
--- | The cases of a chain.
-casesOf :: Chain -> [Case]
-casesOf chain = [one | one <- [minBound .. maxBound], chainOf one == chain]
+-- | The cases of a chain: every constructor of 'Case' that has its type.
+casesOf :: Chain n -> [Case n]
+casesOf Bitcoin = [Payment, ChangeSpent, Family, TwoPlaces]
+casesOf BitcoinCash = [Tokens]
 
 -- | Layers of the whole index with the transactions of a case in their
 -- mempool, read as the follower of the node reads the node's mempool: it
 -- must find every output that they spend.
-pooledOver :: Layers -> Case -> IO Layers
+pooledOver :: (KnownNetwork n) => Layers n -> Case n -> IO (Layers n)
 pooledOver layers one = do
   txs <- txsOf one
   (mempool, waiting) <- loadMempool (const (pure ())) (fixtureOf (chainOf one)).network layers (Map.fromList [(tx.txid, (fromShort tx.member.raw, tx.member.time)) | tx <- txs])
@@ -581,7 +711,7 @@ pooledOver layers one = do
 
 -- | What the whole index answers from the layers that it has with each
 -- case of a chain in the mempool, which have the blocks in one place.
-heldOf :: Chain -> Shape -> Map Case Layers -> Held
+heldOf :: (KnownNetwork n) => Chain n -> Shape -> Map (Case n) (Layers n) -> Held n
 heldOf chain shape byCase =
   Held
     { asking = \one question -> do
@@ -593,18 +723,31 @@ heldOf chain shape byCase =
 
 -- | What the whole index answers from layers of a chain, when the
 -- transactions of a case come once the layers are in that state.
-held :: Chain -> Layers -> (Held -> IO ()) -> IO ()
+held :: (KnownNetwork n) => Chain n -> Layers n -> (Held n -> IO ()) -> IO ()
 held chain layers action = do
   byCase <- forM (casesOf chain) (\one -> (one,) <$> pooledOver layers one)
   action (heldOf chain (shapeOf layers) (Map.fromList byCase))
 
 -- | A follower of a node, with changed settings, on a copy of an index:
 -- it must start.
-following :: (FollowSettings -> FollowSettings) -> FilePath -> BlocksFolder -> (Follower -> IO ()) -> IO ()
+following ::
+  (KnownNetwork n) =>
+  (FollowSettings -> FollowSettings) ->
+  FilePath ->
+  BlocksFolder n ->
+  (Follower n -> IO ()) ->
+  IO ()
 following changed = followingTo changed Nothing
 
 -- | 'following', when the node names its best block.
-followingTo :: (FollowSettings -> FollowSettings) -> Maybe BlockHash -> FilePath -> BlocksFolder -> (Follower -> IO ()) -> IO ()
+followingTo ::
+  (KnownNetwork n) =>
+  (FollowSettings -> FollowSettings) ->
+  Maybe BlockHash ->
+  FilePath ->
+  BlocksFolder n ->
+  (Follower n -> IO ()) ->
+  IO ()
 followingTo changed bestBlock indexCopy node action =
   withFollower (changed (followerSettings indexCopy)) node bestBlock action >>= either (fail . describeFollowFailure) pure
 
@@ -618,14 +761,18 @@ withCopyAt200 action = builtIndex (settledAt 200) blocksFolder (\out _ -> withIn
 -- 12 ('followerSettings'), it folds to 212 and to 224. The settings are
 -- changed, and an action runs on the follower before the layers are
 -- taken.
-followed :: (FollowSettings -> FollowSettings) -> (Follower -> IO ()) -> (Held -> IO ()) -> IO ()
+followed ::
+  (FollowSettings -> FollowSettings) ->
+  (Follower 'BtcRegTest -> IO ()) ->
+  (Held 'BtcRegTest -> IO ()) ->
+  IO ()
 followed changed first action = withCopyAt200 $ \indexCopy -> do
   node <- openBlocksFolder btcRegTest blocksFolder
   following changed indexCopy node (\follower -> first follower >> withLayers follower (\layers -> held Bitcoin layers action))
 
 -- | The whole index of a second start of the follower of 'followed', on
 -- the index that the first one left with its two folds.
-restarted :: (Held -> IO ()) -> IO ()
+restarted :: (Held 'BtcRegTest -> IO ()) -> IO ()
 restarted action = withCopyAt200 $ \indexCopy -> do
   node <- openBlocksFolder btcRegTest blocksFolder
   following id indexCopy node (\_ -> pure ())
@@ -635,7 +782,7 @@ restarted action = withCopyAt200 $ \indexCopy -> do
 -- recorded one: it starts when stale block 207 is the best block, drops
 -- stale blocks 205 to 207 for blocks 205 to 209, takes stale block 210,
 -- and drops it for blocks 210 to 240.
-reorganised :: (Held -> IO ()) -> IO ()
+reorganised :: (Held 'BtcRegTest -> IO ()) -> IO ()
 reorganised action = withFolderOf regtestFiles $ \nodeCopy -> withCopyAt200 $ \indexCopy -> do
   chain <- loadChain
   stale <- loadStale
@@ -658,7 +805,7 @@ reorganised action = withFolderOf regtestFiles $ \nodeCopy -> withCopyAt200 $ \i
 -- (@test\/data\/regtest\/README.md@, \"Blocks out of height order\"): when
 -- block 215 was its best block, its block files ended with block 214 and
 -- its undo files with the record of block 215.
-pooledBefore :: (Held -> IO ()) -> IO ()
+pooledBefore :: (Held 'BtcRegTest -> IO ()) -> IO ()
 pooledBefore action = go Map.empty (casesOf Bitcoin)
   where
     -- Each test of a cell checks that its follower ended there
@@ -682,7 +829,7 @@ pooledBefore action = go Map.empty (casesOf Bitcoin)
 -- the outputs that they spend. It watches the addresses that the rules
 -- ask about, but not mh5C, which it refuses
 -- ("Haskoin.Indexer.Wallet.RefusalsSpec").
-walletMode :: Chain -> Int -> (Held -> IO ()) -> IO ()
+walletMode :: (KnownNetwork n) => Chain n -> Int -> (Held n -> IO ()) -> IO ()
 walletMode chain best action = do
   rest <- loadRestChain (fixtureOf chain)
   withFolderOf [] $ \folder ->
@@ -700,7 +847,7 @@ walletMode chain best action = do
 -- | The whole index of a follower of the node of Bitcoin Cash Node when
 -- its best block was 117, from the index that the first build settled at
 -- a height, with changed settings.
-cashFollowed :: Int -> (FollowSettings -> FollowSettings) -> (Held -> IO ()) -> IO ()
+cashFollowed :: Int -> (FollowSettings -> FollowSettings) -> (Held 'BchRegTest -> IO ()) -> IO ()
 cashFollowed base changed action =
   builtIndexAs bchRegTest (\settings -> settings {FirstBuild.unsettledBlocks = 130 - base}) (blocksFolderOf cashRegtest) $ \out _ ->
     withFolderFrom cashRegtest [] $ \nodeCopy -> withIndexCopy out $ \indexCopy -> do
@@ -710,19 +857,25 @@ cashFollowed base changed action =
       following changed indexCopy node (\follower -> withLayers follower (\layers -> held BitcoinCash layers action))
 
 -- | The rows of the whole index.
-wholeIndex :: [Holding] -> [Holding]
-wholeIndex = filter (\row -> row.mode == WholeIndex)
+wholeIndex :: [AnyHolding] -> [AnyHolding]
+wholeIndex = filter (\(AnyHolding row) -> row.mode == WholeIndex)
 
 -- | One test for each cell of a rule: each holding of a list with each
 -- case of its chain, but the cells that an older spec has. A test gets
 -- the facts of its case and the answers of its holding with the case in
 -- the mempool, and its name ends with what it asks, if several groups of
 -- one rule need to be told apart.
-forCells :: Rule -> [Holding] -> String -> (Truth -> Answers -> Expectation) -> SpecWith Opened
+forCells ::
+  Rule ->
+  [AnyHolding] ->
+  String ->
+  (forall n. Truth n -> Answers n -> Expectation) ->
+  SpecWith Opened
 forCells rule rows asks check =
-  forM_ [(row, one) | row <- rows, one <- casesOf row.chain, (rule, one) `notElem` row.elsewhere] $ \(row, one) ->
-    it (row.name <> ", with " <> nameOf one <> asks) $ \(opened :: Opened) ->
-      (opened Map.! row.name).asking one (check (truth one))
+  forM_ rows $ \(AnyHolding row) ->
+    forM_ [one | one <- casesOf row.chain, (rule, one) `notElem` row.elsewhere] $ \one ->
+      it (row.name <> ", with " <> nameOf one <> asks) $ \(opened :: Opened) ->
+        (heldIn row.chain opened Map.! row.name).asking one (check (truth one))
 
 {- What a test asks -}
 
@@ -742,7 +895,7 @@ pageAt start offset = Limits {limit = 3, offset = fromIntegral offset, start}
 -- entries, and the three after two entries. The start is the one that
 -- the routes make of the parameter @height@, which must name one: a
 -- transaction is found by its id wherever the index holds it.
-fromStart :: Answers -> (Limits -> IO (Either Failure [a])) -> StartParam -> IO ([a], [a])
+fromStart :: Answers n -> (Limits -> IO (Either Failure [a])) -> StartParam -> IO ([a], [a])
 fromStart answers ask param = do
   start <- got (answers.startOf param) >>= maybe (fail ("no start for " <> show param)) (pure . Just)
   (,) <$> got (ask (pageAt start 0)) <*> got (ask (pageAt start 2))
@@ -775,9 +928,9 @@ firstWrong asked = take 1 [one | one@(_, answer, expected) <- asked, answer /= e
 holdingSpec :: SpecWith Opened
 holdingSpec =
   describe "Each holding has the blocks where its name says: its last settled block, whether its settled blocks have recent files, and its best block" $
-    forM_ holdings $ \row ->
+    forM_ holdings $ \(AnyHolding row) ->
       it row.name $ \(opened :: Opened) ->
-        (opened Map.! row.name).shape `shouldBe` row.shape
+        (heldIn row.chain opened Map.! row.name).shape `shouldBe` row.shape
 
 {- Rule 1 -}
 
@@ -799,10 +952,12 @@ unspentSumSpec =
     forCells UnspentSum holdings "" $ \facts answers -> do
       balances <- got (answers.balances [facts.subject])
       outputs <- got (answers.unspents [facts.subject] everything)
-      let ofBlocks = sum [output.value | output <- outputs, isJust (heightOf output.block)]
-          ofMempool = sum [output.value | output <- outputs, heightOf output.block == Nothing]
-          expected = (facts.balance.confirmed, facts.balance.unconfirmed, facts.balance.utxo)
-      ([(one.confirmed, one.unconfirmed, one.utxo) | one <- balances], (ofBlocks, ofMempool, fromIntegral (length outputs)))
+      let ofBlocks = sum [output.value.get | output <- outputs, isJust (heightOf output.block)]
+          ofMempool = sum [output.value.get | output <- outputs, heightOf output.block == Nothing]
+          expected = (facts.balance.confirmed.get, facts.balance.unconfirmed.get, facts.balance.utxo)
+      ( [(one.confirmed.get, one.unconfirmed.get, one.utxo) | one <- balances],
+        (ofBlocks, ofMempool, fromIntegral (length outputs))
+        )
         `shouldBe` ([expected], expected)
 
 {- Rule 3 -}
@@ -823,7 +978,8 @@ newestFirstSpec =
     forCells NewestTxs holdings ": the three newest transactions of the address" $ \facts answers ->
       take 3 <$> got (answers.addressTxs facts.subject everything) `shouldReturn` facts.newestTxs
     forCells NewestUnspent holdings ": the three newest unspent outputs of the address" $ \facts answers ->
-      map (\output -> (output.block, output.outpoint, output.value)) . take 3 <$> got (answers.unspents [facts.subject] everything)
+      map (\output -> (output.block, output.outpoint, output.value.get)) . take 3
+        <$> got (answers.unspents [facts.subject] everything)
         `shouldReturn` facts.newestUnspent
 
 {- Rule 5 -}
@@ -849,7 +1005,8 @@ inputsSpec =
     forCells Inputs (wholeIndex holdings) "" $ \facts answers -> do
       let (txid, inputs, fee) = facts.unconfirmed
       txs <- got (answers.transactions [txid])
-      [(tx.fee, [(address, value) | StoreInput {address, value} <- tx.inputs]) | tx <- txs] `shouldBe` [(fee, inputs)]
+      [(tx.fee.get, [(address, value.get) | StoreInput {address, value} <- tx.inputs]) | tx <- txs]
+        `shouldBe` [(fee, inputs)]
 
 {- Rule 7 -}
 

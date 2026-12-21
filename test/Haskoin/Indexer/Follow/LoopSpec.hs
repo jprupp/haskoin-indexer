@@ -22,6 +22,7 @@ import Haskoin.Indexer.Follow.Loop
 import Haskoin.Indexer.Follow.Node (BlocksFrom (..), NodeState (..), Stage (..), newNode, readNodeState, wholeIndex, withNodeTiming)
 import Haskoin.Indexer.Follow.Watch (WatchFailure (..))
 import Haskoin.Indexer.Hex (blockHash)
+import Haskoin.Indexer.Layers (confirmed, settledLayers)
 import Haskoin.Indexer.MempoolTxs (Pooled (..), child, mh5c, spend)
 import Haskoin.Indexer.Node.BlockFiles (Place (..))
 import Haskoin.Indexer.Node.BlocksFolder (openBlocksFolder)
@@ -30,13 +31,21 @@ import Haskoin.Indexer.RegtestAnswers (differences, everyAnswer)
 import Haskoin.Indexer.RegtestData
 import Haskoin.Indexer.RegtestIndex (followerSettings, settledAt, withIndexCopy)
 import Haskoin.Indexer.RpcNode (Holds (..), RpcNode (..), blockJoined, txCame, withRpcNode)
-import Haskoin.Indexer.Settled.Index (Failure (..), IndexFile (..), OpenFailure (..), describeOpenFailure, settingsFor, withIndex)
-import Haskoin.Indexer.Layers (confirmed, settledLayers)
 import Haskoin.Indexer.Settled.Confirmed (Confirmed (..))
-import Haskoin.Indexer.WebCalls (Reply (..), get, serveFollower)
+import Haskoin.Indexer.Settled.Index
+  ( Failure (..),
+    IndexFile (..),
+    OpenFailure (..),
+    describeOpenFailure,
+    settingsFor,
+    withIndex,
+  )
 import Haskoin.Indexer.Web.Limits (defaultLimits)
+import Haskoin.Indexer.WebCalls (Reply (..), get, serveFollower)
 import Haskoin.Network.Constants (btcRegTest)
+import Haskoin.Network.Data (Net (..))
 import Haskoin.Store.Data (Balance (..))
+import Haskoin.Transaction.Common (Satoshi (..))
 import Test.Hspec
 
 spec :: Spec
@@ -258,7 +267,17 @@ heldSpec = do
     it "leaves that transaction out, and counts it as held, until it has that block" $ \run ->
       run.heldBefore `shouldBe` 1
     it "has the transaction in its answers once it has followed the block" $ \run ->
-      run.balance `shouldBe` Right [Balance {address = mh5c, confirmed = 0, unconfirmed = 1499980000, utxo = 1, txs = 1, received = 1499980000}]
+      run.balance
+        `shouldBe` Right
+          [ Balance
+              { address = mh5c,
+                confirmed = Satoshi 0,
+                unconfirmed = Satoshi 1499980000,
+                utxo = 1,
+                txs = 1,
+                received = Satoshi 1499980000
+              }
+          ]
     it "counts no held transaction then, so that /health no longer says that the mempool is restoring" $ \run ->
       run.heldAfter `shouldBe` 0
     it "says in its log why it reads the whole mempool again" $ \run ->
@@ -272,7 +291,17 @@ heldSpec = do
     it "leaves that transaction out, and counts it as held, until it has that block" $ \run ->
       run.heldBefore `shouldBe` 1
     it "has the transaction in its answers once it has followed the block" $ \run ->
-      run.balance `shouldBe` Right [Balance {address = mh5c, confirmed = 0, unconfirmed = 1499980000, utxo = 1, txs = 1, received = 1499980000}]
+      run.balance
+        `shouldBe` Right
+          [ Balance
+              { address = mh5c,
+                confirmed = Satoshi 0,
+                unconfirmed = Satoshi 1499980000,
+                utxo = 1,
+                txs = 1,
+                received = Satoshi 1499980000
+              }
+          ]
     it "counts no held transaction then, so that /health no longer says that the mempool is restoring" $ \run ->
       run.heldAfter `shouldBe` 0
   -- child spends output 0 of spend, which the node does not give
@@ -291,7 +320,7 @@ data HeldRun = HeldRun
     heldBefore :: Int,
     -- | the balance of mh5C and the count of the held transactions, once
     -- the indexer had the mempool again after block 206, or after 20 s
-    balance :: Either Failure [Balance],
+    balance :: Either Failure [Balance 'BtcRegTest],
     heldAfter :: Int,
     -- | the lines of the log, but the first, which names the port of the
     -- node's notifications
@@ -308,7 +337,7 @@ data HeldRun = HeldRun
 -- indexer says that it has the node's mempool a second time, or after
 -- 20 s, and half a second more, in which a follower that reads without
 -- end would read again.
-heldRun :: [Pooled] -> (Beside -> IO ()) -> Builds -> IO HeldRun
+heldRun :: [Pooled 'BtcRegTest] -> (Beside -> IO ()) -> Builds -> IO HeldRun
 heldRun pool tell builds =
   withFolderOf regtestFiles $ \nodeCopy -> withIndexCopy builds.at200 $ \indexCopy -> do
     let grow to = grownTo nodeCopy (hashAt builds.chain to) (hashAt builds.chain to)
@@ -340,7 +369,7 @@ heldRun pool tell builds =
 -- | A node served in the test process, beside the copy of its block
 -- files that a follower reads.
 data Beside = Beside
-  { served :: RpcNode,
+  { served :: RpcNode 'BtcRegTest,
     -- | grows the files to the block of the main chain at a height
     grow :: Int -> IO (),
     -- | the hash of the block of the main chain at a height
@@ -358,7 +387,7 @@ connects beside height = do
 
 -- | The node takes a transaction into its mempool, and says so on its
 -- channel @sequence@.
-takes :: Beside -> Pooled -> IO ()
+takes :: Beside -> Pooled 'BtcRegTest -> IO ()
 takes beside one = do
   now <- readIORef beside.served.holds
   writeIORef beside.served.holds Holds {best = now.best, mempool = now.mempool <> [one], sequence = now.sequence + 1, loaded = now.loaded}
@@ -423,7 +452,12 @@ withBuilds action =
 -- ends with the block of the main chain at a height and its undo record,
 -- and what grows that copy to a later height. The follower must start
 -- well.
-onFollower :: Builds -> Int -> (FilePath -> FollowSettings) -> ((Int -> IO ()) -> Follower -> IO a) -> IO a
+onFollower ::
+  Builds ->
+  Int ->
+  (FilePath -> FollowSettings) ->
+  ((Int -> IO ()) -> Follower 'BtcRegTest -> IO a) ->
+  IO a
 onFollower builds height settingsOf action =
   withFolderOf regtestFiles $ \nodeCopy -> withIndexCopy builds.at200 $ \indexCopy -> do
     let grow to = grownTo nodeCopy (hashAt builds.chain to) (hashAt builds.chain to)
@@ -456,7 +490,7 @@ data Loop = Loop
 
 -- | Runs an action with the loop of a follower that waits for its first
 -- wake: its pauses after a failure end at once.
-withLoop :: Follower -> (Loop -> IO a) -> IO a
+withLoop :: Follower 'BtcRegTest -> (Loop -> IO a) -> IO a
 withLoop follower action = do
   waiting <- newEmptyMVar
   given <- newEmptyMVar

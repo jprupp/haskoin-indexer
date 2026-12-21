@@ -28,17 +28,18 @@ import Data.ByteString.Char8 qualified as C
 import Data.ByteString.Lazy qualified as L
 import Data.Text qualified as T
 import Haskoin.Indexer.Audience (Audience (..))
-import Haskoin.Indexer.RegtestIndex
-import Haskoin.Indexer.Layers (confirmed)
-import Haskoin.Indexer.Settled.Index (Failure (..), IndexFile (..))
 import Haskoin.Indexer.Follow.Node (BlocksFrom (..), NodeState (..), NodeWay (..), RunBy (..), Stage (..))
+import Haskoin.Indexer.Layers (confirmed)
 import Haskoin.Indexer.Node.Rpc (NodeFacts (..))
+import Haskoin.Indexer.RegtestIndex
+import Haskoin.Indexer.Settled.Index (Failure (..), IndexFile (..))
 import Haskoin.Indexer.Web.Answers (Answers (..), NodeAnswers (..), Publication (..), lastBlockAtOrBefore, layerAnswers)
 import Haskoin.Indexer.Web.Health (BlockLimit (..), Course (..), HealthLimits (..), Moment (..), Tips (..), blockTimeoutOf, defaultHealthLimits, followChecks, healthOf, onCourse, reportOf, serviceCheckOf)
 import Haskoin.Indexer.Web.Json (healthJson)
 import Haskoin.Indexer.Web.Limits (WebLimits (..), defaultLimits)
 import Haskoin.Indexer.WebCalls
 import Haskoin.Network.Constants (bch, bchRegTest, btc, btcRegTest)
+import Haskoin.Network.Data (Net (..))
 import Haskoin.Store.Data (Check (..), Health (..))
 import Network.Wai (Application)
 import Test.Hspec
@@ -59,7 +60,7 @@ spec = do
     script32Spec
   aroundAll withCashRegtestIndex cashSpec
 
-answerSpec :: SpecWith Regtest
+answerSpec :: SpecWith (Regtest 'BtcRegTest)
 answerSpec = describe "answers" $ do
   it "answers /block/best with block 240, the last block of the index, in the JSON of haskoin-store" $ \regtest -> do
     app <- serveLayers defaultLimits regtest.layers
@@ -89,7 +90,7 @@ answerSpec = describe "answers" $ do
     app <- serveLayers defaultLimits regtest.layers
     get app "/transactions/block/abababababababababababababababababababababababababababababababab" `shouldReturn` notFound
 
-listSpec :: SpecWith Regtest
+listSpec :: SpecWith (Regtest 'BtcRegTest)
 listSpec = describe "lists" $ do
   it "lists the newest transactions of an address, up to the limit" $ \regtest -> do
     app <- serveLayers defaultLimits regtest.layers
@@ -128,7 +129,7 @@ listSpec = describe "lists" $ do
     app <- serveLayers defaultLimits {maxItems = 3} regtest.layers
     items . (.body) <$> get app "/address/mqxifWtrBAqDkQv2eh1jaPCKcqnLapRtGx/transactions?limit=4294967296" `shouldReturn` Just 3
 
-errorSpec :: SpecWith Regtest
+errorSpec :: SpecWith (Regtest 'BtcRegTest)
 errorSpec = describe "errors" $ do
   it "answers a path that no route has with 404 and the error of haskoin-store" $ \regtest -> do
     app <- serveLayers defaultLimits regtest.layers
@@ -176,7 +177,7 @@ errorSpec = describe "errors" $ do
     app <- serveLayers defaultLimits regtest.layers
     get app "/address/mqxifWtrBAqDkQv2eh1jaPCKcqnLapRtGx/transactions?offset=50001&height=zz" `shouldReturn` refused "Invalid value for parameter height: zz"
 
-methodSpec :: SpecWith Regtest
+methodSpec :: SpecWith (Regtest 'BtcRegTest)
 methodSpec = describe "methods" $ do
   it "answers a method that the path does not have with 405, and names the methods of the path in Allow and in the body" $ \regtest -> do
     app <- serveLayers defaultLimits regtest.layers
@@ -200,7 +201,7 @@ methodSpec = describe "methods" $ do
     notAllowed methods list =
       Reply 405 [("Allow", methods), ("Content-Type", "application/json")] ("{\"error\":\"method-not-allowed\",\"message\":\"Method not allowed: the path has " <> L.fromStrict methods <> "\",\"allow\":" <> list <> "}")
 
-boundSpec :: SpecWith Regtest
+boundSpec :: SpecWith (Regtest 'BtcRegTest)
 boundSpec = describe "bounds" $ do
   it "refuses more addresses than the bound of items" $ \regtest -> do
     app <- serveLayers defaultLimits {maxItems = 2} regtest.layers
@@ -230,7 +231,7 @@ boundSpec = describe "bounds" $ do
     post app "/address/balances" "application/x-www-form-urlencoded" ("addresses=" <> L.replicate 151 0x61)
       `shouldReturn` Reply 413 [("Content-Type", "application/json")] "{\"error\":\"request-too-large\",\"message\":\"Request body too large\"}"
 
-formSpec :: SpecWith Regtest
+formSpec :: SpecWith (Regtest 'BtcRegTest)
 formSpec = describe "forms and methods" $ do
   it "reads the parameters of a form in the body of a POST as those of the query" $ \regtest -> do
     app <- serveLayers defaultLimits regtest.layers
@@ -249,7 +250,7 @@ formSpec = describe "forms and methods" $ do
     app <- serveLayers defaultLimits regtest.layers
     (.status) <$> call app "HEAD" "/block/best" [] "" `shouldReturn` 200
 
-publishSpec :: SpecWith Regtest
+publishSpec :: SpecWith (Regtest 'BtcRegTest)
 publishSpec = describe "POST /transactions" $ do
   it "answers a transaction that a block holds with its id" $ \regtest -> do
     app <- serveLayers defaultLimits regtest.layers
@@ -282,7 +283,7 @@ publishSpec = describe "POST /transactions" $ do
     app <- serve defaultLimits (layerAnswers withoutNode {send = \_ -> pure (Refused "handed over")} regtest.layers)
     (.status) <$> post app "/transactions" "text/plain" coinbase240 `shouldReturn` 200
 
-serverSpec :: SpecWith Regtest
+serverSpec :: SpecWith (Regtest 'BtcRegTest)
 serverSpec = describe "the server" $ do
   it "answers a failure of the files with a server error that names no path" $ \regtest -> do
     app <- serve defaultLimits (failing regtest)
@@ -303,7 +304,7 @@ serverSpec = describe "the server" $ do
     (.status) <$> get app "/health" `shouldReturn` 503
     release
 
-healthSpec :: SpecWith Regtest
+healthSpec :: SpecWith (Regtest 'BtcRegTest)
 healthSpec = describe "health" $ do
   describe "the answer of the route" $ do
     it "answers /health with 503 and a time to come back while a check fails, as Haskoin Store does" $ \regtest -> do
@@ -336,7 +337,12 @@ healthSpec = describe "health" $ do
       encode (healthOf (seen NodeState {stage = Loading 1200 5000, facts = Just NodeFacts {connections = 8, headers = 240, initial = False}, held = 0, primed = False}) tips)
         `shouldBe` "{\"ok\":true,\"degraded\":false,\"text\":\"Healthy. The index has every block up to the best header of the node, at height 240. Its best block is 600 seconds old, with no limit. The indexer is reading the node's mempool: 1200 of 5000 transactions. Until it has read them all, the answers may lack transactions of the node's mempool.\",\"checks\":[{\"type\":\"service\",\"ok\":true,\"degraded\":false,\"text\":\"haskoin-indexer 0.1.0 on btcreg.\",\"data\":{\"version\":\"0.1.0\",\"net\":\"btcreg\",\"time\":\"2025-06-17T08:46:40Z\"}},{\"type\":\"node\",\"ok\":true,\"degraded\":false,\"text\":\"The indexer is reading the node's mempool: 1200 of 5000 transactions.\",\"data\":{\"rpc\":true,\"zmq\":true,\"synced\":true,\"following\":true,\"stop\":null,\"checking\":null,\"reorganising\":false}},{\"type\":\"blocks\",\"ok\":true,\"degraded\":false,\"text\":\"The index has every block up to the best header of the node, at height 240. Its best block is 600 seconds old, with no limit.\",\"data\":{\"headers\":240,\"blocks\":240,\"lag\":0,\"max-lag\":3,\"age\":600,\"max-age\":-1}},{\"type\":\"mempool\",\"ok\":true,\"degraded\":false,\"text\":\"The indexer is reading the node's mempool: 1200 of 5000 transactions. Until it has read them all, the answers may lack transactions of the node's mempool.\",\"data\":{\"synced\":false,\"primed\":false,\"restoring\":true,\"dirty\":false,\"known\":3800,\"held\":0,\"pending\":3800,\"max-pending\":10000,\"age\":100,\"max-age\":1800}}]}"
     it "writes a report of every stage that the parser of haskoin-core reads back as the same report" $ \_ ->
-      [stage | stage <- everyStage, let report = healthOf (seen following {stage}) tips, eitherDecode (encode report) /= Right report] `shouldBe` []
+      [ stage
+      | stage <- everyStage,
+        let report = healthOf (seen following {stage}) tips,
+        eitherDecode (encode report) /= Right report
+      ]
+        `shouldBe` []
     it "ends its text with one period and not two, whatever the stage" $ \_ ->
       -- Starting, NoRpc, NoSequence, NoHints, the two NoChannel, Expired,
       -- Loading and Following
@@ -544,7 +550,7 @@ healthSpec = describe "health" $ do
         Following
       ]
 
-timeSpec :: SpecWith Regtest
+timeSpec :: SpecWith (Regtest 'BtcRegTest)
 timeSpec = describe "lastBlockAtOrBefore" $ do
   -- In chain.json, block 0 has the time 1,296,688,602, block 99
   -- 1,750,061,800, block 100 1,750,062,400 and block 240 1,750,149,400
@@ -561,7 +567,7 @@ timeSpec = describe "lastBlockAtOrBefore" $ do
 -- such address: the text that Bitcoin Cash reads as
 -- bchreg:pvhz0xpp... ('cashSpec'), whose version 196 is the script
 -- version of regtest on both chains.
-script32Spec :: SpecWith Regtest
+script32Spec :: SpecWith (Regtest 'BtcRegTest)
 script32Spec = describe "the Base58 form of a script hash of 32 bytes on Bitcoin" $ do
   it "refuses it in a parameter, as Bitcoin Core does" $ \regtest -> do
     app <- serveLayers defaultLimits regtest.layers
@@ -592,7 +598,7 @@ notFound = Reply 404 [("Content-Type", "application/json")] "{\"error\":\"not-fo
 -- of 32 bytes 2e279821..., written by an encoder of CashAddr and of
 -- Base58 apart from haskoin-core, whose plain forms are those that the
 -- node gives.
-cashSpec :: SpecWith Regtest
+cashSpec :: SpecWith (Regtest 'BchRegTest)
 cashSpec = describe "on the chain of Bitcoin Cash Node" $ do
   it "answers /address/balances of a CashAddr with the balance that the node's blocks give it" $ \regtest -> do
     app <- cashApp regtest
@@ -686,12 +692,12 @@ serverError = Reply 500 [("Content-Type", "application/json")] "{\"error\":\"ser
 
 -- | The answers of the index, but a best block that a damaged table of
 -- blocks does not give.
-failing :: Regtest -> Answers
+failing :: Regtest 'BtcRegTest -> Answers 'BtcRegTest
 failing regtest = (layerAnswers withoutNode regtest.layers) {bestBlock = \_ -> pure (Left (IndexDefect TableOfBlocks "/secret/folder/blocks.dat ends early"))}
 
 -- | The routes with one turn, which a question for the best block holds
 -- until the action given back is run.
-heldTurn :: Regtest -> IO (Application, IO ())
+heldTurn :: Regtest 'BtcRegTest -> IO (Application, IO ())
 heldTurn regtest = do
   entered <- newEmptyMVar
   released <- newEmptyMVar
@@ -707,6 +713,7 @@ heights = fieldOf "height"
 
 -- | The count of the items of a JSON list.
 items :: L.ByteString -> Maybe Int
-items body = decode body >>= \case
-  Array list -> Just (length list)
-  _ -> Nothing
+items body =
+  decode body >>= \case
+    Array list -> Just (length list)
+    _ -> Nothing

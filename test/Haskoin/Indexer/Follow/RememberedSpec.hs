@@ -19,6 +19,7 @@ import Haskoin.Indexer.RegtestData (NodeBlock, blocksFolder, changeByte, cutFile
 import Haskoin.Indexer.RegtestIndex (flatFiles, followerSettings, settledAt, withIndexCopy)
 import Haskoin.Indexer.Scan.Summary (Summary (..))
 import Haskoin.Network.Constants (btcRegTest)
+import Haskoin.Network.Data (Net (..))
 import System.Directory (getModificationTime, removeDirectoryRecursive, setModificationTime)
 import System.FilePath ((</>))
 import Test.Hspec
@@ -171,7 +172,7 @@ restartThenFold between out = do
   pure (second, folded, direct)
 
 -- | A start of a follower: what it told, and every answer after it.
-startOn :: FollowSettings -> BlocksFolder -> IO Start
+startOn :: FollowSettings -> BlocksFolder 'BtcRegTest -> IO Start
 startOn settings node = do
   told <- newIORef Nothing
   answered <- withFollower settings {onStart = writeIORef told . Just} node Nothing (\follower -> withLayers follower everyAnswer)

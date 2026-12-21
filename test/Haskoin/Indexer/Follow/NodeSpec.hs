@@ -25,17 +25,40 @@ import Data.Text (Text)
 import GHC.Clock (getMonotonicTime)
 import Haskoin.Indexer.Audience (Audience (..))
 import Haskoin.Indexer.Follow.Loop (Timing (..))
-import Haskoin.Indexer.Follow.Node (BlocksFrom (..), Cause (..), Comparison (..), Keeper (..), NodeState (..), Heard (..), heardKind, NodeWay (..), RunBy (..), Stage (..), applyChanges, atStage, compareWith, expiryNews, loadMempool, mempoolNews, newNode, readNodeState, showsLoading, takeJoined, unknownOf, withNodeTiming)
+import Haskoin.Indexer.Follow.Node
+  ( BlocksFrom (..),
+    Cause (..),
+    Comparison (..),
+    Heard (..),
+    Keeper (..),
+    NodeState (..),
+    NodeWay (..),
+    RunBy (..),
+    Stage (..),
+    applyChanges,
+    atStage,
+    compareWith,
+    expiryNews,
+    heardKind,
+    loadMempool,
+    mempoolNews,
+    newNode,
+    readNodeState,
+    showsLoading,
+    takeJoined,
+    unknownOf,
+    withNodeTiming,
+  )
 import Haskoin.Indexer.Hex (blockHash, hex, txHash)
 import Haskoin.Indexer.Layers.Mempool (Coin (..), Member (..), emptyMempool, hasTx, memberOf, mempoolSize)
 import Haskoin.Indexer.MempoolTxs (Pooled (..), child, doomed, doomedChild, fan, fanA, fanB, fanC, fanD, mempoolOf, mh5cScript, rival, spend)
-import Haskoin.Indexer.RegtestIndex (Regtest (..), withRegtestIndex)
-import Haskoin.Indexer.RpcNode (Holds (..), RpcNode (..), withRpcNode)
 import Haskoin.Indexer.Node.Inbox (newInbox, put, takeAll)
 import Haskoin.Indexer.Node.Sequence (Change (..))
 import Haskoin.Indexer.Node.Zmq (ZmqMessage (..))
+import Haskoin.Indexer.RegtestIndex (Regtest (..), withRegtestIndex)
+import Haskoin.Indexer.RpcNode (Holds (..), RpcNode (..), withRpcNode)
 import Haskoin.Network.Constants (bchRegTest, btcRegTest)
-import Haskoin.Network.Data (Network)
+import Haskoin.Network.Data (Net (..), Network)
 import Haskoin.Transaction.Common (Tx, TxHash)
 import Test.Hspec
 
@@ -70,7 +93,7 @@ changesSpec = describe "the changes of the mempool" $ do
     mempoolSize (applyChanges (given []) [Connected someBlock, Disconnected someBlock] (mempoolOf [spend, child])) `shouldBe` 2
   where
     empty = emptyMempool btcRegTest
-    given :: [Pooled] -> Map.Map TxHash (Tx, Member)
+    given :: [Pooled 'BtcRegTest] -> Map.Map TxHash (Tx 'BtcRegTest, Member)
     given pool = Map.fromList [(one.txid, (one.tx, one.member)) | one <- pool]
     someBlock = blockHash "0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206"
 
@@ -251,7 +274,7 @@ data LoadingRun = LoadingRun
   }
 
 -- | See t'LoadingRun'.
-loadingRun :: Network -> IO LoadingRun
+loadingRun :: Network n -> IO LoadingRun
 loadingRun network = beside network (Just False) $ \served stand -> do
   whileLoading <- stand
   now <- readIORef served.holds
@@ -267,7 +290,7 @@ loadingRun network = beside network (Just False) $ \served stand -> do
 -- once it has decided: it follows the node, or it has asked the node
 -- two more times whether its mempool is loaded, so that the round of
 -- the first question has ended; or after 20 s.
-beside :: Network -> Maybe Bool -> (RpcNode -> IO (Stage, Bool) -> IO a) -> IO a
+beside :: Network n -> Maybe Bool -> (RpcNode n -> IO (Stage, Bool) -> IO a) -> IO a
 beside network loaded action =
   withRpcNode network Holds {best, mempool = [], sequence = 1, loaded} $ \served -> do
     node <- newNode network served.rpc Nothing FromBlockFiles
@@ -293,7 +316,7 @@ servedBest = "0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206"
 
 -- | A keeper with no index: its chain ends at 'servedBest', and its
 -- mempool is empty.
-noIndex :: Network -> Keeper ()
+noIndex :: Network n -> Keeper n ()
 noIndex network =
   Keeper
     { current = pure (),
@@ -323,7 +346,7 @@ behindSpec = describe "the wait of a timing that the loop tells that the node is
 
 -- | The seconds that the timing of a node of a network waits when it is
 -- told that the node is behind.
-behindWait :: Network -> IO Double
+behindWait :: Network n -> IO Double
 behindWait network =
   withRpcNode network Holds {best = servedBest, mempool = [], sequence = 1, loaded = Just True} $ \served -> do
     node <- newNode network served.rpc Nothing FromBlockFiles

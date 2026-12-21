@@ -12,7 +12,7 @@ import Haskoin.Indexer.Node.Rpc (RpcAddress (..))
 import Haskoin.Indexer.Options
 import Haskoin.Indexer.Wallet.Input (Source (..))
 import Haskoin.Indexer.Web.Health (BlockLimit (..))
-import Haskoin.Network.Constants (bch, bchRegTest, bchTest4, btc, btcRegTest, btcTest4)
+import Haskoin.Network.Constants (SomeNetwork (..), bch, bchRegTest, bchTest4, btc, btcRegTest, btcTest4)
 import Test.Hspec
 
 spec :: Spec
@@ -27,10 +27,17 @@ spec = do
 networkSpec :: Spec
 networkSpec = describe "the network" $ do
   it "is mainnet of Bitcoin by default" $
-    ((.network) <$> readLine []) `shouldBe` Right btc
+    ((.network) <$> readLine []) `shouldBe` Right (SomeNetwork btc)
   it "is any of the six networks of Bitcoin and of Bitcoin Cash, by the names of haskoin-store" $
     mapM (\name -> (.network) <$> readLine ["--net", name]) ["btc", "btctest4", "btcreg", "bch", "bchtest4", "bchreg"]
-      `shouldBe` Right [btc, btcTest4, btcRegTest, bch, bchTest4, bchRegTest]
+      `shouldBe` Right
+        [ SomeNetwork btc,
+          SomeNetwork btcTest4,
+          SomeNetwork btcRegTest,
+          SomeNetwork bch,
+          SomeNetwork bchTest4,
+          SomeNetwork bchRegTest
+        ]
   it "refuses a network that the indexer does not know, and names the six" $
     either Just (const Nothing) (readLine ["--net", "bchtest3"]) `shouldBe` Just "option --net: The network must be btc, btctest4, btcreg, bch, bchtest4 or bchreg."
 
@@ -100,7 +107,9 @@ pathSpec = describe "the files of the node" $ do
   it "are in the folder of regtest for regtest" $
     (blocksPath btcRegTest "/data", cookiePath btcRegTest "/data") `shouldBe` ("/data/regtest/blocks", "/data/regtest/.cookie")
   it "are in the folders of Bitcoin Cash Node for Bitcoin Cash, which are those of Bitcoin Core" $
-    [(blocksPath network "/data", cookiePath network "/data") | network <- [bch, bchTest4, bchRegTest]]
+    [ (blocksPath network "/data", cookiePath network "/data")
+    | SomeNetwork network <- [SomeNetwork bch, SomeNetwork bchTest4, SomeNetwork bchRegTest]
+    ]
       `shouldBe` [("/data/blocks", "/data/.cookie"), ("/data/testnet4/blocks", "/data/testnet4/.cookie"), ("/data/regtest/blocks", "/data/regtest/.cookie")]
 
 walletSpec :: Spec

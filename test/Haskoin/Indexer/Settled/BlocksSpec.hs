@@ -23,10 +23,10 @@ import Haskoin.Indexer.Files.Blocks (BlockEntry, blockAt)
 import Haskoin.Indexer.RegtestIndex
 import Haskoin.Indexer.Settled.Blocks (settledBlockData)
 import Haskoin.Indexer.Settled.Index (Index (..))
-import Haskoin.Network.Constants (bch, bchRegTest, btc, btcRegTest)
-import Haskoin.Network.Data (Network)
+import Haskoin.Network.Constants (KnownNetwork, bch, bchRegTest, btc, btcRegTest)
+import Haskoin.Network.Data (Net (..), Network)
 import Haskoin.Store.Data (BlockData (..))
-import Haskoin.Transaction.Common (Tx (..), TxOut (..))
+import Haskoin.Transaction.Common (LockTime (..), Satoshi (..), Tx (..), TxOut (..))
 import Test.Hspec
 
 spec :: Spec
@@ -40,7 +40,7 @@ spec = aroundAll withRegtestIndex . describe "settledBlockData" $ do
   it "leaves the outputs of the coinbase out of the sum of the outputs" $ \regtest ->
     withEntry132 regtest $ \entry ->
       -- 11,199,990,000 of all the outputs of block 132, less 5,000,117,345
-      (.outputs) <$> settledBlockData btcRegTest Nothing 132 entry coinbase132 [] `shouldBe` Right 6199872655
+      (.outputs.get) <$> settledBlockData btcRegTest Nothing 132 entry coinbase132 [] `shouldBe` Right 6199872655
   it "refuses a coinbase whose outputs are more than all the outputs of the block" $ \regtest ->
     withEntry132 regtest $ \entry ->
       settledBlockData btcRegTest Nothing 132 entry (coinbasePaying 11199990001) [] `shouldSatisfy` isLeft
@@ -93,13 +93,23 @@ spec = aroundAll withRegtestIndex . describe "settledBlockData" $ do
     -- The subsidy of a block at a height of a network, on a chain that
     -- switched at a height or did not: the entry and the coinbase, which
     -- the subsidy does not depend on, are those of block 132
-    subsidyOn :: Regtest -> Network -> Maybe BlockHeight -> BlockHeight -> Either String Word64
+    subsidyOn ::
+      (KnownNetwork n) => Regtest 'BtcRegTest -> Network n -> Maybe BlockHeight -> BlockHeight -> Either String Word64
     subsidyOn regtest network switched height = case blockAt regtest.index.blocks 132 of
       Nothing -> Left "the table has no block 132"
-      Just entry -> (.subsidy) <$> settledBlockData network switched height entry coinbase132 []
-    withEntry132 :: Regtest -> (BlockEntry -> IO ()) -> IO ()
+      Just entry -> (.subsidy.get) <$> settledBlockData network switched height entry coinbase132 []
+    withEntry132 :: Regtest 'BtcRegTest -> (BlockEntry -> IO ()) -> IO ()
     withEntry132 regtest action = maybe (expectationFailure "the table has no block 132") action (blockAt regtest.index.blocks 132)
     -- The coinbase of block 132 claims 5,000,117,345 satoshis: only the
     -- sum of its outputs matters here
+    coinbase132 :: Tx n
     coinbase132 = coinbasePaying 5000117345
-    coinbasePaying value = Tx {version = 1, inputs = [], outputs = [TxOut {value, script = ""}], witness = [], locktime = 0}
+    coinbasePaying :: Word64 -> Tx n
+    coinbasePaying value =
+      Tx
+        { version = 1,
+          inputs = [],
+          outputs = [TxOut {value = Satoshi value, script = ""}],
+          witness = [],
+          locktime = LockTime 0
+        }

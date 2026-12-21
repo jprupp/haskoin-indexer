@@ -21,6 +21,7 @@ import Haskoin.Indexer.RegtestIndex
 import Haskoin.Indexer.Web.Compress (compressed, onThisMachine)
 import Haskoin.Indexer.Web.Limits (defaultLimits)
 import Haskoin.Indexer.WebCalls
+import Haskoin.Network.Data (Net (..))
 import Network.HTTP.Types (ResponseHeaders, status200)
 import Network.Socket (SockAddr (..), tupleToHostAddress, tupleToHostAddress6)
 import Network.Wai (Application, requestMethod, responseLBS)
@@ -143,7 +144,7 @@ machineSpec = describe "a client on this machine" $ do
   it "is not on this machine at a public IPv6 address" $
     onThisMachine (SockAddrInet6 40000 0 (tupleToHostAddress6 (0x2a02, 0x1210, 0, 0, 0, 0, 0, 1)) 0) `shouldBe` False
 
-routeSpec :: SpecWith Regtest
+routeSpec :: SpecWith (Regtest 'BtcRegTest)
 routeSpec = describe "the answers of the routes" $ do
   it "gives a client of another machine that asks for zstd the answer in zstd, which opens to the bytes of the routes" $ \regtest -> do
     app <- serveLayers defaultLimits regtest.layers

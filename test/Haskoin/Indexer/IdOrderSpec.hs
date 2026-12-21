@@ -37,13 +37,14 @@ import Haskoin.Indexer.Hex (txHash)
 import Haskoin.Indexer.Layers (Layers (..), settledLayers)
 import Haskoin.Indexer.Layers.Tip (tipHeight)
 import Haskoin.Indexer.Node.BlocksFolder (openBlocksFolder)
-import Haskoin.Indexer.RegtestAddresses (NodeAddress (..), addressAs, addressOfOutput, nodeAddresses, namedAs)
+import Haskoin.Indexer.RegtestAddresses (NodeAddress (..), addressAs, addressOfOutput, namedAs, nodeAddresses)
 import Haskoin.Indexer.RegtestAnswers (Starts (..), differences, everyAnswerOf)
 import Haskoin.Indexer.RegtestData
 import Haskoin.Indexer.RegtestIndex (flatFiles, followerSettings, withIndexCopy)
 import Haskoin.Indexer.Settled.Index (Index (..), describeOpenFailure, settingsFor, withIndex)
+import Haskoin.Network.Data (Net (..))
 import Haskoin.Store.Data (BlockRef (..), Spender (..), StoreInput (..), StoreOutput (..), Transaction (..), TxRef (..), Unspent (..))
-import Haskoin.Transaction.Common (OutPoint (..), TxHash)
+import Haskoin.Transaction.Common (OutPoint (..), Satoshi (..), TxHash)
 import System.FilePath ((</>))
 import Test.Hspec
 
@@ -127,8 +128,8 @@ laterSpends = do
   where
     spentOutput = \case
       StoreCoinbase {} -> Nothing
-      StoreInput {pkscript, value} -> Just (pkscript, value)
-    unspentOf output = (output.address, output.outpoint.hash, output.outpoint.index, output.value)
+      StoreInput {pkscript, value} -> Just (pkscript, value.get)
+    unspentOf output = (output.address, output.outpoint.hash, output.outpoint.index, output.value.get)
     inOrder = sortOn (\(_, txid, vout, _) -> (txid, vout))
     inBlocks heights = \case
       BlockRef {height} -> height `elem` heights
@@ -158,7 +159,7 @@ numbersAt :: [Int] -> [NodeBlock] -> [Word32]
 numbersAt heights chain = [number | (number, height) <- zip [0 ..] [block.height | block <- chain, _ <- block.transactions], height `elem` heights]
 
 -- | An address of the regtest chain of Bitcoin Cash Node, from its name.
-cashAddress :: T.Text -> Address
+cashAddress :: T.Text -> Address 'BchRegTest
 cashAddress = namedAs cashRegtest.network . T.unpack
 
 -- | Every entry of a list.
@@ -168,7 +169,7 @@ everything = Limits {limit = 0, offset = 0, start = Nothing}
 -- | Layers to ask, and the node's description of their chain.
 data Asked = Asked
   { chain :: [NodeBlock],
-    layers :: Layers
+    layers :: Layers 'BchRegTest
   }
 
 -- | The first builds of the regtest chain of Bitcoin Cash Node that the
@@ -179,7 +180,7 @@ data Builds = Builds
     -- | the build whose last settled block is 128, where the fold ends
     at128 :: FilePath,
     -- | the layers of the build of the whole chain, to block 130
-    settled :: Layers,
+    settled :: Layers 'BchRegTest,
     -- | every answer of the build of the whole chain
     answers130 :: [(String, String)],
     chain :: [NodeBlock]
@@ -209,7 +210,7 @@ withBuilds action =
 -- | Every answer of layers of the regtest chain of Bitcoin Cash Node,
 -- with lists that start at the blocks of the spends and of the fold,
 -- and at each transaction of blocks 116 to 118.
-cashAnswers :: Layers -> IO [(String, String)]
+cashAnswers :: Layers 'BchRegTest -> IO [(String, String)]
 cashAnswers = everyAnswerOf cashRegtest Starts {heights = [116, 117, 118, 119, 128, 130, 1000], txsOf = [116, 117, 118]}
 
 -- | What a follower of a copy of the build settled at 116 holds after

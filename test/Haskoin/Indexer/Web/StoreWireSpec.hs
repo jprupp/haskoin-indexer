@@ -65,7 +65,7 @@ records file = pairs . filter (not . T.isPrefixOf "#") . T.lines <$> T.readFile 
 
 -- | Asks the indexer each request of the records, and compares its answer
 -- with the store's.
-replay :: (Layers -> IO Application) -> [(Text, Text)] -> [Record] -> SpecWith Regtest
+replay :: (Layers n -> IO Application) -> [(Text, Text)] -> [Record] -> SpecWith (Regtest n)
 replay serveOn values recorded = do
   it "asks each request with values that the store writes as it recorded them" $ \_ ->
     [r.request | r <- recorded, blurRequest (asked values r.request) /= r.request] `shouldBe` []

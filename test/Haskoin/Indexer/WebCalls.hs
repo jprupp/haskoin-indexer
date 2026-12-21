@@ -36,9 +36,9 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Builder (toLazyByteString)
 import Data.ByteString.Lazy qualified as L
-import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
 import Data.CaseInsensitive qualified as CI
 import Data.Foldable (toList)
+import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
 import Haskoin.Indexer.Follow (Follower)
 import Haskoin.Indexer.Layers (Layers)
 import Haskoin.Indexer.Web.Answers (Answers, NodeAnswers, Source, fixedSource, followedSource, layerAnswers, noNode)
@@ -46,8 +46,8 @@ import Haskoin.Indexer.Web.Application (application)
 import Haskoin.Indexer.Web.Gate (newGate, turnsOn)
 import Haskoin.Indexer.Web.Health (defaultHealthLimits)
 import Haskoin.Indexer.Web.Limits (WebLimits)
-import Haskoin.Network.Constants (btcRegTest)
-import Haskoin.Network.Data (Network)
+import Haskoin.Network.Constants (KnownNetwork, btcRegTest)
+import Haskoin.Network.Data (Net (..), Network)
 import Network.HTTP.Types (Method, RequestHeaders, ResponseHeaders, decodePathSegments, parseQuery, statusCode)
 import Network.Socket (SockAddr)
 import Network.Wai (Application, RequestBodyLength (..), defaultRequest, responseToStream, setRequestBodyChunks)
@@ -62,37 +62,37 @@ data Reply = Reply
   deriving (Eq, Show)
 
 -- | The routes, with bounds and answers, and a log that nobody reads.
-serve :: WebLimits -> Answers -> IO Application
+serve :: WebLimits -> Answers 'BtcRegTest -> IO Application
 serve limits answers = fst <$> serveLogged limits answers
 
 -- | What the answers of the version 0.1.0 of an indexer of regtest ask of
 -- a node, when it has none, with the bounds of @\/health@ of
 -- haskoin-store.
-withoutNode :: NodeAnswers
+withoutNode :: NodeAnswers 'BtcRegTest
 withoutNode = noNode defaultHealthLimits btcRegTest "0.1.0"
 
 -- | The routes of layers that do not change, with bounds, without a node.
-serveLayers :: WebLimits -> Layers -> IO Application
+serveLayers :: WebLimits -> Layers 'BtcRegTest -> IO Application
 serveLayers limits layers = serve limits (layerAnswers withoutNode layers)
 
 -- | 'serveLayers' for an indexer of a network: the addresses of the
 -- requests and of the answers are those of the network.
-serveLayersOn :: Network -> WebLimits -> Layers -> IO Application
+serveLayersOn :: (KnownNetwork n) => Network n -> WebLimits -> Layers n -> IO Application
 serveLayersOn network limits layers = fst <$> serveSource limits (fixedSource network (layerAnswers (noNode defaultHealthLimits network "0.1.0") layers))
 
 -- | The routes of the layers of a follower, with bounds, without a node:
 -- each request takes the layers of now.
-serveFollower :: WebLimits -> Follower -> IO Application
+serveFollower :: WebLimits -> Follower 'BtcRegTest -> IO Application
 serveFollower limits follower = fst <$> serveSource limits (followedSource btcRegTest withoutNode follower)
 
 -- | The routes, with bounds and answers, and what reads the lines of
 -- their log so far.
-serveLogged :: WebLimits -> Answers -> IO (Application, IO [String])
+serveLogged :: WebLimits -> Answers 'BtcRegTest -> IO (Application, IO [String])
 serveLogged limits answers = serveSource limits (fixedSource btcRegTest answers)
 
 -- | The routes, with bounds and where the answers come from, and what
 -- reads the lines of their log so far.
-serveSource :: WebLimits -> Source -> IO (Application, IO [String])
+serveSource :: (KnownNetwork n) => WebLimits -> Source n -> IO (Application, IO [String])
 serveSource limits source = do
   logged <- newIORef []
   gate <- newGate (turnsOn 4)
@@ -152,9 +152,10 @@ header name reply = lookup (CI.mk name) reply.headers
 -- subsidies, of the blocks of an answer. 'Nothing' for a body that is
 -- not JSON, or when an item has no such field.
 fieldOf :: Key -> L.ByteString -> Maybe [Value]
-fieldOf name body = decode body >>= \case
-  Array items -> traverse field (toList items)
-  one -> (: []) <$> field one
+fieldOf name body =
+  decode body >>= \case
+    Array items -> traverse field (toList items)
+    one -> (: []) <$> field one
   where
     field = \case
       Object object -> KeyMap.lookup name object

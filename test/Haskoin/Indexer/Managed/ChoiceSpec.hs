@@ -9,7 +9,7 @@ import Haskoin.Indexer.CommandLine (readLine)
 import Haskoin.Indexer.Managed.Choice
 import Haskoin.Indexer.Managed.Program (Bitcoind (..), Identity (..), Place (..))
 import Haskoin.Indexer.Networks (bitcoinCashNode, bitcoinCore)
-import Haskoin.Network.Constants (bch, bchRegTest, bchTest4, btc, btcRegTest, btcTest4)
+import Haskoin.Network.Constants (SomeNetwork (..), bch, bchRegTest, bchTest4, btc, btcRegTest, btcTest4)
 import Test.Hspec
 
 spec :: Spec
@@ -51,11 +51,12 @@ spec = do
       programSign btc (Bitcoind OnPath "/usr/bin/bitcoind" (Unknown "")) `shouldBe` Just (Program "/usr/bin/bitcoind" "a bitcoind")
   describe "the block files of the default folder of the nodes" $ do
     it "are a sign of a node of the network when their magic bytes are those of the network alone" $
-      filesSign bchTest4 "/home/u/.bitcoin" [bchTest4] `shouldBe` Just (Files "/home/u/.bitcoin" [])
+      filesSign bchTest4 "/home/u/.bitcoin" [SomeNetwork bchTest4] `shouldBe` Just (Files "/home/u/.bitcoin" [])
     it "are no sign when their magic bytes are those of other networks alone, as the testnet4 of Bitcoin for that of Bitcoin Cash" $
-      filesSign bchTest4 "/home/u/.bitcoin" [btcTest4] `shouldBe` Nothing
+      filesSign bchTest4 "/home/u/.bitcoin" [SomeNetwork btcTest4] `shouldBe` Nothing
     it "are a sign of a node of the network or of the other chain when both share the magic bytes, as on regtest" $
-      filesSign bchRegTest "/home/u/.bitcoin" [btcRegTest, bchRegTest] `shouldBe` Just (Files "/home/u/.bitcoin" [btcRegTest])
+      filesSign bchRegTest "/home/u/.bitcoin" [SomeNetwork btcRegTest, SomeNetwork bchRegTest]
+        `shouldBe` Just (Files "/home/u/.bitcoin" [SomeNetwork btcRegTest])
     it "are a sign, as of the network, when their magic bytes are those of no network that the indexer knows" $
       filesSign btc "/home/u/.bitcoin" [] `shouldBe` Just (Files "/home/u/.bitcoin" [])
   describe "the first start of a node of the indexer" $ do
@@ -112,10 +113,10 @@ spec = do
                    \Without it, the indexer runs a node of its own, with its files in /home/u/.haskoin-indexer/bchtest4/node, which downloads the whole chain.\n\
                    \Run a node of its own? [y/N] "
     it "names both networks when the files of the folder may be of either" $
-      question bch (Files "/home/u/.bitcoin" [btc]) "/home/u/.haskoin-indexer/bch/node"
+      question bch (Files "/home/u/.bitcoin" [SomeNetwork btc]) "/home/u/.haskoin-indexer/bch/node"
         `shouldBe` "A node of bch or of btc has its files in /home/u/.bitcoin: the files of these networks look the same. If it is a node of bch, the indexer uses it only when asked: --node /home/u/.bitcoin does that.\n\
                    \Without it, the indexer runs a node of its own, with its files in /home/u/.haskoin-indexer/bch/node, which downloads the whole chain.\n\
                    \Run a node of its own? [y/N] "
     it "gives the two options to a program that cannot ask about files that may be of either network" $
-      cannotAsk bchRegTest (Files "/home/u/.bitcoin" [btcRegTest])
+      cannotAsk bchRegTest (Files "/home/u/.bitcoin" [SomeNetwork btcRegTest])
         `shouldBe` "A node of bchreg or of btcreg has its files in /home/u/.bitcoin, and the indexer cannot ask whether to use it: its standard input is not a terminal. Give --node /home/u/.bitcoin to use that node, if it is a node of bchreg, or --node-data DIR to have the indexer run a node of its own in DIR."

@@ -14,8 +14,8 @@ import Control.Concurrent.Async (poll, wait, withAsync)
 import Control.Exception (IOException, bracket, finally, try)
 import Control.Monad (forM_, when)
 import Data.ByteString (ByteString)
-import Data.Dynamic (toDyn)
 import Data.ByteString qualified as BS
+import Data.Dynamic (toDyn)
 import Data.Either (isRight)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
 import Data.List (isInfixOf, isPrefixOf, nub, sort)
@@ -38,8 +38,8 @@ import Haskoin.Indexer.Managed.Nodes (SystemAction (..), systemAction)
 import Haskoin.Indexer.Managed.Release (downloadOf)
 import Haskoin.Indexer.Managed.Spawn (Child (..), Program (..), startChild)
 import Haskoin.Indexer.ModeFiles (firstWalletFile)
-import Haskoin.Indexer.Programs (eventually, fakeNode, freePort, nodesOn, runsNode, stopNodeIn, tellInto)
 import Haskoin.Indexer.Networks (bitcoinCore)
+import Haskoin.Indexer.Programs (eventually, fakeNode, freePort, nodesOn, runsNode, stopNodeIn, tellInto)
 import Haskoin.Indexer.RegtestData (withFolderOf)
 import Haskoin.Indexer.Run.Caller (Tell (..))
 import Haskoin.Indexer.Run.Delete (Emptied (..), Removal, deletionPlan, removeEntry)
@@ -55,8 +55,18 @@ import Haskoin.Indexer.Wallet.Node.Kind (KindRefusal (..), describeKindRefusal)
 import Haskoin.Indexer.Wallet.TestKeys (chainOf, testPkhKey)
 import Haskoin.Indexer.Wallet.Web.Published (refusedLine, refusedWarning)
 import Haskoin.Indexer.Wallet.Web.Refusals (Standing (..), addressRefusal)
-import Haskoin.Network.Constants (bch, bchRegTest, bchTest3, bchTest4, btc, btcRegTest, btcTest4)
-import Haskoin.Network.Data (Network)
+import Haskoin.Network.Constants
+  ( KnownNetwork,
+    SomeNetwork (..),
+    bch,
+    bchRegTest,
+    bchTest3,
+    bchTest4,
+    btc,
+    btcRegTest,
+    btcTest4,
+  )
+import Haskoin.Network.Data (Net (..), Network)
 import Network.Socket qualified as Socket
 import System.Directory (canonicalizePath, copyFile, createDirectory, createDirectoryIfMissing, createDirectoryLink, createFileLink, doesFileExist, doesPathExist, findExecutable, listDirectory, removeDirectory, removeFile)
 import System.Environment (lookupEnv, setEnv, unsetEnv)
@@ -88,7 +98,14 @@ spec = do
 networkSpec :: Spec
 networkSpec = describe "supportedNetwork" $ do
   it "takes the six networks of hw" $
-    map supportedNetwork [btc, bch, btcTest4, bchTest4, btcRegTest, bchRegTest] `shouldBe` replicate 6 True
+    [ supportedNetwork btc,
+      supportedNetwork bch,
+      supportedNetwork btcTest4,
+      supportedNetwork bchTest4,
+      supportedNetwork btcRegTest,
+      supportedNetwork bchRegTest
+    ]
+      `shouldBe` replicate 6 True
   it "refuses testnet3 of Bitcoin Cash, which the indexer does not know" $
     supportedNetwork bchTest3 `shouldBe` False
 
@@ -102,7 +119,8 @@ roomSpec = describe "the room of a first sync" $ do
   -- The rule of the drives, a pure function of their free bytes, is in
   -- the cases "wallet" of Haskoin.Indexer.Managed.RoomSpec
   it "is there for regtest, which needs none" $
-    withCase $ \c -> checkRoom btcRegTest c.settings.folders `shouldReturn` Right ()
+    withCase $
+      \c -> checkRoom btcRegTest c.settings.folders `shouldReturn` Right ()
 
 nodeSpec :: Spec
 nodeSpec = describe "findNode" $ do
@@ -115,7 +133,8 @@ nodeSpec = describe "findNode" $ do
       findNode c.settings.folders btcRegTest
         `shouldReturn` Just NodeProgram {path = kept </> "bitcoind", place = Downloaded, version = Just "32.1.0"}
   it "finds nothing when neither the PATH nor the programs folder has a bitcoind" $
-    withCase $ \c -> withPathOfTools (findNode c.settings.folders btcRegTest `shouldReturn` Nothing)
+    withCase $
+      \c -> withPathOfTools (findNode c.settings.folders btcRegTest `shouldReturn` Nothing)
 
 descriptorSpec :: Spec
 descriptorSpec = describe "parseDescriptor" $ do
@@ -143,7 +162,8 @@ descriptorSpec = describe "parseDescriptor" $ do
 stateSpec :: Spec
 stateSpec = describe "indexState" $ do
   it "says NotSetUp for a folder that is not there" $
-    withCase $ \c -> indexState c.settings.folders.index `shouldReturn` NotSetUp
+    withCase $
+      \c -> indexState c.settings.folders.index `shouldReturn` NotSetUp
   it "says WholeIndex for a folder with the manifest of a whole index" $
     withCase $ \c -> do
       createDirectoryIfMissing True c.settings.folders.index
@@ -157,7 +177,7 @@ stateSpec = describe "indexState" $ do
   it "says WalletIndex, with its network, once the folder is set up" $
     withCase $ \c -> do
       setUp c
-      indexState c.settings.folders.index `shouldReturn` WalletIndex btcRegTest
+      indexState c.settings.folders.index `shouldReturn` WalletIndex (SomeNetwork btcRegTest)
 
 -- | The words of hw that start a new first sync.
 hwAdvice :: String
@@ -179,7 +199,7 @@ adviceSpec = describe "the sentences that name the remedy of a new first sync" $
     namesAdvice (addText EmbeddingUser hwAdvice AddFacts {followed = ["pkh 0d434833/44'/1'/0'"], added = [("wpkh 0d434833/84'/1'/0'", True)], sync = Just QuestionFacts {accounts = ["pkh 0d434833/44'/1'/0'", "wpkh 0d434833/84'/1'/0'"], node = IndexersNode, chain = 1000}, running = False})
   it "name the caller's words in the answer of a route that refuses an address" $ do
     -- The first receiving address of the account of 'account'
-    let address = either error id (scriptToAddressBS btcRegTest (hex "76a914e4a8e4161606ee0ad6ac5cf3a7490d4bc4e733ba88ac"))
+    let address = either error id (scriptToAddressBS (hex "76a914e4a8e4161606ee0ad6ac5cf3a7490d4bc4e733ba88ac"))
     namesAdvice (maybe "" id (addressRefusal hwAdvice btcRegTest [(address, PastUnknown)]))
   where
     namesAdvice sentence = (hwAdvice `isInfixOf` sentence, "--new-sync" `isInfixOf` sentence) `shouldBe` (True, False)
@@ -291,7 +311,8 @@ setUpSpec = describe "setUpWalletIndex" $ do
 runSpec :: Spec
 runSpec = describe "runWalletIndex" $ do
   it "refuses a folder that holds no wallet index" $
-    withCase $ \c -> runWalletIndex c.settings defaultRunOptions [] `shouldReturn` Left (NoWalletIndex c.settings.folders.index)
+    withCase $
+      \c -> runWalletIndex c.settings defaultRunOptions [] `shouldReturn` Left (NoWalletIndex c.settings.folders.index)
   it "fails with the port when a server listens on it, before its node starts" $
     withCase $ \c -> do
       setUp c
@@ -764,7 +785,7 @@ startAndStop c = whileRunning c (\ended -> raiseSignal sigTERM >> ended)
 -- new scratch folder, with fake-node.sh as the program of its node and
 -- a free port, the lines of its log so far, and the scratch folder.
 data Case = Case
-  { settings :: Settings,
+  { settings :: Settings 'BtcRegTest,
     logged :: IO [Text],
     scratch :: FilePath
   }
@@ -793,8 +814,16 @@ withCaseOf foldersIn action =
     action Case {settings, logged = readIORef told, scratch} `finally` stopNodeIn folders.node
 
 -- | The settings with another program of the node.
-withProgram :: FilePath -> Settings -> Settings
-withProgram program settings = Settings {network = settings.network, folders = settings.folders, port = settings.port, nodeProgram = program, log = settings.log, newSyncAdvice = settings.newSyncAdvice}
+withProgram :: FilePath -> Settings n -> Settings n
+withProgram program settings =
+  Settings
+    { network = settings.network,
+      folders = settings.folders,
+      port = settings.port,
+      nodeProgram = program,
+      log = settings.log,
+      newSyncAdvice = settings.newSyncAdvice
+    }
 
 -- | The account of the wallet of hw on the test networks, @m/44'/1'/0'@.
 account :: Descriptor
@@ -805,7 +834,7 @@ otherAccount :: Descriptor
 otherAccount = parsedLine btcRegTest "wpkh([0d434833/84h/1h/0h]tpubDD7F3M2NNQsKm86zYcfCD8QeTCkYdn92knMsh6AVmro1qkSxbUwrK2QU3p2yysteUPBvFFfxZQQ3zZ8QgkxNC5pntKHL88RW9T8PdVbz53E/<0;1>/*)"
 
 -- | A descriptor of the test, read by the call under test.
-parsedLine :: Network -> Text -> Descriptor
+parsedLine :: Network n -> Text -> Descriptor
 parsedLine network line = either (error . ("a line of the test is refused: " <>) . Text.unpack) id (parseDescriptor network line)
 
 -- | Sets the folder of a case up with 'account'.
@@ -813,10 +842,10 @@ setUp :: Case -> IO ()
 setUp c = setUpWalletIndex c.settings [account] `shouldReturn` Right ()
 
 -- | The first address of the receiving chain of an account.
-firstAddress :: Network -> Descriptor -> Maybe Text
-firstAddress network descriptor = do
+firstAddress :: forall n. (KnownNetwork n) => Network n -> Descriptor -> Maybe Text
+firstAddress _ descriptor = do
   script <- chainScript (chainOf Receiving descriptor) 0
-  either (const Nothing) (addrToText network) (scriptToAddressBS network script)
+  either (const Nothing) (Just . addrToText @n) (scriptToAddressBS script)
 
 -- | Whether this process can lock a folder now, as a run does: the lock
 -- is released at once.

@@ -17,19 +17,19 @@ import Data.Word (Word32)
 import Haskoin.Block.Common (BlockHash, BlockHeight, headerHash)
 import Haskoin.Indexer.Answers (TxList (..), bestBlock, transactions)
 import Haskoin.Indexer.Build.Runs (Stopped (..), builtIndex)
+import Haskoin.Indexer.Files.Manifest (decodeManifest)
+import Haskoin.Indexer.Files.Txids (idPrefix)
 import Haskoin.Indexer.Follow
 import Haskoin.Indexer.Follow.Chain (ChainProblem (..))
-import Haskoin.Indexer.Files.Manifest (decodeManifest)
 import Haskoin.Indexer.Follow.Fold (FoldStep (..), removeUnnamed, undoStoppedFold)
 import Haskoin.Indexer.Follow.Join (JoinStep (..))
 import Haskoin.Indexer.Hex (blockHash, txHash)
-import Haskoin.Indexer.Files.Txids (idPrefix)
 import Haskoin.Indexer.Layers (Layers (..), settledLayers, tipHoldsTx)
 import Haskoin.Indexer.Layers qualified as Layers (confirmed)
 import Haskoin.Indexer.Layers.Mempool (hasTx)
 import Haskoin.Indexer.MempoolTxs (Pooled (..), doomed, doomedChild, fromChain, mempoolOf, spend)
-import Haskoin.Indexer.OpenedFiles (filesOpenIn)
 import Haskoin.Indexer.Node.BlocksFolder (BlocksFolder, openBlocksFolder)
+import Haskoin.Indexer.OpenedFiles (filesOpenIn)
 import Haskoin.Indexer.RegtestAnswers (differences, everyAnswer)
 import Haskoin.Indexer.RegtestData
 import Haskoin.Indexer.RegtestIndex (fileDigests, flatFiles, followerSettings, sameBytes, settledAt, withIndexCopy)
@@ -37,6 +37,7 @@ import Haskoin.Indexer.Settled.Confirmed (Confirmed (..))
 import Haskoin.Indexer.Settled.Index (Failure (..), IndexFile (..), describeOpenFailure, runLookup, settingsFor, withIndex)
 import Haskoin.Indexer.Settled.Txs (idsOf)
 import Haskoin.Network.Constants (btcRegTest)
+import Haskoin.Network.Data (Net (..))
 import Haskoin.Store.Data (BlockData (..))
 import Haskoin.Transaction.Common (TxHash)
 import System.Directory (listDirectory)
@@ -466,7 +467,7 @@ joined224Digests =
 -- | Starts a follower on a copy of the index settled at 200, which folds
 -- to 224, and joins its base and recent files, stopped after a step of
 -- the join, as a stop of the program would.
-stopJoinAt :: JoinStep -> FilePath -> BlocksFolder -> IO ()
+stopJoinAt :: JoinStep -> FilePath -> BlocksFolder 'BtcRegTest -> IO ()
 stopJoinAt step indexCopy node = do
   let settings = (followerSettings indexCopy) {joinAt = 1, onJoinStep = \done -> when (done == step) (throwIO Stopped)}
   stopped <- try (withFollower settings node Nothing joinBeside)
@@ -651,7 +652,7 @@ stopping step settings = settings {onFoldStep = \done -> when (done == step) (th
 -- as a fold that writes does; stops the start from another thread, as
 -- the program does on a signal; then runs an action with whether the
 -- stop ended the start within 10 seconds, the copy, and the node.
-stoppedStart :: Builds -> (Maybe () -> FilePath -> BlocksFolder -> IO a) -> IO a
+stoppedStart :: Builds -> (Maybe () -> FilePath -> BlocksFolder 'BtcRegTest -> IO a) -> IO a
 stoppedStart builds action =
   onCopy builds $ \indexCopy node -> do
     entered <- newEmptyMVar
@@ -668,7 +669,7 @@ stoppedStart builds action =
 
 -- | Runs an action on a copy of the index settled at 200, with the whole
 -- regtest folder.
-onCopy :: Builds -> (FilePath -> BlocksFolder -> IO a) -> IO a
+onCopy :: Builds -> (FilePath -> BlocksFolder 'BtcRegTest -> IO a) -> IO a
 onCopy builds action =
   withIndexCopy builds.at200 $ \indexCopy -> do
     node <- openBlocksFolder btcRegTest blocksFolder
@@ -676,7 +677,7 @@ onCopy builds action =
 
 -- | Runs an action with the follower of a copy of the index settled at
 -- 200, on the whole regtest folder, and the folder of the copy.
-onWholeChain :: Builds -> (FilePath -> Follower -> IO a) -> IO (Either FollowFailure a)
+onWholeChain :: Builds -> (FilePath -> Follower 'BtcRegTest -> IO a) -> IO (Either FollowFailure a)
 onWholeChain builds action = onCopy builds (\indexCopy node -> withFollower (followerSettings indexCopy) node Nothing (action indexCopy))
 
 -- | A transaction and the height of its block in each part of the chain
@@ -691,11 +692,11 @@ inEachPart =
 
 -- | The numbers of the transactions of the block at a height of the layers
 -- whose id starts as the one of a transaction.
-idsAt :: Layers -> (TxHash, BlockHeight) -> IO (Either Failure [Word32])
+idsAt :: Layers n -> (TxHash, BlockHeight) -> IO (Either Failure [Word32])
 idsAt layers (txid, height) = runLookup ((Layers.confirmed layers).txidsAt (idPrefix txid) height)
 
 -- | The hash of the best block of the layers.
-bestHash :: Layers -> IO BlockHash
+bestHash :: Layers 'BtcRegTest -> IO BlockHash
 bestHash layers = either (fail . show) (pure . headerHash . (.header)) =<< bestBlock layers CoinbaseOnly
 
 -- | A hash of no block of the regtest files.
