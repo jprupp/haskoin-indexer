@@ -26,14 +26,14 @@ extra-deps:
   # written once, no Haskoin.Store.* (jprupp/haskoin-core#515), one address
   # encoder (#519) and one reader of address text (#522).
   - git: https://github.com/jprupp/haskoin-core
-    commit: 02dc916b1760f8f8ecad683de105506f9ab8e9e1
+    commit: cca6319703031eda79ec2de72de22089cfffae84
   # haskoin-client 1.0.0: Haskoin.Store.*, the types and the JSON of the
   # answers of Haskoin Store, which were part of haskoin-core 4.
   - git: https://github.com/jprupp/haskoin-client
-    commit: 38ee21097190ed0d7404a0bd36076de960e24d83
+    commit: c0d0585a3e77e2389ebbcbf05b2bc5b099d67b50
   # What haskoin-core and haskoin-client link; master is 3.2.0 with plain IO.
   - git: https://github.com/jprupp/secp256k1-haskell
-    commit: ddde2cd669733c70e7beed25be17734c75504b0b
+    commit: e632ee17d0ceb82433a4470dacd0f8abf6ebb46d
   - git: https://github.com/jprupp/murmur3
     commit: ff58a70e3914dde118fd1537ce0defb3d21fef9f
   # warpy describes the endpoints of Haskoin Store (haskoin-client uses it);
@@ -47,7 +47,7 @@ extra-deps:
   # /health with a coding, against 118 MB (docs/design/http.md, "The buffers
   # and the compressors of the middleware").
   - git: https://github.com/jprupp/warpy-server
-    commit: 4656835c305234f0837d830894116c271b717b1a
+    commit: 3170c65f08a216483a26d51abf83901df7048369
   # Warp receives each connection into blocks of 16 KiB that recv takes with
   # malloc, outside GHC's heap: a dead block waits for a major collection,
   # which a load of small requests brings too seldom. Under /health with 16
@@ -64,4 +64,4 @@ extra-deps:
   # benchmarks store-compare and cash-test-data (bench/trials) use it,
   # which are never released.
   - git: https://github.com/jprupp/testbed
-    commit: 166ec17d90a5c3183586526ddf9ee0110b22300a
+    commit: 9153a7bc65f1cd9fbf2cab5533979bbd92f9040b
