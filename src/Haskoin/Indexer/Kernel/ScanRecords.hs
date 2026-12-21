@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Kernel.ScanRecords
@@ -115,7 +115,7 @@ import Haskoin.Indexer.Networks (hasTokens)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), addressKeySize)
 import Haskoin.Indexer.Scan.BuildRecord
 import Haskoin.Indexer.Scan.Record (pokeHash)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Network)
 import System.IO.Unsafe (unsafePerformIO)
 
 -- | The kinds of script that have an address on a network, besides a key
@@ -131,7 +131,7 @@ newtype AddressKinds = AddressKinds Word32
 -- witness program has an address on a network with a Bech32 prefix, and
 -- a script hash of 256 bits and a script field with tokens on a network
 -- with a CashAddr prefix ('hasTokens').
-addressKinds :: Network -> AddressKinds
+addressKinds :: Network n -> AddressKinds
 addressKinds network = AddressKinds (kind 1 (isJust network.bech32Prefix) .|. kind 2 (isJust network.cashAddrPrefix) .|. kind 4 (hasTokens network))
   where
     kind bit on = if on then bit else 0

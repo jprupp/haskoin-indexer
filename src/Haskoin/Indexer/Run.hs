@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Run
@@ -84,6 +84,7 @@ import Haskoin.Indexer.Run.Wallet (WalletStart (..), laterStart, runWalletMode, 
 import Haskoin.Indexer.Run.Whole (runWholeIndex)
 import Haskoin.Indexer.Wallet.Mode.Folder (readHolds)
 import Haskoin.Indexer.Wallet.Mode.Start (Refusal (..), Start (..), startOf)
+import Haskoin.Network.Constants (KnownNetwork)
 import System.Posix.Files (setFileCreationMask)
 
 -- | Runs the indexer until a signal stops it, which returns, or until a
@@ -91,7 +92,7 @@ import System.Posix.Files (setFileCreationMask)
 -- node has stopped: see the head of the module. It catches SIGINT and
 -- SIGTERM for the rest of the process, and holds the locks of its
 -- folders until the process ends: the run of the program.
-runIndexer :: Settings -> Tell -> Questions -> IO ()
+runIndexer :: (KnownNetwork n) => Settings n -> Tell -> Questions -> IO ()
 runIndexer settings tell questions = do
   locks <- newLocks
   start <- startIn settings tell locks
@@ -104,7 +105,7 @@ runIndexer settings tell questions = do
 -- t'Haskoin.Indexer.Run.Failure.RunFailed' for a folder that holds a
 -- wallet index already ('WalletIndexThere'), and on any failure of the
 -- first start. See the head of the module for what it gives back.
-setUpWalletIndex :: Settings -> Tell -> Questions -> IO ()
+setUpWalletIndex :: (KnownNetwork n) => Settings n -> Tell -> Questions -> IO ()
 setUpWalletIndex settings tell questions = givingBack $ \locks ->
   startIn settings tell locks >>= \case
     Just (FirstStart width) -> setUpWalletMode settings tell questions width locks
@@ -116,7 +117,7 @@ setUpWalletIndex settings tell questions = givingBack $ \locks ->
 -- throws t'Haskoin.Indexer.Run.Failure.RunFailed' once the node has
 -- stopped. A folder with no wallet index set up is refused
 -- ('NoWalletIndex'). See the head of the module for what it gives back.
-runWalletIndex :: Settings -> Tell -> Questions -> IO ()
+runWalletIndex :: (KnownNetwork n) => Settings n -> Tell -> Questions -> IO ()
 runWalletIndex settings tell questions = givingBack $ \locks -> do
   start <- startIn settings tell locks
   case start of
@@ -128,7 +129,7 @@ runWalletIndex settings tell questions = givingBack $ \locks -> do
 -- starts: 'Nothing' for the whole index. A later start of wallet mode
 -- also reads, under the lock, the request of a new first sync that the
 -- index has not taken ('laterStart').
-startIn :: Settings -> Tell -> Locks -> IO (Maybe WalletStart)
+startIn :: (KnownNetwork n) => Settings n -> Tell -> Locks -> IO (Maybe WalletStart)
 startIn settings tell locks = do
   let index = settings.folders.index
   -- Before anything else uses the folder
@@ -157,7 +158,7 @@ startIn settings tell locks = do
 -- before is waited for, as an t'Interrupt' does: a run that failed returns its
 -- failure, whatever signal came while its node stopped, and its handlers
 -- are put back on every way out.
-untilStopped :: Bool -> Settings -> Tell -> Questions -> Locks -> Maybe WalletStart -> IO ()
+untilStopped :: (KnownNetwork n) => Bool -> Settings n -> Tell -> Questions -> Locks -> Maybe WalletStart -> IO ()
 untilStopped putsBack settings tell questions locks mode = mask $ \restore -> do
   -- A signal stops the start where it is, and the server when it serves.
   -- What it does changes once the server runs.

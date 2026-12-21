@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Follow.Pool
@@ -98,33 +98,34 @@ import Data.Maybe (isJust)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Word (Word64)
-import Haskoin.Indexer.Layers.Mempool (AddressPool (..), Coin (..), Member (..), Mempool, addTx, addressPool, afterBlock, descendants, emptyMempool, hasTx, memberOf, memberTx, outputOf, removeTx, spenderOf, spendersOfTx)
 import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds)
+import Haskoin.Indexer.Layers.Mempool (AddressPool (..), Coin (..), Member (..), Mempool, addTx, addressPool, afterBlock, descendants, emptyMempool, hasTx, memberOf, memberTx, outputOf, removeTx, spenderOf, spendersOfTx)
 import Haskoin.Indexer.Layers.Outputs (OutputStarts, outputIn, outputStarts)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey)
 import Haskoin.Indexer.Wallet.Window (Window, isWatchedScript, watchedKeyOf)
-import Haskoin.Network.Data (Network)
+import Haskoin.Network.Constants (KnownNetwork)
+import Haskoin.Network.Data (KnownChain, Net, Network)
 import Haskoin.Store.Data (Spender (..))
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash, TxIn (..), decodeTx)
 
 -- | The mempool of wallet mode: the layer, and the pending entries.
-data Pool = Pool
-  { layer :: !Mempool,
-    pending :: !(Map TxHash Came)
+data Pool (n :: Net) = Pool
+  { layer :: !(Mempool n),
+    pending :: !(Map TxHash (Came n))
   }
 
 -- | No transaction, on a network.
-emptyPool :: Network -> Pool
+emptyPool :: Network n -> Pool n
 emptyPool network = Pool {layer = emptyMempool network, pending = Map.empty}
 
 -- | The ids of the pending entries.
-pendingIds :: Pool -> Set TxHash
+pendingIds :: Pool n -> Set TxHash
 pendingIds pool = Map.keysSet pool.pending
 
 -- | A transaction that the node gave: decoded, its bytes, where its
 -- outputs start in them, and the second that it came.
-data Came = Came
-  { tx :: !Tx,
+data Came (n :: Net) = Came
+  { tx :: !(Tx n),
     raw :: !ByteString,
     starts :: !OutputStarts,
     time :: !Word64
@@ -132,20 +133,20 @@ data Came = Came
 
 -- | A transaction from what the node gave of it: its bytes and the second
 -- it came. 'Nothing' for bytes that are not one whole transaction.
-cameOf :: (ByteString, Word64) -> Maybe Came
+cameOf :: (KnownChain n) => (ByteString, Word64) -> Maybe (Came n)
 cameOf (raw, time) = do
   starts <- outputStarts (toShort raw)
   tx <- either (const Nothing) Just (decodeTx raw)
   pure Came {tx, raw, starts, time}
 
 -- | A transaction of the layer, as it came.
-cameOfMember :: Member -> Maybe Came
+cameOfMember :: (KnownChain n) => Member -> Maybe (Came n)
 cameOfMember member = (\tx -> Came {tx, raw = fromShort member.raw, starts = member.starts, time = member.time}) <$> memberTx member
 
 -- | The outputs to ask the node for, for transactions that came: those
 -- whose transaction is neither in the layer nor among those that came,
 -- and is not a pending entry, which counts as not found.
-wanted :: Pool -> Map TxHash Came -> [OutPoint]
+wanted :: Pool n -> Map TxHash (Came n) -> [OutPoint]
 wanted pool batch =
   nubOrd
     [ input.outpoint
@@ -158,14 +159,14 @@ wanted pool batch =
     ]
 
 -- | What came of a batch of transactions.
-data Joined = Joined
+data Joined (n :: Net) = Joined
   { -- | the pool with those that joined the layer
-    pool :: !Pool,
+    pool :: !(Pool n),
     -- | the ids of those that joined, parents first
     joined :: ![TxHash],
     -- | those that lack an output, for the node to say whether it still
     -- holds them
-    lacking :: !(Map TxHash Came)
+    lacking :: !(Map TxHash (Came n))
   }
 
 -- | Transactions that came join the layer, given the outputs that the
@@ -173,7 +174,7 @@ data Joined = Joined
 -- parents of the batch first) or among those given, and whose parent is
 -- no pending entry. A transaction that the layer or the pending entries
 -- hold already is left out.
-joinCame :: Pool -> Map TxHash Came -> Map OutPoint Coin -> Joined
+joinCame :: (KnownNetwork n) => Pool n -> Map TxHash (Came n) -> Map OutPoint Coin -> Joined n
 joinCame start batch found = go start [] (Map.filterWithKey (\txid _ -> not (hasTx start.layer txid) && Map.notMember txid start.pending) batch)
   where
     go pool joined waiting =
@@ -197,7 +198,7 @@ joinCame start batch found = go start [] (Map.filterWithKey (\txid _ -> not (has
 -- found become pending entries; the transactions of the layer that spend
 -- theirs, at any depth, leave the layer and wait with them. The ids of
 -- those that left the layer.
-pendAll :: Map TxHash Came -> Pool -> (Pool, [TxHash])
+pendAll :: (KnownNetwork n) => Map TxHash (Came n) -> Pool n -> (Pool n, [TxHash])
 pendAll new pool = (Pool {layer, pending = Map.unions [pool.pending, new, Map.fromList moved]}, map fst moved)
   where
     children = nubOrd [spender.txid | txid <- Map.keys new, spender <- IntMap.elems (spendersOfTx pool.layer txid)]
@@ -208,7 +209,7 @@ pendAll new pool = (Pool {layer, pending = Map.unions [pool.pending, new, Map.fr
 -- pending entries. The ids of those that the pool held. The
 -- transactions that spend their outputs stay: the node says when each
 -- leaves.
-leaveTxs :: [TxHash] -> Pool -> (Pool, [TxHash])
+leaveTxs :: (KnownNetwork n) => [TxHash] -> Pool n -> (Pool n, [TxHash])
 leaveTxs txids pool = (Pool {layer = foldl' (flip removeTx) pool.layer txids, pending = foldl' (flip Map.delete) pool.pending txids}, held)
   where
     held = [txid | txid <- txids, hasTx pool.layer txid || Map.member txid pool.pending]
@@ -219,7 +220,7 @@ leaveTxs txids pool = (Pool {layer = foldl' (flip removeTx) pool.layer txids, pe
 -- with every transaction that spends theirs
 -- ('Haskoin.Indexer.Layers.Mempool.afterBlock'). The ids of the latter,
 -- which left the mempool with no block.
-afterConfirm :: [(TxHash, Tx)] -> Pool -> (Pool, [TxHash])
+afterConfirm :: (KnownNetwork n) => [(TxHash, Tx n)] -> Pool n -> (Pool n, [TxHash])
 afterConfirm block pool = (Pool {layer = afterBlock block pool.layer, pending = foldl' (flip Map.delete) pool.pending (map fst block)}, descendants conflicts pool.layer)
   where
     ids = Set.fromList (map fst block)
@@ -229,8 +230,16 @@ afterConfirm block pool = (Pool {layer = afterBlock block pool.layer, pending = 
 -- records: a wallet transaction pays or spends a watched address; a
 -- spender record spends an output of a wallet transaction, given whether
 -- a transaction outside the mempool is one.
-recordIds :: AddressKinds -> Window -> (TxHash -> Bool) -> Mempool -> [TxHash] -> Set TxHash
-recordIds kinds window outside layer txids = Set.fromList [txid | txid <- txids, Just member <- [memberOf layer txid], Just tx <- [memberTx member], records member tx]
+recordIds ::
+  forall n.
+  (KnownChain n) =>
+  AddressKinds ->
+  Window ->
+  (TxHash -> Bool) ->
+  Mempool n ->
+  [TxHash] ->
+  Set TxHash
+recordIds kinds window outside layer txids = Set.fromList [txid | txid <- txids, Just member <- [memberOf layer txid], Just tx <- [memberTx @n member], records member tx]
   where
     records member tx = walletMember member || any (walletTx . (\input -> input.outpoint.hash)) tx.inputs
     walletTx txid
@@ -249,7 +258,7 @@ outputScripts member = go 0
 
 -- | The watched keys that transactions of the layer pay, each by an
 -- output whose script is the script of its addresses: their uses.
-usesOf :: AddressKinds -> Window -> Mempool -> [TxHash] -> [AddressKey]
+usesOf :: AddressKinds -> Window -> Mempool n -> [TxHash] -> [AddressKey]
 usesOf kinds window layer txids =
   nubOrd
     [ key
@@ -262,15 +271,15 @@ usesOf kinds window layer txids =
 -- | Of keys that entered a window, those that the layer pays by an
 -- output whose script is the script of their addresses: their uses, for
 -- the pass over the mempool of 'Haskoin.Indexer.Wallet.Index.enterKeys'.
-usesAtKeys :: AddressKinds -> Window -> Mempool -> [AddressKey] -> [AddressKey]
+usesAtKeys :: AddressKinds -> Window -> Mempool n -> [AddressKey] -> [AddressKey]
 usesAtKeys kinds window layer keys = [key | key <- keys, Just pool <- [addressPool layer key], any paysScript (Map.keys pool.paid)]
   where
     paysScript outpoint = maybe False (\coin -> isWatchedScript kinds window (fromShort coin.script)) (outputOf layer outpoint)
 
 -- | The transactions of the layer that pay or spend keys.
-membersAtKeys :: Mempool -> [AddressKey] -> [TxHash]
+membersAtKeys :: Mempool n -> [AddressKey] -> [TxHash]
 membersAtKeys layer keys = nubOrd [txid | key <- keys, Just pool <- [addressPool layer key], (_, txid) <- Set.toList pool.txs]
 
 -- | The transactions of the layer that spend outputs of transactions.
-spendersOf :: Mempool -> [TxHash] -> [TxHash]
+spendersOf :: Mempool n -> [TxHash] -> [TxHash]
 spendersOf layer txids = nubOrd [spender.txid | txid <- txids, spender <- IntMap.elems (spendersOfTx layer txid)]

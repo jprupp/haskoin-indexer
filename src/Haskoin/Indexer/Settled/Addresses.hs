@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Settled.Addresses
@@ -74,13 +74,15 @@ import Control.DeepSeq (force)
 import Control.Exception (evaluate)
 import Control.Monad (forM, zipWithM)
 import Control.Monad.Trans.Class (lift)
+import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.List (mapAccumL, zipWith4)
 import Data.List.NonEmpty qualified as NE
-import Data.Bifunctor (first)
 import Data.Maybe (fromMaybe, isJust)
 import Data.Set qualified as Set
 import Data.Word (Word32)
+import Haskoin.Address (scriptToAddressBS)
+import Haskoin.Block.Common (BlockHeight)
 import Haskoin.Indexer.Files.Address.Join (Totals (..), joinTotals, newestOfBoth)
 import Haskoin.Indexer.Files.Address.Lookup (Found (..), Page (..), findAddress, historyNumbers, spentOutputs, unspentOutputs)
 import Haskoin.Indexer.Files.Address.Record (Kind (..), Output (..), Start (..))
@@ -88,17 +90,16 @@ import Haskoin.Indexer.Files.Blocks (BlockEntry (..), holdsTx)
 import Haskoin.Indexer.Files.Txs (outputIndex)
 import Haskoin.Indexer.Networks (hasTokens)
 import Haskoin.Indexer.Node.BlockFiles (File)
-import Haskoin.Indexer.Scan.BuildRecord (TxPlace (..))
 import Haskoin.Indexer.Scan.AddressKey (AddressKey)
+import Haskoin.Indexer.Scan.BuildRecord (TxPlace (..))
+import Haskoin.Indexer.Scan.Tokens (holdsTokens, withoutMark)
 import Haskoin.Indexer.Settled.Confirmed (Confirmed (..))
 import Haskoin.Indexer.Settled.Index
-import Haskoin.Indexer.Scan.Tokens (holdsTokens, withoutMark)
 import Haskoin.Indexer.Settled.Txs (SettledTx (..), inChain, nearRuns, placesOf, readTx)
-import Haskoin.Address (scriptToAddressBS)
+import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Script.CashToken (splitTokenData)
-import Haskoin.Block.Common (BlockHeight)
 import Haskoin.Store.Data (BlockRef (..), TxRef (..), Unspent (..))
-import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxOut (..))
+import Haskoin.Transaction.Common (OutPoint (..), Satoshi (..), Tx (..), TxOut (..))
 import Haskoin.Util (eitherToMaybe)
 import Text.Printf (printf)
 
@@ -111,7 +112,7 @@ data Records = Records
 
 -- | The records of an address in the address files: none for an address
 -- that no settled block pays.
-findRecords :: Index -> AddressKey -> Lookup Records
+findRecords :: Index n -> AddressKey -> Lookup Records
 findRecords index key = do
   base <- findIn Base index.addresses.base
   recent <- maybe (pure Nothing) (findIn Recent) index.addresses.recent
@@ -130,7 +131,7 @@ settledTotals records = fromMaybe zero <$> joinTotals (startOf records.base) (st
 -- | The numbers of the transactions of the history of an address that a
 -- page wants, newest first: those of the recent record, then those of the
 -- base record.
-settledHistory :: Index -> Records -> Page -> Lookup [Word32]
+settledHistory :: Index n -> Records -> Page -> Lookup [Word32]
 settledHistory index records = newestOfBoth (pageIn index.addresses.recent records.recent) (pageIn (Just index.addresses.base) records.base)
   where
     pageIn file found page = case (,) <$> file <*> found of
@@ -156,7 +157,7 @@ settledHistory index records = newestOfBoth (pageIn index.addresses.recent recor
 -- against 48 to 49 (testnet4, 4 cores, warm, 2026-12-05). Runs taken 4
 -- at a time gave the same page, and light requests that waited 1.2 to
 -- 1.7 ms, against 0.8 to 1.3 run by run in the same screen.
-txRefs :: Confirmed -> [Word32] -> Lookup [TxRef]
+txRefs :: Confirmed n -> [Word32] -> Lookup [TxRef]
 txRefs confirmed numbers = do
   inChain confirmed AddressFile numbers
   concat <$> inParallel confirmed.index refsOf (nearRuns numbers)
@@ -170,7 +171,7 @@ txRefs confirmed numbers = do
 
 -- | The place in the chain of transactions by their numbers, in the order
 -- of the numbers: the height of the block and the index in it.
-blockRefs :: Confirmed -> [Word32] -> [Lookup BlockRef]
+blockRefs :: Confirmed n -> [Word32] -> [Lookup BlockRef]
 blockRefs = withBlocks refAt
 
 -- | The place in the chain of a transaction, from its number and its block.
@@ -184,7 +185,7 @@ refAt number (height, entry) = BlockRef {height, position = number - entry.first
 -- transactions of the largest record of mainnet lie in 41,253 blocks:
 -- their places took 39 to 51 ms so, and 110 to 137 ms with a search of
 -- the table and a decoded entry for each.
-withBlocks :: (Word32 -> (BlockHeight, BlockEntry) -> a) -> Confirmed -> [Word32] -> [Lookup a]
+withBlocks :: (Word32 -> (BlockHeight, BlockEntry) -> a) -> Confirmed n -> [Word32] -> [Lookup a]
 withBlocks make confirmed = snd . mapAccumL blockOf Nothing
   where
     blockOf before number = case before of
@@ -202,7 +203,7 @@ withBlocks make confirmed = snd . mapAccumL blockOf Nothing
 -- last one. Those of the recent record come first, all of them, then
 -- those of the base record that the recent record does not spend: see
 -- 'newestOutputs'.
-settledUnspent :: Index -> Records -> Maybe Word32 -> Int -> Lookup [Output]
+settledUnspent :: Index n -> Records -> Maybe Word32 -> Int -> Lookup [Output]
 settledUnspent index records from atLeast = do
   (newer, spent) <- case (,) <$> index.addresses.recent <*> records.recent of
     Nothing -> pure ([], [])
@@ -314,7 +315,7 @@ wholeGroups atLeast whole outputs
 -- record whose position falls outside the outputs of its
 -- transaction is a defect of the address file. Nothing else of the record
 -- is checked, as for the totals and the history.
-unspentsOf :: Confirmed -> ByteString -> [Output] -> Lookup [Unspent]
+unspentsOf :: (KnownNetwork n) => Confirmed n -> ByteString -> [Output] -> Lookup [Unspent n]
 unspentsOf confirmed script outputs = concat <$> inParallel confirmed.index ofRun (inRuns (NE.groupWith (\output -> output.tx) outputs))
   where
     -- The outputs of one transaction are together in the lists of an
@@ -326,7 +327,7 @@ unspentsOf confirmed script outputs = concat <$> inParallel confirmed.index ofRu
     cut lengths groups = case lengths of
       [] -> []
       count : rest -> let (now, later) = splitAt count groups in now : cut rest later
-    address = eitherToMaybe (scriptToAddressBS confirmed.index.network script)
+    address = eitherToMaybe (scriptToAddressBS script)
     ofRun groups = do
       let numbers = map numberOf groups
       -- The blocks first: they refuse a number past the chain, which the
@@ -357,8 +358,9 @@ unspentsOf confirmed script outputs = concat <$> inParallel confirmed.index ofRu
     -- An output as haskoin-store gives it, with its script field
     unspentOf (block, txid, place, end) fieldOf output = case outputIndex place output.position of
       Just index
-        | output.position < end, Just field <- fieldOf index output ->
-            pure $! Unspent {block, outpoint = OutPoint {hash = txid, index}, value = withoutMark output.amount, script = field, address}
+        | output.position < end,
+          Just field <- fieldOf index output ->
+            pure $! Unspent {block, outpoint = OutPoint {hash = txid, index}, value = Satoshi (withoutMark output.amount), script = field, address}
         | output.position < end -> defect AddressFile (printf "it gives output %d of transaction %d tokens, which it does not hold" index output.tx)
       _ -> defect AddressFile (printf "it gives output %d of the block to transaction %d, which does not have it" output.position output.tx)
     -- Inlined, so that the script of the address is known at each output

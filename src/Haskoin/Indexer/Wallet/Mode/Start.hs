@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Mode.Start
@@ -74,7 +74,8 @@ import Data.Maybe (fromMaybe, isJust, isNothing)
 import Haskoin.Indexer.Audience (Audience, byAudience)
 import Haskoin.Indexer.Options (Options (..), newSyncOption)
 import Haskoin.Indexer.Wallet.Mode.File (ModeFile (..), ModeFileError (..), Width, defaultWidth, describeModeFileError, widthBits)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Constants (KnownNetwork, SomeNetwork (..))
+import Haskoin.Network.Data (Net, Network)
 
 -- | What the folder of the index holds, for a start.
 data Holds = Holds
@@ -86,12 +87,12 @@ data Holds = Holds
   deriving (Eq, Show)
 
 -- | What a start asks.
-data Asked = Asked
+data Asked (n :: Net) = Asked
   { -- | whether it asks for wallet mode, with @--wallet@
     wallet :: !Bool,
     -- | the width of a fingerprint that it gives, if any
     width :: !(Maybe Width),
-    network :: !Network,
+    network :: !(Network n),
     -- | the options given that only the whole index takes
     wholeOnly :: ![String],
     -- | the options given that only wallet mode takes, but @--wallet@
@@ -105,13 +106,14 @@ data Asked = Asked
   }
   deriving (Eq, Show)
 
--- | What the command line asks.
-askedOf :: Options -> Asked
-askedOf options =
+-- | What the command line asks, for the network that the program opened
+-- from it.
+askedOf :: Network n -> Options -> Asked n
+askedOf network options =
   Asked
     { wallet = options.wallet,
       width = options.fingerprintBits,
-      network = options.network,
+      network,
       wholeOnly =
         [name | (name, True) <- [("--build-memory", isJust options.buildMemory), ("--build-cores", isJust options.buildCores), ("--temp", isJust options.temporary)]],
       walletOnly =
@@ -145,7 +147,7 @@ data Refusal
   | -- | the mode file cannot be read
     DamagedModeFile !ModeFileError
   | -- | the wallet index is of this network, and the start asks this one
-    OtherNetwork !Network !Network
+    OtherNetwork !SomeNetwork !SomeNetwork
   | -- | the start asks another width than the one of the index, this one
     OtherWidth !Width
   | -- | options of the whole index only, on a folder of a wallet index
@@ -168,13 +170,13 @@ data Refusal
 
 -- | What a start does, from what the folder holds and what the start
 -- asks: see the head of the module.
-startOf :: Holds -> Asked -> Start
+startOf :: (KnownNetwork n) => Holds -> Asked n -> Start
 startOf holds asked
   | isNothing holds.modeFile, not asked.wallet = if null asked.walletOnly then WholeIndex else Refused (WalletOnlyAsked asked.walletOnly)
   | otherwise = either Refused (maybe firstStart laterStart) (walletFolder holds)
   where
     laterStart mode
-      | mode.network.name /= asked.network.name = Refused (OtherNetwork mode.network asked.network)
+      | mode.network.name /= asked.network.name = Refused (OtherNetwork mode.network (SomeNetwork asked.network))
       | not (null asked.wholeOnly) = Refused (WholeOnlyHere asked.wholeOnly)
       | Just width <- asked.width, width /= mode.width = Refused (OtherWidth mode.width)
       | asked.host /= walletHost = Refused (OtherHost asked.host)
@@ -213,7 +215,14 @@ describeRefusal audience folder = \case
   BothIndexes -> "The folder " <> folder <> " holds both a whole index, in its file manifest, and a wallet index, in its file wallet. The indexer deletes neither: keep the one that you want" <> byAudience audience ", or give another folder with --dir." "."
   DamagedModeFile failure -> "The folder " <> folder <> " holds a wallet index, and its file wallet is refused: " <> describeModeFileError failure <> ". Another version of the indexer made it, or the file is damaged: start the version that made it, or build a new index" <> byAudience audience " in another folder with --dir." "."
   OtherNetwork index asked ->
-    "The folder " <> folder <> " holds a wallet index of " <> index.name <> ", and " <> byAudience audience "--net is " "the network asked is " <> asked.name <> ": it is the index of another network."
+    "The folder "
+      <> folder
+      <> " holds a wallet index of "
+      <> index.name
+      <> ", and "
+      <> byAudience audience "--net is " "the network asked is "
+      <> asked.name
+      <> ": it is the index of another network."
       <> byAudience audience (" Give the folder of an index of " <> asked.name <> " with --dir, or a new folder, or the network of the index with --net.") ""
   OtherWidth width -> "This index keeps fingerprints of " <> show (widthBits width) <> " bits, chosen at its first start, and cannot change them. Start without the option, or build a new index in another folder with --dir."
   WholeOnlyHere options -> "The folder " <> folder <> " holds a wallet index, which does not take " <> wholeOnly options

@@ -12,18 +12,18 @@ import Data.Text (Text)
 import Haskoin.Indexer.Audience (Audience (..))
 import Haskoin.Indexer.Follow.Node (RunBy (..))
 import Haskoin.Indexer.Hex (blockHash)
-import Haskoin.Indexer.RegtestData (withFolderOf)
 import Haskoin.Indexer.Managed.Sync (ChainState (..))
 import Haskoin.Indexer.Node.Rpc (NodeFacts (..))
+import Haskoin.Indexer.RegtestData (withFolderOf)
 import Haskoin.Indexer.Wallet.Follow (Ended (..), closeFollower, describeEnded)
 import Haskoin.Indexer.Wallet.Follow.Course
-import Haskoin.Indexer.Wallet.Follow.FollowerRun (chainPaying, follows, followerIn, madeSource, noLookups)
+import Haskoin.Indexer.Wallet.Follow.FollowerRun (chainPaying, followerIn, follows, madeSource, noLookups)
 import Haskoin.Indexer.Wallet.Follow.Steps (Context (..), Follower (..), currentState)
 import Haskoin.Indexer.Wallet.Index (walletStore)
 import Haskoin.Indexer.Wallet.MadeChain (Made (..))
-import Haskoin.Indexer.Wallet.Store (storeHeight)
 import Haskoin.Indexer.Wallet.Node.Kind (NodeBlocks (..), NodeKind (..), Pruning (..), SyncNode (..), blocksOf, programAdvice)
 import Haskoin.Indexer.Wallet.Node.Network (nodeChainOf)
+import Haskoin.Indexer.Wallet.Store (storeHeight)
 import Haskoin.Indexer.Wallet.Store.Small (Carried (..))
 import Haskoin.Network.Constants (btc, btcRegTest, btcTest4)
 import Haskoin.Network.Data (Network)
@@ -262,7 +262,7 @@ spec = do
   where
     -- The node's answers to getblockhash 0 and getblockchaininfo, after
     -- a fold of blocks 0 to 2000, with its REST on
-    atStart :: Network -> Text -> ByteString -> Either String NodeKind
+    atStart :: Network n -> Text -> ByteString -> Either String NodeKind
     atStart network genesis said = do
       let answer = fromJust (decode said)
       chain <- nodeChainOf (String genesis) answer
@@ -270,7 +270,7 @@ spec = do
       nodeAtStart RunByUser programAdvice network "http://127.0.0.1:18443" (Just 2000) True chain blocks
     -- The same answers, to a new first sync that has read no block, given
     -- who runs the node
-    goneAt :: RunBy -> Network -> Text -> ByteString -> Either String (Maybe Int)
+    goneAt :: RunBy -> Network n -> Text -> ByteString -> Either String (Maybe Int)
     goneAt runBy network genesis said = do
       let answer = fromJust (decode said)
       chain <- nodeChainOf (String genesis) answer

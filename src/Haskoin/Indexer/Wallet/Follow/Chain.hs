@@ -1,8 +1,8 @@
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE MultiWayIf #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Follow.Chain
@@ -114,6 +114,7 @@ where
 
 import Control.Exception (Exception, SomeAsyncException, SomeException, catch, displayException, fromException, throwIO, try)
 import Control.Monad (unless, when)
+import Data.Aeson (Value (..), toJSON)
 import Data.Bifunctor (first)
 import Data.ByteString qualified as BS
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef, writeIORef)
@@ -122,7 +123,6 @@ import Data.IntMap.Strict qualified as IntMap
 import Data.Set qualified as Set
 import Data.Word (Word64)
 import GHC.Clock (getMonotonicTime)
-import Data.Aeson (Value (..), toJSON)
 import Haskoin.Block.Common (BlockHash, BlockHeight, hexToBlockHash)
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..))
 import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds)
@@ -134,6 +134,7 @@ import Haskoin.Indexer.Wallet.Follow.SeenMerges (StepFileKept (..), Worker, afte
 import Haskoin.Indexer.Wallet.Follow.Statement (Disagreement (..), Response (..), disagreementLine, forkIn, forkWindow, namedOf, namedWindow, respond)
 import Haskoin.Indexer.Wallet.Follow.Steps
 import Haskoin.Indexer.Wallet.Index (BlockSource, newestHash, newestHeight, setPrunedBelow, walletStore)
+import Haskoin.Indexer.Wallet.Journal (JournalEntry (..))
 import Haskoin.Indexer.Wallet.Mode.Folder (ModeWriter)
 import Haskoin.Indexer.Wallet.Node.Calls (PruneAnswer, linkFacts, networkRefusal, nodeFacts, pruneDue, turnOff, turnOn)
 import Haskoin.Indexer.Wallet.Node.Calls qualified as Calls (PruneAnswer (..))
@@ -144,15 +145,15 @@ import Haskoin.Indexer.Wallet.Node.Network (firstBlockRefusal)
 import Haskoin.Indexer.Wallet.Node.Prune (Reach (..), describePruneFailure)
 import Haskoin.Indexer.Wallet.Rest.Block (CheckedBlock (..))
 import Haskoin.Indexer.Wallet.Rest.Range (End (..), Position (..), describeEnd, describeReadFailure, firstPosition, readBlock, readRange)
-import Haskoin.Indexer.Wallet.Journal (JournalEntry (..))
 import Haskoin.Indexer.Wallet.Store (Store, entryAt, storeHeight, storeJournal, storeLastEntry)
-import Haskoin.Network.Data (Network)
+import Haskoin.Network.Constants (KnownNetwork)
+import Haskoin.Network.Data (Net, Network)
 
 -- | What the blocks of the follower need.
-data Env = Env
-  { context :: !Context,
+data Env (n :: Net) = Env
+  { context :: !(Context n),
     -- | the network of the index, of which the node must be a node
-    indexNetwork :: !Network,
+    indexNetwork :: !(Network n),
     -- | the connections to the node's REST, with which blocks are read
     connections :: ![Connection],
     kinds :: !AddressKinds,
@@ -280,7 +281,7 @@ restSource connection kinds hash = first describeReadFailure <$> readBlock conne
 -- | Brings the index to the node's best block: see the head of the
 -- module. Ends when the index ends at the node's best block, or when the
 -- node is behind (the stage of the follower says so), or with a halt.
-catchUp :: Env -> IO (Either Halt ())
+catchUp :: (KnownNetwork n) => Env n -> IO (Either Halt ())
 catchUp env =
   chainFacts env.rpc >>= \case
     Left why -> pure (Left (Retry why))
@@ -308,7 +309,7 @@ catchUp env =
 -- | The stage of the follower when the node is not behind, and the
 -- node's height, given when they change. A disagreement that persists
 -- stays said until a step ends at the node's best block ('agreed').
-settled :: Env -> ChainFacts -> IO ()
+settled :: Env n -> ChainFacts -> IO ()
 settled env facts = do
   follower <- currentState env.context
   stage <- case follower.stage of
@@ -318,7 +319,7 @@ settled env facts = do
 
 -- | The index ends at the node's best block: the stage of a node that is
 -- not behind, no disagreement stands, and the look counts ('looked').
-agreed :: Env -> ChainFacts -> IO ()
+agreed :: Env n -> ChainFacts -> IO ()
 agreed env facts = do
   modifyIORef' env.link (\nodeLink -> nodeLink {disagreedAt = Nothing})
   looked env facts
@@ -329,14 +330,14 @@ agreed env facts = do
 -- block or behind it: it counts towards the two looks in a row that end
 -- the looks after a restart of the node
 -- ('Haskoin.Indexer.Wallet.Follow.Course.afterLook').
-looked :: Env -> ChainFacts -> IO ()
+looked :: Env n -> ChainFacts -> IO ()
 looked env facts = modifyIORef' env.link (\nodeLink -> nodeLink {looks = afterLook nodeLink.looks facts.best})
 
 -- | A step that left the chain that the RPC names, by REST or by the RPC
 -- itself: read again at once, or, when the same best block departed the
 -- time before, said in the stage, and the index stays where it is
 -- ("Haskoin.Indexer.Wallet.Follow.Statement").
-departed :: Env -> ChainFacts -> Disagreement -> IO (Either Halt ())
+departed :: (KnownNetwork n) => Env n -> ChainFacts -> Disagreement -> IO (Either Halt ())
 departed env facts disagreement = do
   before <- readIORef env.link
   let height = indexHeight facts.blocks.height
@@ -347,12 +348,12 @@ departed env facts disagreement = do
 -- | Whether the follower looks at the node again by itself, with no
 -- notification: after a restart of the node, until two looks agree
 -- ('Haskoin.Indexer.Wallet.Follow.Course.afterLook').
-looksAgain :: Env -> IO Bool
+looksAgain :: Env n -> IO Bool
 looksAgain env = (\nodeLink -> nodeLink.looks /= Heard) <$> readIORef env.link
 
 -- | Sets the stage and the node's height of the follower, and gives
 -- them when they change.
-setStage :: Env -> Stage -> Maybe Int -> IO ()
+setStage :: Env n -> Stage -> Maybe Int -> IO ()
 setStage env stage height = do
   follower <- currentState env.context
   when (follower.stage /= stage || follower.nodeHeight /= height) $
@@ -366,7 +367,7 @@ setStage env stage height = do
 -- journal is the lowest height that the node held at the last prune,
 -- since each prune cuts the journal there: the journal may need the
 -- block there to undo its fold. With no journal, nothing is pruned.
-behind :: Env -> ChainFacts -> IO (Either Halt ())
+behind :: Env n -> ChainFacts -> IO (Either Halt ())
 behind env facts = do
   follower <- currentState env.context
   let store = walletStore follower.wallet
@@ -376,9 +377,11 @@ behind env facts = do
   listHeld env
   now <- readIORef env.link
   case journalBottom (journalHeights store) of
-    Just bottom | env.nodeKind == PrunesByHand, now.behindAt /= Just height -> do
-      modifyIORef' env.link (\nodeLink -> nodeLink {behindAt = Just height})
-      pruned <$> pruneDue env.indexNetwork env.pruneRight env.rpc env.budget (Behind (nodeHeightOf bottom))
+    Just bottom
+      | env.nodeKind == PrunesByHand,
+        now.behindAt /= Just height -> do
+          modifyIORef' env.link (\nodeLink -> nodeLink {behindAt = Just height})
+          pruned <$> pruneDue env.indexNetwork env.pruneRight env.rpc env.budget (Behind (nodeHeightOf bottom))
     _ -> pure (Right ())
 
 -- | While the node is behind, the ids of its mempool, listed again at
@@ -390,7 +393,7 @@ behind env facts = do
 -- index's best block), nor one that came before a start while the node
 -- is behind (the notifications start once the index has the node's
 -- chain). A list that failed is asked again at the next look.
-listHeld :: Env -> IO ()
+listHeld :: Env n -> IO ()
 listHeld env = do
   now <- getMonotonicTime
   before <- readIORef env.link
@@ -406,7 +409,7 @@ listHeld env = do
 -- | The node was behind, and is no longer: the mempool swept, the ids
 -- that it listed while behind dropped, then the stage of a node that is
 -- not behind.
-caughtUp :: Env -> ChainFacts -> Follower -> IO (Either Halt ())
+caughtUp :: (KnownNetwork n) => Env n -> ChainFacts -> Follower n -> IO (Either Halt ())
 caughtUp env facts follower =
   sweepStep env.context follower >>= \case
     Left why -> pure (Left (Retry why))
@@ -446,12 +449,12 @@ instance Exception OffChain
 -- blocks above the fork, after @beforeLeave@ of the t'Env', and reads the
 -- node's from there, up to the best block that the RPC names. Throws a
 -- halt.
-follow :: Env -> ChainFacts -> IO Stepped
+follow :: (KnownNetwork n) => Env n -> ChainFacts -> IO Stepped
 follow env facts = either (\(OffChain disagreement) -> Disagreed disagreement) id <$> try (followChain env facts)
 
 -- | 'follow', which throws t'OffChain' when the step leaves the chain of
 -- the RPC.
-followChain :: Env -> ChainFacts -> IO Stepped
+followChain :: (KnownNetwork n) => Env n -> ChainFacts -> IO Stepped
 followChain env facts = do
   fork <- forkHeight env facts
   follower <- currentState env.context
@@ -495,7 +498,7 @@ syncNodeOf = \case
 -- | The highest height at which the chain that the RPC names and the
 -- index hold the same block: -1 when they hold none. Asked in batches of
 -- 32 heights, from the lower of the two newest heights down.
-forkHeight :: Env -> ChainFacts -> IO Int
+forkHeight :: Env n -> ChainFacts -> IO Int
 forkHeight env facts = do
   follower <- currentState env.context
   let go from
@@ -512,7 +515,7 @@ forkHeight env facts = do
 -- no longer names the best block there, or no block at a height (its
 -- chain is shorter now): a node that moved, or that contradicts itself;
 -- and a halt that may mend when the request fails.
-namedHashes :: Env -> ChainFacts -> [Int] -> IO (IntMap BlockHash)
+namedHashes :: Env n -> ChainFacts -> [Int] -> IO (IntMap BlockHash)
 namedHashes env facts heights = do
   let top = indexHeight facts.blocks.height
       asked = heights <> [top]
@@ -530,7 +533,7 @@ namedHashes env facts heights = do
 
 -- | The hash that the node's RPC names at a height of the step, from
 -- batches of 500 heights from there up, which replace one another.
-namedHash :: Env -> ChainFacts -> IORef (IntMap BlockHash) -> Int -> IO BlockHash
+namedHash :: Env n -> ChainFacts -> IORef (IntMap BlockHash) -> Int -> IO BlockHash
 namedHash env facts named height =
   IntMap.lookup height <$> readIORef named >>= \case
     Just hash -> pure hash
@@ -542,7 +545,7 @@ namedHash env facts named height =
 
 -- | Undoes the index's blocks above a height, newest first, each given
 -- to the readers before the next.
-undoTo :: Env -> Int -> IO ()
+undoTo :: Env n -> Int -> IO ()
 undoTo env fork = do
   follower <- currentState env.context
   when (newestHeight follower.wallet > fork) $
@@ -558,7 +561,7 @@ undoTo env fork = do
 -- A block that the RPC does not name at its height is not connected
 -- ('OtherBlock'). A block 0 that is not the first block of the network is
 -- refused, whatever the node said of its chain before. Throws a halt.
-deliver :: Env -> ChainFacts -> IORef (IntMap BlockHash) -> Worker -> BlockHeight -> CheckedBlock -> BlockSorts -> IO ()
+deliver :: (KnownNetwork n) => Env n -> ChainFacts -> IORef (IntMap BlockHash) -> Worker -> BlockHeight -> CheckedBlock -> BlockSorts -> IO ()
 deliver env facts named worker height block sorts = do
   stated <- namedHash env facts named (indexHeight height)
   when (block.hash /= stated) $ throwIO (OffChain (OtherBlock (indexHeight height) block.hash stated))
@@ -576,7 +579,7 @@ deliver env facts named worker height block sorts = do
 -- | After a fold, on a node that the indexer prunes: the prune behind the
 -- folds, past the budget, and the bottom of the journal that it sets. A
 -- call that failed is logged, and the next fold tries again.
-pruneAfterFold :: Env -> IO ()
+pruneAfterFold :: Env n -> IO ()
 pruneAfterFold env = when (env.nodeKind == PrunesByHand) $ do
   follower <- currentState env.context
   answer <- pruneDue env.indexNetwork env.pruneRight env.rpc env.budget (Folded (nodeHeightOf (storeHeight (walletStore follower.wallet))))
@@ -590,7 +593,7 @@ pruneAfterFold env = when (env.nodeKind == PrunesByHand) $ do
 -- index has read every block that the node has
 -- ("Haskoin.Indexer.Wallet.Node.Ceiling"). Throws a halt that lasts when
 -- the node is not a node of the network.
-checkCeiling :: Env -> IO ()
+checkCeiling :: Env n -> IO ()
 checkCeiling env = when (env.nodeKind == PrunesByHand) $ do
   now <- getMonotonicTime
   modifyIORef' env.link (\nodeLink -> nodeLink {checked = now})
@@ -620,7 +623,7 @@ readBetween sizes from to = sum (IntMap.elems (fst (IntMap.split (indexHeight to
 -- | Once a run, the sizes of the blocks folded before it, from the
 -- node's lowest height up: without them, the blocks that the node keeps
 -- from before a start would count as unread.
-seedSizes :: Env -> Int -> IO ()
+seedSizes :: Env n -> Int -> IO ()
 seedSizes env lowest = do
   nodeLink <- readIORef env.link
   unless nodeLink.seeded $ do
@@ -632,7 +635,7 @@ seedSizes env lowest = do
 
 -- | Turns the node's network on or off, and logs it, or that it could
 -- not: the next look tries again.
-setLink :: Env -> Link -> IO (Either e ()) -> String -> IO ()
+setLink :: Env n -> Link -> IO (Either e ()) -> String -> IO ()
 setLink env network action done =
   action >>= \case
     Right () -> modifyIORef' env.link (\nodeLink -> nodeLink {network}) >> env.context.logLine done

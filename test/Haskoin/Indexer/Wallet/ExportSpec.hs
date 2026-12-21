@@ -80,7 +80,7 @@ spec = do
         `shouldBe` Right (Just ("wpkh(" <> bip84Xpub <> "/<0;1>/*)#3r0wrtd9"))
 
 -- | The descriptors that an input gives for a network, as written back.
-descriptorsOf :: Network -> ByteString -> Either String [Text]
+descriptorsOf :: Network n -> ByteString -> Either String [Text]
 descriptorsOf network file = either (Left . show) (Right . map (descriptorText network)) (inputAccounts network file)
 
 -- | The four accounts of the wallet of hw on each test network of Bitcoin.

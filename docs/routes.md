@@ -95,7 +95,7 @@ for every client that asks, on its own machine too.
 
 `GET /health` says whether a client can rely on the indexer now. The
 answer is the one of Haskoin Store 3 (`Health` of `Haskoin.Store.Data`,
-in haskoin-core 4.0.0): a list of checks, each with its type, whether it
+in haskoin-client): a list of checks, each with its type, whether it
 is `ok`, whether it is `degraded`, a `text` for people and `data` for
 programs. The status is 200 when no check fails, and 503, with
 `Retry-After: 5`, when one does. A degraded check does not fail: it

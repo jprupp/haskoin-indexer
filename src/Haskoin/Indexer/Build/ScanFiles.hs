@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Build.ScanFiles
@@ -129,17 +129,17 @@ import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Unsafe (unsafeUseAsCStringLen)
-import Data.Serialize (Get, Put, get, getByteString, getWord32le, getWord64le, getWord8, put, putByteString, putWord32le, putWord64le, putWord8, runGet, runPut)
+import Data.Persist (Get, Put, get, getByteString, getLE, put, putByteString, putLE, runGet, runPut)
 import Data.Vector.Storable qualified as VS
 import Data.Vector.Storable.Mutable qualified as VSM
 import Data.Vector.Unboxed qualified as VU
-import Data.Word (Word8)
+import Data.Word (Word32, Word64, Word8)
 import Foreign.Marshal.Utils (copyBytes)
 import Foreign.Ptr (castPtr)
 import Foreign.Storable (Storable (..))
+import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Indexer.Build.Drive (readDecoded)
 import Haskoin.Indexer.Build.Marker (markerBytes, markerFields)
-import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Indexer.Scan.BuildRecord (SpendRecord, idPrefixSize)
 import System.Directory (doesFileExist)
 import System.FilePath ((</>))
@@ -227,7 +227,10 @@ settledMagic = "haskoin-indexer settled 1\n"
 encodeSettled :: [SettledUndo] -> ByteString
 encodeSettled records = runPut $ do
   putByteString settledMagic
-  mapM_ (\record -> putWord32le record.height >> mapM_ (putWord32le . fromIntegral) [record.offset, record.size]) records
+  mapM_ settled records
+  where
+    settled :: SettledUndo -> Put ()
+    settled record = putLE @Word32 record.height >> mapM_ (putLE @Word32 . fromIntegral) [record.offset, record.size]
 
 -- | The settled undo records from the bytes of their file, or why the
 -- bytes are not such a file.
@@ -239,8 +242,8 @@ decodeSettled bytes
   where
     records = BS.drop (BS.length settledMagic) bytes
     record = do
-      height <- getWord32le
-      [offset, size] <- replicateM 2 (fromIntegral <$> getWord32le)
+      height <- getLE @Word32
+      [offset, size] <- replicateM 2 (fromIntegral <$> getLE @Word32)
       pure SettledUndo {height, offset, size}
 
 -- | The settled undo records of a build folder: none when step 2 wrote
@@ -399,42 +402,42 @@ magic = "haskoin-indexer scan 2\n"
 -- version of the marker does not show before the first release.
 encodeMarker :: Marker -> ByteString
 encodeMarker marker = markerBytes magic $ do
-  putWord32le marker.tipHeight
+  putLE @Word32 marker.tipHeight
   put marker.tipHash
   putByteString marker.places
   mapM_ number [marker.transactions, marker.inputs, marker.outputs, marker.groupSize, marker.groups]
-  list putWord32le marker.heightRanges
+  list (putLE @Word32) marker.heightRanges
   mapM_ (list number) [marker.spendCounts, marker.fundingCounts, marker.historyCounts]
   number marker.idBuckets
   number (sizeOf (undefined :: SpendRecord))
-  list putWord8 (VU.fromList (map (fromIntegral . fromEnum) marker.released))
+  list (put @Word8) (VU.fromList (map (fromIntegral . fromEnum) marker.released))
   where
-    number :: Int -> Put
-    number = putWord64le . fromIntegral
-    list :: (VU.Unbox a) => (a -> Put) -> VU.Vector a -> Put
-    list one items = putWord32le (fromIntegral (VU.length items)) >> VU.mapM_ one items
+    number :: Int -> Put ()
+    number = putLE @Word64 . fromIntegral
+    list :: (VU.Unbox a) => (a -> Put ()) -> VU.Vector a -> Put ()
+    list one items = putLE @Word32 (fromIntegral (VU.length items)) >> VU.mapM_ one items
 
 -- | The marker from the bytes of its file, or why they are not one:
 -- bytes of another layout, bytes that are cut, bytes after the end,
 -- spend records of another size, or a part that is not one.
 decodeMarker :: ByteString -> Either String Marker
 decodeMarker = markerFields magic "step 2" $ do
-  tipHeight <- getWord32le
+  tipHeight <- getLE @Word32
   tipHash <- get
   places <- getByteString 32
   [transactions, inputs, outputs, groupSize, groups] <- replicateM 5 number
-  heightRanges <- list getWord32le
+  heightRanges <- list (getLE @Word32)
   [spendCounts, fundingCounts, historyCounts] <- replicateM 3 (list number)
   idBuckets <- number
   spendSize <- number
   unless (spendSize == sizeOf (undefined :: SpendRecord)) (fail "the marker is of spend records of another size")
-  released <- mapM part . VU.toList =<< list getWord8
+  released <- mapM part . VU.toList =<< list (get @Word8)
   pure Marker {tipHeight, tipHash, places, transactions, inputs, outputs, groupSize, groups, heightRanges, spendCounts, fundingCounts, historyCounts, idBuckets, released}
   where
     number :: Get Int
-    number = fromIntegral <$> getWord64le
+    number = fromIntegral <$> getLE @Word64
     list :: (VU.Unbox a) => Get a -> Get (VU.Vector a)
-    list one = getWord32le >>= \count -> VU.replicateM (fromIntegral count) one
+    list one = getLE @Word32 >>= \count -> VU.replicateM (fromIntegral count) one
     part :: Word8 -> Get ScanPart
     part byte
       | fromIntegral byte <= fromEnum (maxBound :: ScanPart) = pure (toEnum (fromIntegral byte))

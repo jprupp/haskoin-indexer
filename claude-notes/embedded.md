@@ -9,6 +9,11 @@ The user documentation is `docs/library.md`; the design is in
 
 ## The code
 
+- `Settings n` and `Run.Settings n` are typed by their network
+  (haskoin-core 5); `IndexState`, `Refusal`, `Failure` and `RunFailed` are
+  not, and name a network as a `SomeNetwork`: an exception and the name
+  read from a folder have no type to carry. `Options` holds a
+  `SomeNetwork` too, which `app/Main.hs` opens once (`withNetwork`).
 - Embedded fills `Run.Settings` (`runSettings`) and gives `canAsk = False,
   yes = True`: each question goes where the program goes with `--yes`.
   A sentence that names an option takes `Tell.audience` ("Audience"); deep

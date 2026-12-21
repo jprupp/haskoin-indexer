@@ -107,5 +107,5 @@ withoutMark amount = amount .&. complement tokenMark
 -- valid token prefix ('splitTokenData'). The definition, for the
 -- reference of the scan and the tests: the scanner kernel reads the
 -- prefix itself.
-scriptHoldsTokens :: Network -> ByteString -> Bool
+scriptHoldsTokens :: Network n -> ByteString -> Bool
 scriptHoldsTokens network script = hasTokens network && either (const False) (isJust . fst) (splitTokenData script)

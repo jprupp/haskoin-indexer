@@ -17,7 +17,7 @@ import Haskoin.Indexer.Settled.Confirmed (settledOnly)
 import Haskoin.Indexer.Settled.Index (Failure (..), IndexFile (..), runLookup)
 import Haskoin.Network.Constants (bchRegTest)
 import Haskoin.Store.Data (BlockRef (..), Unspent (..))
-import Haskoin.Transaction.Common (OutPoint (..))
+import Haskoin.Transaction.Common (OutPoint (..), Satoshi (..))
 import Test.Hspec
 
 spec :: Spec
@@ -55,7 +55,7 @@ unspentSpec = aroundAll withRegtestIndex . describe "unspentsOf" $ do
         [ Unspent
             { block = BlockRef 121 1,
               outpoint = OutPoint (txHash "97f612f2be1b6a6055a1ecfbbb1faa15258a69eb809a8e5bfff561301cd3dd81") 0,
-              value = 1000000000,
+              value = Satoshi 1000000000,
               script = mqxiScript,
               address = Just (named "mqxifWtrBAqDkQv2eh1jaPCKcqnLapRtGx")
             }
@@ -96,7 +96,7 @@ tokensSpec = aroundAll withCashRegtestIndex . describe "unspentsOf on Bitcoin Ca
         [ Unspent
             { block = BlockRef 116 2,
               outpoint = OutPoint (txHash "5978ffc3f055a296b815a9c13a7c0f140ec59c94c6858e6ef2ca8aaac947fc8a") 4,
-              value = 10000,
+              value = Satoshi 10000,
               script = hex "efcffce2e27909504017a6f7a8ca4e8e038d2b31c2a028358c39307b2330334ca7300176a914d83055c3327bdcee931755ebea1bbbaa2c9b703f88ac",
               address = Just (namedAs bchRegTest "bchreg:qrvrq4wrxfaaem5nza27h6smhw4zexms8uyu0kf8jj")
             }

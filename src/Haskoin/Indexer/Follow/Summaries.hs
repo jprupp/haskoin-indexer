@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Follow.Summaries
@@ -71,12 +71,11 @@ import Control.Monad (forM_, replicateM, unless, when)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.List (isSuffixOf)
-import Data.Serialize (decode, encode)
-import Data.Serialize.Get (Get, getByteString, getWord32le, getWord64le, isEmpty, runGet)
-import Data.Serialize.Put (putByteString, putWord32le, putWord64le, runPut)
+import Data.Persist (Get, decode, encode, getByteString, getLE, putByteString, putLE, remaining, runGet, runPut)
 import Data.Set qualified as Set
 import Data.Text qualified as T
 import Data.Vector.Storable qualified as VS
+import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash, blockHashToHex)
 import Haskoin.Indexer.Files.Address.Build (fundingSize)
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..), decodeEntry, encodeEntry, entrySize)
@@ -182,12 +181,12 @@ encodeSummary key summary = either (const Nothing) (Just . bytes) (encodeEntry s
       putByteString summaryMagic
       putByteString (encode key.hash)
       putPlace key.block
-      putWord32le (fromIntegral (length key.undo))
+      putLE @Word32 (fromIntegral (length key.undo))
       mapM_ putPlace key.undo
-      putWord32le (fromIntegral key.groupSize)
+      putLE @Word32 (fromIntegral key.groupSize)
       putByteString entry
       mapM_ putPart [storedBytes summary.places, storedBytes summary.wholeIds, storedBytes summary.undoGroups, summary.txids, summary.spenders, summary.fundings, summary.spent]
-    putPart part = putWord64le (fromIntegral (BS.length part)) >> putByteString part
+    putPart part = putLE @Word64 (fromIntegral (BS.length part)) >> putByteString part
 
 -- | The key and the summary of a block from the bytes of its file,
 -- without the checksum: what 'encodeSummary' writes, and nothing after
@@ -206,8 +205,8 @@ decodeSummary = runGet $ do
   unless (magic == summaryMagic) (fail "not the summary of a block of this version")
   hash <- either fail pure . decode =<< getByteString 32
   block <- getPlace
-  undo <- getWord32le >>= \count -> replicateM (fromIntegral count) getPlace
-  groupSize <- fromIntegral <$> getWord32le
+  undo <- getLE @Word32 >>= \count -> replicateM (fromIntegral count) getPlace
+  groupSize <- fromIntegral <$> getLE @Word32
   entry <- either fail pure . decodeEntry =<< getByteString entrySize
   placeBytes <- getPart 8
   idBytes <- getPart wholeIdSize
@@ -216,7 +215,7 @@ decodeSummary = runGet $ do
   spenders <- getPart spenderSize
   fundings <- getPart fundingSize
   spent <- getPart spentSize
-  done <- isEmpty
+  done <- (== 0) <$> remaining
   unless done (fail "bytes after the summary of a block")
   let places = storedRecords placeBytes :: VS.Vector TxPlace
       wholeIds = storedRecords idBytes :: VS.Vector WholeId
@@ -231,6 +230,6 @@ decodeSummary = runGet $ do
     -- Bytes after their count, a whole number of records of a size
     getPart :: Int -> Get ByteString
     getPart size = do
-      count <- getWord64le
+      count <- getLE @Word64
       when (count `mod` fromIntegral size /= 0) (fail "a part of the summary of a block is not a whole number of records")
       getByteString (fromIntegral count)

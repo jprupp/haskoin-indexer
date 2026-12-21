@@ -111,9 +111,9 @@ Read a file before any work on what its line names.
 - What `hw` asks: the record `Store` of
   `../haskoin-wallet/src/Haskoin/Wallet/Store.hs`. `webStore` there gives the
   request of haskoin-store for each question.
-- In `../haskoin-core`: the routes in `Haskoin/Store/Api/*.hs`, the
-  parameters (`Param`) in `Haskoin/Store/WebCommon.hs`, and the JSON of each
-  answer and of `/health` in `Haskoin/Store/Data.hs`.
+- In `../haskoin-client`: the routes in `Haskoin/Store/Api/*.hs`, the
+  parameters (`Param`) in `Haskoin/Store/Api/Params.hs`, and the JSON of each
+  answer and of `/health` in `Haskoin/Store/Data.hs` and `Haskoin/Store/Api/Json`.
 - How Haskoin Store 3 fills its `/health`: `Web/Health.hs`, `NodeHealth.hs`
   and `Web/State.hs` of `../haskoin-store/src/Haskoin/Store`.
 - How the mempool changes a balance: `applySummary` of
@@ -121,9 +121,12 @@ Read a file before any work on what its line names.
 - How haskoin-store listens to its node: `NodeZmq.hs`, a ZeroMQ subscriber
   written without a library, and `NodeRpc.hs`, in
   `../haskoin-store/src/Haskoin/Store`.
-- Stack builds haskoin-core 4.0.0 of Hackage. `../haskoin-core` is its
-  master, which may be ahead: the sources in use are those of 87265fc2
-  there (`git -C ../haskoin-core show 87265fc2:PATH`).
+- Stack builds haskoin-core 5 and haskoin-client at the commits that
+  `stack.yaml` names (TEMPORARY, until they are on Hackage); `../haskoin-core`
+  and `../haskoin-client` are their masters, which may be ahead
+  (`git -C ../haskoin-core show COMMIT:PATH`).
+- `haskoin-indexer.cabal` is not in git: hpack writes it from `package.yaml`.
+  Binary serialisation is `Data.Persist`, never cereal.
 
 ### Traps
 
@@ -166,7 +169,7 @@ Read a file before any work on what its line names.
   from another thread, for a failure: `trySync` of `Haskoin.Indexer.Exceptions`.
   A `finally` whose cleanup throws turns a stop into its failure: see
   `SeenMerges.withWorker`, or `finallyEach`.
-- haskoin-core 4 hashes SHA-256 with a C kernel of its own
+- haskoin-core hashes SHA-256 with a C kernel of its own
   (`haskoin_sha256*`); ours (`haskoin_indexer_sha256*`) links beside it,
   and the scan kernel calls it in C. Its other hashes are `crypton`'s.
 - A worktree made for an agent starts from `origin/master` as last fetched,

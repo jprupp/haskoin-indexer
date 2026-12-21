@@ -28,7 +28,10 @@ extra-deps:
     subdirs:
       - .
       - vendor/recv-0.1.3
-  - haskoin-core-4.0.0
+  - git: https://github.com/jprupp/haskoin-core
+    commit: COMMIT
+  - git: https://github.com/jprupp/haskoin-client
+    commit: COMMIT
   - secp256k1-haskell-3.2.0
   - warpy-0.1.0
   - warpy-server-0.1.0
@@ -40,8 +43,10 @@ extra-deps:
   ([vendor/README.md](../vendor/README.md) says why it is there).
   Without it, the build takes recv of Hackage, and the server loses what
   the copy gives it.
-- The four other packages are releases of Hackage that the snapshot does
-  not have, or has in an older version.
+- haskoin-core 5 and haskoin-client are not on Hackage yet: use the commits
+  that this repository's `stack.yaml` names. The other packages are
+  releases of Hackage that the snapshot does not have, or has in an older
+  version.
 - The library needs the C libraries `secp256k1` and `zlib`
   ([Install](install.md)).
 - The program links with `-threaded`: the start of the node runs in a
@@ -105,6 +110,15 @@ The accounts are output descriptors, which the caller reads with
 other chain of its account in another descriptor of the same list.
 
 ## The settings
+
+The settings carry their network in their type, as haskoin-core 5 does:
+`Settings n` holds a `Network n`, and `setUpWalletIndex` and
+`runWalletIndex` ask for `KnownNetwork n`. A constant such as `btc` gives
+both. A caller that learns its network while it runs holds a
+`SomeNetwork`, and opens it once with `withNetwork` of
+`Haskoin.Network.Constants`, which gives both to the function that it is
+handed. `indexState` gives the network of a wallet index as a
+`SomeNetwork` (`WalletIndex`), since it reads the name from the folder.
 
 | Field | What it is |
 |---|---|

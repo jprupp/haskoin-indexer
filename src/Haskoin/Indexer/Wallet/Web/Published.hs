@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Web.Published
@@ -129,8 +129,8 @@ import Haskoin.Indexer.Files.Blocks (BlockEntry (..))
 import Haskoin.Indexer.Follow.Node (NodeState (..), inFirstDownload)
 import Haskoin.Indexer.Follow.Node qualified as Node (describeStage)
 import Haskoin.Indexer.Layers.Mempool (Mempool, mempoolNetwork, newestTime)
-import Haskoin.Indexer.Scan.AddressKey (AddressKey)
 import Haskoin.Indexer.Node.Rpc (NodeFacts (..))
+import Haskoin.Indexer.Scan.AddressKey (AddressKey)
 import Haskoin.Indexer.Wallet.Follow.Course (Stage (..), SyncWait (..), WaitReason (..), describeStage, describeSyncWait, nodeDownloads, readingLine)
 import Haskoin.Indexer.Wallet.Index (Wallet, WalletSync (..), newestHeight, walletStore, walletTip, walletUnknown, walletWindow)
 import Haskoin.Indexer.Wallet.Node.Kind (newSyncAdvice)
@@ -142,17 +142,18 @@ import Haskoin.Indexer.Wallet.Tip (TipBlock (..))
 import Haskoin.Indexer.Wallet.Window (ownersOf, scriptOfOwner)
 import Haskoin.Indexer.Web.Answers (NodeAnswers (..))
 import Haskoin.Indexer.Web.Health (Course (..), Moment (..), Tips (..), answers, followChecks, reportOf, serviceCheckOf)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Constants (KnownNetwork)
+import Haskoin.Network.Data (Net, Network)
 import Haskoin.Store.Data (Check (..), CheckStatus (..), Detail (..), Health, PreparationHealth (..), PreparePhase (..))
 import Haskoin.Transaction.Common (TxHash)
 
 -- | What the answers of wallet mode read at one moment: see the head of
 -- the module. The follower builds it from its own value.
-data Published = Published
+data Published (n :: Net) = Published
   { -- | the wallet of the value given to the readers
-    wallet :: !Wallet,
+    wallet :: !(Wallet n),
     -- | the mempool of the node, as the whole index keeps it
-    mempool :: !Mempool,
+    mempool :: !(Mempool n),
     -- | Whether an id is one of the node's mempool that the answers leave
     -- out, while the node is behind the index; none otherwise. A list
     -- that starts at such an id has no start, and is not refused
@@ -191,11 +192,11 @@ data SyncRun = SyncRun
 
 -- | What the program gives the answers of wallet mode once, for as long
 -- as it serves them: see the head of the module.
-data Serving = Serving
-  { network :: !Network,
+data Serving (n :: Net) = Serving
+  { network :: !(Network n),
     -- | the report of @\/health@ and the hand-over of a transaction, as in
     -- the whole index
-    node :: !NodeAnswers,
+    node :: !(NodeAnswers n),
     -- | A block of the tip layer and the outputs that it spends, read and
     -- checked through the node's REST interface
     -- ('Haskoin.Indexer.Wallet.Rest.Range.readBlock'): for
@@ -211,7 +212,7 @@ data Serving = Serving
   }
 
 -- | The report of @\/health@ at one moment: see the head of the module.
-walletHealth :: Serving -> Published -> IO Health
+walletHealth :: Serving n -> Published n -> IO Health
 walletHealth serving published = (\moment -> walletReport serving.advice moment published) <$> serving.node.moment
 
 -- | The report of a moment of the wallet, with what the indexer knows of
@@ -219,7 +220,7 @@ walletHealth serving published = (\moment -> walletReport serving.advice moment 
 -- has not ended, or else the checks of the node, the blocks and the
 -- mempool, then the check of the wallet (the head of the module), whose
 -- sentences take the words that start a new first sync.
-walletReport :: String -> Moment -> Published -> Health
+walletReport :: String -> Moment n -> Published n -> Health
 walletReport advice moment published =
   reportOf (serviceCheckOf moment : maybe following (pure . preparationCheck moment published) published.syncing <> [walletCheck advice published])
   where
@@ -230,7 +231,7 @@ walletReport advice moment published =
 -- best block is the one that the read of the chain last saw, when it
 -- reads. The index of coin statistics that Haskoin Store waits for has no
 -- like here.
-preparationCheck :: Moment -> Published -> SyncRun -> Check
+preparationCheck :: Moment n -> Published n -> SyncRun -> Check
 preparationCheck moment published run =
   Check
     { status = Failing,
@@ -266,7 +267,7 @@ preparationCheck moment published run =
 -- that the index refuses and how far a first sync reads, in its data. It
 -- is degraded when the index refuses addresses or the follower has a
 -- warning, with a sentence for each, and never fails.
-walletCheck :: String -> Published -> Check
+walletCheck :: String -> Published n -> Check
 walletCheck advice published =
   Check
     { status = if null warnings then Passing else Degraded,
@@ -288,7 +289,7 @@ walletCheck advice published =
 -- far. The step of the check @preparation@ of @\/health@ and the start
 -- of the refusal of a question ('Haskoin.Indexer.Wallet.Web.Refusals.syncRefusal'): one
 -- source, so that the two never disagree.
-syncSentence :: Network -> Maybe SyncRun -> Int -> Maybe NodeFacts -> Maybe String
+syncSentence :: Network n -> Maybe SyncRun -> Int -> Maybe NodeFacts -> Maybe String
 syncSentence network run newest node = sentence <$> run
   where
     sentence sync = unwords (opening sync.kind : progress sync.stage)
@@ -313,7 +314,7 @@ syncSentence network run newest node = sentence <$> run
 -- as haskoin-store does before it reads a block: height 0 and the time
 -- of that block. The time 0 would make the report say that the last
 -- block is some 20,000 days old.
-tipsOf :: Published -> Tips
+tipsOf :: Published n -> Tips
 tipsOf published =
   Tips
     { height = fromIntegral (max 0 (newestHeight published.wallet)),
@@ -334,7 +335,7 @@ tipsOf published =
 -- | The warnings of wallet mode for the addresses that it refuses, by
 -- their reason, a sentence each, given the words that start a new first
 -- sync.
-walletWarnings :: String -> Published -> [Text]
+walletWarnings :: String -> Published n -> [Text]
 walletWarnings advice published = [refusedWarning advice deleted <> "." | deleted > 0] <> [sharedWarning shared <> "." | shared > 0]
   where
     (deleted, shared) = refusedCounts published.wallet
@@ -344,7 +345,7 @@ walletWarnings advice published = [refusedWarning advice deleted <> "." | delete
 -- held when they entered the window, and those of the keys that
 -- addresses with different scripts have. Each watched address of an
 -- unknown key counts: a shared key refuses two or more.
-refusedCounts :: Wallet -> (Int, Int)
+refusedCounts :: Wallet n -> (Int, Int)
 refusedCounts wallet = (addressesOf SeenWhenEntered, addressesOf SharedKey)
   where
     addressesOf reason = sum [length (ownersOf (walletWindow wallet) key) | (key, why) <- Map.toList (walletUnknown wallet), why == reason]
@@ -361,22 +362,22 @@ refusedWarning advice count = T.pack (refused <> " A new first sync makes the in
 
 -- | The keys of the addresses that the index refuses because blocks that
 -- it did not keep paid them.
-refusedKeys :: Wallet -> Set AddressKey
+refusedKeys :: Wallet n -> Set AddressKey
 refusedKeys wallet = Map.keysSet (Map.filter (== SeenWhenEntered) (walletUnknown wallet))
 
 -- | The addresses refused since a look that saw these keys
 -- ('refusedKeys'): how many, and the first three as text, in the order
 -- of their keys. Only the new keys are derived to their addresses, so
 -- a look that finds none costs a comparison of sets.
-newlyRefused :: Network -> Wallet -> Set AddressKey -> (Int, [Text])
-newlyRefused network wallet before = (length owners, take 3 (mapMaybe textOf owners))
+newlyRefused :: forall n. (KnownNetwork n) => Network n -> Wallet n -> Set AddressKey -> (Int, [Text])
+newlyRefused _ wallet before = (length owners, take 3 (mapMaybe textOf owners))
   where
     window = walletWindow wallet
     owners = concatMap (ownersOf window) (Set.toAscList (refusedKeys wallet `Set.difference` before))
     textOf owner = do
       plain <- scriptOfOwner window owner
-      address <- either (const Nothing) Just (scriptToAddressBS network plain)
-      addrToText network address
+      address <- either (const Nothing) Just (scriptToAddressBS @n plain)
+      pure (addrToText address)
 
 -- | The line of the log of addresses that the index refuses because
 -- blocks that it did not keep paid them, given how many were refused
@@ -422,7 +423,7 @@ sharedWarning = \case
 -- node's download, during which the index keeps up with the node and the
 -- follower is in another stage, gives the height here only. @null@, and
 -- not 0, says that no block was read: 0 is the height after block 0.
-walletData :: Published -> Value
+walletData :: Published n -> Value
 walletData published =
   object
     [ "refused-addresses" .= uncurry (+) (refusedCounts published.wallet),

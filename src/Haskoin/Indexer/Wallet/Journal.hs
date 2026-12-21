@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Journal
@@ -75,9 +75,9 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Short qualified as SBS
 import Data.List (sortOn)
 import Data.Ord (Down (..))
-import Data.Serialize (Get, Put, getByteString, getWord32le, getWord64le, isEmpty, putByteString, putWord32le, putWord64le, runGet, runPut)
+import Data.Persist (Get, Put, getByteString, getLE, putByteString, putLE, remaining, runGet, runPut)
 import Data.Vector.Unboxed qualified as VU
-import Data.Word (Word32)
+import Data.Word (Word32, Word64)
 import Haskoin.Indexer.Files.Address.Fold (Changes (..))
 import Haskoin.Indexer.Files.Address.Record (AddressData (..), Output (..))
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), addressKeySize)
@@ -102,46 +102,47 @@ data JournalEntry = JournalEntry
 encodeJournal :: [JournalEntry] -> ByteString
 encodeJournal = runPut . mapM_ putEntry
   where
-    putEntry entry = let body = runPut (putBody entry) in putWord32le (fromIntegral (BS.length body)) >> putByteString body
-    putBody :: JournalEntry -> Put
+    putEntry entry = let body = runPut (putBody entry) in putLE @Word32 (fromIntegral (BS.length body)) >> putByteString body
+    putBody :: JournalEntry -> Put ()
     putBody entry = do
-      putWord32le (fromIntegral entry.height)
-      mapM_ (putWord64le . fromIntegral) [entry.recordsEnd, entry.keysEnd, entry.lastBlock]
-      putWord32le (fromIntegral (length entry.changes))
+      putLE @Word32 (fromIntegral entry.height)
+      mapM_ (putLE @Word64 . fromIntegral) [entry.recordsEnd, entry.keysEnd, entry.lastBlock]
+      putLE @Word32 (fromIntegral (length entry.changes))
       mapM_ putChanges entry.changes
     putChanges changes = do
       putByteString (case changes.key of AddressKey key -> SBS.fromShort key)
-      putWord32le (fromIntegral (length changes.funded))
+      putLE @Word32 (fromIntegral (length changes.funded))
       mapM_ putOutput changes.funded
-      putWord32le (fromIntegral (length changes.spent))
-      mapM_ (\(output, spender) -> putOutput output >> putWord32le spender) changes.spent
-    putOutput output = putWord32le output.tx >> putWord32le output.position >> putWord64le output.amount
+      putLE @Word32 (fromIntegral (length changes.spent))
+      mapM_ (\(output, spender) -> putOutput output >> putLE @Word32 spender) changes.spent
+    putOutput output = putLE @Word32 output.tx >> putLE @Word32 output.position >> putLE @Word64 output.amount
 
 -- | Entries from their bytes. Refused: bytes that are not whole entries.
 decodeJournal :: ByteString -> Either String [JournalEntry]
 decodeJournal = runGet entries
   where
-    entries = isEmpty >>= \case
-      True -> pure []
-      False -> do
-        size <- getWord32le
-        body <- getByteString (fromIntegral size)
-        entry <- either fail pure (runGet getBody body)
-        (entry :) <$> entries
+    entries =
+      ((== 0) <$> remaining) >>= \case
+        True -> pure []
+        False -> do
+          size <- getLE @Word32
+          body <- getByteString (fromIntegral size)
+          entry <- either fail pure (runGet getBody body)
+          (entry :) <$> entries
     getBody :: Get JournalEntry
     getBody = do
-      height <- fromIntegral <$> getWord32le
-      [recordsEnd, keysEnd, lastBlock] <- replicateM 3 (fromIntegral <$> getWord64le)
-      count <- getWord32le
+      height <- fromIntegral <$> getLE @Word32
+      [recordsEnd, keysEnd, lastBlock] <- replicateM 3 (fromIntegral <$> getLE @Word64)
+      count <- getLE @Word32
       changes <- replicateM (fromIntegral count) getChanges
-      done <- isEmpty
+      done <- (== 0) <$> remaining
       if done then pure JournalEntry {height, recordsEnd, keysEnd, lastBlock, changes} else fail "bytes follow an entry of the journal"
     getChanges = do
       key <- AddressKey . SBS.toShort <$> getByteString addressKeySize
-      funded <- getWord32le >>= \n -> replicateM (fromIntegral n) getOutput
-      spent <- getWord32le >>= \n -> replicateM (fromIntegral n) ((,) <$> getOutput <*> getWord32le)
+      funded <- getLE @Word32 >>= \n -> replicateM (fromIntegral n) getOutput
+      spent <- getLE @Word32 >>= \n -> replicateM (fromIntegral n) ((,) <$> getOutput <*> getLE @Word32)
       pure Changes {key, funded, spent}
-    getOutput = Output <$> getWord32le <*> getWord32le <*> getWord64le
+    getOutput = Output <$> getLE @Word32 <*> getLE @Word32 <*> getLE @Word64
 
 -- | The record of an address before a block, from its record after the
 -- block and the block's changes, given the number of the block's first

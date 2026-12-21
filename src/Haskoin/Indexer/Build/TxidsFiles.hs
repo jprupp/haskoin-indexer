@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Build.TxidsFiles
@@ -79,11 +79,11 @@ import Control.Monad (replicateM, unless, when)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Serialize (Get, get, getByteString, getWord32le, getWord64le, isEmpty, put, putByteString, putWord32le, putWord64le, remaining, runGet, runPut)
-import Data.Word (Word32)
+import Data.Persist (Get, get, getByteString, getLE, put, putByteString, putLE, remaining, runGet, runPut)
+import Data.Word (Word32, Word64)
+import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Indexer.Build.Drive (readDecoded)
 import Haskoin.Indexer.Build.Marker (markerBytes, markerFields)
-import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Indexer.Build.ScanFiles (ScanFolders (..))
 import System.FilePath ((</>))
 
@@ -121,7 +121,7 @@ sameStartsMagic = "haskoin-indexer same starts 1\n"
 encodeSameStarts :: [[Word32]] -> ByteString
 encodeSameStarts groups = runPut $ do
   putByteString sameStartsMagic
-  mapM_ (\group -> putWord32le (fromIntegral (length group)) >> mapM_ putWord32le group) groups
+  mapM_ (\group -> putLE @Word32 (fromIntegral (length group)) >> mapM_ (putLE @Word32) group) groups
 
 -- | The groups from the bytes of their file, or why the bytes are not
 -- such a file: bytes of another layout, a group of fewer than two
@@ -133,12 +133,12 @@ decodeSameStarts = runGet $ do
   groups
   where
     groups :: Get [[Word32]]
-    groups = isEmpty >>= \end -> if end then pure [] else (:) <$> group <*> groups
+    groups = ((== 0) <$> remaining) >>= \end -> if end then pure [] else (:) <$> group <*> groups
     group = do
-      count <- fromIntegral <$> getWord32le
+      count <- fromIntegral <$> getLE @Word32
       left <- remaining
       when (count < 2 || 4 * count > left) $ fail "a group of transactions that share the start of their id is not whole"
-      replicateM count getWord32le
+      replicateM count (getLE @Word32)
 
 -- | The groups of the build folder, or why their file cannot be read.
 -- A complete step 5 always leaves the file.
@@ -177,15 +177,15 @@ magic = "haskoin-indexer txids 2\n"
 -- a count 8, least significant byte first, and the hash is its 32 bytes.
 encodeTxidsMarker :: TxidsMarker -> ByteString
 encodeTxidsMarker marker = markerBytes magic $ do
-  putWord32le marker.tipHeight
+  putLE @Word32 marker.tipHeight
   put marker.tipHash
-  mapM_ (putWord64le . fromIntegral) [marker.transactions, marker.buckets, marker.keysBytes, marker.sameStarts]
+  mapM_ (putLE @Word64 . fromIntegral) [marker.transactions, marker.buckets, marker.keysBytes, marker.sameStarts]
 
 -- | The marker from the bytes of its file, or why they are not one:
 -- bytes of another layout, bytes that are cut, or bytes after the end.
 decodeTxidsMarker :: ByteString -> Either String TxidsMarker
 decodeTxidsMarker = markerFields magic "step 5" $ do
-  tipHeight <- getWord32le
+  tipHeight <- getLE @Word32
   tipHash <- get
   transactions <- count
   buckets <- count
@@ -194,7 +194,7 @@ decodeTxidsMarker = markerFields magic "step 5" $ do
   pure TxidsMarker {tipHeight, tipHash, transactions, buckets, keysBytes, sameStarts}
   where
     count :: Get Int
-    count = fromIntegral <$> getWord64le
+    count = fromIntegral <$> getLE @Word64
 
 -- | The marker of step 5 in the build folder: 'Nothing' when there is
 -- none, or when its file does not decode, which a marker of another

@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Build.Scan
@@ -104,7 +104,6 @@ module Haskoin.Indexer.Build.Scan
 
     -- * The parts that the build deletes
     releaseParts,
-
   )
 where
 
@@ -123,6 +122,7 @@ import Data.IntMap.Strict qualified as IntMap
 import Data.List (nub, sort, sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Persist (decode)
 import Data.Set qualified as Set
 import Data.Vector.Storable qualified as VS
 import Data.Vector.Storable.Mutable qualified as VSM
@@ -131,7 +131,6 @@ import Data.Word (Word32, Word8)
 import Foreign.Marshal.Alloc (free)
 import Foreign.Ptr (Ptr, castPtr, plusPtr)
 import Foreign.Storable (Storable, sizeOf)
-import Data.Serialize (decode)
 import Haskoin.Block.Common (Block, BlockHash, BlockHeight, blockHashToHex)
 import Haskoin.Indexer.Build.BucketFiles
 import Haskoin.Indexer.Build.Doubt (Claim (..), Settled (..), claims, holdsClaims, settleUndo)
@@ -140,6 +139,8 @@ import Haskoin.Indexer.Build.ScanFiles
 import Haskoin.Indexer.Build.ScanPlan
 import Haskoin.Indexer.Build.Step (Settings (..), Step (ScanStep), startOver)
 import Haskoin.Indexer.Build.Tip (chainPlaces)
+import Haskoin.Indexer.Files.IdTable (idRecordSize)
+import Haskoin.Indexer.Files.UndoGroups (buildGroupSize, undoGroupSize)
 import Haskoin.Indexer.Kernel.Route (Buckets, RouteError, Selector (..), drain, route, withBuckets)
 import Haskoin.Indexer.Kernel.Scan (BlockPlace (..), Refusal (..), ScanError (..), unmaskInPlace)
 import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds, Batch (..), BlockJob (..), UndoPlace (..), addressKinds, scanBlockRecords, withRecordScans)
@@ -147,11 +148,10 @@ import Haskoin.Indexer.Node.BlockFiles (Place (..))
 import Haskoin.Indexer.Node.BlocksFolder (BlocksFolder (..), Kind (..), fileName, readBlock)
 import Haskoin.Indexer.Node.ChainMap (ChainBlock (..), ChainMap, Doubt (..), LinkedBlock (..), chainBlock, chainLength, chainTip)
 import Haskoin.Indexer.Node.UndoFiles (checksumSize, decodeUndo)
-import Haskoin.Indexer.Files.IdTable (idRecordSize)
-import Haskoin.Indexer.Files.UndoGroups (buildGroupSize, undoGroupSize)
 import Haskoin.Indexer.Scan.BuildRecord (BlockResult (..), groupCount)
 import Haskoin.Indexer.Scan.Plan (FileBlocks (..), fileBlocks, fileJobs, filesOfChain, firstGroupNumbers, firstTxNumbers, recordCapacity, recordsEnd, undoEnd)
 import Haskoin.Indexer.Scan.Totals (FailedBlock (..), Failure (..))
+import Haskoin.Network.Data (KnownChain, Net)
 import System.Directory (removePathForcibly)
 import System.FilePath ((</>))
 import System.Posix.Files (fileSize, getFileStatus)
@@ -291,12 +291,27 @@ planOf settings chain = planScan settings.machine (chainSize firstTxs (filesOfCh
 --
 -- The action is called with the number of each block file when its scan
 -- is done, by one thread at a time: for a caller that shows progress.
-scanToFiles :: Settings -> BlocksFolder -> ChainMap -> [Doubt] -> (Int -> IO ()) -> IO (Either ScanFailure Scanned)
+scanToFiles ::
+  (KnownChain n) =>
+  Settings ->
+  BlocksFolder n ->
+  ChainMap ->
+  [Doubt] ->
+  (Int -> IO ()) ->
+  IO (Either ScanFailure Scanned)
 scanToFiles settings node chain = scanWithPlan (planOf settings chain) settings.folders node chain
 
 -- | Step 2 with a plan that the caller gives: for a test, and for a
 -- measure of plans that 'planScan' does not make.
-scanWithPlan :: Plan -> ScanFolders -> BlocksFolder -> ChainMap -> [Doubt] -> (Int -> IO ()) -> IO (Either ScanFailure Scanned)
+scanWithPlan ::
+  (KnownChain n) =>
+  Plan ->
+  ScanFolders ->
+  BlocksFolder n ->
+  ChainMap ->
+  [Doubt] ->
+  (Int -> IO ()) ->
+  IO (Either ScanFailure Scanned)
 scanWithPlan plan folders node chain doubts report = do
   found <- readMarker folders
   case found of
@@ -316,7 +331,16 @@ scanWithPlan plan folders node chain doubts report = do
 --
 -- It writes no marker, and gives the one that it would write: its
 -- counts are those of the blocks that were scanned.
-scanPart :: Plan -> ScanFolders -> BlocksFolder -> ChainMap -> [Doubt] -> [FileBlocks] -> (Int -> IO ()) -> IO (Either ScanFailure Scanned)
+scanPart ::
+  (KnownChain n) =>
+  Plan ->
+  ScanFolders ->
+  BlocksFolder n ->
+  ChainMap ->
+  [Doubt] ->
+  [FileBlocks] ->
+  (Int -> IO ()) ->
+  IO (Either ScanFailure Scanned)
 scanPart plan folders node chain doubts files report = try $ do
   startOver folders ScanStep
   (marker, cost) <- scanFromNothing plan folders node chain doubts files (const (pure ())) report
@@ -349,10 +373,10 @@ bucketsOf plan = \case
   Histories -> plan.keyBuckets
 
 -- | What the tasks of a run share.
-data Run = Run
+data Run (n :: Net) = Run
   { plan :: !Plan,
     folders :: !ScanFolders,
-    node :: !BlocksFolder,
+    node :: !(BlocksFolder n),
     chain :: !ChainMap,
     -- | the number of the first transaction of each block
     firstTxs :: !(VU.Vector Int),
@@ -382,7 +406,17 @@ data Run = Run
 -- | Step 2 for these files of a chain, in folders that hold nothing of
 -- it: the marker of what it wrote, and what it cost. The action gets the
 -- marker when every file is on the drive.
-scanFromNothing :: Plan -> ScanFolders -> BlocksFolder -> ChainMap -> [Doubt] -> [FileBlocks] -> (Marker -> IO ()) -> (Int -> IO ()) -> IO (Marker, ScanCost)
+scanFromNothing ::
+  (KnownChain n) =>
+  Plan ->
+  ScanFolders ->
+  BlocksFolder n ->
+  ChainMap ->
+  [Doubt] ->
+  [FileBlocks] ->
+  (Marker -> IO ()) ->
+  (Int -> IO ()) ->
+  IO (Marker, ScanCost)
 scanFromNothing plan folders node chain doubts files seal report = do
   totals <- VSM.new blocks
   settled <- newIORef []
@@ -433,7 +467,7 @@ scanFromNothing plan folders node chain doubts files seal report = do
 -- one more, loads it and puts it in the queue. A scan takes a file of
 -- the queue, and makes room when it is done. When the readers are done,
 -- each scan finds the end of the queue.
-runTasks :: Run -> [FileBlocks] -> (Int -> IO ()) -> IO ScanCost
+runTasks :: (KnownChain n) => Run n -> [FileBlocks] -> (Int -> IO ()) -> IO ScanCost
 runTasks run files report = do
   waiting <- newIORef files
   ready <- newChan
@@ -474,7 +508,7 @@ data Loaded = Loaded
 
 -- | Loads a block file up to its last block of the chain, and its undo
 -- file up to the last undo record of these blocks, or of their doubts.
-loadFile :: Run -> FileBlocks -> IO Loaded
+loadFile :: Run n -> FileBlocks -> IO Loaded
 loadFile run blocks = do
   (blockMemory, blockBytes, blockCost) <- start BlockFile (recordsEnd blocks)
   (undoMemory, undoBytes, undoCost) <- start UndoFile (max (undoEnd blocks) (IntMap.findWithDefault 0 blocks.file run.doubtEnds))
@@ -498,7 +532,7 @@ loadFile run blocks = do
 -- then writes out what its buffers still hold. The second action is
 -- called for each file when its scan ends, or fails, and the third one
 -- after it for a file that was scanned.
-scanner :: Run -> IO (Maybe Loaded) -> (Loaded -> IO ()) -> (Loaded -> IO ()) -> IO ScanCost
+scanner :: (KnownChain n) => Run n -> IO (Maybe Loaded) -> (Loaded -> IO ()) -> (Loaded -> IO ()) -> IO ScanCost
 scanner run nextLoaded freed told =
   withBuckets (bucketsOf run.plan Spends) run.plan.bufferBytes $ \spendBuffers ->
     withBuckets (bucketsOf run.plan Fundings) run.plan.bufferBytes $ \fundingBuffers ->
@@ -541,7 +575,7 @@ data Task = Task
 -- | Scans the blocks of the chain in a loaded file, in the order of
 -- their heights, and puts their records where they go. Throws the
 -- t'ScanFailure' of the first block that is refused.
-scanLoaded :: Run -> Task -> Loaded -> IO ()
+scanLoaded :: (KnownChain n) => Run n -> Task -> Loaded -> IO ()
 scanLoaded run task loaded = do
   jobs <- settleDoubts run loaded (sortOn (.height) (fileJobs run.firstTxs loaded.blocks))
   left <- newIORef jobs
@@ -557,7 +591,7 @@ scanLoaded run task loaded = do
 
 -- | The totals of a block that the kernel scanned, or the failure of the
 -- build for a block that it refused.
-accepted :: Run -> BlockJob -> Either ScanError BlockResult -> IO BlockResult
+accepted :: Run n -> BlockJob -> Either ScanError BlockResult -> IO BlockResult
 accepted run job = either (\refused -> throwIO . BlockFailed =<< failedBlock refused) pure
   where
     failedBlock refused = case chainBlock run.chain job.height of
@@ -568,7 +602,7 @@ accepted run job = either (\refused -> throwIO . BlockFailed =<< failedBlock ref
 -- | Puts the records of a batch of the kernel where they go: the blocks
 -- of the batch with their totals, in the order of the arrays. Gives the
 -- time of the routing and of the writes.
-storeBatch :: Run -> Task -> [(BlockJob, BlockResult)] -> Batch -> IO ScanCost
+storeBatch :: Run n -> Task -> [(BlockJob, BlockResult)] -> Batch -> IO ScanCost
 storeBatch run task blocks batch = do
   writes <- newIORef 0
   let -- A full buffer, written at the end of its bucket file
@@ -616,7 +650,7 @@ placedRuns = joined . snd . foldl' place (0, [])
 
 -- | The jobs of a file, where each block of a doubt has the undo record
 -- that fits it. Throws when a doubt cannot be settled.
-settleDoubts :: Run -> Loaded -> [BlockJob] -> IO [BlockJob]
+settleDoubts :: (KnownChain n) => Run n -> Loaded -> [BlockJob] -> IO [BlockJob]
 settleDoubts run loaded jobs
   | Map.null run.doubtful = pure jobs
   | otherwise = mapM settle jobs
@@ -644,8 +678,8 @@ settleDoubts run loaded jobs
 -- | The undo record of a block among records that the scan accepts for
 -- it and that differ: the one whose every claim the chain holds, if
 -- there is one such record, or several that claim the same.
-settleByChain :: Run -> Loaded -> BlockJob -> [UndoPlace] -> IO (Maybe UndoPlace)
-settleByChain run loaded job places = case decode (slice job.block.offset job.block.size loaded.blockBytes) of
+settleByChain :: forall n. (KnownChain n) => Run n -> Loaded -> BlockJob -> [UndoPlace] -> IO (Maybe UndoPlace)
+settleByChain run loaded job places = case decode (slice job.block.offset job.block.size loaded.blockBytes) :: Either String (Block n) of
   Left _ -> pure Nothing
   Right block -> do
     let claimed = [(place, made) | place <- places, Right undo <- [decodeUndo (slice place.offset place.size loaded.undoBytes)], Just made <- [claims block undo]]
@@ -660,7 +694,7 @@ settleByChain run loaded job places = case decode (slice job.block.offset job.bl
     holds made = and <$> mapM (\(height, there) -> maybe False (`holdsClaims` there) <$> blockAt height) (Map.toList byHeight)
       where
         byHeight = Map.fromListWith (<>) [(claim.height, [claim]) | claim <- made]
-    blockAt :: BlockHeight -> IO (Maybe Block)
+    blockAt :: BlockHeight -> IO (Maybe (Block n))
     blockAt height = case chainBlock run.chain height of
       Nothing -> pure Nothing
       Just found -> either (const Nothing) Just . decode <$> readBlock run.node found.block.place
@@ -674,7 +708,7 @@ withUndo job place = BlockJob job.block (Just place) job.height job.firstTx job.
 -- bucket files hold the records that the kernel counted, writes the
 -- totals and the undo records of the blocks of doubts, has every file
 -- written to the drive, and gives the marker to write.
-finish :: Run -> Int -> IO Marker
+finish :: Run n -> Int -> IO Marker
 finish run transactions = do
   totals <- VS.unsafeFreeze run.totals
   let summed field = VS.foldl' (\total block -> total + field block) 0 totals

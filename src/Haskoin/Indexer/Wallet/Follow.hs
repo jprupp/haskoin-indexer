@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Follow
@@ -133,12 +133,13 @@ import Data.Set qualified as Set
 import Data.Word (Word64)
 import GHC.Clock (getMonotonicTime)
 import Haskoin.Block.Common (BlockHeight)
-import Haskoin.Indexer.Follow.Loop (Timing (..))
 import Haskoin.Indexer.Exceptions (finallyEach)
+import Haskoin.Indexer.Follow.Loop (Timing (..))
 import Haskoin.Indexer.Follow.Node (Keeper (..), RunBy (..), nodeNetwork, nodeRpc, nodeRunBy, renewFacts, watchPeers, withNodeTiming)
 import Haskoin.Indexer.Follow.Node qualified as Node
 import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds)
 import Haskoin.Indexer.Layers.Mempool (Coin, Mempool)
+import Haskoin.Indexer.Managed.Sync (chainState)
 import Haskoin.Indexer.Node.Rest (chainInfo, restIsOff, spentCoins)
 import Haskoin.Indexer.Node.Rest.Client (Connection, closeConnection, defaultSettings, describeFailure, newConnection)
 import Haskoin.Indexer.Node.Rpc (Rpc, describeRpcAddress, describeRpcFailure, mempoolEntries, rpcAddress, rpcRunBy)
@@ -150,8 +151,7 @@ import Haskoin.Indexer.Wallet.Follow.Pool (Pool (..))
 import Haskoin.Indexer.Wallet.Follow.Steps
 import Haskoin.Indexer.Wallet.Follow.TipTxids (holdsTxid)
 import Haskoin.Indexer.Wallet.Follow.Web (followerSource, webPublishedOf)
-import Haskoin.Indexer.Managed.Sync (chainState)
-import Haskoin.Indexer.Wallet.Index (JournalKeep (..), Point, Readers, Wallet, closeWallet, newReaders, newestHeight, peekReaders, setJournalKeep, WalletSync (..), walletCarried, walletStore, walletSync, withReader)
+import Haskoin.Indexer.Wallet.Index (JournalKeep (..), Point, Readers, Wallet, WalletSync (..), closeWallet, newReaders, newestHeight, peekReaders, setJournalKeep, walletCarried, walletStore, walletSync, withReader)
 import Haskoin.Indexer.Wallet.Mode.File (ModeFile (..))
 import Haskoin.Indexer.Wallet.Mode.Folder (ModeWriter, changeMode, currentMode)
 import Haskoin.Indexer.Wallet.Node.Calls (claimUsersNode, nodeFacts, othersClaim, turnOnIfOff)
@@ -159,7 +159,8 @@ import Haskoin.Indexer.Wallet.Node.Ceiling (Link (..))
 import Haskoin.Indexer.Wallet.Node.Claim (ClaimHold, ClaimPlace, PruneRight, RightNeeded (..), othersFile, rightNeeded)
 import Haskoin.Indexer.Wallet.Node.Kind (NodeBlocks (..), NodeKind (..))
 import Haskoin.Indexer.Wallet.Store (storeHeight)
-import Haskoin.Network.Data (Network)
+import Haskoin.Network.Constants (KnownNetwork)
+import Haskoin.Network.Data (Net, Network)
 import Haskoin.Transaction.Common (OutPoint, TxHash)
 
 -- | The settings of the follower.
@@ -209,9 +210,9 @@ followSettings kinds budget top advice =
   FollowSettings {connections = 6, kinds, budget, ceiling = top, retrySeconds = 60, behindSeconds = 1, lookSeconds = 5, beforeWake = pure (), point = \_ -> pure (), advice}
 
 -- | How the follower reaches its node.
-data NodeAccess = NodeAccess
+data NodeAccess (n :: Net) = NodeAccess
   { -- | the node: its RPC, its network, and the way of its notifications
-    node :: !Node.Node,
+    node :: !(Node.Node n),
     -- | where its REST answers: the host and the port of its RPC
     restHost :: !String,
     restPort :: !Int,
@@ -244,7 +245,7 @@ describeEnded = \case
 -- | The readers of a wallet just opened, with an empty mempool: the
 -- answers read their value, and 'followWallet' gives it. Or why a line
 -- of the wallet's blocks does not read ('newFollower').
-shareWallet :: Network -> Wallet -> IO (Either String (Readers Follower))
+shareWallet :: Network n -> Wallet n -> IO (Either String (Readers n (Follower n)))
 shareWallet network wallet = newFollower network wallet >>= traverse (newReaders (\follower -> follower.wallet))
 
 -- | Drives the wallet index of the readers' value from its node, giving
@@ -253,7 +254,14 @@ shareWallet network wallet = newFollower network wallet >>= traverse (newReaders
 -- opened; the follower leaves the files of its last state open for the
 -- answers, and the caller closes them once the answers end
 -- ('closeFollower').
-followWallet :: FollowSettings -> NodeAccess -> Readers Follower -> (String -> IO ()) -> STM () -> IO Ended
+followWallet ::
+  (KnownNetwork n) =>
+  FollowSettings ->
+  NodeAccess n ->
+  Readers n (Follower n) ->
+  (String -> IO ()) ->
+  STM () ->
+  IO Ended
 followWallet settings access readers logLine stop = do
   let open = newConnection defaultSettings access.restHost access.restPort
   asker <- open
@@ -265,12 +273,20 @@ followWallet settings access readers logLine stop = do
 
 -- | Closes the files of every wallet that the readers were given: after
 -- the follower and the last answer.
-closeFollower :: Readers Follower -> IO ()
+closeFollower :: Readers n (Follower n) -> IO ()
 closeFollower readers = peekReaders readers >>= \follower -> closeWallet follower.wallet
 
 -- | The follower, from its start, given the connection that asks the
 -- node and every connection: see the head of the module.
-run :: FollowSettings -> NodeAccess -> Readers Follower -> (String -> IO ()) -> Connection -> [Connection] -> IO Ended
+run ::
+  (KnownNetwork n) =>
+  FollowSettings ->
+  NodeAccess n ->
+  Readers n (Follower n) ->
+  (String -> IO ()) ->
+  Connection ->
+  [Connection] ->
+  IO Ended
 run settings access readers logLine asker connections = do
   mergeRefused <- newIORef False
   let context = Context {readers, point = settings.point, source = restSource asker settings.kinds, lookups = nodeLookups (nodeRpc access.node) connections, logLine, gate = \_ -> pure (), mergeRefused}
@@ -323,7 +339,7 @@ data Checked = Checked
 -- the node ("Haskoin.Indexer.Wallet.Node.Claim"); or why the follower
 -- refuses the node. The journal of the next folds keeps what the kind
 -- needs from then on.
-checkNode :: FollowSettings -> NodeAccess -> Context -> Connection -> IO (Either String Checked)
+checkNode :: FollowSettings -> NodeAccess n -> Context n -> Connection -> IO (Either String Checked)
 checkNode settings access context asker = do
   let rpc = nodeRpc access.node
       network = nodeNetwork access.node
@@ -352,7 +368,7 @@ checkNode settings access context asker = do
 -- notifications stays, and so does what the follower knows of the blocks
 -- that the index read ('relinked'). A kind that changed to one that
 -- prunes by hand is said in the log, as at a start.
-checkedAgain :: FollowSettings -> NodeAccess -> Connection -> Env -> IO (Either String Env)
+checkedAgain :: FollowSettings -> NodeAccess n -> Connection -> Env n -> IO (Either String (Env n))
 checkedAgain settings access asker env = do
   env.context.logLine restartLine
   checkNode settings access env.context asker >>= \case
@@ -375,7 +391,7 @@ checkedAgain settings access asker env = do
 -- which deletes those blocks again, names none, or cannot be opened. The
 -- follower refuses the node then, with the sentence of the claim
 -- ("Haskoin.Indexer.Wallet.Node.Claim").
-startLook :: FollowSettings -> Context -> RunBy -> Maybe ClaimPlace -> Network -> Rpc -> Connection -> Wallet -> IO (Either String (Uptime, NodeKind, NodeBlocks))
+startLook :: FollowSettings -> Context n -> RunBy -> Maybe ClaimPlace -> Network n -> Rpc -> Connection -> Wallet n -> IO (Either String (Uptime, NodeKind, NodeBlocks))
 startLook settings context runBy claimPlace network rpc asker wallet = do
   uptime <- nodeUptime rpc
   facts <- nodeFacts rpc
@@ -414,7 +430,12 @@ startLook settings context runBy claimPlace network rpc asker wallet = do
 -- node's best block, or the sentence of a failure that lasts. After a
 -- restart of the node, the node is checked again ('checkedAgain', given)
 -- and the sync goes on.
-syncFirst :: FollowSettings -> (Env -> IO (Either String Env)) -> Env -> IO (Either String Env)
+syncFirst ::
+  (KnownNetwork n) =>
+  FollowSettings ->
+  (Env n -> IO (Either String (Env n))) ->
+  Env n ->
+  IO (Either String (Env n))
 syncFirst settings again env =
   guardedCatchUp env >>= \case
     Right () -> do
@@ -448,7 +469,15 @@ syncFirst settings again env =
 -- is a wake. On regtest, that loop called the node's RPC some 2,000
 -- times a second. A second still prunes the node soon after each new
 -- best block, and sees soon that it is level.
-followLoop :: FollowSettings -> (Env -> IO (Either String Env)) -> IO () -> Env -> Bool -> Timing -> IO String
+followLoop ::
+  (KnownNetwork n) =>
+  FollowSettings ->
+  (Env n -> IO (Either String (Env n))) ->
+  IO () ->
+  Env n ->
+  Bool ->
+  Timing ->
+  IO String
 followLoop settings again ending env retrying timing = do
   looking <- looksAgain env
   woke <- case (retrying, looking) of
@@ -461,7 +490,7 @@ followLoop settings again ending env retrying timing = do
 -- first sync (the action given) and waits for the next wake, or tries
 -- again after a pause, or checks the node again after a restart and
 -- catches up at once, or ends.
-afterCatchUp :: FollowSettings -> (Env -> IO (Either String Env)) -> IO () -> Env -> Timing -> Either Halt () -> IO String
+afterCatchUp :: (KnownNetwork n) => FollowSettings -> (Env n -> IO (Either String (Env n))) -> IO () -> Env n -> Timing -> Either Halt () -> IO String
 afterCatchUp settings again ending env timing = \case
   Right () -> do
     follower <- currentState env.context
@@ -487,7 +516,7 @@ afterCatchUp settings again ending env timing = \case
 -- so that a stop between the two leaves a sync that the next start
 -- ends. A node that does not answer is asked again at the next wake.
 -- The first sync says nothing here: the program tells how far it is.
-endNewSync :: Env -> IORef (Maybe (WaitReason, Double)) -> Bool -> IO ()
+endNewSync :: Env n -> IORef (Maybe (WaitReason, Double)) -> Bool -> IO ()
 endNewSync env told whole = do
   follower <- currentState env.context
   mode <- currentMode env.modeWriter
@@ -522,7 +551,7 @@ endNewSync env told whole = do
 
 -- | 'catchUp', with an exception that is not a stop taken as a failure
 -- that may mend.
-guardedCatchUp :: Env -> IO (Either Halt ())
+guardedCatchUp :: (KnownNetwork n) => Env n -> IO (Either Halt ())
 guardedCatchUp env = either (Left . Retry) id <$> guarded (catchUp env)
 
 -- | Waits for so many seconds.
@@ -549,7 +578,7 @@ pause count = threadDelay (count * 1000000)
 -- node is behind, which costs a look at the node's chain and misses
 -- nothing: the loop reads the node's best block at each wake whatever
 -- the follower of the node names.
-keeperOf :: Env -> IO () -> Keeper Follower
+keeperOf :: (KnownNetwork n) => Env n -> IO () -> Keeper n (Follower n)
 keeperOf env afterWhole =
   Keeper
     { current = currentState env.context,
@@ -568,7 +597,7 @@ keeperOf env afterWhole =
 
 -- | Runs a change of the mempool on the state, and logs why transactions
 -- wait, if they do; or says why it failed whole.
-change :: Env -> (Context -> Follower -> IO (Follower, Maybe String)) -> IO (Maybe String)
+change :: Env n -> (Context n -> Follower n -> IO (Follower n, Maybe String)) -> IO (Maybe String)
 change env step = do
   before <- currentState env.context
   guarded (step env.context before) >>= \case
@@ -578,20 +607,26 @@ change env step = do
 -- | Runs a change of the whole mempool on the state, logs why
 -- transactions wait, if they do, and gives the mempool layer and the
 -- count of the pending entries.
-changeWhole :: Env -> (Context -> Follower -> IO (Follower, Maybe String)) -> IO (Mempool, Int)
+changeWhole :: Env n -> (Context n -> Follower n -> IO (Follower n, Maybe String)) -> IO (Mempool n, Int)
 changeWhole env step = do
   (after, why) <- currentState env.context >>= step env.context
   forM_ why (logWaiting env)
   pure (after.pool.layer, Map.size after.pool.pending)
 
 -- | Logs why transactions of the mempool wait.
-logWaiting :: Env -> String -> IO ()
+logWaiting :: Env n -> String -> IO ()
 logWaiting env why = env.context.logLine ("Transactions of the node's mempool wait, and are tried again with the next change: " <> why)
 
 -- | Changes of the channel @sequence@, in their order: the transactions
 -- that came, by runs between two removals, and the removals. A
 -- transaction that came and left in one run is neither.
-changesStep :: Context -> Follower -> [Change] -> Map TxHash (ByteString, Word64) -> IO (Follower, Maybe String)
+changesStep ::
+  (KnownNetwork n) =>
+  Context n ->
+  Follower n ->
+  [Change] ->
+  Map TxHash (ByteString, Word64) ->
+  IO (Follower n, Maybe String)
 changesStep context start changes received = go start [] changes
   where
     go follower run' = \case

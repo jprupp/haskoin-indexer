@@ -109,14 +109,15 @@ import Data.Word (Word64)
 import Haskoin.Address (Address)
 import Haskoin.Block.Common (BlockHash (..), BlockHeader (..), headerHash)
 import Haskoin.Indexer.Web.AddressText (addressJson, addressJsonBytes)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Constants (KnownNetwork)
+import Haskoin.Network.Data (Network)
 import Haskoin.Store.Data (Balance (..), BlockData (..), BlockRef (..), BlocksHealth (..), Check (..), Detail (..), Health (..), MempoolHealth (..), NodeHealth (..), PreparationHealth (..), PreparePhase (..), ServiceHealth (..), Spender (..), StoreInput (..), StoreOutput (..), Transaction (..), TxRef (..), Unspent (..), blocksLag, checkType, following, scriptTokens)
-import Haskoin.Transaction.Common (OutPoint (..), TxHash (..))
+import Haskoin.Transaction.Common (LockTime (..), OutPoint (..), Satoshi (..), Sequence (..), TxHash (..))
 import Haskoin.Util (hexEncodingReversed)
 
 -- | A block, as @\/block\/best@ gives it: its weight only on a network
 -- with SegWit.
-blockJson :: Network -> BlockData -> Builder
+blockJson :: Network n -> BlockData n -> Builder
 blockJson network b =
   lit "{\"hash\":"
     <> blockHashJson (headerHash b.header)
@@ -141,11 +142,11 @@ blockJson network b =
     <> lit ",\"merkle\":"
     <> hashJson b.header.merkle.get
     <> lit ",\"subsidy\":"
-    <> word64Dec b.subsidy
+    <> word64Dec b.subsidy.get
     <> lit ",\"fees\":"
-    <> word64Dec b.fee
+    <> word64Dec b.fee.get
     <> lit ",\"outputs\":"
-    <> word64Dec b.outputs
+    <> word64Dec b.outputs.get
     <> lit ",\"work\":"
     <> integerDec b.work
     <> (if network.segWit then lit ",\"weight\":" <> word32Dec b.weight else mempty)
@@ -159,16 +160,16 @@ rawTxsJson :: [ByteString] -> Builder
 rawTxsJson = listJson hexJson
 
 -- | Blocks, as @\/block\/heights@ and @\/block\/latest@ give them.
-blocksJson :: Network -> [BlockData] -> Builder
+blocksJson :: Network n -> [BlockData n] -> Builder
 blocksJson network = listJson (blockJson network)
 
 -- | Transactions, as @\/transactions@ and @\/transactions\/block\/HASH@
 -- give them.
-transactionsJson :: Network -> [Transaction] -> Builder
+transactionsJson :: (KnownNetwork n) => Network n -> [Transaction n] -> Builder
 transactionsJson network = listJson (transactionJson network)
 
 -- | A transaction with what the indexer knows of it.
-transactionJson :: Network -> Transaction -> Builder
+transactionJson :: (KnownNetwork n) => Network n -> Transaction n -> Builder
 transactionJson network t =
   lit "{\"txid\":"
     <> txHashJson t.txid
@@ -177,9 +178,9 @@ transactionJson network t =
     <> lit ",\"version\":"
     <> word32Dec t.version
     <> lit ",\"locktime\":"
-    <> word32Dec t.locktime
+    <> word32Dec t.locktime.get
     <> lit ",\"fee\":"
-    <> word64Dec t.fee
+    <> word64Dec t.fee.get
     <> lit ",\"inputs\":"
     <> listJson (inputJson network) t.inputs
     <> lit ",\"outputs\":"
@@ -198,7 +199,7 @@ transactionJson network t =
 
 -- | An input, with the output that it spends; a coinbase has none, and
 -- @null@ in its place.
-inputJson :: Network -> StoreInput -> Builder
+inputJson :: (KnownNetwork n) => Network n -> StoreInput n -> Builder
 inputJson network = \case
   i@StoreInput {} ->
     lit "{\"coinbase\":false,\"txid\":"
@@ -208,11 +209,11 @@ inputJson network = \case
       <> lit ",\"sigscript\":"
       <> hexJson i.script
       <> lit ",\"sequence\":"
-      <> word32Dec i.sequence
+      <> word32Dec i.sequence.get
       <> lit ",\"pkscript\":"
       <> hexJson i.pkscript
       <> lit ",\"value\":"
-      <> word64Dec i.value
+      <> word64Dec i.value.get
       <> lit ",\"address\":"
       <> maybeAddressJson network i.address
       <> lit ",\"witness\":"
@@ -227,21 +228,21 @@ inputJson network = \case
       <> lit ",\"sigscript\":"
       <> hexJson i.script
       <> lit ",\"sequence\":"
-      <> word32Dec i.sequence
+      <> word32Dec i.sequence.get
       <> lit ",\"pkscript\":null,\"value\":null,\"address\":null,\"witness\":"
       <> listJson hexJson i.witness
       <> tokenJson network mempty
       <> lit "}"
 
 -- | An output, with the input that spends it, or @null@.
-outputJson :: Network -> StoreOutput -> Builder
+outputJson :: (KnownNetwork n) => Network n -> StoreOutput n -> Builder
 outputJson network o =
   lit "{\"address\":"
     <> maybeAddressJson network o.address
     <> lit ",\"pkscript\":"
     <> hexJson o.script
     <> lit ",\"value\":"
-    <> word64Dec o.value
+    <> word64Dec o.value.get
     <> lit ",\"spent\":"
     <> boolJson (isJust o.spender)
     <> lit ",\"spender\":"
@@ -261,20 +262,20 @@ blockRefJson = \case
   MemRef {timestamp} -> lit "{\"mempool\":" <> word64Dec timestamp <> lit "}"
 
 -- | Balances, as @\/address\/balances@ gives them.
-balancesJson :: Network -> [Balance] -> Builder
+balancesJson :: (KnownNetwork n) => Network n -> [Balance n] -> Builder
 balancesJson network = listJson $ \b ->
   lit "{\"address\":"
     <> addressJson network b.address
     <> lit ",\"confirmed\":"
-    <> word64Dec b.confirmed
+    <> word64Dec b.confirmed.get
     <> lit ",\"unconfirmed\":"
-    <> word64Dec b.unconfirmed
+    <> word64Dec b.unconfirmed.get
     <> lit ",\"utxo\":"
     <> word64Dec b.utxo
     <> lit ",\"txs\":"
     <> word64Dec b.txs
     <> lit ",\"received\":"
-    <> word64Dec b.received
+    <> word64Dec b.received.get
     <> lit "}"
 
 -- | The transactions of an address, as
@@ -297,7 +298,7 @@ txRefsJson = listJson $ \r -> lit "{\"txid\":" <> txHashJson r.txid <> lit ",\"b
 -- (@docs\/design\/http.md@, "The JSON of the indexer"): a grouping of the list
 -- into rows (@groupWith@), which allocated for each output, and a cache
 -- of the previous address alone, which made the bytes of every new one.
-unspentsJson :: Network -> [Unspent] -> Builder
+unspentsJson :: (KnownNetwork n) => Network n -> [Unspent n] -> Builder
 unspentsJson network = listJson id . outputs
   where
     outputs = \case
@@ -315,7 +316,7 @@ unspentsJson network = listJson id . outputs
     madeOnce = maybeJson (\a -> let bytes = addressJsonBytes network a in byteString bytes)
 
 -- | An unspent output, with the JSON of its address.
-unspentJson :: Network -> Builder -> Unspent -> Builder
+unspentJson :: (KnownNetwork n) => Network n -> Builder -> Unspent n -> Builder
 unspentJson network address u =
   lit "{\"address\":"
     <> address
@@ -328,7 +329,7 @@ unspentJson network address u =
     <> lit ",\"pkscript\":"
     <> hexJson u.script
     <> lit ",\"value\":"
-    <> word64Dec u.value
+    <> word64Dec u.value.get
     <> tokenJson network u.script
     <> lit "}"
 
@@ -531,12 +532,12 @@ maybeJson :: (a -> Builder) -> Maybe a -> Builder
 maybeJson = maybe (lit "null")
 
 -- | The address of a script, or @null@ for a script without one.
-maybeAddressJson :: Network -> Maybe Address -> Builder
+maybeAddressJson :: (KnownNetwork n) => Network n -> Maybe (Address n) -> Builder
 maybeAddressJson network = maybeJson (addressJson network)
 
 -- | The CashTokens of an output script, on the networks of Bitcoin Cash
 -- only, as haskoin-core writes them: rare, and left to aeson.
-tokenJson :: Network -> ByteString -> Builder
+tokenJson :: (KnownNetwork n) => Network n -> ByteString -> Builder
 tokenJson network script
   | isJust network.cashAddrPrefix = lit ",\"token\":" <> aesonJson (scriptTokens network script)
   | otherwise = mempty

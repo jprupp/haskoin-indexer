@@ -54,7 +54,7 @@ import Haskoin.Indexer.Scan.Chain
 import Haskoin.Indexer.Scan.Plan
 import Haskoin.Indexer.Scan.Reference (scanRecords)
 import Haskoin.Indexer.Scan.Totals
-import Haskoin.Network.Constants (btc)
+import Haskoin.Network.Constants (KnownNetwork, SomeNetwork (..), btc, withNetwork)
 import Haskoin.Network.Data (Network)
 import Measure
 import System.Environment (getArgs)
@@ -67,7 +67,8 @@ import Text.Read (readMaybe)
 -- | What the command line asks.
 data Options = Options
   { folderPath :: FilePath,
-    chosenNetwork :: Network,
+    -- | the network of the command line, which 'main' opens once
+    chosenNetwork :: SomeNetwork,
     chosenWorkers :: Maybe Int,
     memoryLimit :: Maybe Int,
     fileRange :: Maybe (Int, Int),
@@ -86,8 +87,14 @@ data Scan
 main :: IO ()
 main = do
   options <- either (die . (<> usage)) pure . parseOptions =<< getArgs
+  -- The network of the options is opened here, once: the scan is typed by it
+  withNetwork options.chosenNetwork (scanOn options)
+
+-- | The map and the scan of the options, on the node's files of a network.
+scanOn :: (KnownNetwork n) => Options -> Network n -> IO ()
+scanOn options network = do
   processors <- getNumCapabilities
-  folder <- openBlocksFolder options.chosenNetwork options.folderPath
+  folder <- openBlocksFolder network options.folderPath
   ((survey, chain), mapTime) <- timed $ do
     survey <- either (die . show) pure =<< surveyFolder walksAtOnce folder
     -- Evaluated here, so that the time of the map counts it
@@ -218,7 +225,7 @@ instance Monoid Agreement where
 -- | Compares the kernel with the reference on one block in this many of
 -- a file, with the numbers of 'firstTxNumbers'. The two files are read
 -- whole, up to their last record of the chain.
-agreeFile :: BlocksFolder -> VU.Vector Int -> Int -> FileBlocks -> IO Agreement
+agreeFile :: (KnownNetwork n) => BlocksFolder n -> VU.Vector Int -> Int -> FileBlocks -> IO Agreement
 agreeFile folder numbers step blocks = do
   blockBytes <- start BlockFile (recordsEnd blocks)
   undoBytes <- start UndoFile (undoEnd blocks)
@@ -281,7 +288,8 @@ printTotals totals = do
 -- | The options from the arguments, or what is wrong with them.
 parseOptions :: [String] -> Either String Options
 parseOptions = \case
-  folder : rest | not ("--" `isPrefixOf` folder) -> go (Options folder btc Nothing Nothing Nothing Ids) rest
+  folder : rest
+    | not ("--" `isPrefixOf` folder) -> go (Options folder (SomeNetwork btc) Nothing Nothing Nothing Ids) rest
   _ -> Left "the blocks folder is missing"
   where
     go options = \case

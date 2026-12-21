@@ -14,12 +14,12 @@ import Data.ByteString.Short qualified as SBS
 import Data.IntMap.Strict qualified as IntMap
 import Data.List (intercalate)
 import Data.Map.Strict qualified as Map
-import Data.Serialize (encode)
+import Data.Persist (encode)
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word32)
+import Haskoin.Indexer.Hex (hex)
 import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds, addressKinds)
 import Haskoin.Indexer.RegtestData (Fixture, bitcoinRegtest, cashRegtest)
-import Haskoin.Indexer.Hex (hex)
 import Haskoin.Indexer.RestNode (RestChain (..), hashOfHeight, loadRestChain)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..))
 import Haskoin.Indexer.Wallet.Followed (checkedOf)
@@ -33,7 +33,7 @@ import Haskoin.Indexer.Wallet.WalletRun (watching)
 import Haskoin.Indexer.Wallet.Window (Window, windowTable)
 import Haskoin.Network.Constants (bchRegTest, btcRegTest)
 import Haskoin.Script.CashToken (splitTokenData)
-import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxIn (..), TxOut (..), txHash)
+import Haskoin.Transaction.Common (LockTime (..), OutPoint (..), Satoshi (..), Tx (..), TxIn (..), TxOut (..), finalSequence, txHash)
 import Test.Hspec
 import Test.Hspec.QuickCheck (modifyMaxSuccess)
 import Test.QuickCheck (Gen, Property, arbitrary, checkCoverage, chooseInt, cover, elements, forAll, frequency, sublistOf, vectorOf, (===))
@@ -248,7 +248,7 @@ passesOf pass from = let next = pass from in if next == from then [from] else fr
 
 -- | The blocks of the main chain and of the branches of a fixture, as
 -- the node's REST interface gives them, checked.
-blocksOf :: Fixture -> IO [CheckedBlock]
+blocksOf :: Fixture n -> IO [CheckedBlock]
 blocksOf fixture = do
   rest <- loadRestChain fixture
   pure [checkedOf rest hash | hash <- Map.keys rest.spent]
@@ -279,10 +279,10 @@ paysW1Tokens =
     cashKinds
     [ Tx
         { version = 2,
-          inputs = [TxIn {outpoint = OutPoint (txHash firstCoinbase) 0, script = BS.empty, sequence = maxBound}],
-          outputs = [TxOut {value = 1000000000, script = tokenPrefix <> scriptOf "w1"}, TxOut {value = 3999990000, script = scriptOf "x1"}],
+          inputs = [TxIn {outpoint = OutPoint (txHash firstCoinbase) 0, script = BS.empty, sequence = finalSequence}],
+          outputs = [TxOut {value = Satoshi 1000000000, script = tokenPrefix <> scriptOf "w1"}, TxOut {value = Satoshi 3999990000, script = scriptOf "x1"}],
           witness = [],
-          locktime = 0
+          locktime = LockTime 0
         }
     ]
 

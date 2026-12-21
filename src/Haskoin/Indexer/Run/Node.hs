@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Run.Node
@@ -82,7 +82,7 @@ import Haskoin.Indexer.Options (blocksPath)
 import Haskoin.Indexer.Run.Caller (Questions (..), Tell (..), askedAnswer)
 import Haskoin.Indexer.Run.Failure (Failure (..), NoProgram (..), failWith)
 import Haskoin.Indexer.Run.Settings (Folders (..), Settings (..), nodeFolder)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Network)
 import Network.HTTP.Client.TLS (newTlsManager)
 import System.Directory (canonicalizePath, doesDirectoryExist, makeAbsolute)
 import System.FilePath (dropTrailingPathSeparator, takeDirectory, (</>))
@@ -163,7 +163,7 @@ data Preparation a = Preparation
 -- @bitcoind@ that runs it, once each question is answered, the room
 -- checked and the folder locked, with what the mode did first: see the
 -- head of the module.
-prepareNode :: Settings -> Tell -> Questions -> Locks -> Preparation a -> IO (FilePath, FilePath, a)
+prepareNode :: Settings n -> Tell -> Questions -> Locks -> Preparation a -> IO (FilePath, FilePath, a)
 prepareNode settings tell questions locks preparation = do
   let index = settings.folders.index
       programs = settings.folders.programs
@@ -218,7 +218,7 @@ canonicalFolder folder = dropTrailingPathSeparator <$> canonicalizePath folder
 -- rule of the mode (the field @short@ of a t'Preparation'): none when
 -- the folder of the node holds block files of the network already, as a
 -- node that started before.
-roomShort :: Network -> FilePath -> FilePath -> (FilePath -> Drives -> Maybe Short) -> IO (Maybe Short)
+roomShort :: Network n -> FilePath -> FilePath -> (FilePath -> Drives -> Maybe Short) -> IO (Maybe Short)
 roomShort network folder index short = do
   fresh <- not <$> hasBlockFiles (blocksPath network folder)
   if fresh then short folder <$> drivesOf folder index else pure Nothing
@@ -241,7 +241,7 @@ tellNode tell event = case event of
 -- folder of the programs, the release that it downloads, where it keeps
 -- it, and the program chosen, if any: when there is none, it downloads
 -- one, after a question.
-bitcoindFor :: Tell -> Questions -> FilePath -> Network -> Download -> FilePath -> Maybe Bitcoind -> IO FilePath
+bitcoindFor :: Tell -> Questions -> FilePath -> Network n -> Download -> FilePath -> Maybe Bitcoind -> IO FilePath
 bitcoindFor tell questions programs network download kept = \case
   Just found -> found.path <$ tell.said (describeBitcoind tell.audience network found)
   Nothing -> case archiveFor download arch of
@@ -263,7 +263,7 @@ bitcoindFor tell questions programs network download kept = \case
 -- | The sign of the block files of the default folder of the nodes, for
 -- a network: see "Haskoin.Indexer.Managed.Choice". A folder whose files
 -- cannot be read is a sign, as one of the network.
-filesOf :: Network -> FilePath -> IO (Maybe Sign)
+filesOf :: Network n -> FilePath -> IO (Maybe Sign)
 filesOf network theirs = do
   let blocks = blocksPath network theirs
   there <- hasBlockFiles blocks
@@ -291,7 +291,7 @@ drivesOf node index = do
 -- the line that warns of a version that the indexer is not checked
 -- against. It ends the run on a node of a program of another chain,
 -- given how the address of its RPC is written.
-startVersion :: Tell -> Network -> String -> Rpc -> IO (Maybe NodeVersion)
+startVersion :: Tell -> Network n -> String -> Rpc -> IO (Maybe NodeVersion)
 startVersion tell network address rpc =
   timeout 5000000 (nodeVersion rpc) >>= \case
     Just (Right said) -> do

@@ -89,7 +89,7 @@ pkhLine = "pkh([0d434833/44h/1h/0h]" <> testPkhKey <> "/<0;1>/*)#qk4k5905"
 wpkhLine = "wpkh([0d434833/84h/1h/0h]" <> testWpkhKey <> "/<0;1>/*)#qvvkys3v"
 
 -- | What the log says of the accounts of an input of text.
-labels :: Network -> Text -> Either [InputRefusal] [Text]
+labels :: Network n -> Text -> Either [InputRefusal] [Text]
 labels network input = map accountLabel <$> inputAccounts network (encodeUtf8 input)
 
 -- | The bytes of the files of the tests.

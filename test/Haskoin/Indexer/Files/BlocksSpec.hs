@@ -10,7 +10,7 @@ module Haskoin.Indexer.Files.BlocksSpec (spec) where
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.Either (isLeft)
-import Data.Serialize (decode)
+import Data.Persist (decode)
 import Data.Text (Text)
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word32, Word64)
@@ -51,7 +51,8 @@ spec = do
     it "refuses 179 bytes" $
       decodeEntry (BS.take 179 busyBlockBytes) `shouldSatisfy` isLeft
     prop "reads back what encodeEntry wrote" $
-      forAll entries $ \entry -> (decodeEntry =<< encodeEntry entry) === Right entry
+      forAll entries $
+        \entry -> (decodeEntry =<< encodeEntry entry) === Right entry
 
   describe "a table of four blocks with 1, 3, 2 and 1 transactions" $ do
     it "gives the block at a height" $

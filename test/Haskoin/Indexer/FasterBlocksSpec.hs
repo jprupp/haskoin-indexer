@@ -44,12 +44,12 @@ import Haskoin.Indexer.Node.Rpc (NodeFacts (..))
 import Haskoin.Indexer.RegtestData (Fixture (..), blocksFolderOf, cashRegtestFasterAt, grownToFrom, hashAt, loadChainFrom, withFolderFrom)
 import Haskoin.Indexer.RegtestIndex (Regtest (..), followerSettings, withCashRegtestIndex, withIndexAt, withIndexCopy, withRegtestIndex)
 import Haskoin.Indexer.Settled.Index (Index (..))
-import Haskoin.Indexer.Web.Answers (Answers (..), NodeAnswers (..), layerAnswers)
-import Haskoin.Indexer.Web.Health (Moment (..), defaultHealthLimits)
+import Haskoin.Indexer.Web.Answers (layerTips)
+import Haskoin.Indexer.Web.Health (Moment (..), defaultHealthLimits, healthOf)
 import Haskoin.Indexer.Web.Limits (defaultLimits)
-import Haskoin.Indexer.WebCalls (Reply (..), fieldOf, get, serveLayers, serveLayersOn, withoutNode)
+import Haskoin.Indexer.WebCalls (Reply (..), fieldOf, get, serveLayers, serveLayersOn)
 import Haskoin.Network.Constants (bch, btc)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Net (..), Network, setFasterBlocksTime)
 import Haskoin.Store.Data (Health (..))
 import Network.Wai (Application)
 import Test.Hspec
@@ -111,7 +111,7 @@ keptSpec = describe "the switch of a chain, given the switch of the chain before
 -- | The routes of the whole index on the 131 blocks of the chain of
 -- Bitcoin Cash Node, all settled, on a network that switches the chain at
 -- block 25.
-settledSpec :: SpecWith Regtest
+settledSpec :: SpecWith (Regtest 'BchRegTest)
 settledSpec = describe "the whole index of a chain of Bitcoin Cash that switched at block 25, all its blocks settled" $ do
   it "pays blocks 24 and 25, ten-minute blocks, 50 coins, and block 26, the first one-minute block, 5 coins, in /block/heights" $ \regtest -> do
     app <- serveLayersOn regtest.index.network defaultLimits regtest.layers
@@ -134,7 +134,7 @@ settledSpec = describe "the whole index of a chain of Bitcoin Cash that switched
 
 -- | The same chain on the regtest network of Bitcoin Cash, whose time of
 -- the switch, in May 2027, is after every block of the chain.
-notSwitchedSpec :: SpecWith Regtest
+notSwitchedSpec :: SpecWith (Regtest 'BchRegTest)
 notSwitchedSpec = describe "the whole index of a chain of Bitcoin Cash that has not switched" $ do
   it "pays blocks 25, 26 and 130 the 50 coins that their heights give" $ \regtest -> do
     app <- serveLayersOn regtest.index.network defaultLimits regtest.layers
@@ -145,7 +145,7 @@ notSwitchedSpec = describe "the whole index of a chain of Bitcoin Cash that has 
 
 -- | The routes on the regtest chain of Bitcoin Core, whose subsidy halves
 -- every 150 blocks.
-bitcoinSpec :: SpecWith Regtest
+bitcoinSpec :: SpecWith (Regtest 'BtcRegTest)
 bitcoinSpec = describe "the whole index of a chain of Bitcoin" $
   it "pays block 149 50 coins and block 150, the first after the halving of regtest, 25 coins" $ \regtest -> do
     app <- serveLayers defaultLimits regtest.layers
@@ -166,8 +166,8 @@ followedSpec = describe "the follower of an index settled at block 116, on a cha
 
 -- | The network of Bitcoin Cash with the switch at the median time
 -- 1,015,000: the time of the chains of Haskoin Store's tests.
-at1015000 :: Network
-at1015000 = bch {fasterBlocksTime = Just 1015000}
+at1015000 :: Network 'Bch
+at1015000 = setFasterBlocksTime 1015000 bch
 
 -- | The time of each block of a chain whose block 0 is dated a second,
 -- and whose blocks are so many seconds apart.
@@ -200,11 +200,22 @@ subsidies app target = fieldOf "subsidy" . (.body) <$> get app target
 -- block 130 of the chain of Bitcoin Cash Node, dated 1,750,081,600. The
 -- limits are those of the main network of Bitcoin Cash: regtest has no
 -- limit of its own, and the layers say whether the chain switched.
-blocksCheck :: Regtest -> IO L.ByteString
-blocksCheck regtest = (\health -> encode (health.checks !! 2)) <$> (layerAnswers node regtest.layers).health
+--
+-- The moment is of the main network and the layers are of regtest, so no
+-- value of the answers holds both: the check is made from the tips of the
+-- layers, which @layerAnswers@ reads with the same 'layerTips'.
+blocksCheck :: Regtest 'BchRegTest -> IO L.ByteString
+blocksCheck regtest = pure (encode ((healthOf moment (layerTips regtest.layers)).checks !! 2))
   where
-    node = NodeAnswers {moment = pure moment, send = withoutNode.send}
-    moment = Moment {from = FromBlockFiles, limits = defaultHealthLimits, network = bch, version = "0.1.0", now = 1750082200, node = following}
+    moment =
+      Moment
+        { from = FromBlockFiles,
+          limits = defaultHealthLimits,
+          network = bch,
+          version = "0.1.0",
+          now = 1750082200,
+          node = following
+        }
     following = NodeState {stage = Following, facts = Just NodeFacts {connections = 8, headers = 130, initial = False}, held = 0, primed = True}
 
 -- | What an index says of its chain at one moment.
@@ -264,7 +275,7 @@ followed =
     fixture = cashRegtestFasterAt 1750075000
 
 -- | See t'Asked'.
-askedOf :: Follower -> IO Asked
+askedOf :: Follower 'BchRegTest -> IO Asked
 askedOf follower = withLayers follower $ \layers -> do
   app <- serveLayersOn layers.settled.network defaultLimits layers
   best <- subsidies app "/block/best?notx=true"

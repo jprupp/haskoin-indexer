@@ -21,10 +21,10 @@ where
 import Data.Bits (xor, (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Serialize (encode)
+import Data.Persist (encode)
 import Data.Word (Word8)
 import Haskoin.Network.Common (VarInt (..))
-import Haskoin.Network.Constants (btc)
+import Haskoin.Network.Data (Net (..))
 import Haskoin.Transaction.Common (Tx (..), TxOut (..))
 import Haskoin.Util.Arbitrary.Transaction (arbitraryTx)
 import Test.QuickCheck (Gen, arbitrary, choose, chooseInt, elements, frequency, oneof, vectorOf)
@@ -37,7 +37,7 @@ anyScript =
   frequency
     [ (3, withAddress),
       (6, withAddress >>= nearly),
-      (1, (.script) <$> (arbitraryTx btc >>= elements . (.outputs))),
+      (1, (.script) <$> (arbitraryTx @'Btc >>= elements . (.outputs))),
       (1, chooseInt (0, 50) >>= bytes),
       -- A first byte that starts a kind of script, then random bytes
       (1, BS.cons <$> elements [0x00, 0x51, 0x60, 0x76, 0xa9, 0xaa, 0xef] <*> (elements [1, 3, 21, 22, 24, 33, 34] >>= bytes))

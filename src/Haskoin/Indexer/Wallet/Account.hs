@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Account
@@ -75,7 +75,7 @@ import Data.ByteString.Short (ShortByteString, fromShort, toShort)
 import Data.List (nubBy, sortOn)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe, mapMaybe)
-import Data.Serialize (encode)
+import Data.Persist (encode)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Haskoin.Crypto.Hash (sha256)

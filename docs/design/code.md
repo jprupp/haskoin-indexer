@@ -1,10 +1,10 @@
 # The code
 
-The indexer is a Haskell package that uses haskoin-core 4.0.0 for the
-types of the chain and, in its modules `Haskoin.Store.Data` and
-`Haskoin.Store.WebCommon`, for the values of the answers, the
+The indexer is a Haskell package that uses haskoin-core 5 for the
+types of the chain and haskoin-client, in its modules `Haskoin.Store.Data`
+and `Haskoin.Store.Api.*`, for the values of the answers, the
 parameters, the errors and the report of `/health`. Those modules were
-the package haskoin-store-data until haskoin-core 4.0.0 took them in:
+the package haskoin-store-data until haskoin-core 4.0.0 took them in (they are in haskoin-client now):
 where this document says haskoin-store-data, it names them. The JSON of
 the large answers is written by the indexer itself, straight into bytes
 (`Web/Json`): the bytes of the encoders of `Haskoin.Store.Data`, which

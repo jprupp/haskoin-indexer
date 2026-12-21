@@ -462,10 +462,38 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - The build of `stack.yaml` uses the resolver of haskoin-core
   (`nightly-2026-12-18`, with GHC 9.12.5), so that haskoin-wallet can link
   the indexer in a build of its own, which has one resolver. It links the
-  releases of Hackage of haskoin-core (4.0.0), secp256k1-haskell (3.2.0),
-  warpy and warpy-server (0.1.0), and no commit of their repositories.
+  releases of Hackage of secp256k1-haskell (3.2.0), warpy and warpy-server
+  (0.1.0). haskoin-core and haskoin-client are the exception: see the next
+  entry.
 - The indexer takes the port of its server before it starts its node, in
   both modes, or before the build with a node of yours: a port where a
   server listens fails the start in a second, with `Cannot serve on
   ADDRESS:PORT: Address already in use.`, and no node is started. The
   port listens once the server runs.
+- The package moves from haskoin-core 4 to haskoin-core 5, and depends on
+  haskoin-client, which took `Haskoin.Store.*` (the types and the JSON of
+  the answers) out of haskoin-core. Until haskoin-core 5.0.0 and
+  haskoin-client 1.0.0 are on Hackage, `stack.yaml` and `flake.nix` pin
+  both at commits of their masters, marked TEMPORARY. Binary serialisation
+  is the `persist` package only: `cereal` and `bytes` are gone. Every file
+  format keeps its bytes (a golden test pins 34 of them). The file
+  `haskoin-indexer.cabal` is no longer kept in git: hpack writes it from
+  `package.yaml`, as Stack, Nix and `haskell-dev` do by themselves.
+- The text of a failed binary read changed with the library. Where the
+  indexer shows one, cereal's `Failed reading: MSG\nEmpty call stack\n` is
+  now persist's `GenericGetException OFFSET "Failed reading: MSG"`, with the
+  same MSG. An example is the "the unspent outputs: ..." of a node that the
+  indexer reads.
+- For a user of the program nothing changes: no route, no output and no
+  file format.
+- **Breaking, for a program that embeds the library:** the networks of
+  `Haskoin.Indexer.Embedded` are typed, as in haskoin-core 5.
+  `Settings` is now `Settings n`, with `network :: Network n`;
+  `supportedNetwork`, `roomNeeded`, `checkRoom`, `findNode`,
+  `downloadNode` and `parseDescriptor` take a `Network n`;
+  `setUpWalletIndex` and `runWalletIndex` ask for `KnownNetwork n`;
+  `WalletIndex` of `IndexState` carries a `SomeNetwork`. To adapt, use a
+  constant such as `btc` (it is a `Network n`), or open a network that is
+  read at run time (a `SomeNetwork`) once with `withNetwork` or a pattern
+  match, and carry the `Network n` from there. `Options.network` of the
+  program is a `SomeNetwork`.

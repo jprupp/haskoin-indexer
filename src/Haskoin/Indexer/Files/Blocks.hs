@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Files.Blocks
@@ -130,14 +130,12 @@ import Control.Monad (guard, unless)
 import Data.Bits (shiftL, shiftR, (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.ByteString.Unsafe qualified as BU
 import Data.ByteString.Builder (byteString, toLazyByteString)
 import Data.ByteString.Lazy qualified as BL
-import Data.Serialize (decode, encode)
-import Data.Serialize.Get (Get, getBytes, getWord32le, getWord64le, runGet)
-import Data.Serialize.Put (Put, putByteString, putWord32le, putWord64le, putWord8, runPut)
+import Data.ByteString.Unsafe qualified as BU
+import Data.Persist (Get, Put, decode, encode, getBytes, getLE, put, putByteString, putLE, runGet, runPut)
 import Data.Vector.Storable qualified as VS
-import Data.Word (Word32, Word64)
+import Data.Word (Word32, Word64, Word8)
 import Haskoin.Block.Common (BlockHash, BlockHeader, BlockHeight)
 import Haskoin.Indexer.Kernel.Sha256 (doubleSha256, sha256Pieces)
 import Haskoin.Indexer.Node.BlockFiles (Place (..), headerSize)
@@ -247,10 +245,10 @@ encodeEntry entry = do
   unless (entry.work >= 0 && entry.work < 1 `shiftL` (8 * workSize)) (Left "the work of a chain does not fit in 32 bytes")
   pure . runPut $ do
     putByteString (encode entry.header)
-    mapM_ (putWord32le . fromIntegral) places
-    mapM_ putWord32le [entry.firstTx, entry.txCount, entry.outputCount, entry.inputCount]
-    mapM_ putWord64le [entry.firstOutput, entry.fees, entry.outputValue]
-    putWord32le entry.weight
+    mapM_ (putLE @Word32 . fromIntegral) places
+    mapM_ (putLE @Word32) [entry.firstTx, entry.txCount, entry.outputCount, entry.inputCount]
+    mapM_ (putLE @Word64) [entry.firstOutput, entry.fees, entry.outputValue]
+    putLE @Word32 entry.weight
     putWork entry.work
   where
     places = numbers entry.block <> maybe [0, 0, 0] numbers entry.undo
@@ -258,8 +256,8 @@ encodeEntry entry = do
     fits n = n >= 0 && n < 1 `shiftL` 32
 
 -- | The work of a chain in 32 bytes, least significant first.
-putWork :: Integer -> Put
-putWork work = mapM_ (\byte -> putWord8 (fromIntegral (work `shiftR` (8 * byte)))) [0 .. workSize - 1]
+putWork :: Integer -> Put ()
+putWork work = mapM_ (\byte -> put @Word8 (fromIntegral (work `shiftR` (8 * byte)))) [0 .. workSize - 1]
 
 -- | The work of a chain from its 32 bytes.
 workOf :: ByteString -> Integer
@@ -277,14 +275,14 @@ getEntry = do
   headerBytes <- getBytes headerSize
   block <- getPlace
   undo <- getPlace
-  firstTx <- getWord32le
-  txCount <- getWord32le
-  outputCount <- getWord32le
-  inputCount <- getWord32le
-  firstOutput <- getWord64le
-  fees <- getWord64le
-  outputValue <- getWord64le
-  weight <- getWord32le
+  firstTx <- getLE @Word32
+  txCount <- getLE @Word32
+  outputCount <- getLE @Word32
+  inputCount <- getLE @Word32
+  firstOutput <- getLE @Word64
+  fees <- getLE @Word64
+  outputValue <- getLE @Word64
+  weight <- getLE @Word32
   work <- workOf <$> getBytes workSize
   pure
     BlockEntry
@@ -304,7 +302,7 @@ getEntry = do
       }
   where
     getPlace = Place <$> number <*> number <*> number
-    number = fromIntegral <$> getWord32le
+    number = fromIntegral <$> getLE @Word32
 
 -- | The table of blocks in memory: see the head of the module.
 data Blocks = Blocks
@@ -480,5 +478,5 @@ txCounts blocks = VS.generate blocks.count (\height -> fromIntegral (numberAt bl
 firstOutputs :: Blocks -> VS.Vector Word64
 firstOutputs blocks = VS.generate (blocks.count + 1) $ \height ->
   if height < blocks.count
-    then either (const 0) id (runGet getWord64le (BS.drop firstOutputAt (entryBytes blocks height)))
+    then either (const 0) id (runGet (getLE @Word64) (BS.drop firstOutputAt (entryBytes blocks height)))
     else settledOutputCount blocks

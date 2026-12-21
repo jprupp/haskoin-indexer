@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Record
@@ -60,11 +60,12 @@ where
 import Control.Monad (replicateM, unless)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Serialize (Get, Put, decode, getByteString, getWord32be, getWord32le, getWord64le, getWord8, putByteString, putWord32be, putWord32le, putWord64le, putWord8, remaining, runGet, runPut)
-import Data.Word (Word32)
+import Data.Persist (Get, Put, decode, get, getBE, getByteString, getLE, put, putBE, putByteString, putLE, remaining, runGet, runPut)
+import Data.Word (Word32, Word64, Word8)
 import Haskoin.Indexer.Settled.Txs (txidOf)
+import Haskoin.Network.Data (KnownChain, Net (..))
 import Haskoin.Store.Data (Prev (..))
-import Haskoin.Transaction.Common (Tx, TxHash)
+import Haskoin.Transaction.Common (Satoshi (..), Tx, TxHash)
 
 -- | Why a transaction is kept. No 'Ord': the order of the constructors
 -- is the byte of the kind in the file of records, not a rank; the kind
@@ -102,52 +103,54 @@ data Record = Record
   deriving (Eq, Show)
 
 -- | The transaction of a record, decoded.
-recordTx :: Record -> Either String Tx
+recordTx :: (KnownChain n) => Record -> Either String (Tx n)
 recordTx record = decode record.raw
 
 -- | The 4 bytes of a number, most significant first: the key of a record
 -- in the file of records.
 numberBytes :: Word32 -> ByteString
-numberBytes = runPut . putWord32be
+numberBytes = runPut . putBE @Word32
 
 -- | The bytes of a record in the file of records.
 encodeRecord :: Record -> ByteString
-encodeRecord record = runPut (putWord32be record.number >> putWord32le (fromIntegral (BS.length body)) >> putByteString body)
+encodeRecord record = runPut (putBE @Word32 record.number >> putLE @Word32 (fromIntegral (BS.length body)) >> putByteString body)
   where
     body = runPut $ do
-      putWord8 (fromIntegral (fromEnum record.kind))
-      mapM_ putWord32le [record.position, record.firstOutput, fromIntegral (BS.length record.raw)]
+      put @Word8 (fromIntegral (fromEnum record.kind))
+      mapM_ (putLE @Word32) [record.position, record.firstOutput, fromIntegral (BS.length record.raw)]
       putByteString record.raw
-      putWord32le (fromIntegral (length record.prevs))
+      putLE @Word32 (fromIntegral (length record.prevs))
       mapM_ putPrev record.prevs
-    putPrev :: Prev -> Put
-    putPrev prev = putWord64le prev.value >> putWord32le (fromIntegral (BS.length prev.script)) >> putByteString prev.script
+    putPrev :: Prev -> Put ()
+    putPrev prev = putLE @Word64 prev.value.get >> putLE @Word32 (fromIntegral (BS.length prev.script)) >> putByteString prev.script
 
 -- | A record from its bytes in the file of records, and its id computed
 -- from them. Refused: bytes that are not one whole record.
 decodeRecord :: ByteString -> Either String Record
 decodeRecord bytes = do
   (number, kind, position, firstOutput, raw, prevs) <- runGet getRecord bytes
-  tx <- decode raw
+  -- The id needs no network: the bytes are read as Bitcoin reads them,
+  -- with or without a witness, which reads a transaction of Bitcoin Cash too
+  tx <- decode raw :: Either String (Tx 'Btc)
   txid <- txidOf raw tx
   pure Record {number, position, firstOutput, kind, txid, raw, prevs}
   where
     getRecord :: Get (Word32, RecordKind, Word32, Word32, ByteString, [Prev])
     getRecord = do
-      number <- getWord32be
-      size <- getWord32le
+      number <- getBE @Word32
+      size <- getLE @Word32
       left <- remaining
       unless (fromIntegral size == left) (fail "a record of the wallet store is not whole")
-      kindByte <- getWord8
+      kindByte <- get @Word8
       kind <- case kindByte of
         0 -> pure WalletTx
         1 -> pure SpenderRecord
         _ -> fail "a record of the wallet store has an unknown kind"
-      position <- getWord32le
-      firstOutput <- getWord32le
-      raw <- getByteString . fromIntegral =<< getWord32le
-      count <- getWord32le
-      prevs <- replicateM (fromIntegral count) (getWord64le >>= \value -> (\script -> Prev {script, value}) <$> (getByteString . fromIntegral =<< getWord32le))
+      position <- getLE @Word32
+      firstOutput <- getLE @Word32
+      raw <- getByteString . fromIntegral =<< getLE @Word32
+      count <- getLE @Word32
+      prevs <- replicateM (fromIntegral count) (getLE @Word64 >>= \value -> (\script -> Prev {script, value = Satoshi value}) <$> (getByteString . fromIntegral =<< getLE @Word32))
       pure (number, kind, position, firstOutput, raw, prevs)
 
 -- | The size of the record that starts at an offset of the bytes of the

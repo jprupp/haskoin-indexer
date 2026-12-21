@@ -179,7 +179,7 @@ import Haskoin.Block.Common (BlockHeight)
 import Haskoin.Indexer.Follow.Node (BlocksFrom (..), NodeState (..), Stage (..), describeStage, inFirstDownload, pendingTxs)
 import Haskoin.Indexer.Networks (NetworkFacts (..), factsOf)
 import Haskoin.Indexer.Node.Rpc (NodeFacts (..))
-import Haskoin.Network.Data (ChainFamily (..), Network (..))
+import Haskoin.Network.Data (ChainFamily (..), Net, Network)
 import Haskoin.Store.Data (BlocksHealth (..), Check (..), CheckStatus (..), Detail (..), Health (..), MempoolHealth (..), NodeHealth (..), ServiceHealth (..), blocksCheck, blocksLag, mempoolCheck, nodeCheck)
 import Haskoin.Store.Data qualified as Store (healthOf)
 import Text.Read (readMaybe)
@@ -232,7 +232,7 @@ defaultHealthLimits = HealthLimits {blockTimeout = ChainLimit, txTimeout = 30 * 
 -- longest gap that a working chain shows: 4 hours on Bitcoin, 8 hours on
 -- Bitcoin Cash with ten-minute blocks, 90 minutes with one-minute blocks.
 -- A regtest chain has no gap to judge: its blocks come when asked for.
-blockTimeoutOf :: HealthLimits -> Network -> Bool -> Maybe Word64
+blockTimeoutOf :: HealthLimits -> Network n -> Bool -> Maybe Word64
 blockTimeoutOf limits network faster = case (limits.blockTimeout, network.chain, faster) of
   (NoLimit, _, _) -> Nothing
   (LimitSeconds limit, _, _) -> Just limit
@@ -260,12 +260,12 @@ data Tips = Tips
 
 -- | What a report is made from, beside the layers: what the program sets
 -- once, and what the indexer knows of its node at one moment.
-data Moment = Moment
+data Moment (n :: Net) = Moment
   { -- | where the indexer reads the node's new blocks, for the sentence of
     -- the stage
     from :: !BlocksFrom,
     limits :: !HealthLimits,
-    network :: !Network,
+    network :: !(Network n),
     -- | the version of the indexer
     version :: !Text,
     -- | the moment, in seconds since 1970
@@ -310,7 +310,7 @@ onCourse = Course {reading = Nothing, stopped = Nothing, poolLeftOut = False, ch
 
 -- | The report of the whole index at a moment, with the tips of its
 -- layers: see the head of the module.
-healthOf :: Moment -> Tips -> Health
+healthOf :: Moment n -> Tips -> Health
 healthOf moment tips = reportOf (serviceCheckOf moment : followChecks moment onCourse tips)
 
 -- | The report of a list of checks, with its text for people. A report
@@ -337,7 +337,7 @@ reportOf checks
 -- | The check @service@: it passes, and says which program answers, for
 -- which network, and when. The time is in the data only: the text would
 -- format it a second time on every request.
-serviceCheckOf :: Moment -> Check
+serviceCheckOf :: Moment n -> Check
 serviceCheckOf moment =
   Check
     { status = Passing,
@@ -350,7 +350,7 @@ serviceCheckOf moment =
 -- | The checks @node@, @blocks@ and @mempool@ at a moment, given where
 -- the follower of the mode stands and the tips of its layers: see the
 -- head of the module.
-followChecks :: Moment -> Course -> Tips -> [Check]
+followChecks :: Moment n -> Course -> Tips -> [Check]
 followChecks moment course tips =
   [ worded (nodeText moment course) (nodeCheck (nodeHealth moment course)),
     worded (blocksText blocks) (blocksCheck blocks),
@@ -368,7 +368,7 @@ worded text check = Check {status = check.status, text, detail = check.detail}
 -- | How the indexer stands with its node: the data of the check @node@.
 -- A node that gave no answer the last time is not said to download the
 -- chain: nothing says so.
-nodeHealth :: Moment -> Course -> NodeHealth
+nodeHealth :: Moment n -> Course -> NodeHealth
 nodeHealth moment course =
   NodeHealth
     { rpc = answers moment.node,
@@ -384,25 +384,27 @@ nodeHealth moment course =
 -- asked: it gave its peers and its best header, and its stage is not one
 -- of a node that refuses the calls.
 answers :: NodeState -> Bool
-answers node = isJust node.facts && case node.stage of
-  NoRpc _ -> False
-  Expired _ -> False
-  _ -> True
+answers node =
+  isJust node.facts && case node.stage of
+    NoRpc _ -> False
+    Expired _ -> False
+    _ -> True
 
 -- | Whether the indexer hears the notifications of its node: it reads
 -- the node's whole mempool, which it does once it hears them, or follows
 -- them; and its follower has not ended, after which the stage of the node
 -- stays the last one, and nothing listens.
 hears :: Stage -> Course -> Bool
-hears stage course = isNothing course.stopped && case stage of
-  Loading _ _ -> True
-  Following -> True
-  _ -> False
+hears stage course =
+  isNothing course.stopped && case stage of
+    Loading _ _ -> True
+    Following -> True
+    _ -> False
 
 -- | The text of the check @node@: why the follower does not follow, when
 -- its mode says so, else the sentence of the stage of the node; then what
 -- else fails the check.
-nodeText :: Moment -> Course -> Text
+nodeText :: Moment n -> Course -> Text
 nodeText moment course =
   T.unwords $
     [ case (course.stopped, course.reading, moment.node.stage) of
@@ -419,7 +421,7 @@ nodeText moment course =
 
 -- | Whether the index has the blocks of its node, and whether its best
 -- block is recent: the data of the check @blocks@.
-blocksHealth :: Moment -> Tips -> BlocksHealth
+blocksHealth :: Moment n -> Tips -> BlocksHealth
 blocksHealth moment tips =
   BlocksHealth
     { headers = max tips.height . (.headers) <$> moment.node.facts,
@@ -431,7 +433,7 @@ blocksHealth moment tips =
 
 -- | The seconds since a time, at a moment: never negative, since a time
 -- ahead of the clock is of something that has just happened.
-ageAt :: Moment -> Word64 -> Int64
+ageAt :: Moment n -> Word64 -> Int64
 ageAt moment time = max 0 (fromIntegral moment.now - fromIntegral time)
 
 -- | The text of the check @blocks@: how far the index is, then how old
@@ -455,7 +457,7 @@ blocksText blocks = T.unwords [lag, "Its best block is " <> seconds blocks.age <
 -- lack transactions of the node's mempool (@restoring@) while the whole
 -- mempool is read, while transactions are held, and while the course of
 -- the mode says so: the head of the module.
-mempoolHealth :: Moment -> Course -> Tips -> MempoolHealth
+mempoolHealth :: Moment n -> Course -> Tips -> MempoolHealth
 mempoolHealth moment course tips =
   MempoolHealth
     { synced = heard && node.stage == Following && not course.poolLeftOut,
@@ -482,7 +484,7 @@ mempoolHealth moment course tips =
 -- | The text of the check @mempool@: whether the indexer has the node's
 -- mempool, then what degrades the check, then the transactions that it
 -- could not take.
-mempoolText :: Moment -> Course -> MempoolHealth -> Text
+mempoolText :: Moment n -> Course -> MempoolHealth -> Text
 mempoolText moment course mempool =
   T.unwords $
     [ case moment.node.stage of

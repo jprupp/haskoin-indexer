@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Build.Spenders
@@ -134,7 +134,7 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Short (fromShort)
 import Data.IORef (IORef, atomicModifyIORef', modifyIORef', newIORef, readIORef)
 import Data.Monoid (Sum (..))
-import Data.Serialize (decode)
+import Data.Persist (decode)
 import Data.Text qualified as T
 import Data.Vector.Storable qualified as VS
 import Data.Vector.Unboxed qualified as VU
@@ -151,8 +151,8 @@ import Haskoin.Indexer.Build.ScanPlan (Machine (..))
 import Haskoin.Indexer.Build.SpendJoin (IndexError, RangeBlocks (..), SpendRefusal (..), Stop (..))
 import Haskoin.Indexer.Build.SpendersFiles
 import Haskoin.Indexer.Build.SpendersPlan (RangeWork (..), blocksOfRange, pieceRecords, rangeMemory, rangeWorks, sharedMemory, taskShare)
-import Haskoin.Indexer.Build.Tasks (Room, inThreads, newRoom, withRoom)
 import Haskoin.Indexer.Build.Step (Settings (..), Step (SpendersStep), deletedInput, describeDeleted, startOver)
+import Haskoin.Indexer.Build.Tasks (Room, inThreads, newRoom, withRoom)
 import Haskoin.Indexer.Build.Tip (ChainGone (..), markedChain)
 import Haskoin.Indexer.Build.Twins (Twin (..), hasOutput, spentTwin, twinsNamed)
 import Haskoin.Indexer.Build.UnspentBits (markUnspent, packUnspent)
@@ -162,6 +162,7 @@ import Haskoin.Indexer.Kernel.Spend (indexTxs, joinSpends, placeSpender, slotCou
 import Haskoin.Indexer.Node.BlocksFolder (BlocksFolder, readBlock)
 import Haskoin.Indexer.Node.ChainMap (BlockTree, ChainBlock (..), ChainMap, LinkedBlock (..), Pairing, chainBlock)
 import Haskoin.Indexer.Scan.BuildRecord (BlockResult (..), IdPrefix (..), SpendRecord (..), TxPlace)
+import Haskoin.Network.Data (KnownChain, Net)
 import Haskoin.Util (encodeHex)
 import System.Posix.IO (OpenFileFlags (..), OpenMode (ReadOnly, WriteOnly), closeFd, defaultFileFlags, openFd)
 import System.Posix.Unistd (fileSynchronise)
@@ -353,7 +354,14 @@ describeSpendersFailure = \case
 -- The action is called with the rank of each range of heights when its
 -- task is done, by one thread at a time: for a caller that shows
 -- progress.
-spendersToFiles :: Settings -> BlocksFolder -> BlockTree -> Pairing -> (Int -> IO ()) -> IO (Either SpendersFailure Spent)
+spendersToFiles ::
+  (KnownChain n) =>
+  Settings ->
+  BlocksFolder n ->
+  BlockTree ->
+  Pairing ->
+  (Int -> IO ()) ->
+  IO (Either SpendersFailure Spent)
 spendersToFiles settings node tree pairing report =
   readMarker settings.folders >>= \case
     Nothing -> pure (Left ScanNotComplete)
@@ -420,9 +428,9 @@ readInputs folders scanned chain = do
     differ = throwIO . ScanFilesDiffer
 
 -- | What the tasks of a run share.
-data Run = Run
+data Run (n :: Net) = Run
   { folders :: !ScanFolders,
-    node :: !BlocksFolder,
+    node :: !(BlocksFolder n),
     -- | the chain of the build, for the place of a block
     chain :: !ChainMap,
     -- | the count of the transactions of the chain
@@ -444,7 +452,15 @@ data Run = Run
 -- | Step 3 for the chain of the marker of step 2, with what it read of
 -- step 2, in folders that hold nothing of the step: its marker, which
 -- is on the drive, and what it cost.
-spendersFromNothing :: Settings -> BlocksFolder -> Marker -> ChainMap -> Inputs -> (Int -> IO ()) -> IO (SpendersMarker, SpendersCost)
+spendersFromNothing ::
+  (KnownChain n) =>
+  Settings ->
+  BlocksFolder n ->
+  Marker ->
+  ChainMap ->
+  Inputs ->
+  (Int -> IO ()) ->
+  IO (SpendersMarker, SpendersCost)
 spendersFromNothing settings node scanned chain Inputs {totals, entries, firstTxs, firstOutputs, works} report = do
   let blocks = VS.length totals
       outputs = VU.last firstOutputs
@@ -481,15 +497,16 @@ spendersFromNothing settings node scanned chain Inputs {totals, entries, firstTx
 --
 -- Each thread takes the next range, waits until the memory of its task
 -- is free, and gives it back when the task ends, however it ends.
-runTasks :: Run -> Int -> [RangeWork] -> (Int -> IO ()) -> IO (Int, SpendersCost)
+runTasks :: (KnownChain n) => Run n -> Int -> [RangeWork] -> (Int -> IO ()) -> IO (Int, SpendersCost)
 runTasks run threads works report = do
   running <- newIORef (0 :: Int)
   reporting <- newMVar ()
   let counted change = atomicModifyIORef' running (\tasks -> (tasks + change, tasks + change))
       task () work = do
         let share = taskShare run.shared work
-        (mostAtOnce, (found, spent)) <- withRoom run.room share $
-          bracket (counted 1) (const (counted (-1))) (\tasks -> (tasks,) <$> rangeTask run work)
+        (mostAtOnce, (found, spent)) <-
+          withRoom run.room share $
+            bracket (counted 1) (const (counted (-1))) (\tasks -> (tasks,) <$> rangeTask run work)
         withMVar reporting (const (report work.range))
         pure (Sum found, spent <> mempty {ranges = 1, largestTask = rangeMemory work, mostAtOnce})
   -- The ranges need no order: a thread waits for its memory inside its
@@ -501,7 +518,7 @@ runTasks run threads works report = do
 -- of the outputs of the range that have no spender, and what the task
 -- cost. Throws the t'SpendersFailure' of the first record that is
 -- refused.
-rangeTask :: Run -> RangeWork -> IO (Int, SpendersCost)
+rangeTask :: (KnownChain n) => Run n -> RangeWork -> IO (Int, SpendersCost)
 rangeTask run work =
   withMemory (slotSize * slots) $ \table -> do
     cost <- newIORef mempty
@@ -527,7 +544,7 @@ rangeTask run work =
 -- | Loads the starts of the ids and the places of the transactions of a
 -- range and fills its index. The two arrays are freed when the index
 -- is made.
-indexRange :: Run -> RangeWork -> RangeBlocks -> Ptr Word8 -> Int -> IORef SpendersCost -> IO ()
+indexRange :: Run n -> RangeWork -> RangeBlocks -> Ptr Word8 -> Int -> IORef SpendersCost -> IO ()
 indexRange run work blocks table slots cost =
   withPartReader (txIdsFile run.folders) size $ \starts -> withMemory size $ \places -> do
     (ids, reading) <- timed $ do
@@ -544,7 +561,16 @@ indexRange run work blocks table slots cost =
 
 -- | Reads the spend records of a range, a piece at a time, and joins
 -- each piece with the index of the range.
-joinRange :: Run -> RangeWork -> RangeBlocks -> Ptr Word8 -> Int -> Ptr Word8 -> IORef SpendersCost -> IO ()
+joinRange ::
+  (KnownChain n) =>
+  Run n ->
+  RangeWork ->
+  RangeBlocks ->
+  Ptr Word8 ->
+  Int ->
+  Ptr Word8 ->
+  IORef SpendersCost ->
+  IO ()
 joinRange run work blocks table slots part cost =
   withPartReader path (spendSize * pieceRecords) $ \reader ->
     forM_ [0, pieceRecords .. work.spends - 1] $ \from -> do
@@ -573,7 +599,7 @@ joinRange run work blocks table slots part cost =
 -- that made the output and the block of the spender in the node's
 -- files, and takes the first transaction that the whole ids allow
 -- ("Haskoin.Indexer.Build.Twins") and that has no spender yet.
-settleTwins :: Run -> RangeBlocks -> Ptr Word8 -> SpendRecord -> IO ()
+settleTwins :: (KnownChain n) => Run n -> RangeBlocks -> Ptr Word8 -> SpendRecord -> IO ()
 settleTwins run blocks part spend = do
   made <- nodeBlock run spend.height
   let at = positionOf run.firstTxs spend.spender
@@ -591,7 +617,7 @@ settleTwins run blocks part spend = do
 -- | The block at a height, read again from the node's files at the
 -- place that the map of the chain gives it, and decoded. Throws when
 -- the bytes there are not that block.
-nodeBlock :: Run -> BlockHeight -> IO Block
+nodeBlock :: (KnownChain n) => Run n -> BlockHeight -> IO (Block n)
 nodeBlock run height = do
   mapped <- maybe (unread "the chain of the build has no block at this height") pure (chainBlock run.chain height)
   block <- either unread pure . decode =<< readBlock run.node mapped.block.place
@@ -602,7 +628,7 @@ nodeBlock run height = do
     unread = throwIO . BlockNotRead height
 
 -- | Stops the build with a spend record that is refused.
-refuse :: Run -> SpendRecord -> SpendRefusal -> IO a
+refuse :: Run n -> SpendRecord -> SpendRefusal -> IO a
 refuse run spend refusal =
   throwIO . SpendRefused $
     RefusedSpend

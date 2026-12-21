@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Run.Settings
@@ -35,7 +35,7 @@ import Haskoin.Indexer.Wallet.Descriptor (Descriptor)
 import Haskoin.Indexer.Wallet.Input (Source)
 import Haskoin.Indexer.Wallet.Mode.Start (Asked)
 import Haskoin.Indexer.Web.Health (BlockLimit)
-import Haskoin.Network.Data (Network)
+import Haskoin.Network.Data (Net, Network)
 import System.FilePath ((</>))
 
 -- | The folders of a run, which are all that it reads and writes, but the
@@ -67,8 +67,8 @@ nodeFolder :: Folders -> FilePath
 nodeFolder folders = fromMaybe (folders.index </> "node") folders.node
 
 -- | What a run uses.
-data Settings = Settings
-  { network :: !Network,
+data Settings (n :: Net) = Settings
+  { network :: !(Network n),
     folders :: !Folders,
     -- | the node of the indexer: one that the user runs, or its own
     choice :: !NodeChoice,
@@ -100,7 +100,7 @@ data Settings = Settings
     txTimeout :: !Word64,
     -- | what the start asks of the mode of the folder
     -- ("Haskoin.Indexer.Wallet.Mode.Start")
-    asked :: !Asked,
+    asked :: !(Asked n),
     -- | where the accounts of wallet mode come from, if given
     descriptors :: !(Maybe AccountsFrom),
     -- | whether this start begins a new first sync of a wallet index in

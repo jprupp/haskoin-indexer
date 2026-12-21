@@ -23,6 +23,7 @@ import Haskoin.Indexer.Wallet.Follow.Pool
 import Haskoin.Indexer.Wallet.MadeChain (scriptOf)
 import Haskoin.Indexer.Wallet.WalletRun (watching)
 import Haskoin.Network.Constants (btcRegTest)
+import Haskoin.Network.Data (Net (..))
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash, TxIn (..))
 import Test.Hspec
 
@@ -90,12 +91,12 @@ spec = do
   where
     kinds = addressKinds btcRegTest
     empty = emptyPool btcRegTest
-    batchOf :: [Pooled] -> Map TxHash Came
+    batchOf :: [Pooled 'BtcRegTest] -> Map TxHash (Came 'BtcRegTest)
     batchOf txs = Map.fromList [(one.txid, fromJust (cameOfMember one.member)) | one <- txs]
     pendingOf txs = empty {pending = batchOf txs}
     layerOf txs = empty {layer = mempoolOf txs}
     -- The outputs that a transaction spends, as the node gives them
-    coinsOf :: Pooled -> Map OutPoint Coin
+    coinsOf :: Pooled 'BtcRegTest -> Map OutPoint Coin
     coinsOf one = Map.fromList (zip [input.outpoint | input <- one.tx.inputs] one.member.coins)
     spentBySpend = OutPoint {hash = txHash "831a3f856241cce39a5ee1f7c21c23692f68d158bf709066e8f56c5d1b8e8e6b", index = 1}
     doomedParent = txHash "033f3db57cf768ff15e7876f84ab46e1670ea764a3fea0d12168aa19f2346d7a"

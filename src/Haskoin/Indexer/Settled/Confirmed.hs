@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Settled.Confirmed
@@ -68,17 +68,17 @@ import Haskoin.Indexer.Files.Txids (candidates, txidSize)
 import Haskoin.Indexer.Files.Txs (readTxPlaces)
 import Haskoin.Indexer.Scan.BuildRecord (IdPrefix, TxPlace)
 import Haskoin.Indexer.Settled.Index
-import Haskoin.Network.Data (Network)
+import Haskoin.Network.Data (Net, Network)
 import Haskoin.Transaction.Common (TxHash)
 
 -- | The facts of the confirmed chain that a reader asks: see the head of
 -- the module. Each function answers for the blocks of the chain that it
 -- covers, and as the settled files answer for the others: 'Nothing',
 -- none, no spender.
-data Confirmed = Confirmed
+data Confirmed (n :: Net) = Confirmed
   { -- | the open index, for the reads of the node's files and of the
     -- address files
-    index :: !Index,
+    index :: !(Index n),
     -- | the height of the best block of the chain
     best :: !BlockHeight,
     -- | the count of transactions of the chain
@@ -117,7 +117,7 @@ data Confirmed = Confirmed
   }
 
 -- | The confirmed chain of the settled files alone.
-settledOnly :: Index -> Confirmed
+settledOnly :: Index n -> Confirmed n
 settledOnly index =
   Confirmed
     { index,
@@ -141,7 +141,12 @@ settledOnly index =
 -- best block. A chain that lacks a block below its best one has no times
 -- to search, and is said not to have switched: no chain of the index
 -- does, and a question about that block fails by itself.
-switchOfBlocks :: Network -> (BlockHeight -> Maybe BlockEntry) -> Maybe (Maybe BlockHeight, BlockHeight) -> BlockHeight -> Maybe BlockHeight
+switchOfBlocks ::
+  Network n ->
+  (BlockHeight -> Maybe BlockEntry) ->
+  Maybe (Maybe BlockHeight, BlockHeight) ->
+  BlockHeight ->
+  Maybe BlockHeight
 switchOfBlocks network entryAt before best = join (switchAfter network timeAt known kept best)
   where
     timeAt height = (\entry -> entry.header.timestamp) <$> entryAt height
@@ -149,7 +154,7 @@ switchOfBlocks network entryAt before best = join (switchAfter network timeAt kn
 
 -- | The ids of settled transactions whose numbers lie near each other,
 -- in the order of the numbers, with one read of the table of ids.
-settledIds :: Index -> [Word32] -> Lookup [TxHash]
+settledIds :: Index n -> [Word32] -> Lookup [TxHash]
 settledIds index numbers = orDefect TableOfIds =<< lift (readIds index.ids index.manifest.txCount numbers)
 
 -- | The settled transactions whose id starts with these 8 bytes, newest
@@ -157,7 +162,7 @@ settledIds index numbers = orDefect TableOfIds =<< lift (readIds index.ids index
 -- files are read one after the other: read at once, a question about one
 -- id took 0.1 to 0.2 ms less on a cold cache, but 100 ids at once took
 -- 0.7 ms more, as these reads already run side by side.
-settledTxids :: Index -> IdPrefix -> Lookup [Word32]
+settledTxids :: Index n -> IdPrefix -> Lookup [Word32]
 settledTxids index prefix = do
   recent <- maybe (pure []) (inTxidFile prefix) index.txids.recent
   (recent <>) <$> inTxidFile prefix index.txids.base
@@ -167,7 +172,7 @@ settledTxids index prefix = do
 -- the block. The base file has a record for each of the first
 -- transactions of the chain, and the recent file for each of those
 -- after them. A height above the settled blocks has none.
-settledTxidsAt :: Index -> IdPrefix -> BlockHeight -> Lookup [Word32]
+settledTxidsAt :: Index n -> IdPrefix -> BlockHeight -> Lookup [Word32]
 settledTxidsAt index prefix height = case blockAt index.blocks height of
   Nothing -> pure []
   Just entry -> filter (holdsTx entry) <$> maybe (pure []) (inTxidFile prefix) (fileOf entry)

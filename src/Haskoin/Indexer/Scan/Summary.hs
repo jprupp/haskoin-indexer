@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Scan.Summary
@@ -89,14 +89,13 @@ import Control.Monad (unless)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.ByteString.Internal qualified as BI
 import Data.ByteString.Builder (Builder, shortByteString, toLazyByteString, word16BE, word32BE, word64BE)
+import Data.ByteString.Internal qualified as BI
 import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Short (toShort)
-import Data.Serialize (runGet)
-import Data.Serialize.Get (getWord16be, getWord32be, getWord64be)
+import Data.Persist (getBE, runGet)
 import Data.Vector.Storable qualified as VS
-import Data.Word (Word32, Word64)
+import Data.Word (Word16, Word32, Word64)
 import Foreign.ForeignPtr (castForeignPtr)
 import Foreign.Storable (Storable, sizeOf)
 import Haskoin.Block.Common (BlockHeader (..), BlockHeight)
@@ -296,7 +295,7 @@ spenderRecord output spending = word64BE output <> word32BE spending.tx <> word1
 
 -- | The output and the spender of a spender record.
 decodeSpenderRecord :: ByteString -> Either String (Word64, SpendingInput)
-decodeSpenderRecord = runGet ((,) <$> getWord64be <*> (SpendingInput <$> getWord32be <*> getWord16be))
+decodeSpenderRecord = runGet ((,) <$> getBE @Word64 <*> (SpendingInput <$> getBE @Word32 <*> getBE @Word16))
 
 -- | Bytes of a record of a spent output.
 spentSize :: Int
@@ -330,8 +329,8 @@ decodeSpent bytes
   where
     key = AddressKey (toShort (BS.take addressKeySize bytes))
     fields = do
-      tx <- getWord32be
-      position <- getWord32be
-      amount <- getWord64be
-      spender <- getWord32be
+      tx <- getBE @Word32
+      position <- getBE @Word32
+      amount <- getBE @Word64
+      spender <- getBE @Word32
       pure Spent {key, tx, position, amount, spender}

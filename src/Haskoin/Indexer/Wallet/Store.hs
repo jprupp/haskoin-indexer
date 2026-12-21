@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Store
@@ -227,17 +227,17 @@ import Control.Exception (bracket, bracketOnError, mask, onException)
 import Control.Monad (forM, forM_, unless, when, (<$!>))
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT)
-import Data.IntMap.Strict (IntMap)
-import Data.IntMap.Strict qualified as IntMap
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Short qualified as SBS
 import Data.ByteString.Unsafe (unsafeUseAsCStringLen)
+import Data.IntMap.Strict (IntMap)
+import Data.IntMap.Strict qualified as IntMap
 import Data.List (sort, sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, listToMaybe, maybeToList)
-import Data.Serialize (decode, encode, putWord32be, runPut)
+import Data.Persist (decode, encode, putBE, runPut)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Vector.Unboxed qualified as VU
@@ -735,7 +735,8 @@ spendingAt bytes = Spending {funding = word 0, output = word 4, spender = word 8
 
 -- | The 16 bytes of a spender.
 spendingBytes :: Spending -> ByteString
-spendingBytes s = runPut (mapM_ putWord32be [s.funding, s.output, s.spender, s.input])
+-- four words of 4 bytes, big-endian, as the file format says
+spendingBytes s = runPut (mapM_ (putBE @Word32) [s.funding, s.output, s.spender, s.input])
 
 -- | The 41 bytes of the line of a record in the file of ids.
 txidLine :: Record -> ByteString

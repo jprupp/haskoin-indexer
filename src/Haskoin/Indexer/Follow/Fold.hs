@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Follow.Fold
@@ -85,14 +85,13 @@ import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT, throwE)
 import Data.Bits (shiftL, (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Builder (byteString, toLazyByteString, word32BE, word64BE)
+import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Short (fromShort, toShort)
 import Data.ByteString.Unsafe (unsafeUseAsCStringLen)
 import Data.List (isPrefixOf, partition)
-import Data.Serialize (encode, runGet)
-import Data.Serialize.Get (getBytes, getWord32be, getWord64be, remaining)
+import Data.Persist (encode, getBE, getBytes, remaining, runGet)
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word32, Word64)
 import Foreign.Ptr (castPtr)
@@ -111,7 +110,7 @@ import Haskoin.Indexer.Files.UndoGroups (encodeUndoGroup, undoGroupSize)
 import Haskoin.Indexer.Layers.Packed (Packed, packedBytes, recordSize, records)
 import Haskoin.Indexer.Layers.Tip (Taken (..), TipBlock (..), tipFacts)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), addressKeySize)
-import Haskoin.Indexer.Scan.Summary (Spent (..), decodeSpent, decodeSpenderRecord, storedBytes)
+import Haskoin.Indexer.Scan.Summary (Spent (..), decodeSpenderRecord, decodeSpent, storedBytes)
 import System.Directory (listDirectory)
 import System.FilePath ((</>))
 import System.IO (IOMode (ReadMode), withBinaryFile)
@@ -364,10 +363,10 @@ decodeJournal bytes
   | otherwise = runGet journal (BS.drop (BS.length journalLine) bytes)
   where
     journal = do
-      height <- getWord32be
+      height <- getBE @Word32
       _ <- getBytes 32
       count <- (`div` 8) <$> remaining
-      outputs <- mapM (const getWord64be) [1 .. count]
+      outputs <- mapM (const (getBE @Word64)) [1 .. count]
       pure (height, outputs)
 
 -- | Deletes the sorted files that a manifest does not name, and that the
@@ -380,11 +379,14 @@ decodeJournal bytes
 -- fold names the files that it keeps.
 removeUnnamed :: FilePath -> Manifest -> IO ()
 removeUnnamed folder manifest =
-  readDecoded decodeManifest (manifestPath folder) >>= mapM_ (\onDrive -> do
-    names <- listDirectory folder
-    let named = concatMap namesOf [manifest, onDrive]
-    forM_ [name | name <- names, sortedFile name, name `notElem` named] (removeIfThere . (folder </>))
-    syncFolder folder)
+  readDecoded decodeManifest (manifestPath folder)
+    >>= mapM_
+      ( \onDrive -> do
+          names <- listDirectory folder
+          let named = concatMap namesOf [manifest, onDrive]
+          forM_ [name | name <- names, sortedFile name, name `notElem` named] (removeIfThere . (folder </>))
+          syncFolder folder
+      )
   where
     namesOf named = [fileNameText name | files <- [named.txids, named.addresses], file <- files.base : maybe [] pure files.recent, name <- [file.records, file.keys]]
     -- The names that a manifest gives a sorted file, and the temporary

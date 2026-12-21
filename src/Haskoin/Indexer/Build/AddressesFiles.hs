@@ -52,8 +52,8 @@ module Haskoin.Indexer.Build.AddressesFiles
 where
 
 import Data.ByteString (ByteString)
-import Data.Serialize (Get, get, getWord32le, getWord64le, put, putWord32le, putWord64le)
-import Data.Word (Word64)
+import Data.Persist (Get, get, getLE, put, putLE)
+import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Indexer.Build.Drive (readDecoded)
 import Haskoin.Indexer.Build.Marker (markerBytes, markerFields)
@@ -117,30 +117,32 @@ magic = "haskoin-indexer addresses 1\n"
 -- its 32 bytes.
 encodeAddressesMarker :: AddressesMarker -> ByteString
 encodeAddressesMarker marker = markerBytes magic $ do
-  putWord32le marker.tipHeight
+  putLE @Word32 marker.tipHeight
   put marker.tipHash
-  mapM_ (putWord64le . fromIntegral) [marker.addresses, marker.bytes, marker.keysBytes, marker.transactions, marker.unspent]
-  mapM_ putWord64le [marker.received, marker.balance]
-  putWord64le (fromIntegral marker.replaced)
+  mapM_
+    (putLE @Word64 . fromIntegral)
+    [marker.addresses, marker.bytes, marker.keysBytes, marker.transactions, marker.unspent]
+  mapM_ (putLE @Word64) [marker.received, marker.balance]
+  putLE @Word64 (fromIntegral marker.replaced)
 
 -- | The marker from the bytes of its file, or why they are not one:
 -- bytes of another layout, bytes that are cut, or bytes after the end.
 decodeAddressesMarker :: ByteString -> Either String AddressesMarker
 decodeAddressesMarker = markerFields magic "step 4" $ do
-  tipHeight <- getWord32le
+  tipHeight <- getLE @Word32
   tipHash <- get
   addresses <- count
   bytes <- count
   keysBytes <- count
   transactions <- count
   unspent <- count
-  received <- getWord64le
-  balance <- getWord64le
+  received <- getLE @Word64
+  balance <- getLE @Word64
   replaced <- count
   pure AddressesMarker {tipHeight, tipHash, addresses, bytes, keysBytes, transactions, unspent, received, balance, replaced}
   where
     count :: Get Int
-    count = fromIntegral <$> getWord64le
+    count = fromIntegral <$> getLE @Word64
 
 -- | The marker of step 4 in the build folder: 'Nothing' when there is
 -- none, or when its file does not decode, which a marker of another

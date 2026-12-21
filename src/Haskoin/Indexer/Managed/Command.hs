@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Managed.Command
@@ -60,7 +60,7 @@ where
 
 import Haskoin.Indexer.Audience (Audience)
 import Haskoin.Indexer.Networks (Client (..), NetworkFacts (..), NodeWay (..), OwnNode (..), factsOf)
-import Haskoin.Network.Data (Network)
+import Haskoin.Network.Data (Net, Network)
 
 -- | The ports of a node on this machine.
 data Ports = Ports
@@ -73,12 +73,12 @@ data Ports = Ports
   deriving (Eq, Show)
 
 -- | What the indexer decides of the node that it runs.
-data NodeSettings = NodeSettings
+data NodeSettings (n :: Net) = NodeSettings
   { -- | the program @bitcoind@
     binary :: !FilePath,
     -- | the data folder of the node
     folder :: !FilePath,
-    network :: !Network,
+    network :: !(Network n),
     ports :: !Ports,
     -- | who reads the sentences of the node: of its start
     -- ('Haskoin.Indexer.Managed.Spawn.describeConfineFailure') and of its
@@ -87,7 +87,7 @@ data NodeSettings = NodeSettings
   }
 
 -- | The arguments of @bitcoind@ for the node of the whole index.
-nodeArguments :: NodeSettings -> [String]
+nodeArguments :: NodeSettings n -> [String]
 nodeArguments settings = argumentsWith ["-prune=0"] (notificationsOf settings) settings
 
 -- | The arguments of @bitcoind@ for the node of wallet mode: those of
@@ -108,7 +108,7 @@ nodeArguments settings = argumentsWith ["-prune=0"] (notificationsOf settings) s
 --   and the drive before speed: a smaller cache flushes more often during
 --   the first sync, but a node pruned by hand flushes at each deletion
 --   anyway. The whole index keeps the program's default.
-walletArguments :: NodeSettings -> [String]
+walletArguments :: NodeSettings n -> [String]
 walletArguments settings = argumentsWith walletChanges (notificationsOf settings) settings
 
 -- | What wallet mode passes in the place of @-prune=0@: see
@@ -117,13 +117,13 @@ walletChanges :: [String]
 walletChanges = ["-prune=1", "-rest=1", "-dbcache=450"]
 
 -- | The notifications that the indexer follows on the node of a setting.
-notificationsOf :: NodeSettings -> [String]
+notificationsOf :: NodeSettings n -> [String]
 notificationsOf settings =
   notificationArguments (factsOf settings.network).client.way ("tcp://127.0.0.1:" <> show settings.ports.notifications)
 
 -- | The arguments of a node of the indexer, given what its mode passes
 -- for its pruning and the notifications that it publishes.
-argumentsWith :: [String] -> [String] -> NodeSettings -> [String]
+argumentsWith :: [String] -> [String] -> NodeSettings n -> [String]
 argumentsWith pruning notifications settings =
   [ "-datadir=" <> settings.folder,
     -- The blocks in the data folder, whatever bitcoin.conf says: the

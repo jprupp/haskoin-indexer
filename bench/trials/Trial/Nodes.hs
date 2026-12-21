@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- | The regtest nodes of a trial: the node that both servers follow, and
 -- on Bitcoin Cash the miner that builds and checks each block. The
@@ -43,9 +43,9 @@ import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
 import Testbed.Address (Address (..))
 import Testbed.Process qualified as P
+import Trial.Cash.Tx (upgrade9Height)
 import Trial.Options (Chain (..), Ports (..), Settings (..))
 import Trial.Rpc (callNode, field, items, nodeAt, quit, rpcAuth, text)
-import Trial.Cash.Tx (upgrade9Height)
 
 -- | The program of the nodes, and the name that it gives itself.
 data Bitcoind = Bitcoind
@@ -58,7 +58,8 @@ findBitcoind :: Settings -> IO Bitcoind
 findBitcoind settings = do
   path <- case settings.bitcoind of
     Just folder -> pure (folder </> "bitcoind")
-    Nothing -> testNode (if settings.chain == BitcoinCash then bchRegTest else btcRegTest) >>= either quit pure
+    Nothing ->
+      (if settings.chain == BitcoinCash then testNode bchRegTest else testNode btcRegTest) >>= either quit pure
   pure Bitcoind {path, client = if settings.chain == BitcoinCash then "Bitcoin Cash Node" else "Bitcoin Core"}
 
 -- | The options of the node that both servers follow over its RPC and its

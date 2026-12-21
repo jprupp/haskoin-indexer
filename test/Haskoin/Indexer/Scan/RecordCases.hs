@@ -51,6 +51,7 @@ import Haskoin.Indexer.RegtestData
 import Haskoin.Indexer.Scan.AddressKey (AddressKey)
 import Haskoin.Indexer.Scan.BuildRecord
 import Haskoin.Indexer.Scan.Reference (scanRecords)
+import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Network.Data (Network)
 import Test.Hspec
 
@@ -85,14 +86,14 @@ recordGroupSize :: Int
 recordGroupSize = 3
 
 -- | The scan of the reference in Haskell, on a network.
-referenceRecords :: Network -> Asked -> Either String BlockRecords
+referenceRecords :: (KnownNetwork n) => Network n -> Asked -> Either String BlockRecords
 referenceRecords network asked =
   scanRecords network recordGroupSize asked.expectedTxs asked.blockHeight asked.firstNumber asked.parentHash asked.headerRoot asked.blockBytes asked.undoRecord
 
 -- | The scan of the kernel in C, on a network: of the block and of the
 -- undo record alone, each from its first byte. The undo data is the
 -- record without the 32 bytes of its checksum.
-kernelRecords :: Network -> Asked -> Either ScanError BlockRecords
+kernelRecords :: Network n -> Asked -> Either ScanError BlockRecords
 kernelRecords network asked =
   scanBlockRecords (addressKinds network) recordGroupSize job asked.blockBytes (fromMaybe BS.empty asked.undoRecord)
   where
@@ -379,7 +380,7 @@ loadOutputs :: IO (Map (Text, Int) NodeOutput)
 loadOutputs = loadOutputsFrom bitcoinRegtest
 
 -- | 'loadOutputs' of the data of a node.
-loadOutputsFrom :: Fixture -> IO (Map (Text, Int) NodeOutput)
+loadOutputsFrom :: Fixture n -> IO (Map (Text, Int) NodeOutput)
 loadOutputsFrom fixture = do
   described <- loadChainAndStaleFrom fixture
   pure (Map.fromList [((tx.txid, index), output) | node <- described, tx <- node.transactions, (index, output) <- zip [0 ..] tx.outputs])
@@ -394,7 +395,7 @@ loadAsked :: IO [(NodeBlock, Asked)]
 loadAsked = loadAskedFrom bitcoinRegtest
 
 -- | 'loadAsked' of the data of a node.
-loadAskedFrom :: Fixture -> IO [(NodeBlock, Asked)]
+loadAskedFrom :: Fixture n -> IO [(NodeBlock, Asked)]
 loadAskedFrom fixture = do
   chain <- loadChainFrom fixture
   stale <- loadStaleFrom fixture
@@ -431,7 +432,7 @@ everyCashBlock :: RecordScanner -> (NodeBlock -> Asked -> BlockRecords -> Expect
 everyCashBlock = everyBlockOf cashRegtest 134
 
 -- | 'everyBlock' on the data of a node, which has so many blocks to scan.
-everyBlockOf :: Fixture -> Int -> RecordScanner -> (NodeBlock -> Asked -> BlockRecords -> Expectation) -> Expectation
+everyBlockOf :: Fixture n -> Int -> RecordScanner -> (NodeBlock -> Asked -> BlockRecords -> Expectation) -> Expectation
 everyBlockOf fixture count scan check = do
   asked <- loadAskedFrom fixture
   length asked `shouldBe` count

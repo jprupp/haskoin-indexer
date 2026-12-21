@@ -20,6 +20,7 @@ import Haskoin.Indexer.Wallet.Derive
 import Haskoin.Indexer.Wallet.Descriptor (Branch (..), Descriptor)
 import Haskoin.Indexer.Wallet.TestKeys
 import Haskoin.Network.Constants (bch, bchRegTest, btc, btcRegTest)
+import Haskoin.Network.Data (Net (..))
 import Haskoin.Util (eitherToMaybe)
 import Test.Hspec
 
@@ -210,8 +211,10 @@ bitcoinCashNode = do
           "76a914c614f958a6269a5b00410978a8f8c4800fafda3b88ac" -- bitcoincash:qrrpf72c5cnf5kcqgyyh328ccjqqlt768vtm5vu4r8
         ]
   it "derives the first receiving address that Bitcoin Cash Node writes on Bitcoin Cash" $
-    (chainScript (chainOf Receiving cashPkh) 0 >>= eitherToMaybe . scriptToAddressBS bch >>= addrToText bch)
+    (chainScript (chainOf Receiving cashPkh) 0 >>= fmap (addrToText @'Bch) . eitherToMaybe . scriptToAddressBS)
       `shouldBe` Just "bitcoincash:qz0mla570uev67djykldl297rkc3s9hlhum3qzr48z"
   it "derives the first receiving address that hw and Bitcoin Cash Node write on Bitcoin Cash regtest" $
-    (chainScript (chainOf Receiving cashRegtestPkh) 0 >>= eitherToMaybe . scriptToAddressBS bchRegTest >>= addrToText bchRegTest)
+    ( chainScript (chainOf Receiving cashRegtestPkh) 0
+        >>= fmap (addrToText @'BchRegTest) . eitherToMaybe . scriptToAddressBS
+    )
       `shouldBe` Just "bchreg:qrj23eqkzcrwuzkk43w08f6fp49ufeenhgaup82e3k"

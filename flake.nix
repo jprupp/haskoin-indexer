@@ -1,0 +1,109 @@
+{
+  description = "haskoin-indexer built with Nix, for its tests and documentation";
+
+  # The binary cache of the project (README of haskoin-core, "Development").
+  # Nix reads it only from the flake itself.
+  nixConfig = {
+    extra-substituters = [ "https://packages.haskoin.com/nix" ];
+    extra-trusted-public-keys = [ "packages.haskoin.com-1:CAHD+6SfMfX9ecXXerqQDPUqBn/xLzjcTqecq9eI/eg=" ];
+    # a cache that cannot be reached means a build, not a failure
+    fallback = true;
+  };
+
+  inputs = {
+    # the nixpkgs of haskoin-store's flake, so that both share their builds
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+    # lib.haskellFlake, which makes the outputs
+    tools.url = "github:jprupp/tools";
+    # TEMPORARY, every input below: the owner's libraries come from the
+    # commits of their masters that stack.yaml names, because their masters
+    # carry changes that no release has (some under the version number of the
+    # release on Hackage). When a library is released, take it from its tag
+    # (github:jprupp/NAME/vX.Y.Z) and update stack.yaml likewise.
+    haskoin-core = {
+      url = "github:jprupp/haskoin-core/fea3f380a4a23cca2f8c8bf831099452de0a3922";
+      flake = false;
+    };
+    haskoin-client = {
+      url = "github:jprupp/haskoin-client/70c806aef7b273a86696cbb688e2fb23ee0f26c3";
+      flake = false;
+    };
+    secp256k1-haskell = {
+      url = "github:jprupp/secp256k1-haskell/ddde2cd669733c70e7beed25be17734c75504b0b";
+      flake = false;
+    };
+    murmur3 = {
+      url = "github:jprupp/murmur3/ff58a70e3914dde118fd1537ce0defb3d21fef9f";
+      flake = false;
+    };
+    warpy = {
+      url = "github:jprupp/warpy/d6a72ea6cb0f05ad1616aa33cb676c3a0f5406ff";
+      flake = false;
+    };
+    warpy-server = {
+      url = "github:jprupp/warpy-server/6cfde57826b103dea315af01d19a469ed2b90c72";
+      flake = false;
+    };
+    # the benchmarks only
+    testbed = {
+      url = "github:jprupp/testbed/166ec17d90a5c3183586526ddf9ee0110b22300a";
+      flake = false;
+    };
+  };
+
+  outputs = { self, nixpkgs, tools, haskoin-core, haskoin-client, secp256k1-haskell, murmur3, warpy, warpy-server, testbed }:
+    tools.lib.haskellFlake {
+      inherit nixpkgs;
+      name = "haskoin-indexer";
+      root = ./.;
+      library = [ ./src ./app ./cbits ];
+      # and the files of the tests, which they read at run time, from the
+      # folder they run in
+      tests = [ ./test ];
+      perSystem = pkgs:
+        let
+          hl = pkgs.haskell.lib.compose;
+          # The versions come from Hackage by the hash of the release
+          # archive: the copy of Hackage's index in nixpkgs is older than
+          # some of them.
+          hackage = final: pkg: ver: sha256: final.callHackageDirect { inherit pkg ver sha256; } { };
+          revised = revision: cabal: hl.overrideCabal { inherit revision; editedCabalFile = cabal; };
+        in {
+          overlay = final: prev: {
+            # tests off: these packages run their own in their CI
+            haskoin-core = hl.dontCheck (final.callCabal2nix "haskoin-core" haskoin-core { });
+            haskoin-client = hl.dontCheck (final.callCabal2nix "haskoin-client" haskoin-client { });
+            # cabal2nix takes the C library libsecp256k1 for the old Haskell
+            # binding of that name: name it.
+            secp256k1-haskell =
+              final.callCabal2nix "secp256k1-haskell" secp256k1-haskell { secp256k1 = pkgs.secp256k1; };
+            murmur3 = final.callCabal2nix "murmur3" murmur3 { };
+            warpy = final.callCabal2nix "warpy" warpy { };
+            warpy-server = final.callCabal2nix "warpy-server" warpy-server { };
+            testbed = final.callCabal2nix "testbed" testbed { };
+            # Warp reads each connection into blocks that recv takes with
+            # malloc; vendor/README.md says what this copy changes.
+            recv = hl.dontCheck (final.callCabal2nix "recv" ./vendor/recv-0.1.3 { });
+            # time-manager 0.4 and later, which package.yaml requires: nixpkgs
+            # has 0.3.2, whose timer edits queue up under load. Warp and its
+            # chain below are the versions that accept 0.4 (network-run 0.6.0
+            # takes it from its revision 2 only).
+            time-manager = hackage final "time-manager" "0.4.2"
+              "sha256-tbSqIQWrhEh6rYaKqyRugRNpaBlDkE5xq1/QRLEfIo8=";
+            warp = hl.dontCheck (hackage final "warp" "3.4.17"
+              "sha256-J6uZtwoJ25G9aJ6IRKu1+Z/m5+4EoI/ZMEtLOScwaCs=");
+            network-run = revised "2" "7ab437ee06b989bd8f1db52d8f8d0364001c26d6cfee047c9ac42664964b64ff"
+              (hackage final "network-run" "0.6.0" "sha256-1XUy8niuPIdjgoEyx7r9ruAE0EKK9GfjSVygLwUsOP8=");
+            http2 = hackage final "http2" "5.4.9" "sha256-mwfT7tLhlLccNe3MRKn/6sJ2MmGogf+7GpT1ntFGAZg=";
+            http-semantics = hackage final "http-semantics" "0.4.2"
+              "sha256-S/14+gi+H4KTZEAKrx8TJgZgZHgsnFvDbYLG97J1xXs=";
+            # http-semantics 0.4.2 needs network >= 3.2.10; nixpkgs has 3.2.9
+            network = hackage final "network" "3.2.12.0" "sha256-OLWecRLDgqq9CmlS8XVnNtx/7bU0XWKIVRG8hJFunyQ=";
+            tls = hl.dontCheck prev.tls;
+          };
+          cabalTools = hs: [ hs.hspec-discover ];
+          shellLibraries = [ pkgs.secp256k1 pkgs.zlib ];
+          shellTools = [ pkgs.pkg-config pkgs.python3 ];
+        };
+    };
+}

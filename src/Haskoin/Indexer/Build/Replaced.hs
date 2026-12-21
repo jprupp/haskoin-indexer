@@ -78,11 +78,12 @@ import Control.Exception (IOException, try)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.List (sort)
-import Data.Serialize (decode)
+import Data.Persist (decode)
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (Block (..))
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..), Blocks, blockAt, heightOfTx)
 import Haskoin.Indexer.Node.BlocksFolder (BlocksFolder, readBlock)
+import Haskoin.Network.Data (KnownChain)
 import Haskoin.Transaction.Common (Tx (..), TxHash, txHash)
 
 -- | The numbers of the transactions that are replaced, rising, among
@@ -115,13 +116,13 @@ data ChainTx = ChainTx
 -- place that the table of blocks gives its block, or why it cannot be
 -- read: the number is not one of the table, the file cannot be read,
 -- or the bytes there are not that block.
-nodeTx :: BlocksFolder -> Blocks -> Word32 -> IO (Either String ChainTx)
+nodeTx :: forall n. (KnownChain n) => BlocksFolder n -> Blocks -> Word32 -> IO (Either String ChainTx)
 nodeTx node blocks number = case heightOfTx blocks number >>= blockAt blocks of
   Nothing -> pure (Left "the table of blocks has no block for it")
   Just entry -> do
     bytes <- try (readBlock node entry.block) :: IO (Either IOException ByteString)
     pure $ do
-      block <- first show bytes >>= decode :: Either String Block
+      block <- first show bytes >>= decode :: Either String (Block n)
       if block.header /= entry.header
         then Left "the node's file holds another block at the place of its block"
         else case splitAt (fromIntegral (number - entry.firstTx)) block.txs of

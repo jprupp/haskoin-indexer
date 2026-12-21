@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Run.Whole
@@ -110,7 +110,8 @@ import Haskoin.Indexer.Web.Compress (compressed)
 import Haskoin.Indexer.Web.Gate (newGate, turnsOn)
 import Haskoin.Indexer.Web.Health (HealthLimits (..))
 import Haskoin.Indexer.Web.Limits (defaultLimits)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Constants (KnownNetwork)
+import Haskoin.Network.Data (KnownChain, Network)
 import Network.Socket (Socket)
 import Paths_haskoin_indexer (version)
 import System.Directory (createDirectoryIfMissing, doesFileExist)
@@ -120,7 +121,7 @@ import System.Directory (createDirectoryIfMissing, doesFileExist)
 -- stopped the server. The port of the server is taken before the node
 -- starts, or before the build with a node of the user's
 -- ("Haskoin.Indexer.Run.Serve").
-runWholeIndex :: Settings -> Tell -> Questions -> Held -> IO ()
+runWholeIndex :: (KnownNetwork n) => Settings n -> Tell -> Questions -> Held -> IO ()
 runWholeIndex settings tell questions held = case settings.choice of
   TheirNode folder -> do
     rpcAddress <- either (failWith tell . Other) pure settings.nodeRpc
@@ -139,7 +140,7 @@ data Serving = Serving
 -- | Builds the index if it is not there, then serves it, beside a node
 -- that runs: the data folder of the node, its RPC, which says who runs
 -- the node, and where the RPC is. Returns when a signal stopped the server.
-run :: Settings -> Tell -> FilePath -> Rpc -> RpcAddress -> Serving -> IO ()
+run :: (KnownNetwork n) => Settings n -> Tell -> FilePath -> Rpc -> RpcAddress -> Serving -> IO ()
 run settings tell folder rpc rpcAddress serving = do
   let node = blocksPath settings.network folder
       described = describeRpcAddress rpcAddress
@@ -149,7 +150,7 @@ run settings tell folder rpc rpcAddress serving = do
 
 -- | Runs a node of the indexer, and the indexer beside it: see the head
 -- of the module.
-ownNode :: Settings -> Tell -> Questions -> Held -> IO ()
+ownNode :: (KnownNetwork n) => Settings n -> Tell -> Questions -> Held -> IO ()
 ownNode settings tell questions held = do
   let network = settings.network
       index = settings.folders.index
@@ -178,7 +179,7 @@ ownNode settings tell questions held = do
 -- the index of that network. A folder of temporary files that is not the
 -- folder of the index is locked for the time of the build, which alone
 -- uses it.
-build :: Settings -> Tell -> FilePath -> IO ()
+build :: (KnownChain n) => Settings n -> Tell -> FilePath -> IO ()
 build settings tell node = do
   let index = settings.folders.index
   blocks <- hasBlockFiles node
@@ -224,7 +225,7 @@ data Linking = Linking
 -- | Starts the follower of the index, and serves its answers until a
 -- signal, or until the follower stops, given the node's folder of blocks,
 -- the RPC of the node and what its server is given.
-serve :: Settings -> Tell -> FilePath -> Linking -> Serving -> IO ()
+serve :: (KnownNetwork n) => Settings n -> Tell -> FilePath -> Linking -> Serving -> IO ()
 serve settings tell node linking serving = do
   let index = settings.folders.index
   folder <- openBlocksFolder settings.network node
@@ -249,7 +250,16 @@ serve settings tell node linking serving = do
 -- | Serves the answers of a follower with so many cores, and keeps the
 -- follower up to date with the node, until a signal or a failure that
 -- stops the follower: the line of that failure, when one stopped it.
-serveFollower :: Settings -> Tell -> Int -> Linking -> Node -> Follower -> Serving -> IO (Maybe Failure)
+serveFollower ::
+  (KnownNetwork n) =>
+  Settings n ->
+  Tell ->
+  Int ->
+  Linking ->
+  Node n ->
+  Follower n ->
+  Serving ->
+  IO (Maybe Failure)
 serveFollower settings tell cores linking node follower serving = do
   gate <- newGate (turnsOn cores)
   best <- withLayers follower (\layers -> pure (confirmed layers).best)
@@ -277,5 +287,5 @@ followFailure why = "Cannot follow the chain: " <> why
 
 -- | Whether the first block of an index is the first block of a
 -- network.
-firstBlockOf :: Network -> Index -> Bool
+firstBlockOf :: Network n -> Index n -> Bool
 firstBlockOf network opened = maybe False (\entry -> headerHash entry.header == headerHash network.genesisHeader) (blockAt opened.blocks 0)

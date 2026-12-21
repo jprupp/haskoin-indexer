@@ -68,8 +68,8 @@ import Haskoin.Indexer.RegtestData (Fixture (..), NodeBlock (..), withFolderOf)
 import Haskoin.Indexer.RegtestIndex (Regtest (..))
 import Haskoin.Indexer.RestNode (RestChain (..), loadRestChain)
 import Haskoin.Indexer.Wallet.Index
-import Haskoin.Indexer.Wallet.Record (Record (..), RecordKind (..))
 import Haskoin.Indexer.Wallet.Node.Kind (programAdvice)
+import Haskoin.Indexer.Wallet.Record (Record (..), RecordKind (..))
 import Haskoin.Indexer.Wallet.Rest.Block (CheckedBlock, checkBlock, describeBlockFailure)
 import Haskoin.Indexer.Wallet.Rest.Range (ReadFailure (..))
 import Haskoin.Indexer.Wallet.View (walletSwitch)
@@ -79,12 +79,18 @@ import Haskoin.Indexer.Wallet.Web.Published (Published (..), Serving (..))
 import Haskoin.Indexer.Wallet.Window (WindowSettings (..), isWatched)
 import Haskoin.Indexer.Web.Answers (Source, noNode)
 import Haskoin.Indexer.Web.Health (defaultHealthLimits, onCourse)
+import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Store.Data (StoreOutput (..), Transaction (..))
 import Haskoin.Store.Data qualified as Store (Transaction (..))
 
 -- | The wallet of a fixture after the whole history of its node, with the
 -- whole index and the node's answers. Its files close after the action.
-withFollowed :: Fixture -> ((Regtest -> IO ()) -> IO ()) -> ((Regtest, RestChain, Wallet) -> IO ()) -> IO ()
+withFollowed ::
+  (KnownNetwork n) =>
+  Fixture n ->
+  ((Regtest n -> IO ()) -> IO ()) ->
+  ((Regtest n, RestChain n, Wallet n) -> IO ()) ->
+  IO ()
 withFollowed fixture withIndex action = withIndex $ \regtest -> do
   rest <- loadRestChain fixture
   withFolderOf [] $ \folder ->
@@ -96,13 +102,13 @@ withFollowed fixture withIndex action = withIndex $ \regtest -> do
 
 -- | The settings of a wallet of a fixture: a lookahead of 3, a step of 3
 -- and a growth of 2; a journal of 288 blocks.
-settingsOf :: Fixture -> Int -> Int -> WalletSettings
+settingsOf :: Fixture n -> Int -> Int -> WalletSettings n
 settingsOf fixture keep foldSize =
-  (walletSettings (addressKinds fixture.network)) {window = WindowSettings {lookahead = 3, gap = 3, growth = 2}, keep, foldSize, journalKeep = Newest 288, cores = 2}
+  (walletSettings fixture.network) {window = WindowSettings {lookahead = 3, gap = 3, growth = 2}, keep, foldSize, journalKeep = Newest 288, cores = 2}
 
 -- | The addresses paid on the main chain, in the order of their first
 -- payment, then of their key.
-paidInOrder :: RestChain -> [NodeAddress]
+paidInOrder :: RestChain n -> [NodeAddress]
 paidInOrder rest = sortOn (\address -> (minimum address.history, address.key)) (nodeAddresses rest.chain)
 
 -- | The addresses paid on the main chain, in the order of their first
@@ -110,7 +116,7 @@ paidInOrder rest = sortOn (\address -> (minimum address.history, address.key)) (
 -- to no chain: the wallet then pays addresses that it does not watch,
 -- and some transactions only spend from its transactions. Then the
 -- first of each chain moves later ('later').
-dealt :: RestChain -> Int -> [NodeAddress]
+dealt :: RestChain n -> Int -> [NodeAddress]
 dealt rest group = later [address | (n, address) <- zip [0 :: Int ..] (paidInOrder rest), n `mod` 3 == group]
 
 -- | Four items or more with the first moved to index 3: as the address
@@ -123,32 +129,32 @@ later = \case
 
 -- | The watched addresses that 'later' moved: each enters the window
 -- after the block that first paid it.
-lateOf :: RestChain -> [NodeAddress]
+lateOf :: RestChain n -> [NodeAddress]
 lateOf rest = [address | group <- [0, 1], let chain = dealt rest group, length chain >= 4, address <- take 1 (drop 3 chain)]
 
 -- | The two chains of the wallet.
-chainsOf :: Fixture -> RestChain -> [ChainSetting]
+chainsOf :: (KnownNetwork n) => Fixture n -> RestChain n -> [ChainSetting]
 chainsOf fixture rest = [listedChain "receiving" (scriptsOf 0), listedChain "change" (scriptsOf 1)]
   where
     scriptsOf group = map (scriptAs fixture.network) (dealt rest group)
 
 -- | The watched addresses of a fixture.
-watchedOf :: RestChain -> [NodeAddress]
+watchedOf :: RestChain n -> [NodeAddress]
 watchedOf rest = dealt rest 0 <> dealt rest 1
 
 -- | The addresses of the chains of a fixture that a wallet answers
 -- ('answered'), as addresses.
-watched :: Fixture -> RestChain -> Wallet -> [Address]
+watched :: (KnownNetwork n) => Fixture n -> RestChain n -> Wallet n -> [Address n]
 watched fixture rest wallet = [addressAs fixture.network address | address <- watchedOf rest, answered wallet address]
 
 -- | Whether the window of a wallet watches an address, and it is not
 -- unknown: the addresses that the answers must give as the whole index.
-answered :: Wallet -> NodeAddress -> Bool
+answered :: Wallet n -> NodeAddress -> Bool
 answered wallet address = isWatched (walletWindow wallet) address.key && Map.notMember address.key (walletUnknown wallet)
 
 -- | The steps of the node, each with the height of the main chain that
 -- the wallet is at after it, when it is on the main chain.
-historyOf :: RestChain -> [(Step, Maybe Int)]
+historyOf :: RestChain n -> [(Step, Maybe Int)]
 historyOf rest = concatMap stepsAt rest.chain
   where
     connect node = Connect (checkedOf rest (blockHash node.hash))
@@ -168,22 +174,22 @@ branchesOf = foldr place [] . sortOn (\node -> node.height)
     place node branches = [node] : branches
 
 -- | A block of the node, checked as wallet mode checks it.
-checkedOf :: RestChain -> BlockHash -> CheckedBlock
+checkedOf :: RestChain n -> BlockHash -> CheckedBlock
 checkedOf rest hash =
   either (error . describeBlockFailure) id $
     checkBlock (addressKinds rest.fixture.network) hash (rest.blocks Map.! hash) (Map.findWithDefault (error "no spent outputs") hash rest.spent)
 
 -- | The blocks of the node, for the reads again.
-sourceOfRest :: RestChain -> BlockSource
+sourceOfRest :: RestChain n -> BlockSource
 sourceOfRest rest = sourceOf (Map.fromList [(hash, checkedOf rest hash) | hash <- Map.keys rest.spent])
 
 -- | The records of a kind, in the store and in the tip layer.
-recordsOfKind :: RecordKind -> Wallet -> IO [Record]
+recordsOfKind :: RecordKind -> Wallet n -> IO [Record]
 recordsOfKind kind wallet = filter (\record -> record.kind == kind) <$> walletRecords wallet
 
 -- | A transaction with no spender on its outputs.
-withoutSpenders :: Transaction -> Transaction
-withoutSpenders tx = tx {Store.outputs = [StoreOutput {value = o.value, script = o.script, spender = Nothing, address = o.address} | o <- tx.outputs]} :: Transaction
+withoutSpenders :: forall n. Transaction n -> Transaction n
+withoutSpenders tx = tx {Store.outputs = [StoreOutput {value = o.value, script = o.script, spender = Nothing, address = o.address} | o <- tx.outputs]} :: Transaction n
 
 -- | The wallet of a fixture, with the settings of a tip layer and of a
 -- fold, in a folder, after the first step of its node's history that
@@ -191,7 +197,15 @@ withoutSpenders tx = tx {Store.outputs = [StoreOutput {value = o.value, script =
 -- height and the wallet holds, with that height; or after the whole
 -- history, at the last block, when no step does. Closing the wallet
 -- closes the files of every wallet of its steps.
-followedWhere :: Fixture -> RestChain -> Int -> Int -> (Int -> Wallet -> Bool) -> FilePath -> IO (Int, Wallet)
+followedWhere ::
+  (KnownNetwork n) =>
+  Fixture n ->
+  RestChain n ->
+  Int ->
+  Int ->
+  (Int -> Wallet n -> Bool) ->
+  FilePath ->
+  IO (Int, Wallet n)
 followedWhere fixture rest keep foldSize wanted folder = do
   wallet <- openedWallet (settingsOf fixture keep foldSize) folder (chainsOf fixture rest) quietHooks
   go wallet (historyOf rest)
@@ -207,7 +221,7 @@ followedWhere fixture rest keep foldSize wanted folder = do
 -- mempool, as wallet mode serves them while it follows its node and no
 -- sync runs: the node reads again the blocks of the fixture, and has no
 -- RPC.
-sourceOfFollowed :: RestChain -> Wallet -> Mempool -> IO Source
+sourceOfFollowed :: (KnownNetwork n) => RestChain n -> Wallet n -> Mempool n -> IO (Source n)
 sourceOfFollowed rest wallet mempool = do
   -- Where the wallet's chain switched to one-minute blocks, as the
   -- follower searches it for a wallet just opened

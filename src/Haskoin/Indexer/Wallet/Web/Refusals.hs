@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Web.Refusals
@@ -129,14 +129,15 @@ import Data.Text qualified as T
 import Haskoin.Address (Address, addrToText)
 import Haskoin.Block.Common (BlockHash, blockHashToHex)
 import Haskoin.Indexer.Layers.Mempool (Mempool, addressPool)
-import Haskoin.Indexer.Scan.AddressKey (addressScript, scriptKey)
 import Haskoin.Indexer.Node.Rpc (NodeFacts)
+import Haskoin.Indexer.Scan.AddressKey (addressScript, scriptKey)
 import Haskoin.Indexer.Wallet.Index (Wallet, WalletSettings (..), walletSeen, walletSettingsOf, walletTip, walletUnknown, walletWindow)
 import Haskoin.Indexer.Wallet.Node.Kind (newSyncAdvice)
 import Haskoin.Indexer.Wallet.Seen.Snapshot (seenAmong)
 import Haskoin.Indexer.Wallet.Tip (holdsAny)
 import Haskoin.Indexer.Wallet.Web.Published (SyncRun, syncSentence)
 import Haskoin.Indexer.Wallet.Window (isWatchedScript, sharedAmong)
+import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Network.Data (Network)
 import Haskoin.Transaction.Common (TxHash, txHashToHex)
 
@@ -161,7 +162,7 @@ data Standing
 -- mempool of a moment and the seen set of the wallet's commit
 -- ('walletSeen'): one check of the seen set for the keys that neither
 -- tells.
-standingsOf :: Wallet -> Mempool -> [Address] -> IO (Either String [Standing])
+standingsOf :: Wallet n -> Mempool n -> [Address n] -> IO (Either String [Standing])
 standingsOf wallet mempool addresses = do
   let scripts = map addressScript addresses
       keys = map (fmap scriptKey) scripts
@@ -178,7 +179,7 @@ standingsOf wallet mempool addresses = do
 -- layer and the mempool do not pay or spend, which only the seen set
 -- tells. Each derivation of a script that this costs is for a key that
 -- the window watches.
-standingInMemory :: Wallet -> Mempool -> ByteString -> Maybe Standing
+standingInMemory :: Wallet n -> Mempool n -> ByteString -> Maybe Standing
 standingInMemory wallet mempool script
   | isWatchedScript (walletSettingsOf wallet).kinds window script = Just (if Map.member key (walletUnknown wallet) then PastUnknown else Watched)
   | not (null (sharedAmong window [key])) = Just KeyShared
@@ -192,7 +193,7 @@ standingInMemory wallet mempool script
 -- refused, given the words that start a new first sync
 -- ('Haskoin.Indexer.Wallet.Node.Kind.newSyncAdvice') and the standing of
 -- each, if one is.
-addressRefusal :: String -> Network -> [(Address, Standing)] -> Maybe String
+addressRefusal :: (KnownNetwork n) => String -> Network n -> [(Address n, Standing)] -> Maybe String
 addressRefusal advice network = \case
   [] -> Nothing
   (address, PastUnknown) : _ -> Just ("The address " <> textOf address <> " is refused: the index read a block that paid it before it watched the address. A new first sync makes it exact again: " <> newSyncAdvice advice Nothing <> ".")
@@ -200,7 +201,7 @@ addressRefusal advice network = \case
   (address, NotWatched) : _ -> Just ("The address " <> textOf address <> " is refused: the indexer does not watch it, and cannot prove that it was never used. Add the account that holds it.")
   _ : more -> addressRefusal advice network more
   where
-    textOf address = maybe "that the client gave" T.unpack (addrToText network address)
+    textOf address = T.unpack (addrToText address)
 
 -- | The sentence that refuses the start of a list at a hash that the
 -- index cannot place.
@@ -231,5 +232,5 @@ noBlockYet = "The indexer holds no block yet."
 -- then when the index answers. 'Nothing', the question is answered, when
 -- every sync has ended. The one rule of every route (the head of the
 -- module).
-syncRefusal :: Network -> Maybe SyncRun -> Int -> Maybe NodeFacts -> Maybe String
+syncRefusal :: Network n -> Maybe SyncRun -> Int -> Maybe NodeFacts -> Maybe String
 syncRefusal network run newest node = (<> " It answers questions about addresses and transactions once it has the node's chain: /health says when.") <$> syncSentence network run newest node

@@ -17,8 +17,9 @@ import Haskoin.Indexer.Layers.Mempool
 import Haskoin.Indexer.MempoolTxs
 import Haskoin.Indexer.Scan.AddressKey (AddressKey, addressKey)
 import Haskoin.Network.Constants (btcRegTest)
+import Haskoin.Network.Data (Net (..))
 import Haskoin.Store.Data (BlockRef (..), Prev (..), Spender (..), TxData (..), Unspent (..))
-import Haskoin.Transaction.Common (OutPoint (..), TxHash)
+import Haskoin.Transaction.Common (OutPoint (..), Satoshi (..), TxHash)
 import Test.Hspec
 
 spec :: Spec
@@ -82,7 +83,7 @@ spenderSpec = describe "the spenders of the mempool" $ do
                    1750150000,
                    True,
                    False,
-                   IntMap.fromList [(0, Prev {script = mqxiScript, value = 2499990000})],
+                   IntMap.fromList [(0, Prev {script = mqxiScript, value = Satoshi 2499990000})],
                    IntMap.fromList [(0, Spender {txid = childId, index = 0})]
                  )
 
@@ -102,8 +103,8 @@ addressSpec = describe "what the mempool holds for an address" $ do
     (\pool -> Set.fromList [(unspent.block, unspent.outpoint, unspent.value, unspent.script, unspent.address) | unspent <- unspentOf (mempoolOf [spend, child]) pool]) <$> addressPool (mempoolOf [spend, child]) mh5cKey
       `shouldBe` Just
         ( Set.fromList
-            [ (MemRef 1750150000, OutPoint spendId 1, 1499980000, mh5cScript, Just mh5c),
-              (MemRef 1750150100, OutPoint childId 0, 999990000, mh5cScript, Just mh5c)
+            [ (MemRef 1750150000, OutPoint spendId 1, Satoshi 1499980000, mh5cScript, Just mh5c),
+              (MemRef 1750150100, OutPoint childId 0, Satoshi 999990000, mh5cScript, Just mh5c)
             ]
         )
   it "gives no unspent output that the mempool spends" $
@@ -125,7 +126,7 @@ fanCId = txHash "6f0a587081102800c8c53f251eac90f1e6fd885a62e633193c135f515d16463
 fanDId = txHash "f16ee113691430a627724a1e3d2e987ff570bb4082a91ad6fe050549713cfd71"
 
 -- | The mempool of fan and its four descendants.
-fanFamily :: Mempool
+fanFamily :: Mempool 'BtcRegTest
 fanFamily = mempoolOf [fan, fanA, fanB, fanC, fanD]
 
 -- | Each parent of the family of fan, with a transaction that spends one

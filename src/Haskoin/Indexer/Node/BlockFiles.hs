@@ -120,18 +120,18 @@ module Haskoin.Indexer.Node.BlockFiles
 where
 
 import Control.DeepSeq (NFData (..), rwhnf)
-import Control.Monad (guard)
+import Control.Monad (when)
 import Data.Bits (xor)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
+import Data.Persist (Get, get, getBE, getByteString, getLE, runGet)
 import Data.Semigroup (stimes)
-import Data.Serialize.Get (Get, getByteString, getWord16le, getWord32be, getWord32le, getWord64le, getWord8, runGet)
 import Data.Vector.Generic qualified as VG
 import Data.Vector.Generic.Mutable qualified as VGM
 import Data.Vector.Unboxed qualified as VU
-import Data.Word (Word32, Word64)
+import Data.Word (Word16, Word32, Word64, Word8)
 import Haskoin.Indexer.Networks (NetworkFacts (..), factsOf)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Network)
 
 -- $unboxed
 -- A t'Place' can be an element of a vector of "Data.Vector.Unboxed". The
@@ -308,7 +308,7 @@ walkRecords ::
   Int ->
   -- | the decoder
   (Place -> ByteString -> Maybe a) ->
-  Network ->
+  Network n ->
   XorKey ->
   -- | the number in the name of the file
   Int ->
@@ -366,7 +366,7 @@ packSize = 1024
 -- | The magic bytes, as a number in the form of
 -- 'Haskoin.Indexer.Networks.fileMagic', and the length of the content.
 getFrame :: Get (Word32, Int)
-getFrame = (,) <$> getWord32be <*> (fromIntegral <$> getWord32le)
+getFrame = (,) <$> getBE @Word32 <*> (fromIntegral <$> getLE @Word32)
 
 -- | A block of a block file, as far as a walk reads it.
 data BlockRecord = BlockRecord
@@ -397,7 +397,7 @@ headerSize = 80
 blockRecords ::
   (Monad m, Monoid records) =>
   ([BlockRecord] -> records) ->
-  Network ->
+  Network n ->
   XorKey ->
   Int ->
   File m ->
@@ -408,7 +408,7 @@ blockRecords pack net key number = blockRecordsFrom pack net key number 0
 blockRecordsFrom ::
   (Monad m, Monoid records) =>
   ([BlockRecord] -> records) ->
-  Network ->
+  Network n ->
   XorKey ->
   -- | the number in the name of the file
   Int ->
@@ -421,7 +421,7 @@ blockRecordsFrom pack = walkRecords pack (headerSize + maxCompactSize) 0 blockSt
 -- | A block from its first bytes. A block has at least its coinbase.
 --
 -- The header is a copy of its 80 bytes: 'getByteString' makes one, where
--- 'Data.Serialize.Get.getBytes' gives a slice. A slice would keep all the
+-- 'Data.Persist.getBytes' gives a slice. A slice would keep all the
 -- bytes that the walk read at once alive for as long as the record: about
 -- 100 bytes of a file on disk, and the whole file when it is in memory
 -- ('bytesFile').
@@ -431,7 +431,7 @@ blockStart place = either (const Nothing) Just . runGet block
     block = do
       header <- getByteString headerSize
       txCount <- compactSize
-      guard (txCount > 0)
+      when (txCount == 0) (fail "a block without a transaction")
       pure BlockRecord {place, header, txCount}
 
 -- | The most bytes that a compact size takes.
@@ -446,10 +446,10 @@ maxCompactSize = 9
 -- count above 33,554,432 (@MAX_SIZE@ of both).
 compactSize :: Get Int
 compactSize =
-  getWord8 >>= \case
-    0xfd -> longForm 0xfd . fromIntegral =<< getWord16le
-    0xfe -> longForm 0x10000 . fromIntegral =<< getWord32le
-    0xff -> longForm 0x100000000 =<< getWord64le
+  get @Word8 >>= \case
+    0xfd -> longForm 0xfd . fromIntegral =<< getLE @Word16
+    0xfe -> longForm 0x10000 . fromIntegral =<< getLE @Word32
+    0xff -> longForm 0x100000000 =<< getLE @Word64
     short -> pure (fromIntegral short)
   where
     longForm :: Word64 -> Word64 -> Get Int

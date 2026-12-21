@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Rest.Range
@@ -110,7 +110,7 @@ import Control.Monad.Trans.Except (ExceptT (..), runExceptT, withExceptT)
 import Data.Bifunctor (first)
 import Data.ByteString qualified as BS
 import Data.Map.Strict qualified as Map
-import Data.Serialize (decode)
+import Data.Persist (decode)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Haskoin.Block.Common (BlockHash, BlockHeader (..), BlockHeight, blockHashToHex)
@@ -212,7 +212,15 @@ readBlock connection kinds hash = runExceptT $ do
 -- exception of the action is thrown again in the caller. So the action
 -- and the caller never run at once, and what they share needs no lock:
 -- that wait orders their reads and writes.
-readRange :: (NFData made) => [Connection] -> AddressKinds -> Position -> BlockHeight -> (CheckedBlock -> made) -> (BlockHeight -> CheckedBlock -> made -> IO ()) -> IO (Position, End)
+readRange ::
+  (NFData made) =>
+  [Connection] ->
+  AddressKinds ->
+  Position ->
+  BlockHeight ->
+  (CheckedBlock -> made) ->
+  (BlockHeight -> CheckedBlock -> made -> IO ()) ->
+  IO (Position, End)
 readRange [] _ start _ _ _ = pure (start, Stopped (Failed (Unreachable "no connection to read with")))
 readRange connections@(asker : _) kinds start top make deliver = go start Nothing
   where
@@ -267,7 +275,15 @@ data Stop
 
 -- | One pass of 'readRange': the blocks in order from a position, read by a
 -- thread for each connection within the window, until one cannot be given.
-inOrder :: (NFData made) => [Connection] -> AddressKinds -> Position -> BlockHeight -> (CheckedBlock -> made) -> (BlockHeight -> CheckedBlock -> made -> IO ()) -> IO (Position, Stop)
+inOrder ::
+  (NFData made) =>
+  [Connection] ->
+  AddressKinds ->
+  Position ->
+  BlockHeight ->
+  (CheckedBlock -> made) ->
+  (BlockHeight -> CheckedBlock -> made -> IO ()) ->
+  IO (Position, Stop)
 inOrder connections kinds start top make deliver = do
   next <- newTVarIO start.height
   given <- newTVarIO start.height

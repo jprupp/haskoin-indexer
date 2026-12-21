@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Build.SpendersFiles
@@ -75,11 +75,11 @@ import Control.Monad (replicateM)
 import Data.Bits (testBit)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Serialize (get, getWord32le, getWord64le, put, putWord32le, putWord64le)
-import Data.Word (Word64)
+import Data.Persist (get, getLE, put, putLE)
+import Data.Word (Word32, Word64)
+import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Indexer.Build.Drive (readDecoded)
 import Haskoin.Indexer.Build.Marker (markerBytes, markerFields)
-import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Indexer.Build.ScanFiles (ScanFolders (..))
 import System.FilePath ((</>))
 
@@ -145,17 +145,17 @@ magic = "haskoin-indexer spenders 1\n"
 -- significant byte first.
 encodeSpendersMarker :: SpendersMarker -> ByteString
 encodeSpendersMarker marker = markerBytes magic $ do
-  putWord32le marker.tipHeight
+  putLE @Word32 marker.tipHeight
   put marker.tipHash
-  mapM_ (putWord64le . fromIntegral) [marker.outputs, marker.spent, marker.unspent]
+  mapM_ (putLE @Word64 . fromIntegral) [marker.outputs, marker.spent, marker.unspent]
 
 -- | The marker from the bytes of its file, or why they are not one:
 -- bytes of another layout, bytes that are cut, or bytes after the end.
 decodeSpendersMarker :: ByteString -> Either String SpendersMarker
 decodeSpendersMarker = markerFields magic "step 3" $ do
-  tipHeight <- getWord32le
+  tipHeight <- getLE @Word32
   tipHash <- get
-  [outputs, spent, unspent] <- replicateM 3 (fromIntegral <$> getWord64le)
+  [outputs, spent, unspent] <- replicateM 3 (fromIntegral <$> getLE @Word64)
   pure SpendersMarker {tipHeight, tipHash, outputs, spent, unspent}
 
 -- | The marker of the build folder, if step 3 is complete there:

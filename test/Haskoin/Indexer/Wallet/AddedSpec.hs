@@ -33,6 +33,7 @@ import Haskoin.Indexer.Wallet.Store.Small (ChainLine (..), readWindow)
 import Haskoin.Indexer.Wallet.WalletRun (Step (..), Stop (..), namedChain, openedWallet, smallContents, smallSettings, stepsOf, walletRecords)
 import Haskoin.Indexer.Wallet.Web.Refusals (Standing (..), standingsOf)
 import Haskoin.Network.Constants (btcRegTest)
+import Haskoin.Network.Data (Net (..))
 import Haskoin.Transaction.Common (TxHash, txHash)
 import System.Directory (createDirectory)
 import System.FilePath ((</>))
@@ -47,9 +48,11 @@ spec = do
 pastSpec :: Spec
 pastSpec = describe "the check before the question of added accounts" $ do
   it "tells that a block that the index folded paid an address of the first window of an account" $
-    withFollowed $ \folder -> addedPast settings defaultWidth folder [[chainV]] `shouldReturn` Right [True]
+    withFollowed $
+      \folder -> addedPast settings defaultWidth folder [[chainV]] `shouldReturn` Right [True]
   it "tells that no folded block paid an account that only a block of the tip layer pays" $
-    withFollowed $ \folder -> addedPast settings defaultWidth folder [[chainU]] `shouldReturn` Right [False]
+    withFollowed $
+      \folder -> addedPast settings defaultWidth folder [[chainU]] `shouldReturn` Right [False]
 
 openSpec :: Spec
 openSpec = describe "the open of an index with the chains of added accounts" $ do
@@ -108,15 +111,15 @@ chainV = namedChain kinds "v"
 chainU = namedChain kinds "u"
 
 -- | The small settings.
-settings :: WalletSettings
-settings = smallSettings kinds
+settings :: WalletSettings 'BtcRegTest
+settings = smallSettings btcRegTest
 
 -- | The chain that the index followed.
 oldChain :: [Made]
 oldChain = chainPaying ["w0", "v1", "w1", "x3", "x4", "x5", "w2", "u0"]
 
 -- | The address of a name.
-address :: String -> Address
+address :: String -> Address 'BtcRegTest
 address = addressOfName btcRegTest
 
 -- | The id of the coinbase of 'chainPaying' at a height, that pays a name.
@@ -135,10 +138,10 @@ withFollowed action = withFolderOf [] $ \root -> do
 -- | An action on the wallet of a generation folder with chains, opened,
 -- then closed: with the files of every wallet that the steps made from
 -- it.
-withWallet :: FilePath -> [ChainSetting] -> (Wallet -> IO a) -> IO a
+withWallet :: FilePath -> [ChainSetting] -> (Wallet 'BtcRegTest -> IO a) -> IO a
 withWallet folder chains = bracket (openedWallet settings folder chains quietHooks) closeWallet
 
 -- | 'withWallet' with the chains w and v, and hooks: an open that adds
 -- the chain v.
-withHooks :: FilePath -> Hooks -> (Wallet -> IO a) -> IO a
+withHooks :: FilePath -> Hooks -> (Wallet 'BtcRegTest -> IO a) -> IO a
 withHooks folder hooks = bracket (openedWallet settings folder [chainW, chainV] hooks) closeWallet

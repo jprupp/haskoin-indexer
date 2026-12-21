@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.NewSync
@@ -84,7 +84,6 @@ module Haskoin.Indexer.Wallet.NewSync
   ( -- * Where each chain starts
     fixedPoint,
     highestHeld,
-
     Held,
 
     -- * The new generation
@@ -150,7 +149,7 @@ highestHeld keys found = case [index | (index, key) <- keys, Set.member key foun
 -- reason: a generation before that does not open, and a link of the seen
 -- set that the filesystem refuses. The caller then writes the accounts
 -- into the folder, and makes it live with the mode file.
-newGeneration :: WalletSettings -> Width -> FilePath -> FilePath -> [ChainSetting] -> IO (Either String ())
+newGeneration :: WalletSettings n -> Width -> FilePath -> FilePath -> [ChainSetting] -> IO (Either String ())
 newGeneration settings width before after chains =
   bracket (openStore settings.seenPolicy width before) (either (const (pure ())) closeStore) $ \case
     Left why -> pure (Left why)

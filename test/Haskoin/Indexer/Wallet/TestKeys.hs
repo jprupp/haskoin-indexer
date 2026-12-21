@@ -117,7 +117,7 @@ bip389Xpub = "xpub661MyMwAqRbcFW31YEwpkMuc5THy2PSt5bDMsktWQcFF8syAmRUapSCGu8ED9W
 
 -- | The descriptor of a line that the test knows to be good: a refusal
 -- there is a mistake in the test, which stops it.
-parsed :: Network -> Text -> Descriptor
+parsed :: Network n -> Text -> Descriptor
 parsed network line = either (error . ("a line of the test is refused: " <>) . show) id (parseDescriptor network line)
 
 -- | The chain of a branch of a descriptor that the test knows to have it.

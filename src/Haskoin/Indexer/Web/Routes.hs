@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Web.Routes
@@ -91,8 +91,8 @@ import Data.ByteString.Char8 qualified as C
 import Data.Char (isSpace)
 import Data.List (nub)
 import Data.Maybe (fromMaybe, isJust)
+import Data.Persist (remaining, runGet)
 import Data.Proxy (Proxy (..))
-import Data.Serialize.Get (isEmpty, runGet)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (decodeUtf8Lenient)
@@ -101,7 +101,8 @@ import Haskoin.Address (Address)
 import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Indexer.Answers (TxList (..))
 import Haskoin.Indexer.Web.Limits (WebLimits (..))
-import Haskoin.Network.Data (Network, getNetworkTx)
+import Haskoin.Network.Constants (KnownNetwork, getNetworkTx)
+import Haskoin.Network.Data (Net, Network)
 import Haskoin.Store.Api.Errors (ApiError (..))
 import Haskoin.Store.Data (Except (..))
 import Haskoin.Store.WebCommon (HeightsParam (..), LimitParam (..), LimitsParam (..), NoTx (..), OffsetParam (..), Param (..), StartParam)
@@ -112,7 +113,7 @@ import Network.Wai qualified as Wai
 import Numeric.Natural (Natural)
 
 -- | What a request asks, its parameters parsed and bounded.
-data Question
+data Question (n :: Net)
   = -- | @GET \/block\/best@
     BestBlock !TxList
   | -- | @GET \/block\/heights@
@@ -126,15 +127,15 @@ data Question
   | -- | @GET \/transactions\/raw@
     RawTransactions ![TxHash]
   | -- | @GET \/address\/balances@
-    Balances ![Address]
+    Balances ![Address n]
   | -- | @GET \/address\/ADDRESS\/transactions@
-    AddressTxs !Address !Paging
+    AddressTxs !(Address n) !Paging
   | -- | @GET \/address\/unspent@
-    Unspents ![Address] !Paging
+    Unspents ![Address n] !Paging
   | -- | @GET \/health@
     Health
   | -- | @POST \/transactions@
-    Publish !Tx
+    Publish !(Tx n)
   deriving (Eq, Show)
 
 -- | The part of a list that a request wants. The start stays as the
@@ -187,7 +188,7 @@ isPublish request = Wai.requestMethod request == methodPost && filter (not . T.n
 
 -- | The question of a request, or the error that Haskoin Store answers
 -- it with: see the head of the module.
-question :: Network -> WebLimits -> Asked -> Either ApiError Question
+question :: (KnownNetwork n) => Network n -> WebLimits -> Asked -> Either ApiError (Question n)
 question network limits asked =
   case [(r, captures) | r <- routes, r.method == method, Just captures <- [match r.pattern asked.path]] of
     (r, captures) : _ -> first ApiExcept (ask r (parsing captures))
@@ -202,7 +203,7 @@ question network limits asked =
 -- | The error of a request that no route of its method takes, given the
 -- routes of its path whose parts parse: 405 with their methods, or not
 -- found when there are none.
-wrongMethod :: [Route] -> ApiError
+wrongMethod :: [Route n] -> ApiError
 wrongMethod [] = ApiExcept ThingNotFound
 wrongMethod onPath = MethodNotAllowed (nub (concatMap methodsOf onPath))
   where
@@ -213,11 +214,11 @@ wrongMethod onPath = MethodNotAllowed (nub (concatMap methodsOf onPath))
 -- | A route: its method, its path, the parameters that it takes, and how
 -- it reads them. 'Nothing' when a part of the path does not parse: no
 -- route of the path takes the request then, whatever its method.
-data Route = Route
+data Route (n :: Net) = Route
   { method :: !Method,
     pattern :: ![Segment],
     accepts :: ![Text],
-    parse :: Parsing -> Maybe (Either Except Question)
+    parse :: Parsing n -> Maybe (Either Except (Question n))
   }
 
 -- | A segment of the path of a route: a word, or a part of the request
@@ -225,8 +226,8 @@ data Route = Route
 data Segment = Word !Text | Capture !Text
 
 -- | What a route reads a request with.
-data Parsing = Parsing
-  { network :: !Network,
+data Parsing (n :: Net) = Parsing
+  { network :: !(Network n),
     limits :: !WebLimits,
     captures :: ![(Text, Text)],
     params :: ![(Text, Text)],
@@ -236,7 +237,7 @@ data Parsing = Parsing
 -- | The routes. Those that take a list also exist under @POST@. The
 -- publication comes before the list of @\/transactions@, so that a 405
 -- names their methods in the order of Haskoin Store.
-routes :: [Route]
+routes :: (KnownNetwork n) => [Route n]
 routes =
   concat
     [ get "/block/best" ["notx"] (\p -> Just (BestBlock <$> txList p)),
@@ -255,18 +256,18 @@ routes =
     paging = ["limit", "offset", "height"]
     get path accepts parse = [route methodGet path accepts parse]
     withPost = concatMap (\r -> [r, Route methodPost r.pattern r.accepts r.parse])
-    publish p = either (const (Left (UserError "Failed to parse request body"))) (Right . Publish) (decodeTxBody p.network p.body)
+    publish p = either (const (Left (UserError "Failed to parse request body"))) (Right . Publish) (decodeTxBody p.body)
 
 -- | A route of a method and a path, written as in haskoin-store: a
 -- segment that starts with a colon is a capture.
-route :: Method -> Text -> [Text] -> (Parsing -> Maybe (Either Except Question)) -> Route
+route :: Method -> Text -> [Text] -> (Parsing n -> Maybe (Either Except (Question n))) -> Route n
 route method path accepts parse = Route {method, pattern = map segment (filter (not . T.null) (T.splitOn "/" path)), accepts, parse}
   where
     segment s = maybe (Word s) Capture (T.stripPrefix ":" s)
 
 -- | Whether a request wants the ids of the transactions of each block
 -- (@notx@).
-txList :: Parsing -> Either Except TxList
+txList :: Parsing n -> Either Except TxList
 txList p = maybe EveryTx (\(NoTx noTx) -> if noTx then CoinbaseOnly else EveryTx) <$> optional p
 
 -- | The blocks at heights. A height of more than 32 bits has no block, as
@@ -274,7 +275,7 @@ txList p = maybe EveryTx (\(NoTx noTx) -> if noTx then CoinbaseOnly else EveryTx
 -- The heights are bounded as short items without the ids of the
 -- transactions, and as full items with them, once both parameters
 -- parsed.
-blockHeights :: Parsing -> Either Except Question
+blockHeights :: Parsing n -> Either Except (Question n)
 blockHeights p = do
   HeightsParam heights <- required p
   list <- txList p
@@ -284,7 +285,7 @@ blockHeights p = do
 -- | The unspent outputs of addresses: every parameter parsed, then the
 -- count of the addresses bounded, then the offset, as Haskoin Store
 -- checks them.
-unspents :: Parsing -> Either Except Question
+unspents :: (KnownNetwork n) => Parsing n -> Either Except (Question n)
 unspents p = do
   addresses <- required p
   page <- pageOf p
@@ -292,10 +293,10 @@ unspents p = do
   Unspents addresses <$> pagingOf p page
 
 -- | A list that a request must give, bounded by a bound of the limits.
-boundedList :: forall a. (Param [a]) => Parsing -> (WebLimits -> Word32) -> Either Except [a]
+boundedList :: forall n a. (Param n [a]) => Parsing n -> (WebLimits -> Word32) -> Either Except [a]
 boundedList p bound = do
   items <- required p
-  items <$ bounded (proxyLabel (Proxy :: Proxy [a])) (bound p.limits) items
+  items <$ bounded (proxyLabel p.network (Proxy :: Proxy [a])) (bound p.limits) items
 
 -- | The parts of a path that match a pattern, by name, or 'Nothing'.
 match :: [Segment] -> [Text] -> Maybe [(Text, Text)]
@@ -306,23 +307,23 @@ match _ _ = Nothing
 
 -- | A part of the path, parsed, or 'Nothing' to pass the request to the
 -- next route.
-capture :: (Param a) => Parsing -> Text -> Maybe a
+capture :: (Param n a) => Parsing n -> Text -> Maybe a
 capture p name = lookup name p.captures >>= parseParam p.network . T.splitOn ","
 
 -- | A parameter that a request may leave out, by its name in
 -- haskoin-core.
-optional :: forall a. (Param a) => Parsing -> Either Except (Maybe a)
+optional :: forall n a. (Param n a) => Parsing n -> Either Except (Maybe a)
 optional p = case lookup label p.params of
   Nothing -> Right Nothing
   Just value -> maybe (Left (invalid label value)) (Right . Just) (parseParam p.network (T.splitOn "," value))
   where
-    label = proxyLabel (Proxy :: Proxy a)
+    label = proxyLabel p.network (Proxy :: Proxy a)
 
 -- | A parameter that a request must give.
-required :: forall a. (Param a) => Parsing -> Either Except a
+required :: forall n a. (Param n a) => Parsing n -> Either Except a
 required p = maybe (Left (UserError ("Missing parameter " <> T.unpack label))) Right =<< optional p
   where
-    label = proxyLabel (Proxy :: Proxy a)
+    label = proxyLabel p.network (Proxy :: Proxy a)
 
 -- | The error of haskoin-store for a value that does not parse.
 invalid :: Text -> Text -> Except
@@ -341,7 +342,7 @@ bounded name bound items =
 
 -- | The parameters of a page, parsed in the order of Haskoin Store:
 -- @limit@, @offset@, @height@. No offset is the offset 0.
-pageOf :: Parsing -> Either Except LimitsParam
+pageOf :: Parsing n -> Either Except LimitsParam
 pageOf p = LimitsParam <$> optional p <*> (fromMaybe (OffsetParam 0) <$> optional p) <*> optional p
 
 -- | The page of a request, as @paramToLimits@ of Haskoin Store reads it
@@ -349,7 +350,7 @@ pageOf p = LimitsParam <$> optional p <*> (fromMaybe (OffsetParam 0) <$> optiona
 -- 0 or above the most is the most, and an offset above the most is
 -- refused. A number is compared with its bound before it is made a
 -- number of 32 bits, so that 2^32 does not wrap to 0.
-pagingOf :: Parsing -> LimitsParam -> Either Except Paging
+pagingOf :: Parsing n -> LimitsParam -> Either Except Paging
 pagingOf p (LimitsParam limit (OffsetParam offset) start) = do
   when (limits.maxOffset > 0 && offset > fromIntegral limits.maxOffset) $
     Left (UserError ("offset exceeded: " <> show offset <> " > " <> show limits.maxOffset))
@@ -368,12 +369,12 @@ pagingOf p (LimitsParam limit (OffsetParam offset) start) = do
 -- @decodeTxBody@ of haskoin-store reads it: hex, with white space
 -- anywhere, that holds one transaction in the format of the network and
 -- nothing after it.
-decodeTxBody :: Network -> ByteString -> Either String Tx
-decodeTxBody network body = do
+decodeTxBody :: (KnownNetwork n) => ByteString -> Either String (Tx n)
+decodeTxBody body = do
   bytes <- maybe (Left "not hex") Right (decodeHex (decodeUtf8Lenient (C.filter (not . isSpace) body)))
   runGet whole bytes
   where
     whole = do
-      tx <- getNetworkTx network
-      done <- isEmpty
+      tx <- getNetworkTx
+      done <- (== 0) <$> remaining
       if done then pure tx else fail "Trailing bytes after transaction"

@@ -58,7 +58,7 @@ import Haskoin.Indexer.Wallet.Window (WindowSettings (..), deriveKeys)
 -- an address of its first window: see the head of the module. Refused,
 -- with the reason, when the store does not open or its seen set does not
 -- read.
-addedPast :: WalletSettings -> Width -> FilePath -> [[ChainSetting]] -> IO (Either String [Bool])
+addedPast :: WalletSettings n -> Width -> FilePath -> [[ChainSetting]] -> IO (Either String [Bool])
 addedPast settings width folder accounts =
   bracket (openStore settings.seenPolicy width folder) (either (const (pure ())) closeStore) $ \case
     Left why -> pure (Left why)

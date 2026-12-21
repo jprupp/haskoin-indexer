@@ -83,58 +83,58 @@ import Control.Concurrent.Async (forConcurrently, forConcurrently_, poll, withAs
 import Control.DeepSeq (force)
 import Control.Exception (bracket, evaluate)
 import Control.Monad (forM, forM_, when)
+import Control.Monad.Trans.Class (lift)
+import Data.Aeson qualified as A
 import Data.Bits (shiftR, xor, (.&.))
 import Data.ByteString qualified as BS
+import Data.ByteString.Lazy.Char8 qualified as BL
+import Data.ByteString.Short (toShort)
 import Data.Containers.ListUtils (nubOrd)
 import Data.IORef (atomicModifyIORef', newIORef, readIORef)
 import Data.List (sort)
-import Data.Serialize (decode)
-import Data.Word (Word64)
+import Data.Persist (decode)
+import Data.Text qualified as T
 import Data.Vector qualified as V
 import Data.Vector.Unboxed qualified as VU
 import Data.Vector.Unboxed.Mutable qualified as MV
+import Data.Word (Word64)
 import Foreign.C.Types (CInt (..), CSize (..))
 import Foreign.Ptr (Ptr, castPtr, intPtrToPtr, nullPtr, plusPtr)
 import GHC.Clock (getMonotonicTimeNSec)
 import GHC.Stats (GCDetails (..), RTSStats (..), getRTSStats)
-import System.Mem (performMajorGC)
-import Data.Aeson qualified as A
 import Haskoin.Address (Address (..), addrToText, scriptToAddressBS, textToAddr)
-import Haskoin.Util (encodeHex)
-import Control.Monad.Trans.Class (lift)
 import Haskoin.Block.Common (BlockHash, BlockHeight, headerHash, hexToBlockHash)
+import Haskoin.Crypto.Hash (Hash160)
 import Haskoin.Indexer.Answers
-import Haskoin.Indexer.Files.Address.Lookup (newest, historyNumbers)
+import Haskoin.Indexer.Files.Address.Lookup (historyNumbers, newest)
 import Haskoin.Indexer.Files.Blocks (blockAt)
 import Haskoin.Indexer.Files.Manifest (Manifest (..))
+import Haskoin.Indexer.Follow (FollowSettings (..), Follower, describeFollowFailure, followSettings, joinBeside, withFollower, withLayers)
+import Haskoin.Indexer.Layers (Layers (..), confirmed, settledLayers)
 import Haskoin.Indexer.Networks (networkNamed)
 import Haskoin.Indexer.Node.BlockFiles (File (..))
 import Haskoin.Indexer.Node.BlocksFolder (openBlocksFolder)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), addressKey)
 import Haskoin.Indexer.Settled.Addresses (Records (..), findRecords)
 import Haskoin.Indexer.Settled.Blocks (wholeBlock)
-import Haskoin.Indexer.Follow (FollowSettings (..), Follower, describeFollowFailure, followSettings, joinBeside, withFollower, withLayers)
-import Haskoin.Indexer.Layers (Layers (..), confirmed, settledLayers)
 import Haskoin.Indexer.Settled.Confirmed (Confirmed (..))
 import Haskoin.Indexer.Settled.Index
 import Haskoin.Indexer.Settled.Txs (SettledTx (..), readTx)
 import Haskoin.Indexer.Web.Gate (inTurn, newGate, weightOf)
 import Haskoin.Indexer.Web.Limits (defaultLimits)
 import Haskoin.Indexer.Web.Routes (Question (..))
-import Haskoin.Network.Constants (btc)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Constants (KnownNetwork, SomeNetwork (..), btc, onChain, withNetwork)
+import Haskoin.Network.Data (Network)
 import Haskoin.Store.Data (Balance (..), BlockData (..), BlockRef (..), Spender (..), StoreOutput (..), Transaction (..), TxRef (..), Unspent (..))
-import Haskoin.Util.Marshal (marshalJSON)
-import Data.ByteString.Lazy.Char8 qualified as BL
-import Data.Text qualified as T
 import Haskoin.Transaction.Common (Tx (..), TxHash, TxOut (..), hexToTxHash)
+import Haskoin.Util (encodeHex)
 import Measure (line, statusBytes, timed)
-import Data.ByteString.Short (toShort)
 import Numeric (readHex)
 import System.Directory (listDirectory)
 import System.Environment (getArgs)
 import System.Exit (die)
 import System.FilePath ((</>))
+import System.Mem (performMajorGC)
 import System.Posix.Fcntl (Advice (AdviceDontNeed), fileAdvise)
 import System.Posix.Files (fileSize, getFdStatus)
 import System.Posix.IO (OpenMode (ReadOnly), closeFd, defaultFileFlags, openFd)
@@ -149,52 +149,59 @@ main = do
       ["reads", way, count, threads, seed] -> do
         when run.cold (dropPages blocks folder)
         placeReads folder way (read count) (read threads) (read seed)
-      _ -> do
-        node <- openBlocksFolder run.net blocks
-        let settings = Settings {folder, readsAtOnce = run.atOnce}
-        when run.cold (dropPages blocks folder)
-        start <- getMonotonicTimeNSec
-        -- With the follower, the layers of its start: a question takes
-        -- them as a request of the program would
-        let opening action
-              | run.follow && run.join = either (die . describeFollowFailure) pure =<< withFollower (followSettings settings) {joinAt = 1} node run.named (\follower -> duringJoin follower action)
-              | run.follow = either (die . describeFollowFailure) pure =<< withFollower (followSettings settings) node run.named (\follower -> withLayers follower action)
-              | otherwise = either (die . describeOpenFailure) pure =<< withIndex settings node (action . settledLayers)
-        opening $ \layers -> do
-          end <- getMonotonicTimeNSec
-          printf "time to open the index%s: %.0f ms\n" (if run.follow then " and to make the tip layer" else "" :: String) (fromIntegral (end - start) / 1e6 :: Double)
-          performMajorGC
-          live <- (.gc.gcdetails_live_bytes) <$> getRTSStats
-          peak <- (.max_live_bytes) <$> getRTSStats
-          rss <- statusBytes "VmRSS"
-          line "memory of the open index: live data (bytes)" live
-          line "memory of the open index: largest live data while it opened (bytes)" peak
-          line "memory of the open index: resident (bytes)" rss
-          let cold = when run.cold (dropPages blocks folder)
-              net = run.net
-              addressesOf names = maybe (die ("an address of " <> net.name)) pure (mapM (textToAddr net . T.pack) names)
-          case run.mode of
-            ["questions", seed] -> questions cold layers (read seed)
-            ["wallet", count, used, seed] -> wallet cold net layers (read count) (read used) (read seed)
-            ["address", key] -> address cold net layers key
-            "time" : rounds : question -> timeQuestion cold net layers (read rounds) question
-            ["gate", clients, runs, count, seed, kind] -> gateLoad cold layers (read clients) (read runs) (read count) (read seed) kind
-            "show-txs" : ids -> showTxs net layers =<< maybe (die "an id is 64 hex digits") pure (mapM (hexToTxHash . T.pack) ids)
-            ["show-random", count, seed] -> showTxs net layers =<< randomTxids layers (randoms (read seed)) (read count)
-            "show-blocks" : heights -> showBlocks net layers (map read heights)
-            "show-raw" : ids -> showRaw layers =<< maybe (die "an id is 64 hex digits") pure (mapM (hexToTxHash . T.pack) ids)
-            "show-address" : names -> mapM_ (showAddress net layers) =<< addressesOf names
-            ["show-wallet", count, used, seed] -> showWallet net layers (read count) (read used) (read seed)
-            "show-balance" : names -> mapM_ (\balance -> BL.putStr (marshalJSON net balance) >> putStrLn "") =<< orDie . balances layers =<< addressesOf names
-            _ -> die usage
-          line "largest resident memory (bytes)" =<< statusBytes "VmHWM"
+      -- The network of the options is opened here, once: the index and the questions are typed by it
+      _ -> withNetwork run.net (measureOn blocks folder run)
     Nothing -> die usage
-  where
-    usage = "answers BLOCKS INDEX [--network NAME] [--cold] [--reads N] [--follow [--best HASH] [--join]] (questions SEED | wallet COUNT USED SEED | address KEY | time ROUNDS (history KEY LIMIT | unspent KEY LIMIT [HEIGHT] | block HEIGHT | full TXID) | gate CLIENTS RUNS COUNT SEED tx|tx100 | reads pread|mmap COUNT THREADS SEED)"
+
+-- | How to call the program.
+usage :: String
+usage = "answers BLOCKS INDEX [--network NAME] [--cold] [--reads N] [--follow [--best HASH] [--join]] (questions SEED | wallet COUNT USED SEED | address KEY | time ROUNDS (history KEY LIMIT | unspent KEY LIMIT [HEIGHT] | block HEIGHT | full TXID) | gate CLIENTS RUNS COUNT SEED tx|tx100 | reads pread|mmap COUNT THREADS SEED)"
+
+-- | Opens the index of a network and runs the measures of the mode, or shows what the mode asks.
+measureOn :: forall n. (KnownNetwork n) => FilePath -> FilePath -> Run -> Network n -> IO ()
+measureOn blocks folder run net = do
+  node <- openBlocksFolder net blocks
+  let settings = Settings {folder, readsAtOnce = run.atOnce}
+  when run.cold (dropPages blocks folder)
+  start <- getMonotonicTimeNSec
+  -- With the follower, the layers of its start: a question takes
+  -- them as a request of the program would
+  let opening action
+        | run.follow && run.join = either (die . describeFollowFailure) pure =<< withFollower (followSettings settings) {joinAt = 1} node run.named (\follower -> duringJoin follower action)
+        | run.follow = either (die . describeFollowFailure) pure =<< withFollower (followSettings settings) node run.named (\follower -> withLayers follower action)
+        | otherwise = either (die . describeOpenFailure) pure =<< withIndex settings node (action . settledLayers)
+  opening $ \layers -> do
+    end <- getMonotonicTimeNSec
+    printf "time to open the index%s: %.0f ms\n" (if run.follow then " and to make the tip layer" else "" :: String) (fromIntegral (end - start) / 1e6 :: Double)
+    performMajorGC
+    live <- (.gc.gcdetails_live_bytes) <$> getRTSStats
+    peak <- (.max_live_bytes) <$> getRTSStats
+    rss <- statusBytes "VmRSS"
+    line "memory of the open index: live data (bytes)" live
+    line "memory of the open index: largest live data while it opened (bytes)" peak
+    line "memory of the open index: resident (bytes)" rss
+    let cold = when run.cold (dropPages blocks folder)
+        addressesOf :: [String] -> IO [Address n]
+        addressesOf names = maybe (die ("an address of " <> net.name)) pure (mapM (textToAddr . T.pack) names)
+    case run.mode of
+      ["questions", seed] -> questions cold layers (read seed)
+      ["wallet", count, used, seed] -> wallet cold net layers (read count) (read used) (read seed)
+      ["address", key] -> address cold net layers key
+      "time" : rounds : question -> timeQuestion cold net layers (read rounds) question
+      ["gate", clients, runs, count, seed, kind] -> gateLoad cold layers (read clients) (read runs) (read count) (read seed) kind
+      "show-txs" : ids -> showTxs layers =<< maybe (die "an id is 64 hex digits") pure (mapM (hexToTxHash . T.pack) ids)
+      ["show-random", count, seed] -> showTxs layers =<< randomTxids layers (randoms (read seed)) (read count)
+      "show-blocks" : heights -> showBlocks layers (map read heights)
+      "show-raw" : ids -> showRaw layers =<< maybe (die "an id is 64 hex digits") pure (mapM (hexToTxHash . T.pack) ids)
+      "show-address" : names -> mapM_ (showAddress layers) =<< addressesOf names
+      ["show-wallet", count, used, seed] -> showWallet net layers (read count) (read used) (read seed)
+      "show-balance" : names -> mapM_ (\balance -> BL.putStr (A.encode balance) >> putStrLn "") =<< orDie . balances layers =<< addressesOf names
+      _ -> die usage
+    line "largest resident memory (bytes)" =<< statusBytes "VmHWM"
 
 -- | Runs the measures of a mode on the layers of a follower before a
 -- join, again and again while the join runs, and once after it.
-duringJoin :: Follower -> (Layers -> IO ()) -> IO ()
+duringJoin :: Follower n -> (Layers n -> IO ()) -> IO ()
 duringJoin follower measures = do
   putStrLn "-- before the join"
   withLayers follower measures
@@ -215,11 +222,11 @@ duringJoin follower measures = do
   withLayers follower measures
 
 -- | What the command line asks.
-data Run = Run {net :: Network, cold :: Bool, atOnce :: Int, follow :: Bool, join :: Bool, named :: Maybe BlockHash, mode :: [String]}
+data Run = Run {net :: SomeNetwork, cold :: Bool, atOnce :: Int, follow :: Bool, join :: Bool, named :: Maybe BlockHash, mode :: [String]}
 
 -- | The folders and the run of a command line.
 options :: [String] -> Maybe (FilePath, FilePath, Run)
-options (blocks : folder : rest) = (blocks,folder,) <$> go Run {net = btc, cold = False, atOnce = 32, follow = False, join = False, named = Nothing, mode = []} rest
+options (blocks : folder : rest) = (blocks,folder,) <$> go Run {net = SomeNetwork btc, cold = False, atOnce = 32, follow = False, join = False, named = Nothing, mode = []} rest
   where
     go run = \case
       "--network" : name : more -> networkNamed name >>= \net -> go run {net} more
@@ -264,7 +271,7 @@ randoms = drop 1 . map mix . iterate (+ 0x9e3779b97f4a7c15)
        in z2 `xor` (z2 `shiftR` 31)
 
 -- | The questions of a sync, each measured.
-questions :: IO () -> Layers -> Word64 -> IO ()
+questions :: (KnownNetwork n) => IO () -> Layers n -> Word64 -> IO ()
 questions cold layers seed = do
   let top = (confirmed layers).best
       heights = [fromIntegral (r `mod` fromIntegral top) | r <- take 100 (randoms seed)]
@@ -294,20 +301,21 @@ timesOf cold name items action = do
   printf "%s: median %.2f ms, 99th centile %.2f ms, largest %.2f ms\n" name (at (length sorted `div` 2)) (at (length sorted * 99 `div` 100)) (at (length sorted - 1))
 
 -- | The ids of random settled transactions.
-randomTxids :: Layers -> [Word64] -> Int -> IO [TxHash]
+randomTxids :: (KnownNetwork n) => Layers n -> [Word64] -> Int -> IO [TxHash]
 randomTxids layers numbers count =
   orDie . runLookup $ forM (take count numbers) $ \number ->
     (.txid) <$> readTx (confirmed layers) TxsFile (fromIntegral (number `mod` fromIntegral (confirmed layers).txCount))
 
 -- | The load of a wallet that syncs: see the head of the module.
-wallet :: IO () -> Network -> Layers -> Int -> Int -> Word64 -> IO ()
+wallet :: (KnownNetwork n) => IO () -> Network n -> Layers n -> Int -> Int -> Word64 -> IO ()
 wallet cold net layers count used seed = do
   (paid, addresses) <- walletAddresses net layers count used seed
   line "largest resident memory after the choice of the addresses (bytes)" =<< statusBytes "VmHWM"
   printf "wallet: %d addresses, %d of them paid\n" (length addresses) (length paid)
   _ <- measured cold "balances, by 100 addresses" (forM (chunks 100 addresses) (orDie . balances layers))
-  refs <- measured cold "newest 100 transactions of each paid address, 100 addresses at once" $
-    concat <$> forM (chunks 100 paid) (\group -> concat <$> forConcurrently group (\one -> orDie (addressTxs layers one Limits {limit = 100, offset = 0, start = Nothing})))
+  refs <-
+    measured cold "newest 100 transactions of each paid address, 100 addresses at once" $
+      concat <$> forM (chunks 100 paid) (\group -> concat <$> forConcurrently group (\one -> orDie (addressTxs layers one Limits {limit = 100, offset = 0, start = Nothing})))
   let txids = take 1000 (nubOrd (map (.txid) refs))
   printf "transactions listed: %d, of which %d asked whole\n" (length refs) (length txids)
   _ <- measured cold "those transactions whole, by 100" (forM (chunks 100 txids) (orDie . transactions layers))
@@ -316,23 +324,30 @@ wallet cold net layers count used seed = do
 
 -- | The addresses of the wallet of a mode @wallet@: those that were paid,
 -- and all of them, the paid ones each followed by 9 that never were.
-walletAddresses :: Network -> Layers -> Int -> Int -> Word64 -> IO ([Address], [Address])
+walletAddresses :: (KnownNetwork n) => Network n -> Layers n -> Int -> Int -> Word64 -> IO ([Address n], [Address n])
 walletAddresses net layers count used seed = do
-  paid <- paidAddresses net layers (randoms seed) used
-  let unused = [WitnessPubKeyAddress (either error id (decode (BS.pack (take 20 (bytesOf r))))) | r <- take (count - length paid) (randoms (seed + 1))]
+  paid <- paidAddresses layers (randoms seed) used
+  let unused = [unpaidAddress net (either error id (decode (BS.pack (take 20 (bytesOf r))))) | r <- take (count - length paid) (randoms (seed + 1))]
   pure (paid, interleave paid unused)
   where
     bytesOf r = [fromIntegral (r `shiftR` (8 * (i `mod` 8)) .&. 0xff) `xor` fromIntegral i | i <- [0 .. 31 :: Int]]
     interleave (a : as) bs = a : take 9 bs <> interleave as (drop 9 bs)
     interleave [] bs = bs
 
+-- | An address of a hash that nothing paid, so that the index is asked for
+-- a key that it does not hold: of a witness key on a chain of Bitcoin, as
+-- before, and of a key on a chain of Bitcoin Cash, which has no witness
+-- address.
+unpaidAddress :: (KnownNetwork n) => Network n -> Hash160 -> Address n
+unpaidAddress net hash = onChain net (WitnessPubKeyAddress hash) (PubKeyAddress hash)
+
 -- | The addresses of the wallet of a mode @wallet@, one on each line, a
 -- paid one with @paid@ after it: for a load of the same wallet over
 -- HTTP (@bench\/http_load.py@).
-showWallet :: Network -> Layers -> Int -> Int -> Word64 -> IO ()
+showWallet :: (KnownNetwork n) => Network n -> Layers n -> Int -> Int -> Word64 -> IO ()
 showWallet net layers count used seed = do
   (paid, addresses) <- walletAddresses net layers count used seed
-  forM_ addresses $ \one -> putStrLn (maybe "" T.unpack (addrToText net one) <> (if one `elem` paid then " paid" else ""))
+  forM_ addresses $ \one -> putStrLn (T.unpack (addrToText one) <> (if one `elem` paid then " paid" else ""))
 
 -- | Lists of so many items, the last one shorter.
 chunks :: Int -> [a] -> [[a]]
@@ -344,8 +359,8 @@ chunks size = \case
 -- most, as the addresses of a wallet have: an output picked at random
 -- pays a busy address more often than not, and such an address is
 -- measured by itself ('address').
-paidAddresses :: Network -> Layers -> [Word64] -> Int -> IO [Address]
-paidAddresses net layers numbers count = do
+paidAddresses :: (KnownNetwork n) => Layers n -> [Word64] -> Int -> IO [Address n]
+paidAddresses layers numbers count = do
   candidates <-
     fmap (nubOrd . concat) . orDie . runLookup $
       forM (take count numbers) $ \number -> do
@@ -356,63 +371,63 @@ paidAddresses net layers numbers count = do
           Just entry -> do
             txs <- wholeBlock index height entry
             -- Forced here, or each block stays in memory until the end
-            lift (evaluate (force (take 10 [found | tx <- drop 1 txs, output <- take 1 tx.tx.outputs, Right found <- [scriptToAddressBS net output.script]])))
+            lift (evaluate (force (take 10 [found | tx <- drop 1 txs, output <- take 1 tx.tx.outputs, Right found <- [scriptToAddressBS output.script]])))
   found <- orDie (balances layers candidates)
   pure (take count [one | (one, balance) <- zip candidates found, balance.txs <= 20])
 
 -- | Prints a transaction of the answers in JSON, on a line.
-printTx :: Network -> Transaction -> IO ()
-printTx net tx = BL.putStr (marshalJSON net tx) >> putStrLn ""
+printTx :: (KnownNetwork n) => Transaction n -> IO ()
+printTx tx = BL.putStr (A.encode tx) >> putStrLn ""
 
 -- | Prints the transactions of ids, then those that spend their outputs.
-showTxs :: Network -> Layers -> [TxHash] -> IO ()
-showTxs net layers ids = do
+showTxs :: (KnownNetwork n) => Layers n -> [TxHash] -> IO ()
+showTxs layers ids = do
   txs <- orDie (transactions layers ids)
-  mapM_ (printTx net) txs
-  printSpenders net layers txs
+  mapM_ (printTx) txs
+  printSpenders layers txs
 
 -- | Prints the transactions that spend the outputs of transactions, each
 -- once.
-printSpenders :: Network -> Layers -> [Transaction] -> IO ()
-printSpenders net layers txs = do
+printSpenders :: (KnownNetwork n) => Layers n -> [Transaction n] -> IO ()
+printSpenders layers txs = do
   putStrLn "-- spenders"
-  mapM_ (printTx net) =<< orDie (transactions layers (nubOrd [spender.txid | tx <- txs, output <- tx.outputs, Just spender <- [output.spender]]))
+  mapM_ (printTx) =<< orDie (transactions layers (nubOrd [spender.txid | tx <- txs, output <- tx.outputs, Just spender <- [output.spender]]))
 
 -- | Prints the blocks at heights without their transactions, then every
 -- transaction of each block and the transactions that spend their
 -- outputs.
-showBlocks :: Network -> Layers -> [BlockHeight] -> IO ()
-showBlocks net layers heights = do
+showBlocks :: (KnownNetwork n) => Layers n -> [BlockHeight] -> IO ()
+showBlocks layers heights = do
   blocks <- orDie (blocksAtHeights layers CoinbaseOnly heights)
-  forM_ blocks $ \block -> BL.putStr (marshalJSON net block) >> putStrLn ""
+  forM_ blocks $ \block -> BL.putStr (A.encode block) >> putStrLn ""
   forM_ blocks $ \block -> do
     printf "-- block %d\n" block.height
     txs <- maybe (die "a block has no transactions") pure =<< orDie (blockTransactions layers (headerHash block.header))
-    mapM_ (printTx net) txs
-    printSpenders net layers txs
+    mapM_ (printTx) txs
+    printSpenders layers txs
 
 -- | Prints the raw transactions of ids in hex, one on each line.
-showRaw :: Layers -> [TxHash] -> IO ()
+showRaw :: Layers n -> [TxHash] -> IO ()
 showRaw layers ids = mapM_ (putStrLn . T.unpack . encodeHex) =<< orDie (rawTransactions layers ids)
 
 -- | Prints what the answers say of an address: a line @-- address@ with
 -- its name, its balance, its whole history after a line @-- txs@, its
 -- unspent outputs after @-- unspent@, and the transactions of its
 -- history after @-- full@.
-showAddress :: Network -> Layers -> Address -> IO ()
-showAddress net layers one = do
-  printf "-- address %s\n" (maybe "" T.unpack (addrToText net one))
-  mapM_ (\balance -> BL.putStr (marshalJSON net balance) >> putStrLn "") =<< orDie (balances layers [one])
+showAddress :: (KnownNetwork n) => Layers n -> Address n -> IO ()
+showAddress layers one = do
+  printf "-- address %s\n" (T.unpack (addrToText one))
+  mapM_ (\balance -> BL.putStr (A.encode balance) >> putStrLn "") =<< orDie (balances layers [one])
   putStrLn "-- txs"
   refs <- orDie (addressTxs layers one Limits {limit = 0, offset = 0, start = Nothing})
   mapM_ (\ref -> BL.putStr (A.encode ref) >> putStrLn "") refs
   putStrLn "-- unspent"
-  mapM_ (\unspent -> BL.putStr (marshalJSON net unspent) >> putStrLn "") =<< orDie (unspents layers [one] Limits {limit = 0, offset = 0, start = Nothing})
+  mapM_ (\unspent -> BL.putStr (A.encode unspent) >> putStrLn "") =<< orDie (unspents layers [one] Limits {limit = 0, offset = 0, start = Nothing})
   putStrLn "-- full"
-  mapM_ (printTx net) =<< orDie (transactions layers (map (.txid) refs))
+  mapM_ (printTx) =<< orDie (transactions layers (map (.txid) refs))
 
 -- | The questions about the address of a key.
-address :: IO () -> Network -> Layers -> String -> IO ()
+address :: (KnownNetwork n) => IO () -> Network n -> Layers n -> String -> IO ()
 address cold net layers hex = do
   key <- maybe (die "a key is 24 hex digits") pure (keyFromHex hex)
   one <- orDie (runLookup (addressOf net layers key))
@@ -440,7 +455,7 @@ address cold net layers hex = do
 
 -- | Questions asked by many clients at once through the gate of the
 -- server: see the head of the module.
-gateLoad :: IO () -> Layers -> Int -> Int -> Int -> Word64 -> String -> IO ()
+gateLoad :: forall n. (KnownNetwork n) => IO () -> Layers n -> Int -> Int -> Int -> Word64 -> String -> IO ()
 gateLoad cold layers clients runs count seed kind = do
   size <- case kind of
     "tx" -> pure 1
@@ -456,7 +471,7 @@ gateLoad cold layers clients runs count seed kind = do
         when (rank < count) $ do
           let asked = V.toList (V.slice (rank * size) size ids)
           -- weighed as the server weighs it
-          (answer, time) <- timed (inTurn defaultLimits gate (weightOf (Transactions asked)) (evaluate . force =<< orDie (transactions layers asked)))
+          (answer, time) <- timed (inTurn defaultLimits gate (weightOf (Transactions asked :: Question n)) (evaluate . force =<< orDie (transactions layers asked)))
           -- A refused question keeps the time -1
           mapM_ (\_ -> MV.write times rank time) answer
           client
@@ -467,7 +482,7 @@ gateLoad cold layers clients runs count seed kind = do
   printf "gate: %d clients, %d run at once, %d questions of %d transactions: %.0f answers a second, median %.2f ms, 99th centile %.2f ms, %d refused\n" clients runs count size (fromIntegral (length answered) / elapsed) (at (length answered `div` 2)) (at (length answered * 99 `div` 100)) (count - length answered)
 
 -- | One question asked again and again: see the head of the module.
-timeQuestion :: IO () -> Network -> Layers -> Int -> [String] -> IO ()
+timeQuestion :: (KnownNetwork n) => IO () -> Network n -> Layers n -> Int -> [String] -> IO ()
 timeQuestion cold net layers rounds question = do
   let again :: String -> IO b -> IO ()
       again name action = timesOf cold name (replicate rounds ()) (const action)
@@ -509,7 +524,7 @@ keyFromHex hex
       _ -> Nothing
 
 -- | The address of a key, from an output that its record names.
-addressOf :: Network -> Layers -> AddressKey -> Lookup Address
+addressOf :: (KnownNetwork n) => Network n -> Layers n -> AddressKey -> Lookup (Address n)
 addressOf net layers key = do
   let index = layers.settled
   found <- maybe (defect AddressFile "the base file has no such key") pure . (\records -> records.base) =<< findRecords index key
@@ -517,7 +532,7 @@ addressOf net layers key = do
   -- from the address and not pay it
   numbers <- orDefect AddressFile =<< lift (historyNumbers index.addresses.base.file found (newest 100))
   txs <- mapM (readTx (confirmed layers) AddressFile) numbers
-  case [one | tx <- txs, output <- tx.tx.outputs, addressKey net output.script == Just key, Right one <- [scriptToAddressBS net output.script]] of
+  case [one | tx <- txs, output <- tx.tx.outputs, addressKey net output.script == Just key, Right one <- [scriptToAddressBS output.script]] of
     one : _ -> pure one
     [] -> defect AddressFile "no output of the newest 100 transactions pays the key"
 

@@ -1,4 +1,5 @@
 {-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE OverloadedRecordDot #-}
 
 -- | Which mode a start runs in, from what the folder of the index holds
 -- and what the start asks, or why it is refused: one case for each row.
@@ -8,9 +9,11 @@ import Data.Maybe (isJust)
 import Haskoin.Indexer.Audience (Audience (..))
 import Haskoin.Indexer.CommandLine (readLine)
 import Haskoin.Indexer.ModeFiles (bits, firstWalletIndex, generation)
+import Haskoin.Indexer.Options (Options (network))
 import Haskoin.Indexer.Wallet.Mode.File
 import Haskoin.Indexer.Wallet.Mode.Start
-import Haskoin.Network.Constants (btc, btcRegTest)
+import Haskoin.Network.Constants (SomeNetwork (..), btc, btcRegTest)
+import Haskoin.Network.Data (Net (..))
 import Test.Hspec
 
 spec :: Spec
@@ -45,7 +48,7 @@ rowsSpec = describe "a start" $ do
   it "runs an index made at 56 bits at 56 bits when it asks for wallet mode without a width: the default is for a first start only" $
     startOf (wallet (Right (newModeFile btcRegTest (bits 56)))) (asks (Just Nothing) []) `shouldBe` WalletStart (newModeFile btcRegTest (bits 56))
   it "refuses a wallet index of another network" $
-    startOf (wallet (Right ofBitcoin)) (asks Nothing []) `shouldBe` Refused (OtherNetwork btc btcRegTest)
+    startOf (wallet (Right ofBitcoin)) (asks Nothing []) `shouldBe` Refused (OtherNetwork (SomeNetwork btc) (SomeNetwork btcRegTest))
   it "refuses an option of the whole index on a folder that holds a wallet index" $
     startOf (wallet (Right firstWalletIndex)) (asks Nothing ["--temp"]) `shouldBe` Refused (WholeOnlyHere ["--temp"])
   it "refuses a mode file that cannot be read, with its reason, and never takes it for no file" $
@@ -67,7 +70,7 @@ wallet file = Holds {manifest = False, modeFile = Just file}
 -- | A start on regtest that asks this of wallet mode, with these options
 -- of the whole index: 'Nothing' for nothing, or wallet mode with the
 -- accounts and the width that it gives, if any.
-asks :: Maybe (Maybe Width) -> [String] -> Asked
+asks :: Maybe (Maybe Width) -> [String] -> Asked 'BtcRegTest
 asks mode options =
   Asked
     { wallet = isJust mode,
@@ -82,28 +85,37 @@ asks mode options =
 
 -- | A start on regtest that gives these options of wallet mode, but not
 -- @--wallet@.
-givesOnly :: [String] -> Asked
+givesOnly :: [String] -> Asked 'BtcRegTest
 givesOnly options = (asks Nothing []) {walletOnly = options, accounts = "--descriptors" `elem` options}
 
 -- | The mode file of a wallet index of Bitcoin. The field network is also
 -- one of Asked: the value is built whole.
 ofBitcoin :: ModeFile
-ofBitcoin = ModeFile {network = btc, width = bits 56, live = generation 1, reindex = Nothing, offline = False, request = Nothing}
+ofBitcoin = ModeFile {network = SomeNetwork btc, width = bits 56, live = generation 1, reindex = Nothing, offline = False, request = Nothing}
 
 askedSpec :: Spec
 askedSpec = describe "what a command line asks" $ do
   it "names the options of the whole index that it gives, and asks for no wallet mode without --wallet" $
-    fmap askedOf (readLine ["--net", "btcreg", "--temp", "/scratch", "--build-cores", "4"])
+    askedOfLine ["--net", "btcreg", "--temp", "/scratch", "--build-cores", "4"]
       `shouldBe` Right (asks Nothing ["--build-cores", "--temp"])
   it "names no option of the whole index when it gives none" $
-    fmap askedOf (readLine ["--net", "btcreg", "--port", "3001"])
+    askedOfLine ["--net", "btcreg", "--port", "3001"]
       `shouldBe` Right (asks Nothing [])
   it "asks for wallet mode with --wallet, and names the options of wallet mode that it gives" $
-    fmap askedOf (readLine ["--net", "btcreg", "--wallet", "--descriptors", "-", "--fingerprint-bits", "56", "--yes", "--host", "0.0.0.0"])
+    askedOfLine ["--net", "btcreg", "--wallet", "--descriptors", "-", "--fingerprint-bits", "56", "--yes", "--host", "0.0.0.0"]
       `shouldBe` Right Asked {wallet = True, width = Just (bits 56), network = btcRegTest, wholeOnly = [], walletOnly = ["--descriptors", "--fingerprint-bits", "--yes"], accounts = True, newSync = False, host = "0.0.0.0"}
   it "asks for a new first sync with its option, an option of wallet mode" $
-    fmap askedOf (readLine ["--net", "btcreg", "--new-sync"])
+    askedOfLine ["--net", "btcreg", "--new-sync"]
       `shouldBe` Right (asks Nothing []) {walletOnly = ["--new-sync"], newSync = True}
+
+-- | What a command line of regtest asks. 'askedOf' takes the network
+-- with its type, so a line of another network is told apart here.
+askedOfLine :: [String] -> Either String (Asked 'BtcRegTest)
+askedOfLine line = do
+  options <- readLine line
+  if options.network == SomeNetwork btcRegTest
+    then Right (askedOf btcRegTest options)
+    else Left ("the line names the network " <> options.network.name)
 
 walletOptionsSpec :: Spec
 walletOptionsSpec = describe "a start with the options of wallet mode" $ do
@@ -149,10 +161,10 @@ sentencesSpec = describe "what a refused start says" $ do
     describeRefusal EmbeddingUser "/data/index" (DamagedModeFile CutShort)
       `shouldBe` "The folder /data/index holds a wallet index, and its file wallet is refused: it is cut short: its last line is not end. Another version of the indexer made it, or the file is damaged: start the version that made it, or build a new index."
   it "names both networks" $
-    describeRefusal ProgramUser "/data/index" (OtherNetwork btc btcRegTest)
+    describeRefusal ProgramUser "/data/index" (OtherNetwork (SomeNetwork btc) (SomeNetwork btcRegTest))
       `shouldBe` "The folder /data/index holds a wallet index of btc, and --net is btcreg: it is the index of another network. Give the folder of an index of btcreg with --dir, or a new folder, or the network of the index with --net."
   it "names both networks, and no option, for a program that embeds the indexer" $
-    describeRefusal EmbeddingUser "/data/index" (OtherNetwork btc btcRegTest)
+    describeRefusal EmbeddingUser "/data/index" (OtherNetwork (SomeNetwork btc) (SomeNetwork btcRegTest))
       `shouldBe` "The folder /data/index holds a wallet index of btc, and the network asked is btcreg: it is the index of another network."
   it "names the width of the index" $
     describeRefusal ProgramUser "/data/index" (OtherWidth (bits 56))

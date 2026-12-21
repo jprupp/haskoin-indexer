@@ -71,7 +71,7 @@ import Haskoin.Indexer.Wallet.Account (accounts)
 import Haskoin.Indexer.Wallet.Descriptor (Descriptor, parseDescriptor)
 import Haskoin.Indexer.Wallet.Descriptor.Refusal (InputRefusal (..))
 import Haskoin.Indexer.Wallet.Export (recordDescriptor)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Network)
 import System.IO (stdin)
 import System.IO.Error (catchIOError, ioeGetErrorString, isEOFError)
 import System.Posix.Files (fileMode, getFdStatus, isDirectory)
@@ -131,7 +131,7 @@ readLimited readPiece = go 0 []
 
 -- | The accounts of an input, for the network of the index, or every
 -- reason to refuse it.
-inputAccounts :: Network -> ByteString -> Either [InputRefusal] [Descriptor]
+inputAccounts :: Network n -> ByteString -> Either [InputRefusal] [Descriptor]
 inputAccounts network input = do
   text <- either (const (Left [NotUtf8])) Right (decodeUtf8' input)
   case partitionEithers (zipWith lineDescriptor [1 ..] (Text.lines (withoutMark text))) of
@@ -152,11 +152,11 @@ inputAccounts network input = do
 -- read itself, for the network of the index, as 'inputAccounts' makes
 -- them of the lines of an input: each descriptor counts as a line, by
 -- its place in the list from 1.
-givenAccounts :: Network -> [Descriptor] -> Either [InputRefusal] [Descriptor]
+givenAccounts :: Network n -> [Descriptor] -> Either [InputRefusal] [Descriptor]
 givenAccounts network = accountsOf network . zip [1 ..]
 
 -- | The accounts of numbered descriptors, or why there are none.
-accountsOf :: Network -> [(Int, Descriptor)] -> Either [InputRefusal] [Descriptor]
+accountsOf :: Network n -> [(Int, Descriptor)] -> Either [InputRefusal] [Descriptor]
 accountsOf network numbered = case accounts numbered of
   Right [] -> Left [NoAccount network.name]
   result -> result

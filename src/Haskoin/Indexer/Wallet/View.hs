@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.View
@@ -69,6 +69,7 @@ import Data.Map.Strict qualified as Map
 import Data.Vector.Unboxed qualified as VU
 import Data.Word (Word32)
 import Haskoin.Address (Address, scriptToAddressBS)
+import Haskoin.Block.Common (BlockHash, BlockHeader (..), BlockHeight)
 import Haskoin.Indexer.Answers (keyOf, unspentOrder)
 import Haskoin.Indexer.FasterBlocks (switchAfter)
 import Haskoin.Indexer.Files.Address.Fold (Changes (..), changedData)
@@ -79,20 +80,20 @@ import Haskoin.Indexer.Scan.Tokens (withoutMark)
 import Haskoin.Indexer.Settled.Txs (SettledTx (..), settledTxData)
 import Haskoin.Indexer.Wallet.Index
 import Haskoin.Indexer.Wallet.Record (Record (..), RecordKind (..), recordTx)
-import Haskoin.Indexer.Wallet.Store
 import Haskoin.Indexer.Wallet.Rest.Block (CheckedBlock (..), txCount)
+import Haskoin.Indexer.Wallet.Store
 import Haskoin.Indexer.Wallet.Tip (Effects (..), Funding (..), Spending (..), TipBlock (..), recordsOf)
-import Haskoin.Network.Data (Network)
+import Haskoin.Network.Constants (KnownNetwork)
+import Haskoin.Network.Data (KnownChain, Network)
 import Haskoin.Script.CashToken (splitTokenData)
-import Haskoin.Block.Common (BlockHash, BlockHeader (..), BlockHeight)
 import Haskoin.Store.Data (Balance (..), BlockRef (..), Spender (..), Transaction, TxData, TxRef (..), Unspent (..), toTransactionWithId)
-import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash, TxOut (..))
+import Haskoin.Transaction.Common (OutPoint (..), Satoshi (..), Tx (..), TxHash, TxOut (..))
 
 -- | The record of an address key as the whole index would have it at the
 -- newest block of the wallet: its record in the store with the changes
 -- of the blocks of the tip layer, applied as a fold applies them
 -- ('changedData'). 'Nothing' for a key that no block paid.
-addressRecord :: Wallet -> AddressKey -> IO (Either String (Maybe AddressData))
+addressRecord :: Wallet n -> AddressKey -> IO (Either String (Maybe AddressData))
 addressRecord wallet key = do
   stored <- addressOf (walletStore wallet) key
   let tip = walletTip wallet
@@ -104,52 +105,59 @@ addressRecord wallet key = do
 
 -- | The balance of an address, as haskoin-store gives it with no
 -- mempool.
-addressBalance :: Wallet -> Address -> IO (Either String Balance)
+addressBalance :: Wallet n -> Address n -> IO (Either String (Balance n))
 addressBalance wallet address = fmap (balanceOf address) <$> recordOf wallet address
 
 -- | The balance of an address from its record.
-balanceOf :: Address -> Maybe AddressData -> Balance
+balanceOf :: Address n -> Maybe AddressData -> Balance n
 balanceOf address record =
   Balance
     { address,
-      confirmed = maybe 0 (\a -> VU.sum (VU.map (\o -> withoutMark o.amount) a.unspent)) record,
-      unconfirmed = 0,
+      confirmed = Satoshi (maybe 0 (\a -> VU.sum (VU.map (\o -> withoutMark o.amount) a.unspent)) record),
+      unconfirmed = Satoshi 0,
       utxo = maybe 0 (\a -> fromIntegral (VU.length a.unspent)) record,
       txs = maybe 0 (\a -> fromIntegral (VU.length a.history)) record,
-      received = maybe 0 (\a -> a.received) record
+      received = Satoshi (maybe 0 (\a -> a.received) record)
     }
 
 -- | The record of an address: none for an address with no key.
-recordOf :: Wallet -> Address -> IO (Either String (Maybe AddressData))
+recordOf :: Wallet n -> Address n -> IO (Either String (Maybe AddressData))
 recordOf wallet address = maybe (pure (Right Nothing)) (addressRecord wallet) (keyOf address)
 
 -- | The transactions of an address, newest first, as haskoin-store
 -- lists those of the chain: by block, then by place in the block.
-addressTxRefs :: Wallet -> Address -> IO (Either String [TxRef])
+addressTxRefs :: Wallet n -> Address n -> IO (Either String [TxRef])
 addressTxRefs wallet address = runExceptT $ do
   record <- ExceptT (recordOf wallet address)
   ExceptT (txRefsOf wallet (maybe [] (\a -> VU.toList a.history) record))
 
 -- | The transactions of numbers of the wallet, in their order, as
 -- haskoin-store names them in a list: by their block and place, and id.
-txRefsOf :: Wallet -> [Word32] -> IO (Either String [TxRef])
+txRefsOf :: Wallet n -> [Word32] -> IO (Either String [TxRef])
 txRefsOf wallet numbers = runExceptT $ forM numbers $ \number -> do
   (ref, found) <- placed wallet number
   pure TxRef {block = ref, txid = found.txid}
 
 -- | The unspent outputs of an address, in the order of haskoin-store.
-addressUnspent :: Network -> Wallet -> Address -> IO (Either String [Unspent])
+addressUnspent :: (KnownNetwork n) => Network n -> Wallet n -> Address n -> IO (Either String [Unspent n])
 addressUnspent network wallet address = unspentFrom network wallet address Nothing
 
 -- | 'addressUnspent', but only the outputs of the transactions at or
 -- below a number, when one is given: those of a list that starts there.
-unspentFrom :: Network -> Wallet -> Address -> Maybe Word32 -> IO (Either String [Unspent])
-unspentFrom network wallet address from = runExceptT $ do
+unspentFrom ::
+  forall n.
+  (KnownNetwork n) =>
+  Network n ->
+  Wallet n ->
+  Address n ->
+  Maybe Word32 ->
+  IO (Either String [Unspent n])
+unspentFrom _ wallet address from = runExceptT $ do
   record <- ExceptT (recordOf wallet address)
   let below output = maybe True (output.tx <=) from
   unspents <- forM (maybe [] (\a -> filter below (VU.toList a.unspent)) record) $ \output -> do
     (ref, found) <- placed wallet output.tx
-    tx <- either throwE pure (recordTx found)
+    tx <- either throwE pure (recordTx @n found)
     let index = output.position - found.firstOutput
     out <- case drop (fromIntegral index) tx.outputs of
       out : _ -> pure out
@@ -159,15 +167,15 @@ unspentFrom network wallet address from = runExceptT $ do
       Unspent
         { block = ref,
           outpoint = OutPoint {hash = found.txid, index},
-          value = withoutMark output.amount,
+          value = Satoshi (withoutMark output.amount),
           script = out.script,
-          address = either (const Nothing) Just (scriptToAddressBS network plain)
+          address = either (const Nothing) Just (scriptToAddressBS plain)
         }
   pure (sortBy unspentOrder unspents)
 
 -- | The place in the chain and the record of a transaction number of the
 -- wallet: from the tip layer, or from the store.
-placed :: Wallet -> Word32 -> ExceptT String IO (BlockRef, Record)
+placed :: Wallet n -> Word32 -> ExceptT String IO (BlockRef, Record)
 placed wallet number = case [(block, record) | block <- walletTip wallet, record <- block.records, record.number == number] of
   (block, record) : _ -> pure (BlockRef {height = fromIntegral block.height, position = record.position}, record)
   [] -> do
@@ -182,13 +190,13 @@ placed wallet number = case [(block, record) | block <- walletTip wallet, record
 -- outputs when it is a wallet transaction (a spender record has none:
 -- the wallet does not follow its outputs). 'Nothing' for an id that the
 -- wallet does not keep.
-walletTransaction :: Network -> Wallet -> TxHash -> IO (Either String (Maybe Transaction))
-walletTransaction network wallet txid = fmap (fmap (toTransactionWithId network txid . snd)) <$> walletTxData wallet txid
+walletTransaction :: (KnownNetwork n) => Network n -> Wallet n -> TxHash -> IO (Either String (Maybe (Transaction n)))
+walletTransaction _ wallet txid = fmap (fmap (toTransactionWithId txid . snd)) <$> walletTxData wallet txid
 
 -- | 'walletTransaction' before it is given its addresses, as
 -- haskoin-store keeps it, with the kind of its record: the mempool goes
 -- over it as over a transaction of the whole index.
-walletTxData :: Wallet -> TxHash -> IO (Either String (Maybe (RecordKind, TxData)))
+walletTxData :: (KnownChain n) => Wallet n -> TxHash -> IO (Either String (Maybe (RecordKind, TxData n)))
 walletTxData wallet txid = runExceptT $ do
   found <- placedId wallet txid
   case found of
@@ -203,7 +211,7 @@ walletTxData wallet txid = runExceptT $ do
 
 -- | A record of a block at a height, with the line of the block, as
 -- haskoin-store keeps it, with the spenders of its outputs.
-recordData :: Int -> BlockEntry -> Record -> IntMap Spender -> Either String TxData
+recordData :: (KnownChain n) => Int -> BlockEntry -> Record -> IntMap Spender -> Either String (TxData n)
 recordData height entry record spenders = do
   tx <- recordTx record
   let settled = SettledTx {number = record.number, height = fromIntegral height, block = entry, position = record.position, firstOutput = record.firstOutput, raw = record.raw, tx, txid = record.txid}
@@ -215,7 +223,12 @@ recordData height entry record spenders = do
 -- record, if the wallet keeps one, and the spenders of its outputs when it is a wallet
 -- transaction. The outputs of the other transactions have no spender:
 -- the wallet does not follow them.
-blockTxData :: Wallet -> TipBlock -> CheckedBlock -> IO (Either String [(TxHash, Maybe RecordKind, TxData)])
+blockTxData ::
+  (KnownChain n) =>
+  Wallet n ->
+  TipBlock ->
+  CheckedBlock ->
+  IO (Either String [(TxHash, Maybe RecordKind, TxData n)])
 blockTxData wallet tip block = runExceptT $ do
   when (block.hash /= tip.hash || txCount block /= fromIntegral tip.entry.txCount) $
     throwE "the node gave another block than the one of the tip layer"
@@ -229,11 +242,11 @@ blockTxData wallet tip block = runExceptT $ do
 
 -- | The record of an id that the wallet keeps, from the tip layer or from
 -- the store: 'Nothing' for an id that it does not keep.
-recordOfId :: Wallet -> TxHash -> IO (Either String (Maybe Record))
+recordOfId :: Wallet n -> TxHash -> IO (Either String (Maybe Record))
 recordOfId wallet = runExceptT . fmap (fmap snd) . placedId wallet
 
 -- | The place and the record of an id that the wallet keeps.
-placedId :: Wallet -> TxHash -> ExceptT String IO (Maybe (BlockRef, Record))
+placedId :: Wallet n -> TxHash -> ExceptT String IO (Maybe (BlockRef, Record))
 placedId wallet txid = case [record.number | block <- walletTip wallet, record <- block.records, record.txid == txid] of
   number : _ -> Just <$> placed wallet number
   [] -> lift (Map.lookup txid <$> lookupFundings (walletStore wallet) [txid]) >>= traverse (\funding -> placed wallet funding.number)
@@ -241,16 +254,20 @@ placedId wallet txid = case [record.number | block <- walletTip wallet, record <
 -- | The spender of each output of a wallet transaction of a number, by
 -- the index of the output: from the store, and from the blocks of the
 -- tip layer.
-spendersOf :: Wallet -> Word32 -> ExceptT String IO (IntMap Spender)
+spendersOf :: Wallet n -> Word32 -> ExceptT String IO (IntMap Spender)
 spendersOf wallet number = do
   stored <- lift (spendingsOf (walletStore wallet) number)
   let spendings = stored <> [s | block <- walletTip wallet, s <- block.effects.spendings, s.funding == number]
-  IntMap.fromList <$> forM spendings (\s -> do
-    (_, spender) <- placed wallet s.spender
-    pure (fromIntegral s.output, Spender {txid = spender.txid, index = s.input}))
+  IntMap.fromList
+    <$> forM
+      spendings
+      ( \s -> do
+          (_, spender) <- placed wallet s.spender
+          pure (fromIntegral s.output, Spender {txid = spender.txid, index = s.input})
+      )
 
 -- | The line of @blocks.dat@ of a height of the wallet.
-lineOf :: Wallet -> Int -> ExceptT String IO BlockEntry
+lineOf :: Wallet n -> Int -> ExceptT String IO BlockEntry
 lineOf wallet height = case walletTipAt wallet height of
   Just block -> pure block.entry
   Nothing -> ExceptT (entryAt (walletStore wallet) height)
@@ -258,13 +275,13 @@ lineOf wallet height = case walletTipAt wallet height of
 -- | The line of @blocks.dat@ of a height of the wallet's chain, from the
 -- tip layer or from the store: 'Nothing' above its newest block and
 -- below its first.
-blockLine :: Wallet -> Int -> IO (Either String (Maybe BlockEntry))
+blockLine :: Wallet n -> Int -> IO (Either String (Maybe BlockEntry))
 blockLine wallet height
   | height < 0 || height > newestHeight wallet = pure (Right Nothing)
   | otherwise = runExceptT (Just <$> lineOf wallet height)
 
 -- | The block of the tip layer of a hash, if the layer holds it.
-tipBlockOf :: Wallet -> BlockHash -> Maybe TipBlock
+tipBlockOf :: Wallet n -> BlockHash -> Maybe TipBlock
 tipBlockOf wallet hash = case [block | block <- walletTip wallet, block.hash == hash] of
   block : _ -> Just block
   [] -> Nothing
@@ -281,7 +298,13 @@ tipBlockOf wallet hash = case [block | block <- walletTip wallet, block.hash == 
 -- The follower asks before it changes the wallet, on the wallet that the
 -- readers hold: a line that does not read then fails the step before
 -- anything is written.
-walletSwitch :: Network -> Wallet -> Maybe BlockHeight -> Int -> Maybe Word32 -> IO (Either String (Maybe BlockHeight))
+walletSwitch ::
+  Network n ->
+  Wallet n ->
+  Maybe BlockHeight ->
+  Int ->
+  Maybe Word32 ->
+  IO (Either String (Maybe BlockHeight))
 walletSwitch network wallet before kept next
   | best < 0 = pure (Right Nothing)
   | otherwise = runExceptT (switchAfter network timeAt known (fromIntegral (max 0 kept)) (fromIntegral best))

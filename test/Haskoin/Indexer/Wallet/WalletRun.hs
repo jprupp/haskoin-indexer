@@ -44,22 +44,24 @@ import Data.ByteString.Short qualified as SBS
 import Data.List (isPrefixOf, isSuffixOf, sort)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Serialize (putWord32be, putWord64be, runPut)
+import Data.Persist (putBE, runPut)
 import Data.Vector qualified as V
+import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash)
 import Haskoin.Indexer.Files.Blocks qualified as Blocks
 import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), scriptKey)
 import Haskoin.Indexer.Wallet.Index
+import Haskoin.Indexer.Wallet.KeyTable (packKeys)
 import Haskoin.Indexer.Wallet.MadeChain (keyOfName, scriptOf)
+import Haskoin.Indexer.Wallet.Record (Record)
 import Haskoin.Indexer.Wallet.Rest.Block (CheckedBlock)
 import Haskoin.Indexer.Wallet.Seen.Coder (defaultWidth)
-import Haskoin.Indexer.Wallet.Record (Record)
 import Haskoin.Indexer.Wallet.Store (allRecords, storeFiles, storeFolder, storeManifest)
-import Haskoin.Indexer.Wallet.Tip (TipBlock (..))
 import Haskoin.Indexer.Wallet.Store.Manifest (StoreManifest (..))
-import Haskoin.Indexer.Wallet.KeyTable (packKeys)
+import Haskoin.Indexer.Wallet.Tip (TipBlock (..))
 import Haskoin.Indexer.Wallet.Window (ChainStart (..), Window, WindowSettings (..), newWindow)
+import Haskoin.Network.Data (KnownChain, Network)
 import System.Directory (listDirectory)
 import System.FilePath ((</>))
 
@@ -93,7 +95,7 @@ listedChain label listed = ChainSetting {label, source = \from count -> [(i, key
     keyAt i = maybe (filler i) scriptKey (given V.!? i)
     -- 0xee four times, then the index: 12 bytes that no SHA-256 of a
     -- script starts with, in practice
-    filler i = AddressKey (SBS.toShort (runPut (putWord32be 0xeeeeeeee >> putWord64be (fromIntegral i))))
+    filler i = AddressKey (SBS.toShort (runPut (putBE (0xeeeeeeee :: Word32) >> putBE (fromIntegral i :: Word64))))
 
 -- | A window that watches one chain, whose indexes from 0 have these keys
 -- and scripts: for a case of the keys of a window alone, with no wallet.
@@ -108,8 +110,8 @@ watching given =
 -- of 3, or of 6 while the newest block is more than 10 blocks below the
 -- node's best block, and a journal of the 7 newest blocks, which the
 -- node keeps.
-smallSettings :: AddressKinds -> WalletSettings
-smallSettings kinds = (walletSettings kinds) {window = WindowSettings {lookahead = 3, gap = 3, growth = 1}, keep = 3, foldSize = 3, farFoldSize = 6, farBehind = 10, journalKeep = Newest 7, cores = 1}
+smallSettings :: Network n -> WalletSettings n
+smallSettings network = (walletSettings network) {window = WindowSettings {lookahead = 3, gap = 3, growth = 1}, keep = 3, foldSize = 3, farFoldSize = 6, farBehind = 10, journalKeep = Newest 7, cores = 1}
 
 -- | What the node does next.
 data Step
@@ -118,29 +120,29 @@ data Step
 
 -- | A wallet in a folder, with chains, with the seen set of the default
 -- width.
-openedWallet :: WalletSettings -> FilePath -> [ChainSetting] -> Hooks -> IO Wallet
+openedWallet :: (KnownChain n) => WalletSettings n -> FilePath -> [ChainSetting] -> Hooks -> IO (Wallet n)
 openedWallet settings folder chains hooks = openWallet settings defaultWidth folder chains hooks >>= orFail
 
 -- | The wallet after a step: after a block, the folds that are due, with
 -- that block as the node's best block, so the index is never far behind.
-stepWallet :: Hooks -> BlockSource -> Wallet -> Step -> IO Wallet
+stepWallet :: (KnownChain n) => Hooks -> BlockSource -> Wallet n -> Step -> IO (Wallet n)
 stepWallet hooks source wallet = stepWalletTo (newestHeight wallet + 1) hooks source wallet
 
 -- | 'stepWallet' in a read up to the node's best block at a height: the
 -- folds are those of an index far behind it, when the block is far below.
-stepWalletTo :: Int -> Hooks -> BlockSource -> Wallet -> Step -> IO Wallet
+stepWalletTo :: (KnownChain n) => Int -> Hooks -> BlockSource -> Wallet n -> Step -> IO (Wallet n)
 stepWalletTo best hooks source wallet = \case
   Connect block -> connectBlock hooks source wallet block >>= orFail >>= foldWhileDue hooks best
   Disconnect -> disconnectBlock hooks wallet >>= orFail
 
 -- | The wallet after steps, one after the other.
-stepsOf :: Hooks -> BlockSource -> Wallet -> [Step] -> IO Wallet
+stepsOf :: (KnownChain n) => Hooks -> BlockSource -> Wallet n -> [Step] -> IO (Wallet n)
 stepsOf hooks source = foldM (stepWallet hooks source)
 
 -- | Folds while a fold is due, given the height of the node's best block,
 -- each followed by the drop of its ids from the recent ids and the merges
 -- of the seen set.
-foldWhileDue :: Hooks -> Int -> Wallet -> IO Wallet
+foldWhileDue :: Hooks -> Int -> Wallet n -> IO (Wallet n)
 foldWhileDue hooks best wallet
   | not (foldDue best wallet) = pure wallet
   | otherwise = do
@@ -149,7 +151,7 @@ foldWhileDue hooks best wallet
 
 -- | The fold that is due, given the height of the node's best block,
 -- followed by the drop of its ids from the recent ids: no merge.
-foldOnce :: Hooks -> Int -> Wallet -> IO Wallet
+foldOnce :: Hooks -> Int -> Wallet n -> IO (Wallet n)
 foldOnce hooks best wallet = do
   (folded, ids) <- foldTip hooks best wallet >>= orFail
   forgetFolded hooks ids folded
@@ -157,7 +159,7 @@ foldOnce hooks best wallet = do
 -- | A block that connects, then the folds that are due with that block as
 -- the node's best block, and no merge of the seen set: the merges that
 -- the folds make due wait, for a test of a step written apart.
-stepUnmerged :: Hooks -> BlockSource -> Wallet -> CheckedBlock -> IO Wallet
+stepUnmerged :: (KnownChain n) => Hooks -> BlockSource -> Wallet n -> CheckedBlock -> IO (Wallet n)
 stepUnmerged hooks source wallet block = do
   connected <- connectBlock hooks source wallet block >>= orFail
   let best = newestHeight connected
@@ -166,7 +168,7 @@ stepUnmerged hooks source wallet block = do
 
 -- | Every record of a wallet: of its store by number, then of its tip
 -- layer, oldest block first.
-walletRecords :: Wallet -> IO [Record]
+walletRecords :: Wallet n -> IO [Record]
 walletRecords wallet = do
   stored <- allRecords (walletStore wallet) >>= orFail
   pure (stored <> concatMap (\block -> block.records) (walletTip wallet))
@@ -191,7 +193,7 @@ instance Exception Stop
 -- manifest counts: two stores that hold the same blocks have the same.
 -- An undo leaves lines past the counts in the files that grow, for the
 -- readers of the wallet before it.
-storeContents :: Wallet -> IO [(String, ByteString)]
+storeContents :: Wallet n -> IO [(String, ByteString)]
 storeContents wallet = do
   let store = walletStore wallet
       m = storeManifest store
@@ -206,7 +208,7 @@ storeContents wallet = do
 
 -- | The files of a wallet that are not of its store: its window, the
 -- keys of its chains and its unknown addresses, with their bytes.
-smallContents :: Wallet -> IO [(String, ByteString)]
+smallContents :: Wallet n -> IO [(String, ByteString)]
 smallContents wallet = do
   let folder = storeFolder (walletStore wallet)
   names <- sort . filter (\name -> name `elem` ["window", "unknown"] || ("window-" `isPrefixOf` name && ".dat" `isSuffixOf` name)) <$> listDirectory folder

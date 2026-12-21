@@ -46,21 +46,21 @@ import Data.Aeson (Value (..), object, (.=))
 import Data.Aeson.Key qualified as Key
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Maybe (fromMaybe)
-import Data.Serialize (decode, encode)
 import Data.Int (Int64)
+import Data.Maybe (fromMaybe)
+import Data.Persist (decode, encode)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Vector qualified as V
 import Data.Word (Word32, Word64)
 import Haskoin.Address (Address, scriptToAddressBS)
 import Haskoin.Crypto.Hash (Hash160)
-import Haskoin.Network.Constants (allNets)
+import Haskoin.Network.Constants (KnownNetwork, SomeNetwork, allNets)
 import Haskoin.Network.Data (Network)
 import Haskoin.Script.CashToken (encodeTokenPrefix)
 import Haskoin.Script.Standard (encodeOutput)
 import Haskoin.Store.Data (Balance (..), BlockData (..), BlockRef (..), BlocksHealth (..), Check (..), DatabaseHealth (..), DatabaseWrites (..), Detail (..), FleetHealth (..), Health (..), MempoolHealth (..), NodeHealth (..), PreparationHealth (..), PriceHealth (..), PriceService (..), ServiceHealth (..), Spender (..), StoreInput (..), StoreOutput (..), Transaction (..), TxRef (..), Unspent (..))
-import Haskoin.Transaction.Common (OutPoint (..))
+import Haskoin.Transaction.Common (LockTime (..), OutPoint (..), Satoshi (..), Sequence (..))
 import Haskoin.Util (eitherToMaybe)
 import Haskoin.Util.Arbitrary.Address (arbitraryAddress)
 import Haskoin.Util.Arbitrary.Block (arbitraryBlockHeader)
@@ -71,61 +71,61 @@ import Test.QuickCheck
 -- | The networks of haskoin-core: those of Bitcoin, and those of Bitcoin
 -- Cash, whose outputs have a field of tokens and whose addresses are
 -- CashAddr.
-networks :: [Network]
+networks :: [SomeNetwork]
 networks = allNets
 
 -- | A transaction of the answers on a network.
-transactionOf :: Network -> Gen Transaction
+transactionOf :: (KnownNetwork n) => Network n -> Gen (Transaction n)
 transactionOf network = do
   coinbase <- frequency [(1, pure True), (4, pure False)]
   inputs <- if coinbase then (: []) <$> coinbaseOf else fewOf (inputOf network)
   outputs <- fewOf (outputOf network)
   block <- blockRefOf
   version <- arbitrary
-  locktime <- arbitrary
+  locktime <- LockTime <$> arbitrary
   deleted <- arbitrary
   rbf <- arbitrary
   timestamp <- arbitrary
   txid <- arbitraryTxHash
   size <- arbitrary
   weight <- arbitrary
-  fee <- amount
+  fee <- Satoshi <$> amount
   pure Transaction {block, version, locktime, inputs, outputs, deleted, rbf, timestamp, txid, size, weight, fee}
 
 -- | The input of a coinbase: it spends no output.
-coinbaseOf :: Gen StoreInput
+coinbaseOf :: Gen (StoreInput n)
 coinbaseOf = do
   outpoint <- arbitraryOutPoint
-  number <- arbitrary
+  number <- Sequence <$> arbitrary
   script <- bytes
   stack <- witnessOf
   pure StoreCoinbase {outpoint, sequence = number, script, witness = stack}
 
 -- | An input, with the output that it spends.
-inputOf :: Network -> Gen StoreInput
+inputOf :: (KnownNetwork n) => Network n -> Gen (StoreInput n)
 inputOf network = do
   outpoint <- arbitraryOutPoint
-  number <- arbitrary
+  number <- Sequence <$> arbitrary
   script <- bytes
   (pkscript, address) <- scriptOf network
-  value <- amount
+  value <- Satoshi <$> amount
   stack <- witnessOf
   pure StoreInput {outpoint, sequence = number, script, pkscript, value, witness = stack, address}
 
 -- | An output, spent or not.
-outputOf :: Network -> Gen StoreOutput
+outputOf :: (KnownNetwork n) => Network n -> Gen (StoreOutput n)
 outputOf network = do
   (script, address) <- scriptOf network
-  value <- amount
+  value <- Satoshi <$> amount
   spender <- oneof [pure Nothing, Just <$> (Spender <$> arbitraryTxHash <*> arbitrary)]
   pure StoreOutput {value, script, spender, address}
 
 -- | An unspent output of the answers on a network.
-unspentOf :: Network -> Gen Unspent
+unspentOf :: (KnownNetwork n) => Network n -> Gen (Unspent n)
 unspentOf network = do
   block <- blockRefOf
   outpoint <- arbitraryOutPoint
-  value <- amount
+  value <- Satoshi <$> amount
   (script, address) <- scriptOf network
   pure Unspent {block, outpoint = OutPoint {hash = outpoint.hash, index = outpoint.index}, value, script, address}
 
@@ -134,13 +134,14 @@ txRefOf :: Gen TxRef
 txRefOf = TxRef <$> blockRefOf <*> arbitraryTxHash
 
 -- | The balance of an address of a network.
-balanceOf :: Network -> Gen Balance
-balanceOf network = Balance <$> arbitraryAddress network <*> amount <*> amount <*> count <*> count <*> amount
+balanceOf :: (KnownNetwork n) => Network n -> Gen (Balance n)
+balanceOf _ = Balance <$> arbitraryAddress <*> satoshis <*> satoshis <*> count <*> count <*> satoshis
   where
+    satoshis = Satoshi <$> amount
     count = oneof [pure 0, arbitrary]
 
 -- | A block, with the ids of its transactions or of its coinbase only.
-blockDataOf :: Gen BlockData
+blockDataOf :: Gen (BlockData n)
 blockDataOf = do
   height <- arbitrary
   main <- arbitrary
@@ -150,9 +151,9 @@ blockDataOf = do
   size <- arbitrary
   weight <- arbitrary
   txs <- fewOf arbitraryTxHash
-  outputs <- amount
-  fee <- amount
-  subsidy <- amount
+  outputs <- Satoshi <$> amount
+  fee <- Satoshi <$> amount
+  subsidy <- Satoshi <$> amount
   pure BlockData {height, main, work, header, size, weight, txs, outputs, fee, subsidy}
 
 -- | A place in a block, or a second in the mempool.
@@ -169,10 +170,10 @@ blockRefOf =
 -- of an output that holds tokens: a valid token prefix before such a
 -- script, or the same field with other flags, most often no valid
 -- prefix. On Bitcoin, such a field is a script like any other.
-scriptOf :: Network -> Gen (ByteString, Maybe Address)
+scriptOf :: (KnownNetwork n) => Network n -> Gen (ByteString, Maybe (Address n))
 scriptOf network = do
   field <- frequency [(3, script), (1, (<>) <$> prefix <*> script), (1, (<>) <$> (withFlags <$> prefix <*> arbitrary) <*> script)]
-  pure (field, eitherToMaybe (scriptToAddressBS network field))
+  pure (field, eitherToMaybe (scriptToAddressBS field))
   where
     script = oneof [either (const B.empty) encode . encodeOutput <$> arbitraryScriptOutput network, bytes]
     prefix = fromMaybe B.empty . encodeTokenPrefix <$> arbitraryTokenData

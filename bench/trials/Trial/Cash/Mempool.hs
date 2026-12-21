@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- | The stages of the mempool of Bitcoin Cash: unconfirmed transactions
 -- that move tokens, which the trial makes and the miner signs, in five
@@ -38,7 +38,6 @@ import Data.Vector qualified as V
 import Haskoin.Block.Common (Block (..))
 import Haskoin.Indexer.Node.Rpc (Rpc)
 import Haskoin.Script.CashToken (TokenCapability (..))
-import Haskoin.Transaction.Common (Tx)
 import Haskoin.Util (encodeHex)
 import Trial.Ask (Reply (..), Request, Source (..), ask, get, prefixKind)
 import Trial.Cash.Build (indexerStart)
@@ -67,13 +66,13 @@ data Pool = Pool
 
 -- | Notes the addresses of a transaction, from the coins that it spends
 -- and makes, and gives its id.
-note :: Pool -> Tx -> [Coin] -> [Coin] -> IO Text
+note :: Pool -> CashTx -> [Coin] -> [Coin] -> IO Text
 note pool tx spent made = do
   noteTouched pool.touched (txid tx) (Set.fromList (catMaybes [c.lock.address | c <- spent <> made]))
   pure (txid tx)
 
 -- | Sends a transaction, waits 'spacing', and notes it.
-send :: Pool -> Tx -> [Coin] -> [Coin] -> IO Text
+send :: Pool -> CashTx -> [Coin] -> [Coin] -> IO Text
 send pool tx spent made = do
   _ <- rpc pool.env "sendrawtransaction" [String (txHex tx)]
   pause
@@ -107,7 +106,7 @@ matureCoinbases env chain kit = do
 
 -- | A transaction that spends coins, whose last output takes what a fee of
 -- so many satoshis a byte leaves.
-atRate :: Kit -> [Coin] -> [Output] -> Integer -> IO (Tx, [Coin])
+atRate :: Kit -> [Coin] -> [Output] -> Integer -> IO (CashTx, [Coin])
 atRate kit spent outputs rate = case reverse outputs of
   [] -> quit "no output takes the rest"
   (_, lock, token) : before -> do

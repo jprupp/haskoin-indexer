@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Scan.Chain
@@ -138,7 +138,7 @@ instance Monoid Cost where
 -- A file that is now shorter than the places of its blocks is read up to
 -- its end, and the blocks that pass that end are refused by the kernel:
 -- 'Haskoin.Indexer.Kernel.Scan.OutsideBuffer'.
-scanFile :: BlocksFolder -> FileBlocks -> IO (FileScan Totals)
+scanFile :: BlocksFolder n -> FileBlocks -> IO (FileScan Totals)
 scanFile folder blocks =
   withFileStart folder BlockFile blocks.file (recordsEnd blocks) $ \bytes got reading unmasking -> do
     (totals, scanning) <-
@@ -161,7 +161,7 @@ scanFile folder blocks =
 -- record of the chain, as 'scanFile' reads a block file. A block or an
 -- undo record that passes the end of what was read is refused by the
 -- kernel.
-scanFileRecords :: BlocksFolder -> VU.Vector Int -> FileBlocks -> (Batch -> IO ()) -> IO (FileScan RecordTotals)
+scanFileRecords :: BlocksFolder n -> VU.Vector Int -> FileBlocks -> (Batch -> IO ()) -> IO (FileScan RecordTotals)
 scanFileRecords folder firstTxs blocks sink =
   withFileStart folder BlockFile blocks.file (recordsEnd blocks) $ \blockBytes got reading unmasking ->
     withFileStart folder UndoFile blocks.file (undoEnd blocks) $ \undoBytes undoGot undoReading undoUnmasking -> do
@@ -180,7 +180,7 @@ scanFileRecords folder firstTxs blocks sink =
 --
 -- A file that nothing is wanted from is not opened: a chain of one block
 -- has no undo record, and its folder may have no undo file.
-withFileStart :: BlocksFolder -> Kind -> Int -> Int -> (ByteString -> Int -> Double -> Double -> IO a) -> IO a
+withFileStart :: BlocksFolder n -> Kind -> Int -> Int -> (ByteString -> Int -> Double -> Double -> IO a) -> IO a
 withFileStart folder kind number wanted action
   | wanted <= 0 = action BS.empty 0 0 0
   | otherwise = do
@@ -202,7 +202,7 @@ withFileStart folder kind number wanted action
 -- The action is called once for each file, as soon as it is done, with
 -- its number and its scan: for a caller that shows progress. The calls
 -- come from several threads, one at a time.
-scanChain :: Int -> BlocksFolder -> [FileBlocks] -> (Int -> FileScan Totals -> IO ()) -> IO (FileScan Totals)
+scanChain :: Int -> BlocksFolder n -> [FileBlocks] -> (Int -> FileScan Totals -> IO ()) -> IO (FileScan Totals)
 scanChain workers folder = scanFiles workers (scanFile folder)
 
 -- | Scans the blocks of the chain in each of these files with their undo
@@ -215,7 +215,7 @@ scanChain workers folder = scanFiles workers (scanFile folder)
 -- of 'scanChain', for the progress.
 scanChainRecords ::
   Int ->
-  BlocksFolder ->
+  BlocksFolder n ->
   -- | 'Haskoin.Indexer.Scan.Plan.firstTxNumbers' for the chain of the
   -- files
   VU.Vector Int ->

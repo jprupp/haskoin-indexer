@@ -50,10 +50,11 @@ import Haskoin.Indexer.Wallet.Seen.Writer (writerState)
 import Haskoin.Indexer.Wallet.Store (storeFolder, storeHeight, storeSeen)
 import Haskoin.Indexer.Wallet.View (addressTxRefs)
 import Haskoin.Indexer.Wallet.WalletRun (smallSettings, storeContents)
-import System.Directory (listDirectory)
 import Haskoin.Network.Constants (btcRegTest)
+import Haskoin.Network.Data (Net (..))
 import Haskoin.Store.Data (TxRef (..))
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash, txHash)
+import System.Directory (listDirectory)
 import Test.Hspec
 
 spec :: Spec
@@ -106,17 +107,17 @@ data Scenario = Scenario
     blocks :: [Made],
     -- | the transactions of the blocks and of the mempool: the node gives
     -- their outputs
-    txs :: [Tx],
+    txs :: [Tx 'BtcRegTest],
     -- | fewer writes than the scenario makes: a check of the scenario
     writes :: Int,
     -- | how the follower reads a block, at a step and at a start: as the
     -- node's best block ('follows'), or in a read up to a best block
     -- above it ('followsTo')
-    follow :: Context -> CheckedBlock -> IO (),
+    follow :: Context 'BtcRegTest -> CheckedBlock -> IO (),
     -- | how a start reads the node's blocks above the index, given the
     -- height of the node's best block
-    catchUp :: Context -> Int -> [CheckedBlock] -> IO (),
-    settings :: WalletSettings,
+    catchUp :: Context 'BtcRegTest -> Int -> [CheckedBlock] -> IO (),
+    settings :: WalletSettings 'BtcRegTest,
     -- | a gate of the merges of the seen set beside the steps, for each
     -- follower
     gateOf :: IO (Gate -> IO ()),
@@ -135,7 +136,14 @@ data Scenario = Scenario
 
 -- | The fields of a scenario whose follower reads each block alone, with
 -- the small settings, and whose merges run in line.
-alone :: String -> [Step] -> [Made] -> [Tx] -> Int -> (Context -> CheckedBlock -> IO ()) -> Scenario
+alone ::
+  String ->
+  [Step] ->
+  [Made] ->
+  [Tx 'BtcRegTest] ->
+  Int ->
+  (Context 'BtcRegTest -> CheckedBlock -> IO ()) ->
+  Scenario
 alone name steps blocks txs writes follow =
   Scenario
     { name,
@@ -145,7 +153,7 @@ alone name steps blocks txs writes follow =
       writes,
       follow,
       catchUp = \run _ -> mapM_ (follow run),
-      settings = smallSettings kinds,
+      settings = smallSettings btcRegTest,
       gateOf = pure (\_ -> pure ()),
       sameStore = True,
       starts = [WholeList, Comparison],
@@ -154,9 +162,9 @@ alone name steps blocks txs writes follow =
 
 -- | What the node does at a step, and its chain and mempool after it.
 data Step = Step
-  { act :: Context -> IO (),
+  { act :: Context 'BtcRegTest -> IO (),
     chain :: [Made],
-    mempool :: [Tx]
+    mempool :: [Tx 'BtcRegTest]
   }
 
 -- | A stop of the follower.
@@ -284,7 +292,7 @@ stoppedAt scenario start moment lag = withFolderOf [] $ \folder -> do
 
 -- | The count of the keys of the outputs of the folded blocks of a chain
 -- that the seen set of a follower lacks.
-unseenKeys :: Follower -> [Made] -> IO (Either String Int)
+unseenKeys :: Follower 'BtcRegTest -> [Made] -> IO (Either String Int)
 unseenKeys follower chain = do
   let folded = [key | one <- take (storeHeight (walletStore follower.wallet) + 1) chain, output <- VS.toList one.checked.outputs, Just key <- [output.key]]
       unique = Set.toList (Set.fromList folded)
@@ -292,7 +300,7 @@ unseenKeys follower chain = do
 
 -- | The files of the seen set in the folder of a follower that the state
 -- of its seen set does not name.
-unnamedFiles :: Follower -> IO [String]
+unnamedFiles :: Follower 'BtcRegTest -> IO [String]
 unnamedFiles follower = do
   let store = walletStore follower.wallet
       named = Set.fromList (map fileNameText (stateNames (writerState (storeSeen store))))
@@ -300,9 +308,9 @@ unnamedFiles follower = do
 
 -- | A follower and the mempool of the node that the test plays.
 data Played = Played
-  { run :: Context,
+  { run :: Context 'BtcRegTest,
     -- | the node's mempool now
-    nodePool :: IORef [Tx]
+    nodePool :: IORef [Tx 'BtcRegTest]
   }
 
 -- | A follower of a wallet opened in a folder, whose node gives the
@@ -327,20 +335,20 @@ play played step = writeIORef played.nodePool step.mempool >> step.act played.ru
 
 -- | The step of a block that comes, on the node's chain after it, as the
 -- follower of a scenario reads it.
-blockStep :: (Context -> CheckedBlock -> IO ()) -> [Made] -> [Tx] -> Step
+blockStep :: (Context 'BtcRegTest -> CheckedBlock -> IO ()) -> [Made] -> [Tx 'BtcRegTest] -> Step
 blockStep follow chain mempool = Step {act = \run -> follow run (last chain).checked, chain, mempool}
 
 -- | The step of the newest block that leaves, on the node's chain after
 -- it.
-undoStep :: [Made] -> [Tx] -> Step
+undoStep :: [Made] -> [Tx 'BtcRegTest] -> Step
 undoStep chain mempool = Step {act = undoes, chain, mempool}
 
 -- | The step of transactions that come to the mempool.
-cameStep :: [Made] -> [Tx] -> [Tx] -> Step
+cameStep :: [Made] -> [Tx 'BtcRegTest] -> [Tx 'BtcRegTest] -> Step
 cameStep chain txs mempool = Step {act = \run -> currentState run >>= \follower -> () <$ takeEntries run follower (entriesOf txs), chain, mempool}
 
 -- | The step of transactions that leave the mempool with no block.
-leftStep :: [Made] -> [Tx] -> [Tx] -> Step
+leftStep :: [Made] -> [Tx 'BtcRegTest] -> [Tx 'BtcRegTest] -> Step
 leftStep chain txs mempool = Step {act = \run -> currentState run >>= \follower -> () <$ leaveStep run follower (map txHash txs), chain, mempool}
 
 -- | Brings a follower just opened to the node's chain as a start does:
@@ -348,7 +356,7 @@ leftStep chain txs mempool = Step {act = \run -> currentState run >>= \follower 
 -- read, then the node's mempool, as the start takes it. The mempool
 -- layer of a follower just opened is empty: a comparison finds nothing
 -- gone.
-rejoin :: Scenario -> Context -> Start -> Step -> IO ()
+rejoin :: Scenario -> Context 'BtcRegTest -> Start -> Step -> IO ()
 rejoin scenario run start node = do
   follower <- currentState run
   let wallet = follower.wallet
@@ -366,7 +374,7 @@ rejoin scenario run start node = do
 -- does: adds the ids that they show to those shown before, and gives
 -- those shown before that are now neither in an answer nor among the
 -- left ids.
-watch :: Context -> IORef (Set TxHash) -> IO (Set TxHash)
+watch :: Context 'BtcRegTest -> IORef (Set TxHash) -> IO (Set TxHash)
 watch run shown = withReader run.readers $ \follower -> do
   now <- answered follower
   earlier <- readIORef shown
@@ -375,7 +383,7 @@ watch run shown = withReader run.readers $ \follower -> do
 
 -- | The ids that the answers about the wallet's addresses show: those of
 -- the chain, and those of the mempool.
-answered :: Follower -> IO (Set TxHash)
+answered :: Follower 'BtcRegTest -> IO (Set TxHash)
 answered follower = do
   confirmed <- forM names $ \name -> either fail (pure . map (\ref -> ref.txid)) =<< addressTxRefs follower.wallet (addressOfName btcRegTest name)
   let pooled = [txid | name <- names, Just at <- [addressPool follower.pool.layer (keyOfName kinds name)], (_, txid) <- Set.toList at.txs]
@@ -408,19 +416,19 @@ spendLeavesFar = spendLeavesBy "a spend that leaves the mempool, comes back in a
 
 -- | The scenario of 'spendLeaves', with its name and its check of the
 -- writes, as a follower reads its blocks.
-spendLeavesBy :: String -> Int -> (Context -> CheckedBlock -> IO ()) -> Scenario
+spendLeavesBy :: String -> Int -> (Context 'BtcRegTest -> CheckedBlock -> IO ()) -> Scenario
 spendLeavesBy name writes follow =
   alone
     name
     ( [blockStep follow (take (h + 1) chainA) [] | h <- [0 .. 6]]
-          <> [ cameStep (take 7 chainA) [payW1] [payW1],
-               blockStep follow (take 8 chainA) [],
-               cameStep (take 8 chainA) [spendW1] [spendW1],
-               leftStep (take 8 chainA) [spendW1] []
-             ]
-          <> [blockStep follow (take (h + 1) chainA) [] | h <- [8 .. 12]]
-          <> [undoStep (take h chainA) [] | h <- [12, 11 .. 8]]
-          <> [blockStep follow (take 8 chainA <> take n rival) [] | n <- [1 .. 6]]
+        <> [ cameStep (take 7 chainA) [payW1] [payW1],
+             blockStep follow (take 8 chainA) [],
+             cameStep (take 8 chainA) [spendW1] [spendW1],
+             leftStep (take 8 chainA) [spendW1] []
+           ]
+        <> [blockStep follow (take (h + 1) chainA) [] | h <- [8 .. 12]]
+        <> [undoStep (take h chainA) [] | h <- [12, 11 .. 8]]
+        <> [blockStep follow (take 8 chainA <> take n rival) [] | n <- [1 .. 6]]
     )
     (chainA <> rival)
     (concat (txsA <> txsRival))

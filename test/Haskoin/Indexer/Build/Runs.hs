@@ -92,7 +92,7 @@ import Haskoin.Indexer.Node.ChainMap (Pairing (..), bestChain)
 import Haskoin.Indexer.RegtestData
 import Haskoin.Indexer.RegtestReads
 import Haskoin.Network.Constants (btcRegTest)
-import Haskoin.Network.Data (Network)
+import Haskoin.Network.Data (KnownChain, Net (..), Network)
 import System.Directory (doesDirectoryExist, listDirectory)
 import System.FilePath ((</>))
 
@@ -143,7 +143,7 @@ foldersIn :: FilePath -> ScanFolders
 foldersIn out = ScanFolders (out </> "index") (out </> "build")
 
 -- | A folder of the regtest network, open, with its survey.
-surveyed :: FilePath -> IO (BlocksFolder, Survey)
+surveyed :: FilePath -> IO (BlocksFolder 'BtcRegTest, Survey)
 surveyed path = (,) <$> openBlocksFolder btcRegTest path <*> surveyOf path
 
 -- | Step 2 with a plan on the main chain of a folder of the regtest
@@ -181,7 +181,12 @@ wholeBuild = wholeBuildAs btcRegTest
 
 -- | A whole build on a folder of a node of a network: what it gives, and
 -- what it told, in its order.
-wholeBuildAs :: Network -> FirstBuild.Settings -> FilePath -> IO (Either FirstBuild.BuildFailure Manifest, [FirstBuild.Event])
+wholeBuildAs ::
+  (KnownChain n) =>
+  Network n ->
+  FirstBuild.Settings ->
+  FilePath ->
+  IO (Either FirstBuild.BuildFailure Manifest, [FirstBuild.Event])
 wholeBuildAs network settings path = do
   node <- openBlocksFolder network path
   told <- newIORef []
@@ -195,7 +200,13 @@ builtIndex :: (FirstBuild.Settings -> FirstBuild.Settings) -> FilePath -> (FileP
 builtIndex = builtIndexAs btcRegTest
 
 -- | 'builtIndex' on a folder of a node of a network.
-builtIndexAs :: Network -> (FirstBuild.Settings -> FirstBuild.Settings) -> FilePath -> (FilePath -> [FirstBuild.Event] -> IO a) -> IO a
+builtIndexAs ::
+  (KnownChain n) =>
+  Network n ->
+  (FirstBuild.Settings -> FirstBuild.Settings) ->
+  FilePath ->
+  (FilePath -> [FirstBuild.Event] -> IO a) ->
+  IO a
 builtIndexAs network change path action =
   withFolderOf [] $ \out -> do
     (result, events) <- wholeBuildAs network (change (buildSettings out)) path

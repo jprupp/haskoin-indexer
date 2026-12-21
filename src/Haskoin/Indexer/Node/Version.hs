@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Node.Version
@@ -82,7 +82,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Haskoin.Indexer.Audience (Audience (..), RunBy (..), networkNamed, readerOf)
 import Haskoin.Indexer.Networks (Client (..), NetworkFacts (..), Release (..), clients, factsOf)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Network)
 
 -- | What the node says of its version (@getnetworkinfo@).
 data NodeVersion = NodeVersion
@@ -128,7 +128,7 @@ clientOf agent = case T.splitOn "/" agent of
 -- another node for a node of the user's, and another program for the node
 -- that the indexer runs: with @--bitcoind@ for the program, and in words
 -- for a program that embeds the indexer, which gives the program itself.
-wrongClient :: RunBy -> String -> Network -> NodeVersion -> Maybe String
+wrongClient :: RunBy -> String -> Network n -> NodeVersion -> Maybe String
 wrongClient runBy address network version = case clientOf version.agent of
   Just found
     | found.chain /= expected.chain ->

@@ -29,15 +29,14 @@ import Data.Aeson (Value (..), decode)
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
+import Data.ByteString.Lazy qualified as L
 import Data.ByteString.Short (toShort)
 import Data.Foldable (toList)
-import Data.ByteString.Lazy qualified as L
 import Data.Map.Strict qualified as Map
-import Data.Set qualified as Set
 import Data.Maybe (fromMaybe, listToMaybe)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text.Encoding qualified as T
-import Data.Serialize (encode)
 import Data.Word (Word64)
 import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Indexer.Follow.Node (BlocksFrom (..), NodeState (..), Stage (..))
@@ -49,28 +48,28 @@ import Haskoin.Indexer.Node.Rpc (NodeFacts (..))
 import Haskoin.Indexer.RegtestData (Fixture (..), bitcoinRegtest, withFolderOf)
 import Haskoin.Indexer.RegtestIndex (Regtest (..), withRegtestIndex)
 import Haskoin.Indexer.RestNode (loadRestChain)
-import Haskoin.Indexer.Wallet.Followed (checkedOf, followedWhere)
 import Haskoin.Indexer.Wallet.Follow.Course qualified as Course
+import Haskoin.Indexer.Wallet.Followed (checkedOf, followedWhere)
 import Haskoin.Indexer.Wallet.Index (Wallet, WalletSync (..), closeWallet, giveReaders, newReaders, newestHash, quietHooks)
 import Haskoin.Indexer.Wallet.MadeChain (Made (..), addressOfName, coinbaseOf, genesisPrev, keyOfName, madeChain, scriptOf, spending)
+import Haskoin.Indexer.Wallet.Node.Kind (programAdvice)
 import Haskoin.Indexer.Wallet.Rest.Block (CheckedBlock)
 import Haskoin.Indexer.Wallet.Rest.Range (ReadFailure (..))
 import Haskoin.Indexer.Wallet.WalletRun (Step (..), forcedChain, openedWallet, smallSettings, sourceOf, stepsOf)
 import Haskoin.Indexer.Wallet.Web.Answers (fixedWalletSource, walletPool, walletSource)
 import Haskoin.Indexer.Wallet.Web.Published (Published (..), Serving (..), SyncRun (..), newlyRefused, refusedKeys, refusedLine)
 import Haskoin.Indexer.Wallet.Web.Refusals (syncRefusal)
-import Haskoin.Indexer.Wallet.Node.Kind (programAdvice)
 import Haskoin.Indexer.Web.Answers (Answers (..), NodeAnswers (..), Publication (NoNode), noNode, withAnswers)
 -- The constructor of a publication that the node took has the name of
 -- the type of a moment of the answers
 import Haskoin.Indexer.Web.Answers qualified as Publication (Publication (..))
-import Haskoin.Store.Data (Balance (..))
 import Haskoin.Indexer.Web.Health (Course (..), Moment (..), defaultHealthLimits, onCourse)
 import Haskoin.Indexer.Web.Limits (defaultLimits)
 import Haskoin.Indexer.WebCalls (Reply (..), get, post, serveLayers, serveSource)
 import Haskoin.Network.Constants (btc, btcRegTest)
-import Haskoin.Network.Data (Network)
-import Haskoin.Transaction.Common (OutPoint (..), Tx, txHash, txHashToHex)
+import Haskoin.Network.Data (Net (..), Network)
+import Haskoin.Store.Data (Balance (..))
+import Haskoin.Transaction.Common (OutPoint (..), Satoshi (..), Tx, encodeTx, txHash, txHashToHex)
 import Haskoin.Util (encodeHex)
 import Network.Wai (Application)
 import Test.Hspec
@@ -237,7 +236,7 @@ newlyRefusedSpec = describe "the addresses refused since a look" $ do
   it "are none after a look that saw the key of w4" $ \made ->
     newlyRefused btcRegTest made.wallet (refusedKeys made.wallet) `shouldBe` (0, [])
 
-transactionSpec :: SpecWith (Regtest, Application)
+transactionSpec :: SpecWith (Regtest 'BtcRegTest, Application)
 transactionSpec = describe "a transaction" $ do
   -- hw asks for the transactions that its database names: a refusal
   -- fails its sync after a change of server
@@ -332,10 +331,9 @@ duringSyncSpec = do
     (best.status, fieldsOf ["height"] best.body, map (.status) others, health.status, fieldsOf ["ok"] health.body)
       `shouldBe` (200, [Number 14], [200, 200], 503, [Bool False])
 
-
 -- | A transaction that no block of 'madeBlocks' holds, and that pays no
 -- watched address: it spends the coinbase of block 2, to x2.
-strangerTx :: Tx
+strangerTx :: Tx 'BtcRegTest
 strangerTx = spending [OutPoint (txHash (coinbase 2 "x2")) 0] [("x9", 4999990000)]
 
 -- | The questions for 'strangerTx', and for its raw bytes.
@@ -344,8 +342,8 @@ strangerAsked = "/transactions?txids=" <> T.encodeUtf8 (txHashToHex (txHash stra
 strangerRawAsked = "/transactions/raw?txids=" <> T.encodeUtf8 (txHashToHex (txHash strangerTx))
 
 -- | A transaction in hex, as a client posts it.
-hexOf :: Tx -> L.ByteString
-hexOf = L.fromStrict . T.encodeUtf8 . encodeHex . encode
+hexOf :: Tx 'BtcRegTest -> L.ByteString
+hexOf = L.fromStrict . T.encodeUtf8 . encodeHex . encodeTx
 
 -- | The routes of a case during a first sync that has read its blocks,
 -- 0 to 14, beside a node whose best header is block 20.
@@ -385,7 +383,7 @@ duringFirstSync = "The wallet index is in its first sync. The wallet index has r
 
 -- | A node whose report is that of no node, which gives each transaction
 -- handed to it the same fate.
-nodeGiving :: Publication -> NodeAnswers
+nodeGiving :: Publication -> NodeAnswers 'BtcRegTest
 nodeGiving publication = NodeAnswers {moment = (noNode defaultHealthLimits btcRegTest "0.1.0").moment, send = \_ -> pure publication}
 
 spenderSpec :: SpecWith Small
@@ -402,7 +400,7 @@ questionSpec =
       -- to 17, and 12 to 14 fold: the store commits new files
       let paying = madeChain (addressKinds btcRegTest) Map.empty (fromMaybe genesisPrev (newestHash made.wallet)) 15 0 [[coinbase h "w0"] | h <- [15 .. 17]]
           moment wallet = Published {wallet, mempool = emptyMempool btcRegTest, heldBack = const False, course = onCourse, syncing = Nothing, warnings = [], switched = Nothing}
-          confirmedOf answers = fmap (map (\balance -> balance.confirmed)) <$> answers.balances [addressOfName btcRegTest "w0"]
+          confirmedOf answers = fmap (map (\balance -> balance.confirmed.get)) <$> answers.balances [addressOfName btcRegTest "w0"]
       readers <- newReaders (\published -> published.wallet) (moment made.wallet)
       newer <- stepsOf quietHooks (sourceOf made.blocks) made.wallet [Connect one.checked | one <- paying]
       source <- walletSource (servingOf (noNode defaultHealthLimits btcRegTest "0.1.0") made.blocks) readers id
@@ -440,58 +438,65 @@ sharedSpec = do
 
 -- | The wallet of blocks made in the test, and its blocks.
 data Small = Small
-  { wallet :: Wallet,
+  { wallet :: Wallet 'BtcRegTest,
     blocks :: Map.Map BlockHash CheckedBlock
   }
 
 -- | The wallet of blocks made in the test, from height 0, which watches
 -- the names w0, w1 ... with the small settings of
 -- "Haskoin.Indexer.Wallet.WalletRun".
-withMade :: [[Tx]] -> (Small -> IO ()) -> IO ()
+withMade :: [[Tx 'BtcRegTest]] -> (Small -> IO ()) -> IO ()
 withMade = withForced []
 
 -- | 'withMade', with the keys of indexes forced to the keys of other
 -- names ('forcedChain').
-withForced :: [(Int, String)] -> [[Tx]] -> (Small -> IO ()) -> IO ()
+withForced :: [(Int, String)] -> [[Tx 'BtcRegTest]] -> (Small -> IO ()) -> IO ()
 withForced forced txs action = withFolderOf [] $ \folder -> do
   let kinds = addressKinds btcRegTest
       made = madeChain kinds Map.empty genesisPrev 0 0 txs
       blocks = Map.fromList [(one.hash, one.checked) | one <- made]
   -- Closing the wallet opened closes the files of every wallet after it
-  bracket (openedWallet (smallSettings kinds) folder [forcedChain kinds "w" forced] quietHooks) closeWallet $ \opened -> do
+  bracket (openedWallet (smallSettings btcRegTest) folder [forcedChain kinds "w" forced] quietHooks) closeWallet $ \opened -> do
     wallet <- stepsOf quietHooks (sourceOf blocks) opened [Connect one.checked | one <- made]
     action Small {wallet, blocks}
 
 -- | The blocks of the head of the module.
-madeBlocks :: [[Tx]]
+madeBlocks :: [[Tx 'BtcRegTest]]
 madeBlocks = [[coinbase 0 "w0"], [coinbase 1 "w4"]] <> [[coinbase h ("x" <> show h)] | h <- [2 .. 7]] <> [[coinbase 8 "w1"]] <> [[coinbase h ("x" <> show h)] | h <- [9 .. 14]]
 
 -- | Block 0 pays w0; block 1 spends that coinbase to z1, a wallet
 -- transaction since it spends an output of w0; block 2 spends the output
 -- of z1 to z2, a spender record ('toZ2'); block 3 spends the output of z2
 -- to z3, which the wallet keeps nothing of.
-spentBlocks :: [[Tx]]
+spentBlocks :: [[Tx 'BtcRegTest]]
 spentBlocks = [[coinbase 0 "w0"], [coinbase 1 "x1", toZ1], [coinbase 2 "x2", toZ2], [coinbase 3 "x3", spending [OutPoint (txHash toZ2) 0] [("z3", 4999970000)]]]
 
 -- | The wallet transaction of 'spentBlocks', and its spender record.
-toZ1, toZ2 :: Tx
+toZ1, toZ2 :: Tx 'BtcRegTest
 toZ1 = spending [OutPoint (txHash (coinbase 0 "w0")) 0] [("z1", 4999990000)]
 toZ2 = spending [OutPoint (txHash toZ1) 0] [("z2", 4999980000)]
 
 -- | The coinbase of 50 coins of a block of a height to a name.
-coinbase :: Int -> String -> Tx
+coinbase :: Int -> String -> Tx 'BtcRegTest
 coinbase height name = coinbaseOf height 0 name 5000000000
 
 -- | The routes of a case, with a node, the blocks that it holds, a
 -- mempool, the course of the follower and its warnings; and the lines of
 -- their log.
-servedLogged :: NodeAnswers -> Map.Map BlockHash CheckedBlock -> Small -> Mempool -> Course -> [Text] -> IO (Application, IO [String])
+servedLogged ::
+  NodeAnswers 'BtcRegTest ->
+  Map.Map BlockHash CheckedBlock ->
+  Small ->
+  Mempool 'BtcRegTest ->
+  Course ->
+  [Text] ->
+  IO (Application, IO [String])
 servedLogged node blocks made mempool course warnings =
   serveSource defaultLimits =<< fixedWalletSource (servingOf node blocks) Published {wallet = made.wallet, mempool, heldBack = const False, course, syncing = Nothing, warnings, switched = Nothing}
 
 -- | What the program gives the answers of a case: a node, and the blocks
 -- that it holds.
-servingOf :: NodeAnswers -> Map.Map BlockHash CheckedBlock -> Serving
+servingOf :: NodeAnswers 'BtcRegTest -> Map.Map BlockHash CheckedBlock -> Serving 'BtcRegTest
 servingOf node blocks =
   Serving
     { network = btcRegTest,
@@ -507,22 +512,22 @@ served made = servedWith made (emptyMempool btcRegTest) made.blocks
 
 -- | The routes of a case, with a mempool and the blocks that the node
 -- holds, and no node.
-servedWith :: Small -> Mempool -> Map.Map BlockHash CheckedBlock -> IO Application
+servedWith :: Small -> Mempool 'BtcRegTest -> Map.Map BlockHash CheckedBlock -> IO Application
 servedWith made mempool blocks = fst <$> servedLogged (noNode defaultHealthLimits btcRegTest "0.1.0") blocks made mempool onCourse []
 
 -- | The routes of a case, with the course of the follower and a node.
-servedWithNode :: Small -> Course -> NodeAnswers -> IO Application
+servedWithNode :: Small -> Course -> NodeAnswers 'BtcRegTest -> IO Application
 servedWithNode made course node = fst <$> servedLogged node made.blocks made (emptyMempool btcRegTest) course []
 
 -- | A mempool of one transaction that spends the 50 coins that block 0
 -- pays w0, and pays them to a name, less a fee of 10,000.
-mempoolPaying :: String -> Mempool
+mempoolPaying :: String -> Mempool 'BtcRegTest
 mempoolPaying = mempoolSpending 0 "w0"
 
 -- | A mempool of one transaction that spends the 50 coins that the
 -- coinbase of a height pays a name ('coinbase'), and pays them to
 -- another name, less a fee of 10,000.
-mempoolSpending :: Int -> String -> String -> Mempool
+mempoolSpending :: Int -> String -> String -> Mempool 'BtcRegTest
 mempoolSpending height owner name =
   mempoolOn btcRegTest [pooledTx tx 1700020000 [Coin {value = 5000000000, script = toShort (scriptOf owner)}]]
   where
@@ -530,12 +535,12 @@ mempoolSpending height owner name =
 
 -- | A node that the indexer follows, at a second, with 8 peers and its
 -- best header at a height.
-following :: Network -> Word64 -> BlockHeight -> NodeAnswers
+following :: Network n -> Word64 -> BlockHeight -> NodeAnswers n
 following = nodeIn Following True
 
 -- | A node at a stage, whose mempool the indexer had once or not, at a
 -- second, with 8 peers and its best header at a height.
-nodeIn :: Stage -> Bool -> Network -> Word64 -> BlockHeight -> NodeAnswers
+nodeIn :: Stage -> Bool -> Network n -> Word64 -> BlockHeight -> NodeAnswers n
 nodeIn stage primed network now headers =
   NodeAnswers
     { moment = pure (momentOf network now NodeState {stage, facts = Just NodeFacts {connections = 8, headers, initial = False}, held = 0, primed}),
@@ -544,12 +549,12 @@ nodeIn stage primed network now headers =
 
 -- | What the report of wallet mode is made from, at a second, with a
 -- state of the node, for the version 0.1.0 of the indexer.
-momentOf :: Network -> Word64 -> NodeState -> Moment
+momentOf :: Network n -> Word64 -> NodeState -> Moment n
 momentOf network now node = Moment {from = FromRest, limits = defaultHealthLimits, network, version = "0.1.0", now, node}
 
 -- | The wallet of the regtest chain of Bitcoin Core at its last block, and
 -- its routes, with an empty mempool and no node; with the whole index.
-withRegtest :: ((Regtest, Application) -> IO ()) -> IO ()
+withRegtest :: ((Regtest 'BtcRegTest, Application) -> IO ()) -> IO ()
 withRegtest action = withRegtestIndex $ \regtest -> withFolderOf [] $ \folder -> do
   rest <- loadRestChain bitcoinRegtest
   -- Closing the wallet closes the files of every wallet of its steps

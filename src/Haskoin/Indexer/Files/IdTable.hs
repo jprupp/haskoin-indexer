@@ -63,7 +63,7 @@ module Haskoin.Indexer.Files.IdTable
 where
 
 import Data.ByteString qualified as BS
-import Data.Serialize (decode)
+import Data.Persist (decode)
 import Data.Word (Word32)
 import Haskoin.Indexer.Node.BlockFiles (File (..))
 import Haskoin.Transaction.Common (TxHash)

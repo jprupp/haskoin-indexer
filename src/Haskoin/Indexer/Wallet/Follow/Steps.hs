@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Follow.Steps
@@ -110,7 +110,7 @@ import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
-import Data.Serialize (decode, encode)
+import Data.Persist (decode, encode)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Word (Word64)
@@ -120,9 +120,9 @@ import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds)
 import Haskoin.Indexer.Layers.Mempool (Coin, Mempool, hasTx, memberIds, mempoolNetwork, mempoolSize)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey)
 import Haskoin.Indexer.Scan.Record (BlockScan (..))
+import Haskoin.Indexer.Wallet.Follow.Course (Stage (..))
 import Haskoin.Indexer.Wallet.Follow.Pool hiding (Joined (..))
 import Haskoin.Indexer.Wallet.Follow.Pool qualified as Pool (Joined (..))
-import Haskoin.Indexer.Wallet.Follow.Course (Stage (..))
 import Haskoin.Indexer.Wallet.Follow.TipTxids (BlockTxids, TipTxids, blockTxids, emptyTipTxids, holdsTxid, keepBlocks, withBlockTxids)
 import Haskoin.Indexer.Wallet.Index
 import Haskoin.Indexer.Wallet.KeyTable (bytesWords, firstRank)
@@ -132,15 +132,16 @@ import Haskoin.Indexer.Wallet.Store (PlannedStep, WrittenStep, entryAt, lookupFu
 import Haskoin.Indexer.Wallet.Tip (TipBlock (..))
 import Haskoin.Indexer.Wallet.Tip.KeySets (KeySets, sortedKeySets)
 import Haskoin.Indexer.Wallet.View (walletSwitch)
-import Haskoin.Network.Data (Network)
+import Haskoin.Network.Constants (KnownNetwork)
+import Haskoin.Network.Data (KnownChain, Net, Network)
 import Haskoin.Transaction.Common (OutPoint, Tx, TxHash, decodeTx)
 
 -- | The state of the follower, which only the thread of its steps
 -- changes, and which it gives the readers: what the answers read at one
 -- moment.
-data Follower = Follower
-  { wallet :: !Wallet,
-    pool :: !Pool,
+data Follower (n :: Net) = Follower
+  { wallet :: !(Wallet n),
+    pool :: !(Pool n),
     tipTxids :: !TipTxids,
     -- | the height of the node's best block, when it was last read
     nodeHeight :: !(Maybe Int),
@@ -163,13 +164,13 @@ data Follower = Follower
 -- | The follower of a wallet just opened, with an empty mempool, and
 -- where the chain of its store switched to one-minute blocks, searched
 -- once ('walletSwitch'); or why a line of its blocks does not read.
-newFollower :: Network -> Wallet -> IO (Either String Follower)
+newFollower :: Network n -> Wallet n -> IO (Either String (Follower n))
 newFollower network wallet = fmap follower <$> walletSwitch network wallet Nothing (newestHeight wallet) Nothing
   where
     follower switched = Follower {wallet, pool = emptyPool network, tipTxids = emptyTipTxids, nodeHeight = Nothing, stage = Syncing, heldIds = Set.empty, switched}
 
 -- | The network of a follower: the one of its mempool layer.
-networkOf :: Follower -> Network
+networkOf :: Follower n -> Network n
 networkOf follower = mempoolNetwork follower.pool.layer
 
 -- | Whether the chain of a follower holds the block of a hash, as far as
@@ -182,7 +183,7 @@ networkOf follower = mempoolNetwork follower.pool.layer
 -- node names only the blocks that are not held: the follower would wait
 -- for the first block above the index's newest, and say meanwhile that
 -- the node is behind.
-holdsBlock :: Follower -> BlockHash -> Bool
+holdsBlock :: Follower n -> BlockHash -> Bool
 holdsBlock follower hash = case follower.stage of
   NodeBehind _ _ -> False
   _ -> any (\block -> block.hash == hash) (walletTip follower.wallet) || Just hash == lastFolded
@@ -190,7 +191,7 @@ holdsBlock follower hash = case follower.stage of
     lastFolded = headerHash . (\entry -> entry.header) <$> storeLastEntry (walletStore follower.wallet)
 
 -- | The newest block of a follower, or a hash of zeros before the first.
-bestOf :: Follower -> BlockHash
+bestOf :: Follower n -> BlockHash
 bestOf follower = fromMaybe zeroHash (newestHash follower.wallet)
   where
     zeroHash = either error id (decode (BS.replicate 32 0))
@@ -207,9 +208,9 @@ data Lookups = Lookups
   }
 
 -- | What the steps need besides the follower.
-data Context = Context
+data Context (n :: Net) = Context
   { -- | the readers, whose value is the state of the follower
-    readers :: !(Readers Follower),
+    readers :: !(Readers n (Follower n)),
     -- | the action at each point of a write, which a test stops at
     point :: Point -> IO (),
     -- | the blocks of the tip layer read again, from the node
@@ -251,28 +252,33 @@ data Gate
 
 -- | The state of the follower: what it gave the readers last. See the
 -- head of the module.
-currentState :: Context -> IO Follower
+currentState :: Context n -> IO (Follower n)
 currentState context = peekReaders context.readers
 
 -- | Gives the readers a new state of the follower, which is then its
 -- state. After an undo of a folded block, waits until no reader holds a
 -- state from before it.
-give :: Context -> Follower -> IO ()
+give :: Context n -> Follower n -> IO ()
 give context = giveReaders context.readers
 
 -- | The hooks of a step of a wallet, given the layer that it sees: the
 -- uses that the layer counts at the keys that enter the window, which are
 -- noted.
-stepHooks :: Context -> Wallet -> Mempool -> (AddressKey -> IO ()) -> Hooks
+stepHooks :: Context n -> Wallet n -> Mempool n -> (AddressKey -> IO ()) -> Hooks
 stepHooks context wallet layer note = Hooks {point = context.point, mempoolUses = \window keys _ -> mapM_ note keys >> pure (usesAtKeys (kindsOf wallet) window layer keys)}
 
 -- | The kinds of address of a wallet's network.
-kindsOf :: Wallet -> AddressKinds
+kindsOf :: Wallet n -> AddressKinds
 kindsOf wallet = (walletSettingsOf wallet).kinds
 
 -- | Runs a step of a wallet with the hooks of a layer: its result, and
 -- the keys that entered the window during it.
-withEntered :: Context -> Wallet -> Mempool -> (Hooks -> IO (Either String a)) -> IO (Either String (a, [AddressKey]))
+withEntered ::
+  Context n ->
+  Wallet n ->
+  Mempool n ->
+  (Hooks -> IO (Either String a)) ->
+  IO (Either String (a, [AddressKey]))
 withEntered context wallet layer step = do
   entered <- newIORef []
   result <- step (stepHooks context wallet layer (\key -> modifyIORef' entered (key :)))
@@ -280,13 +286,13 @@ withEntered context wallet layer step = do
   pure ((,keys) <$> result)
 
 -- | The ids of the wallet transactions of the tip layer of a wallet.
-tipWalletIds :: Wallet -> Set TxHash
+tipWalletIds :: Wallet n -> Set TxHash
 tipWalletIds wallet = Set.fromList [record.txid | block <- walletTip wallet, record <- block.records, record.kind == WalletTx]
 
 -- | Whether a transaction outside the mempool is a wallet transaction: in
 -- the tip layer, or in the store by the first 12 bytes of its id, as
 -- the passes of a block ask ("Haskoin.Indexer.Wallet.Tip").
-outsideWalletTx :: Wallet -> TxHash -> Bool
+outsideWalletTx :: Wallet n -> TxHash -> Bool
 outsideWalletTx wallet = \txid -> Set.member txid tip || inStore txid
   where
     tip = tipWalletIds wallet
@@ -296,7 +302,7 @@ outsideWalletTx wallet = \txid -> Set.member txid tip || inStore txid
 -- the step made records go to the recent ids, given the keys that
 -- entered, the wallet transactions of the tip layer before the step, and
 -- the transactions that joined the layer.
-noteRecords :: Context -> [AddressKey] -> Set TxHash -> [TxHash] -> Follower -> IO Follower
+noteRecords :: (KnownChain n) => Context n -> [AddressKey] -> Set TxHash -> [TxHash] -> Follower n -> IO (Follower n)
 noteRecords context entered tipBefore joined follower
   | mempoolSize layer == 0 = pure follower
   | otherwise = do
@@ -310,13 +316,13 @@ noteRecords context entered tipBefore joined follower
     layer = follower.pool.layer
 
 -- | Step 4 of the head of the module.
-noteExits :: Context -> [TxHash] -> Follower -> IO Follower
+noteExits :: Context n -> [TxHash] -> Follower n -> IO (Follower n)
 noteExits context exits follower
   | null exits = pure follower
   | otherwise = (\wallet -> follower {wallet}) <$> noteLeft (quiet context) (Set.fromList exits) follower.wallet
 
 -- | Hooks with no pass over the mempool, for the writes alone.
-quiet :: Context -> Hooks
+quiet :: Context n -> Hooks
 quiet context = Hooks {point = context.point, mempoolUses = \_ _ _ -> pure []}
 
 -- | What the step of a block needs that depends on the block alone, and
@@ -348,12 +354,18 @@ blockSorts block = BlockSorts {txids = blockTxids block.scan.txs, keySets = sort
 -- mempool are noted, and the state is given. The folds that it makes
 -- due are the caller's ('foldStep'). It sorts the ids and the key sets
 -- of the block itself: 'connectStepWith' takes them sorted.
-connectStep :: Context -> Follower -> CheckedBlock -> IO (Either String Follower)
+connectStep :: (KnownNetwork n) => Context n -> Follower n -> CheckedBlock -> IO (Either String (Follower n))
 connectStep context follower block = connectStepWith context follower block (blockSorts block)
 
 -- | 'connectStep' with the sorted ids and key sets of the block, made
 -- in another thread: see t'BlockSorts'.
-connectStepWith :: Context -> Follower -> CheckedBlock -> BlockSorts -> IO (Either String Follower)
+connectStepWith ::
+  (KnownNetwork n) =>
+  Context n ->
+  Follower n ->
+  CheckedBlock ->
+  BlockSorts ->
+  IO (Either String (Follower n))
 connectStepWith context follower block sorts = runExceptT $ do
   let (pool, exits)
         | mempoolSize follower.pool.layer == 0 && Map.null follower.pool.pending = (follower.pool, [])
@@ -367,7 +379,7 @@ connectStepWith context follower block sorts = runExceptT $ do
   pure noted
 
 -- | The transactions of a block, decoded.
-blockTxs :: CheckedBlock -> [(TxHash, Tx)]
+blockTxs :: (KnownNetwork n) => CheckedBlock -> [(TxHash, Tx n)]
 blockTxs block = [(txid, tx) | (at, txid) <- zip [0 ..] (txIds block), Right tx <- [decodeTx (txBytes block at)]]
 
 -- | The fold that is due, given the height of the node's best block for
@@ -377,7 +389,7 @@ blockTxs block = [(txid, tx) | (at, txid) <- zip [0 ..] (txIds block), Right tx 
 -- is due, and runs the merges of the seen set that it makes due
 -- ("Haskoin.Indexer.Wallet.Follow.SeenMerges"). A fold that is refused
 -- committed nothing: the state given before it stays the follower's.
-foldStep :: Context -> Int -> Follower -> IO (Either String Follower)
+foldStep :: Context n -> Int -> Follower n -> IO (Either String (Follower n))
 foldStep context best follower = runExceptT $ do
   (folded, ids) <- ExceptT (foldTip hooks best follower.wallet)
   let after = follower {wallet = folded, tipTxids = keepBlocks (tipHashes folded) follower.tipTxids}
@@ -392,7 +404,7 @@ foldStep context best follower = runExceptT $ do
 -- | The next step of a merge of the seen set that is due, written and
 -- committed in the thread of the steps, and its state given: why it was
 -- refused, if it was, and then it committed nothing.
-mergeStep :: Context -> Follower -> IO (Maybe String)
+mergeStep :: Context n -> Follower n -> IO (Maybe String)
 mergeStep context follower =
   mergeSeenStep (quiet context) follower.wallet >>= \case
     Left why -> pure (Just why)
@@ -405,7 +417,7 @@ mergeStep context follower =
 -- the caller hands the step to another thread only after, so that the
 -- state of the follower is always the one that it gave, and the folds
 -- after the plan take later names.
-planStep :: Context -> Follower -> IO (Maybe PlannedStep)
+planStep :: Context n -> Follower n -> IO (Maybe PlannedStep)
 planStep context follower = case planMergeStep follower.wallet of
   Nothing -> pure Nothing
   Just (planned, wallet) -> Just planned <$ give context follower {wallet}
@@ -416,16 +428,16 @@ planStep context follower = case planMergeStep follower.wallet of
 -- given. Throws, and commits nothing, when more than folds came since
 -- the step was planned, or its file is not whole: a defect
 -- ('Haskoin.Indexer.Wallet.Index.commitWrittenStep').
-commitStep :: Context -> Follower -> WrittenStep -> IO ()
+commitStep :: Context n -> Follower n -> WrittenStep -> IO ()
 commitStep context follower written = commitWrittenStep (quiet context) follower.wallet written >>= \wallet -> give context follower {wallet}
 
 -- | The hashes of the blocks of the tip layer.
-tipHashes :: Wallet -> Set BlockHash
+tipHashes :: Wallet n -> Set BlockHash
 tipHashes wallet = Set.fromList [block.hash | block <- walletTip wallet]
 
 -- | The newest block leaves: from the tip layer, or from the store by its
 -- journal, and the state is given, before any other undo or fold.
-disconnectStep :: Context -> Follower -> IO (Either String Follower)
+disconnectStep :: Context n -> Follower n -> IO (Either String (Follower n))
 disconnectStep context follower = runExceptT $ do
   -- Before the block leaves, as in 'connectStepWith'
   switched <- ExceptT (walletSwitch (networkOf follower) follower.wallet follower.switched (newestHeight follower.wallet - 1) Nothing)
@@ -436,7 +448,7 @@ disconnectStep context follower = runExceptT $ do
 
 -- | The hash of the block of the index's line at a height: of the tip
 -- layer, or of @blocks.dat@ for a folded one. 'Nothing' above the newest.
-lineHash :: Wallet -> Int -> IO (Either String (Maybe BlockHash))
+lineHash :: Wallet n -> Int -> IO (Either String (Maybe BlockHash))
 lineHash wallet height
   | height > newestHeight wallet || height < 0 = pure (Right Nothing)
   | height > storeHeight (walletStore wallet) = pure (Right (lookup height [(block.height, block.hash) | block <- walletTip wallet]))
@@ -451,14 +463,24 @@ lineHash wallet height
 -- 5 of the head of the module. Says why the window could not move, if it
 -- could not: those that joined then wait as pending entries, to be tried
 -- again with the next change.
-takeEntries :: Context -> Follower -> Map TxHash (ByteString, Word64) -> IO (Follower, Maybe String)
+takeEntries ::
+  (KnownNetwork n) =>
+  Context n ->
+  Follower n ->
+  Map TxHash (ByteString, Word64) ->
+  IO (Follower n, Maybe String)
 takeEntries context follower entries = do
   (settled, why) <- settle context follower entries
   give context settled
   pure (settled, why)
 
 -- | 'takeEntries' without the give.
-settle :: Context -> Follower -> Map TxHash (ByteString, Word64) -> IO (Follower, Maybe String)
+settle ::
+  (KnownNetwork n) =>
+  Context n ->
+  Follower n ->
+  Map TxHash (ByteString, Word64) ->
+  IO (Follower n, Maybe String)
 settle context follower entries = do
   let start = follower.pool {pending = Map.empty}
       batch = Map.union (Map.mapMaybe cameOf entries) follower.pool.pending
@@ -488,14 +510,14 @@ settle context follower entries = do
 -- | Transactions that left the node's mempool with no block: out of the
 -- layer and the pending entries, their ids to the left ids when an answer
 -- may have shown them; then given.
-leaveStep :: Context -> Follower -> [TxHash] -> IO Follower
+leaveStep :: (KnownNetwork n) => Context n -> Follower n -> [TxHash] -> IO (Follower n)
 leaveStep context follower txids = do
   done <- leaving context follower txids
   give context done
   pure done
 
 -- | 'leaveStep' without the give.
-leaving :: Context -> Follower -> [TxHash] -> IO Follower
+leaving :: (KnownNetwork n) => Context n -> Follower n -> [TxHash] -> IO (Follower n)
 leaving context follower txids = do
   let (pool, held) = leaveTxs txids follower.pool
   noteExits context held follower {pool}
@@ -506,7 +528,12 @@ leaving context follower txids = do
 -- now neither recorded, nor in the layer, nor a pending entry, left while
 -- the follower did not hear the node: to the left ids. Then given:
 -- every id that leaves the answers is in the left ids before.
-replaceStep :: Context -> Follower -> Map TxHash (ByteString, Word64) -> IO (Follower, Maybe String)
+replaceStep ::
+  (KnownNetwork n) =>
+  Context n ->
+  Follower n ->
+  Map TxHash (ByteString, Word64) ->
+  IO (Follower n, Maybe String)
 replaceStep context follower entries = do
   let before = follower.pool
       gone = [txid | txid <- Map.keys before.pending <> memberIds before.layer, Map.notMember txid entries]
@@ -524,7 +551,7 @@ replaceStep context follower entries = do
 -- twice. Those that a block of the tip layer holds stay in the answers,
 -- and are not left ids. Asks the node about each transaction of the
 -- layer: a cost that comes only after the node was behind.
-sweepStep :: Context -> Follower -> IO (Either String Follower)
+sweepStep :: (KnownNetwork n) => Context n -> Follower n -> IO (Either String (Follower n))
 sweepStep context follower
   | null ids = pure (Right follower)
   | otherwise =
@@ -544,7 +571,13 @@ sweepStep context follower
 -- connection, where Bitcoin Core gives a whole list: the comparison at a
 -- start is the one step that names what left while the follower was
 -- stopped.
-mendStep :: Context -> Follower -> [TxHash] -> Map TxHash (ByteString, Word64) -> IO (Follower, Maybe String)
+mendStep ::
+  (KnownNetwork n) =>
+  Context n ->
+  Follower n ->
+  [TxHash] ->
+  Map TxHash (ByteString, Word64) ->
+  IO (Follower n, Maybe String)
 mendStep context follower gone entries = do
   left <- leaving context follower gone
   (taken, why) <- settle context left entries
@@ -558,7 +591,7 @@ mendStep context follower gone entries = do
 -- left ids; then given. The caller runs it once the sync has read the
 -- chain again past their height, from a node that holds every block
 -- that it knows, with the mempool of the node in the layer.
-carryStep :: Context -> Follower -> IO Follower
+carryStep :: Context n -> Follower n -> IO (Follower n)
 carryStep context follower = do
   wallet <- endCarry (quiet context) follower.wallet
   done <- unheard context follower {wallet}
@@ -570,7 +603,7 @@ carryStep context follower = do
 -- answers take questions about addresses and transactions from then on.
 -- The caller runs it once the sync has read the node's whole chain, as
 -- 'carryStep'.
-firstSyncStep :: Context -> Follower -> IO Follower
+firstSyncStep :: Context n -> Follower n -> IO (Follower n)
 firstSyncStep context follower = do
   wallet <- endFirstSync (quiet context) follower.wallet
   let done = follower {wallet}
@@ -579,7 +612,7 @@ firstSyncStep context follower = do
 
 -- | The recent ids that are neither recorded, nor in the layer, nor
 -- pending entries, to the left ids.
-unheard :: Context -> Follower -> IO Follower
+unheard :: Context n -> Follower n -> IO (Follower n)
 unheard context follower = do
   let wallet = follower.wallet
       candidates = [txid | txid <- Set.toList (walletRecent wallet), not (hasTx follower.pool.layer txid), Map.notMember txid follower.pool.pending, Set.notMember txid tipRecorded]

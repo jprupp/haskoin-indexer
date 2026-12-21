@@ -15,7 +15,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.Either (isLeft, isRight)
 import Data.Maybe (fromMaybe, isJust)
-import Data.Serialize (encode)
+import Data.Persist (encode)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Vector.Storable qualified as VS
@@ -39,8 +39,9 @@ import Haskoin.Indexer.Scan.RecordCases
 import Haskoin.Indexer.Scan.ScriptFields (anyField, anyScript, bytes, changed)
 import Haskoin.Network.Common (VarInt (..))
 import Haskoin.Network.Constants (bch, bchRegTest, btc, btcRegTest)
-import Haskoin.Transaction.Common (Tx (..), TxOut (..), txHash)
+import Haskoin.Network.Data (Net (..))
 import Haskoin.Script.CashToken (splitTokenData)
+import Haskoin.Transaction.Common (Satoshi (..), Tx (..), TxOut (..), encodeTx, txHash)
 import Haskoin.Util (eitherToMaybe)
 import Haskoin.Util.Arbitrary.Block (arbitraryBlockHash)
 import Haskoin.Util.Arbitrary.Transaction (arbitraryTx)
@@ -584,7 +585,7 @@ madeBlock = madeBlockWith Nothing
 madeBlockWith :: Maybe (Gen ByteString) -> Bool -> Gen Made
 madeBlockWith fields fair = do
   count <- choose (1, 10)
-  txs <- vectorOf count (arbitraryTx btc >>= maybe pure withFields fields)
+  txs <- vectorOf count (arbitraryTx @'Btc >>= maybe pure withFields fields)
   blockHeight <- choose (1, 1000000)
   firstNumber <- choose (0, 4000000000)
   parentHash <- arbitraryBlockHash
@@ -600,16 +601,18 @@ madeBlockWith fields fair = do
             firstNumber,
             parentHash,
             headerRoot,
-            blockBytes = BS.replicate 80 0 <> encode (VarInt (fromIntegral count)) <> foldMap encode txs,
+            blockBytes = BS.replicate 80 0 <> encode (VarInt (fromIntegral count)) <> foldMap encodeTx txs,
             undoRecord = Just (withChecksum parentHash (undoData spent))
           }
   pure Made {asked, spent}
   where
     -- The first output gets what the transaction pays on top of its own
     -- amount, so the fee is never negative
-    paying :: Tx -> [StoredOutput] -> [StoredOutput]
+    paying :: Tx n -> [StoredOutput] -> [StoredOutput]
     paying tx = \case
-      first : rest -> StoredOutput first.height first.coinbase (first.amount + sum [output.value | output <- tx.outputs]) first.script : rest
+      first : rest ->
+        let paid = sum [output.value.get | output <- tx.outputs]
+         in StoredOutput first.height first.coinbase (first.amount + paid) first.script : rest
       [] -> []
     withFields field tx = do
       outputs <- forM tx.outputs $ \output -> oneof [pure output, TxOut output.value <$> field]

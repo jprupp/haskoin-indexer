@@ -14,7 +14,7 @@ import Data.Either (isLeft)
 import Data.Functor.Identity (Identity (..))
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Map.Strict qualified as Map
-import Data.Serialize.Get (runGet)
+import Data.Persist (runGet)
 import Foreign.Ptr (plusPtr)
 import Haskoin.Indexer.Hex (hex, key)
 import Haskoin.Indexer.Node.BlockFiles

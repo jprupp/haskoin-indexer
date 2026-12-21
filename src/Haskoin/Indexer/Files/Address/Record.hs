@@ -200,12 +200,12 @@ import Data.ByteString.Short (fromShort, toShort)
 import Data.ByteString.Unsafe (unsafeUseAsCStringLen)
 import Data.ByteString.Unsafe qualified as BS (unsafeIndex)
 import Data.Maybe (listToMaybe)
-import Data.Serialize.Get (getWord16be, getWord32be, runGet)
+import Data.Persist (getBE, runGet)
 import Data.Vector.Generic qualified as VG
 import Data.Vector.Generic.Mutable qualified as VGM
 import Data.Vector.Unboxed qualified as VU
 import Data.Vector.Unboxed.Mutable qualified as VUM
-import Data.Word (Word32, Word64, Word8)
+import Data.Word (Word16, Word32, Word64, Word8)
 import Foreign.Marshal.Utils (copyBytes)
 import Foreign.Ptr (Ptr, castPtr, minusPtr, plusPtr)
 import Foreign.Storable (pokeByteOff)
@@ -606,7 +606,7 @@ directory blocks = foldMap (\(newest, Sized size _) -> fixed 4 (fromIntegral new
 decodeDirectory :: ByteString -> Either String [(Word32, Int)]
 decodeDirectory bytes
   | size /= 0 = Left "the table of the blocks of an address record does not end with an entry"
-  | otherwise = runGet (replicateM count ((,) <$> getWord32be <*> (fromIntegral <$> getWord16be))) bytes
+  | otherwise = runGet (replicateM count ((,) <$> getBE @Word32 <*> (fromIntegral <$> getBE @Word16))) bytes
   where
     (count, size) = BS.length bytes `divMod` directoryEntrySize
 

@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- | The blocks of the chain of Bitcoin Cash of a trial: the miner builds
 -- and checks each one, and the node that both servers follow (the
@@ -47,14 +47,14 @@ import Data.IORef (IORef, modifyIORef', newIORef, readIORef, writeIORef)
 import Data.List (sort)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Set qualified as Set
 import Data.Maybe (fromMaybe)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock.POSIX (getPOSIXTime)
 import Haskoin.Block.Common (Block (..))
 import Haskoin.Indexer.Node.Rpc (Rpc)
-import Haskoin.Transaction.Common (Tx (..), TxOut (..))
+import Haskoin.Transaction.Common (Satoshi (..), Tx (..), TxOut (..))
 import Haskoin.Util (decodeHex, encodeHex)
 import Trial.Cash.Kit
 import Trial.Cash.Tx
@@ -154,7 +154,7 @@ tick chain = do
 -- coinbase in the order of their ids, which the recorder does not get yet.
 -- The coinbase pays the subsidy alone, to a lock or the usual one of its
 -- height: the fees of the block are lost. Of the main chain or not.
-mine :: Chain -> Maybe Lock -> [Tx] -> Bool -> IO Mined
+mine :: Chain -> Maybe Lock -> [CashTx] -> Bool -> IO Mined
 mine chain lock txs main = do
   now <- tick chain
   tip <- tipOf chain
@@ -167,7 +167,7 @@ mine chain lock txs main = do
 
 -- | A block that the miner builds from its mempool, which must hold these
 -- transactions alone. Its coinbase claims their fees.
-mineFromMempool :: Chain -> Lock -> [Tx] -> IO Mined
+mineFromMempool :: Chain -> Lock -> [CashTx] -> IO Mined
 mineFromMempool chain lock txs = do
   _ <- tick chain
   forM_ txs $ \tx -> callNode chain.miner "sendrawtransaction" [String (txHex tx)]
@@ -178,11 +178,11 @@ mineFromMempool chain lock txs = do
   minedAs chain block (tip.height + 1) lock True
 
 -- | A new tip of the miner, and of the main chain or not.
-minedAs :: Chain -> Block -> Int -> Lock -> Bool -> IO Mined
+minedAs :: Chain -> CashBlock -> Int -> Lock -> Bool -> IO Mined
 minedAs chain block height lock main = do
   first <- firstOf "a block with no coinbase" block.txs
   paid <- firstOf "a coinbase with no output" first.outputs
-  let coinbase = Coin {txid = txid first, vout = 0, amount = toInteger paid.value, lock, token = Nothing}
+  let coinbase = Coin {txid = txid first, vout = 0, amount = toInteger paid.value.get, lock, token = Nothing}
       mined = Mined {hash = blockId block, height, previous = previousId block, raw = blockBytes block, coinbase = Just coinbase}
   best <- text <$> callNode chain.miner "getbestblockhash" []
   tip <- tipOf chain
@@ -243,7 +243,7 @@ noteConnected chain = do
   modifyIORef' chain.connected (<> reverse (walk best))
 
 -- | Mines one block of the main chain and delivers it.
-extend :: Chain -> Maybe Lock -> [Tx] -> IO Mined
+extend :: Chain -> Maybe Lock -> [CashTx] -> IO Mined
 extend chain lock txs = do
   block <- mine chain lock txs True
   deliver chain [block]
@@ -264,7 +264,7 @@ mature chain height = do
 
 -- | A block of the miner on its tip, with these transactions, made now and
 -- given to the recorder, whose clock stays the clock of now.
-land :: Chain -> [Tx] -> IO Mined
+land :: Chain -> [CashTx] -> IO Mined
 land chain txs = do
   now <- floor <$> getPOSIXTime
   -- the chain adds the interval

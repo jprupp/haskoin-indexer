@@ -1,7 +1,7 @@
-{-# LANGUAGE MultiWayIf #-}
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
+{-# LANGUAGE MultiWayIf #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Web.Gate
@@ -144,7 +144,7 @@ data Weight
 -- asks them with a limit of 0, and its addresses hold few outputs. Those
 -- of 100 addresses in two turns each gave 3 % fewer answers a second
 -- than 37b9d66 with 4 clients on 4 cores (2026-12-05).
-weightOf :: Question -> Weight
+weightOf :: Question n -> Weight
 weightOf = \case
   BestBlock CoinbaseOnly -> Light
   BlocksAtHeights CoinbaseOnly heights -> named heights

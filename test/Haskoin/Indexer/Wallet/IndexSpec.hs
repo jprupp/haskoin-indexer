@@ -27,6 +27,7 @@ import Haskoin.Indexer.Wallet.Index
 import Haskoin.Indexer.Wallet.Record (Record (..), RecordKind (..))
 import Haskoin.Indexer.Wallet.View
 import Haskoin.Indexer.Wallet.WalletRun
+import Haskoin.Network.Constants (KnownNetwork)
 import Test.Hspec
 
 spec :: Spec
@@ -45,7 +46,7 @@ spec = do
 -- | The amounts of the outputs with tokens that pay a watched address of
 -- a fixture: the script of an output, as the node gives it, is the one
 -- after the token prefix.
-tokensToWatched :: RestChain -> [Word64]
+tokensToWatched :: RestChain n -> [Word64]
 tokensToWatched rest =
   [ output.amount
   | block <- rest.chain,
@@ -66,20 +67,21 @@ foldings =
     ("with no fold: a tip layer of 100 blocks and folds of 144", 100, 144)
   ]
 
-fixtureSpec :: Fixture -> ((Regtest -> IO ()) -> IO ()) -> Spec
+fixtureSpec :: (KnownNetwork n) => Fixture n -> ((Regtest n -> IO ()) -> IO ()) -> Spec
 fixtureSpec fixture withIndex = do
-  describe "at each height of the main chain that the wallet reaches" $ beforeAll (loadRestChain fixture) $
-    mapM_
-      ( \(name, keep, foldSize) ->
-          it ("gives every watched address the received total, transactions and coins of the node's blocks, " <> name) $ \rest ->
-            withFolderOf [] $ \folder ->
-              -- The steps share the store of the wallet opened: closing it
-              -- closes the files of every wallet after it
-              bracket (openedWallet (settingsOf fixture keep foldSize) folder (chainsOf fixture rest) quietHooks) closeWallet $ \wallet -> do
-                wrong <- snd <$> foldM (stepAndCompare rest) (wallet, []) (historyOf rest)
-                take 3 wrong `shouldBe` []
-      )
-      foldings
+  describe "at each height of the main chain that the wallet reaches" $
+    beforeAll (loadRestChain fixture) $
+      mapM_
+        ( \(name, keep, foldSize) ->
+            it ("gives every watched address the received total, transactions and coins of the node's blocks, " <> name) $ \rest ->
+              withFolderOf [] $ \folder ->
+                -- The steps share the store of the wallet opened: closing it
+                -- closes the files of every wallet after it
+                bracket (openedWallet (settingsOf fixture keep foldSize) folder (chainsOf fixture rest) quietHooks) closeWallet $ \wallet -> do
+                  wrong <- snd <$> foldM (stepAndCompare rest) (wallet, []) (historyOf rest)
+                  take 3 wrong `shouldBe` []
+        )
+        foldings
   describe "at the last block of the main chain" $ aroundAll (withFollowed fixture withIndex) $ do
     it "gives every watched address the balance of the whole index" $ \(regtest, rest, wallet) -> do
       let addresses = watched fixture rest wallet
@@ -106,7 +108,12 @@ fixtureSpec fixture withIndex = do
 
 -- | One step, then the addresses compared at the height of the main
 -- chain that it reaches: the differences so far.
-stepAndCompare :: RestChain -> (Wallet, [(Int, String)]) -> (Step, Maybe Int) -> IO (Wallet, [(Int, String)])
+stepAndCompare ::
+  (KnownNetwork n) =>
+  RestChain n ->
+  (Wallet n, [(Int, String)]) ->
+  (Step, Maybe Int) ->
+  IO (Wallet n, [(Int, String)])
 stepAndCompare rest (wallet, wrong) (step, at) = do
   next <- stepWallet quietHooks (sourceOfRest rest) wallet step
   found <- case at of
@@ -116,7 +123,7 @@ stepAndCompare rest (wallet, wrong) (step, at) = do
 
 -- | The addresses of the chains that the wallet answers ('answered')
 -- whose record differs from what the node's blocks up to a height give.
-differencesAt :: RestChain -> Wallet -> Int -> IO [(Int, String)]
+differencesAt :: RestChain n -> Wallet n -> Int -> IO [(Int, String)]
 differencesAt rest wallet height = do
   let mine = Set.fromList [address.key | address <- watchedOf rest, answered wallet address]
       expected = [address | address <- nodeAddresses (take (height + 1) rest.chain), Set.member address.key mine]

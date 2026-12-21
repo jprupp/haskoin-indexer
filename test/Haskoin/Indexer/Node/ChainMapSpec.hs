@@ -17,7 +17,7 @@ import Data.List (sort)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromJust)
-import Data.Serialize (encode)
+import Data.Persist (encode)
 import Data.Text (Text)
 import Haskoin.Block.Common (BlockHash, BlockHeader (..), blockHashToHex, headerHash)
 import Haskoin.Indexer.Hex (blockHash)
@@ -29,7 +29,6 @@ import Haskoin.Indexer.Node.UndoFiles
 import Haskoin.Indexer.RegtestData
 import Haskoin.Indexer.RegtestReads
 import Haskoin.Network.Constants (btc, btcRegTest)
-import Haskoin.Network.Data (Network (..))
 import Haskoin.Util (encodeHex)
 import System.Timeout (timeout)
 import Test.Hspec

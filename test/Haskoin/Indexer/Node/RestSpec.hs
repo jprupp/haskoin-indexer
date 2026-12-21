@@ -19,6 +19,7 @@ import Haskoin.Indexer.Node.Rest
 import Haskoin.Indexer.Node.Rest.Client (Failure (..), closeConnection, defaultSettings, newConnection)
 import Haskoin.Indexer.RegtestData (bitcoinRegtest, cashRegtest, loadBlockAt)
 import Haskoin.Indexer.RestNode
+import Haskoin.Network.Data (Net (..))
 import Haskoin.Transaction.Common (OutPoint (..), txHash)
 import Test.Hspec
 
@@ -39,8 +40,11 @@ spec = do
         `shouldBe` Right [Just (Coin 1000 (short "ef023e026eb5e18ef390f50ddf1a8da75319be418615ef7653101e24e6aa6294df100176a91478b8631025b0ec39874015419cd6b2a940bfee1088ac")), Nothing, Nothing]
     it "refuses an answer whose bitmap has not one bit for each outpoint asked" $ do
       rest <- loadRestChain bitcoinRegtest
-      -- 9 outpoints need 2 bytes of bitmap: the answer has 1
-      unspentFrom 9 rest.unspentAnswer `shouldBe` Left (Unreadable "the unspent outputs: Failed reading: a bitmap of 1 bytes for 9 outpoints\nEmpty call stack\n")
+      -- 9 outpoints need 2 bytes of bitmap: the answer has 1. The decoder
+      -- fails at byte 38: after 4 of height, 32 of hash, 1 of the length of
+      -- the bitmap and the bitmap
+      let text = "the unspent outputs: GenericGetException 38 \"Failed reading: a bitmap of 1 bytes for 9 outpoints\""
+      unspentFrom 9 rest.unspentAnswer `shouldBe` Left (Unreadable text)
 
   describe "unspentPath" $
     it "names each outpoint by the id of its transaction, as the node prints it, and its index" $
@@ -76,17 +80,19 @@ spec = do
     -- Tx 1 of block 121: after 80 bytes of header, 1 of count and the 87
     -- of the coinbase, 407 bytes
     let tx1Of121 = BS.take 407 . BS.drop 168 . snd <$> loadBlockAt 121
+        -- The id of what 'txFrom' reads as a transaction of that chain
+        idOf = fmap (txHash @'BtcRegTest)
     it "gives the transaction of the bytes when they have the id asked" $ do
       bytes <- tx1Of121
-      fmap txHash (txFrom (Hex.txHash "97f612f2be1b6a6055a1ecfbbb1faa15258a69eb809a8e5bfff561301cd3dd81") bytes)
+      idOf (txFrom (Hex.txHash "97f612f2be1b6a6055a1ecfbbb1faa15258a69eb809a8e5bfff561301cd3dd81") bytes)
         `shouldBe` Right (Hex.txHash "97f612f2be1b6a6055a1ecfbbb1faa15258a69eb809a8e5bfff561301cd3dd81")
     it "refuses bytes that have another id" $ do
       bytes <- tx1Of121
-      fmap txHash (txFrom (Hex.txHash "a029177ce27dcc35dfbe24508c736ca06003042c4c812337d6b4ac9a9cf01da9") bytes)
+      idOf (txFrom (Hex.txHash "a029177ce27dcc35dfbe24508c736ca06003042c4c812337d6b4ac9a9cf01da9") bytes)
         `shouldBe` Left (Unreadable "a transaction with another id")
     it "refuses bytes that are not one whole transaction" $ do
       bytes <- tx1Of121
-      fmap txHash (txFrom (Hex.txHash "97f612f2be1b6a6055a1ecfbbb1faa15258a69eb809a8e5bfff561301cd3dd81") (bytes <> "\0"))
+      idOf (txFrom (Hex.txHash "97f612f2be1b6a6055a1ecfbbb1faa15258a69eb809a8e5bfff561301cd3dd81") (bytes <> "\0"))
         `shouldBe` Left (Unreadable "not a transaction: TrailingBytes at byte 407")
 
   describe "spentCoins" $

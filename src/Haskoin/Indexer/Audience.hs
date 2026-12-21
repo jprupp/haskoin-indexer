@@ -55,7 +55,7 @@ module Haskoin.Indexer.Audience
   )
 where
 
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Network)
 
 -- | Who reads the sentences of a run.
 data Audience
@@ -75,7 +75,7 @@ byAudience audience program embedding = case audience of
 
 -- | How a sentence names the network of the run: by the option that
 -- gives it (@--net btc@), or as @the network btc@.
-networkNamed :: Audience -> Network -> String
+networkNamed :: Audience -> Network n -> String
 networkNamed audience network = byAudience audience "--net " "the network " <> network.name
 
 -- | Who runs a node.

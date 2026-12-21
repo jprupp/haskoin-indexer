@@ -71,9 +71,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Short (fromShort, toShort)
 import Data.ByteString.Unsafe (unsafeIndex)
-import Data.Serialize (encode)
-import Data.Serialize.Get (getWord32be, runGet)
-import Data.Serialize.Put (putWord32be, runPut)
+import Data.Persist (encode, getBE, putBE, runGet, runPut)
 import Data.Word (Word32)
 import Haskoin.Indexer.Files.Sorted (FirstKeys, Span (..), blockOf, fixedKeys, recordsBelow)
 import Haskoin.Indexer.Node.BlockFiles (File (..))
@@ -95,13 +93,14 @@ idPrefix = IdPrefix . toShort . BS.take idPrefixSize . encode
 -- | The 12 bytes of a record: the start of an id, and the number of its
 -- transaction.
 encodeTxid :: IdPrefix -> Word32 -> ByteString
-encodeTxid (IdPrefix prefix) number = fromShort prefix <> runPut (putWord32be number)
+encodeTxid (IdPrefix prefix) number = fromShort prefix <> runPut (putBE @Word32 number)
 
 -- | A record from its 12 bytes. Bytes that are fewer are refused.
 decodeTxid :: ByteString -> Either String (IdPrefix, Word32)
 decodeTxid bytes
   | BS.length bytes < txidSize = Left "a record of the file of transaction ids is cut short"
-  | otherwise = (,) (IdPrefix (toShort (BS.take idPrefixSize bytes))) <$> runGet getWord32be (BS.drop idPrefixSize bytes)
+  | otherwise =
+      (,) (IdPrefix (toShort (BS.take idPrefixSize bytes))) <$> runGet (getBE @Word32) (BS.drop idPrefixSize bytes)
 
 -- | The table of first keys of sorted records that are in one string:
 -- the whole file, or a part of it, whose tables

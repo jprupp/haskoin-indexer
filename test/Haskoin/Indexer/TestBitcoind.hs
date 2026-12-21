@@ -50,7 +50,7 @@ import Data.Text qualified as Text
 import Haskoin.Indexer.Embedded (Folders (..), NodeProgram (..), Place (..), describeFailure, downloadNode, findNode)
 import Haskoin.Indexer.FolderLock (LockFailure (..), lockFile, releaseLock)
 import Haskoin.Network.Constants (btcRegTest)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Network)
 import System.Directory (XdgDirectory (..), getXdgDirectory)
 import System.FilePath ((</>))
 
@@ -64,7 +64,7 @@ testBitcoind = testNode btcRegTest
 -- Bitcoin Core, or Bitcoin Cash Node for a network of Bitcoin Cash, which
 -- the trial @store-compare@ runs (@bench\/trials@). The @bitcoind@ of the
 -- @PATH@ is taken only when it is the program of that network.
-testNode :: Network -> IO (Either String FilePath)
+testNode :: Network n -> IO (Either String FilePath)
 testNode network = do
   cache <- testCache
   -- Only the programs folder is used: by the version query and the download

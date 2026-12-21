@@ -37,10 +37,10 @@ where
 import Control.Monad (unless)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Serialize (Get, Put, getByteString, isEmpty, putByteString, runGet, runPut)
+import Data.Persist (Get, Put, getBytes, putByteString, remaining, runGet, runPut)
 
 -- | The bytes of a marker: its first line, then its fields.
-markerBytes :: ByteString -> Put -> ByteString
+markerBytes :: ByteString -> Put () -> ByteString
 markerBytes line fields = runPut (putByteString line >> fields)
 
 -- | The fields of a marker from its bytes, or why they are not one: a
@@ -49,9 +49,9 @@ markerBytes line fields = runPut (putByteString line >> fields)
 -- such as @step 2@.
 markerFields :: ByteString -> String -> Get a -> ByteString -> Either String a
 markerFields line step fields = runGet $ do
-  start <- getByteString (BS.length line)
+  start <- getBytes (BS.length line)
   unless (start == line) $ fail ("not a marker of " <> step <> " of this version")
   value <- fields
-  end <- isEmpty
+  end <- (== 0) <$> remaining
   unless end $ fail "bytes follow the marker"
   pure value

@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Follow
@@ -144,6 +144,8 @@ import Haskoin.Indexer.Layers.Tip (Below (..), Taken (..), Tip, TipBlock (..), a
 import Haskoin.Indexer.Node.BlocksFolder (BlocksFolder (..), pooled, readBlock, readUndo, walksAtOnce)
 import Haskoin.Indexer.Scan.Summary (Summary (..))
 import Haskoin.Indexer.Settled.Index (Failure (..), Index (..), OpenFailure, Settings (..), describeFailure, describeOpenFailure, openIndex, reopenIndex)
+import Haskoin.Network.Constants (KnownNetwork)
+import Haskoin.Network.Data (Net)
 import System.Directory (doesFileExist)
 
 -- | How the follower works.
@@ -280,17 +282,17 @@ data Generation = Generation
 
 -- | The layers that a new question takes, with the open index of their
 -- settled files.
-data Current = Current
-  { layers :: !Layers,
+data Current (n :: Net) = Current
+  { layers :: !(Layers n),
     generation :: !Generation
   }
 
 -- | The follower of the chain: see the head of the module.
-data Follower = Follower
+data Follower (n :: Net) = Follower
   { settings :: !FollowSettings,
-    node :: !BlocksFolder,
+    node :: !(BlocksFolder n),
     kinds :: !AddressKinds,
-    current :: !(TVar Current),
+    current :: !(TVar (Current n)),
     -- | what the walks of the node's files found, which only the call of
     -- 'followChain' that holds the lock changes
     watch :: !(IORef Watch),
@@ -307,7 +309,13 @@ data Follower = Follower
 -- best block that the node names, or else up to the block with the most
 -- work: see the head of the module. The index and its files are closed
 -- when the action ends, once no question uses them.
-withFollower :: FollowSettings -> BlocksFolder -> Maybe BlockHash -> (Follower -> IO a) -> IO (Either FollowFailure a)
+withFollower ::
+  (KnownNetwork n) =>
+  FollowSettings ->
+  BlocksFolder n ->
+  Maybe BlockHash ->
+  (Follower n -> IO a) ->
+  IO (Either FollowFailure a)
 withFollower settings node named action =
   bracket (start settings node named) (either (const (pure ())) stop) $ \case
     Left failure -> pure (Left failure)
@@ -324,7 +332,12 @@ withFollower settings node named action =
 -- follows the opening of the index is interruptible (see the head of the
 -- module). On a failure or an exception, the index of the layers is
 -- closed: the one of the last fold, if the start folded.
-start :: FollowSettings -> BlocksFolder -> Maybe BlockHash -> IO (Either FollowFailure Follower)
+start ::
+  (KnownNetwork n) =>
+  FollowSettings ->
+  BlocksFolder n ->
+  Maybe BlockHash ->
+  IO (Either FollowFailure (Follower n))
 start settings node named =
   openIndex settings.index node >>= \case
     Left failure -> pure (Left (IndexRefused failure))
@@ -356,12 +369,12 @@ start settings node named =
 -- | Brings the layers up to date with the chain that the node's files hold
 -- now, whose best block the node names, when it is known, and makes the
 -- folds that fall due: see the head of the module.
-followChain :: Follower -> Maybe BlockHash -> IO (Either FollowFailure Followed)
+followChain :: (KnownNetwork n) => Follower n -> Maybe BlockHash -> IO (Either FollowFailure Followed)
 followChain = followWith FoldInCall
 
 -- | 'followChain' without the folds, which 'foldBeside' makes: see the
 -- head of the module.
-followTip :: Follower -> Maybe BlockHash -> IO (Either FollowFailure Followed)
+followTip :: (KnownNetwork n) => Follower n -> Maybe BlockHash -> IO (Either FollowFailure Followed)
 followTip = followWith FoldBeside
 
 -- | How a call of the follower makes the folds that fall due.
@@ -372,7 +385,7 @@ data Folds
     FoldBeside
 
 -- | A call of the follower: see 'followChain'.
-followWith :: Folds -> Follower -> Maybe BlockHash -> IO (Either FollowFailure Followed)
+followWith :: (KnownNetwork n) => Folds -> Follower n -> Maybe BlockHash -> IO (Either FollowFailure Followed)
 followWith folds follower named = withMVar follower.lock $ \_ -> runExceptT $ do
   layers <- lift (readLayers follower)
   watch <- lift (readIORef follower.watch)
@@ -384,7 +397,7 @@ followWith folds follower named = withMVar follower.lock $ \_ -> runExceptT $ do
 -- that they have, in turn with the calls of the follower: a call that
 -- connects a block then takes the transactions of the block out of the
 -- new mempool.
-changeMempool :: Follower -> (Mempool -> Mempool) -> IO ()
+changeMempool :: Follower n -> (Mempool n -> Mempool n) -> IO ()
 changeMempool follower change = withMVar follower.lock $ \_ -> do
   now <- readLayers follower
   mempool <- evaluate (change now.mempool)
@@ -392,7 +405,7 @@ changeMempool follower change = withMVar follower.lock $ \_ -> do
 
 -- | Runs a question on one value of the layers: see the head of the
 -- module.
-withLayers :: Follower -> (Layers -> IO a) -> IO a
+withLayers :: Follower n -> (Layers n -> IO a) -> IO a
 withLayers follower action = bracket acquire release (\now -> action now.layers)
   where
     acquire = atomically $ do
@@ -410,7 +423,7 @@ withLayers follower action = bracket acquire release (\now -> action now.layers)
 -- @\/health@, which so does not change the count of 'withLayers'. Every
 -- core changes that count, and @\/health@ gave 6 % more answers a second
 -- with 16 and 64 clients on 4 cores without it.
-readLayers :: Follower -> IO Layers
+readLayers :: Follower n -> IO (Layers n)
 readLayers follower = (\now -> now.layers) <$> readTVarIO follower.current
 
 -- | An open index that no question uses yet.
@@ -432,7 +445,7 @@ retire generation = do
 -- each fold and at the end. When blocks leave the chain, @beforeLeave@
 -- of the settings runs before the first of these. A chain that leaves a
 -- block that a fold beside writes is refused.
-follow :: Follower -> Folds -> Maybe BlockHash -> IO (Either FollowFailure Followed)
+follow :: (KnownNetwork n) => Follower n -> Folds -> Maybe BlockHash -> IO (Either FollowFailure Followed)
 follow follower folds named = fmap fst <$> followCounted follower folds named
 
 -- | 'follow', and the count of the blocks that joined the chain whose
@@ -441,7 +454,12 @@ follow follower folds named = fmap fst <$> followCounted follower folds named
 -- took one, or was summarised, so that its numbers can be checked
 -- against those of the block below it; the others are summarised in
 -- batches, which stop before a block whose summary has a file.
-followCounted :: Follower -> Folds -> Maybe BlockHash -> IO (Either FollowFailure (Followed, Int))
+followCounted ::
+  (KnownNetwork n) =>
+  Follower n ->
+  Folds ->
+  Maybe BlockHash ->
+  IO (Either FollowFailure (Followed, Int))
 followCounted follower folds named = runExceptT $ do
   layers <- lift (readLayers follower)
   watch <- lift (readIORef follower.watch)
@@ -491,7 +509,7 @@ followCounted follower folds named = runExceptT $ do
 -- follows the block below it; and the links after them. None while the
 -- mempool layer has a transaction: a block that joins the chain then
 -- takes its transactions out of the mempool, which needs its bytes.
-storedSummaries :: FilePath -> Layers -> [Link] -> IO ([(Link, Summary)], [Link])
+storedSummaries :: FilePath -> Layers n -> [Link] -> IO ([(Link, Summary)], [Link])
 storedSummaries index layers links
   | mempoolSize layers.mempool > 0 = pure ([], links)
   | otherwise = go (tipTxCount layers.tip) (tipOutputCount layers.tip) links
@@ -515,7 +533,7 @@ storedSummaries index layers links
 -- first link, and the links after it up to the size of a batch, but not
 -- from one whose summary has a file, when the summaries of the files are
 -- read.
-nextBatch :: Follower -> Bool -> [Link] -> IO ([Link], [Link])
+nextBatch :: Follower n -> Bool -> [Link] -> IO ([Link], [Link])
 nextBatch follower reading links = case links of
   [] -> pure ([], [])
   link : rest
@@ -529,24 +547,24 @@ nextBatch follower reading links = case links of
 
 -- | What the summary of the block of a link is a function of, above the
 -- settled blocks of these layers.
-summaryKey :: Layers -> Link -> SummaryKey
+summaryKey :: Layers n -> Link -> SummaryKey
 summaryKey layers link = SummaryKey {hash = link.block.hash, block = link.block.place, undo = link.undo, groupSize = layers.settled.manifest.undoGroups.groupSize}
 
 -- | Deletes the files of the summaries of the blocks that are not in the
 -- tip layer, at the end of a start: those that a stop left.
-keepTipSummaries :: Follower -> IO ()
+keepTipSummaries :: Follower n -> IO ()
 keepTipSummaries follower = do
   layers <- readLayers follower
   keepSummaries follower.settings.index.folder [block.hash | block <- tipBlocks layers.tip]
 
 -- | Deletes the files of the summaries of the blocks that a fold settled.
-removeSettled :: Follower -> Taken -> IO ()
+removeSettled :: Follower n -> Taken -> IO ()
 removeSettled follower taken = removeSummaries follower.settings.index.folder [block.hash | block <- taken.blocks]
 
 -- | The mempool after blocks joined the chain, in their order: without
 -- their transactions, nor those that spend what they spend. The blocks
 -- are decoded only when the mempool has a transaction.
-mempoolAfter :: Mempool -> [(NewBlock, Summary)] -> Either Failure Mempool
+mempoolAfter :: (KnownNetwork n) => Mempool n -> [(NewBlock, Summary)] -> Either Failure (Mempool n)
 mempoolAfter mempool blocks
   | mempoolSize mempool == 0 = Right mempool
   | otherwise = foldM afterOne mempool blocks
@@ -555,15 +573,15 @@ mempoolAfter mempool blocks
 
 -- | The layers so far, the heights of the folds made, and the count of
 -- the blocks whose summary was read from its file.
-data Progress = Progress
-  { layers :: !Layers,
+data Progress (n :: Net) = Progress
+  { layers :: !(Layers n),
     folded :: ![BlockHeight],
     fromFiles :: !Int
   }
 
 -- | The blocks of links, with their undo records, read from the node's
 -- files.
-readBlocks :: Follower -> [Link] -> ExceptT FollowFailure IO [NewBlock]
+readBlocks :: Follower n -> [Link] -> ExceptT FollowFailure IO [NewBlock]
 readBlocks follower links = ExceptT (sequence <$> pooled follower.settings.walkers links readOne)
   where
     readOne link = first (FilesRefused . NodeUnreadable . show) <$> tryIO (newBlock link)
@@ -575,7 +593,7 @@ readBlocks follower links = ExceptT (sequence <$> pooled follower.settings.walke
 -- | Folds the lowest blocks of the tip layer into the settled files while
 -- it holds 'foldSize' blocks more than the 'keep' that it keeps, and no
 -- join writes.
-foldDue :: Follower -> Progress -> ExceptT FollowFailure IO Progress
+foldDue :: Follower n -> Progress n -> ExceptT FollowFailure IO (Progress n)
 foldDue follower progress
   | length (tipBlocks progress.layers.tip) < settings.keep + settings.foldSize = pure progress
   | otherwise = do
@@ -595,7 +613,7 @@ foldDue follower progress
 -- | The watch after a fold, with the blocks that the fold settled.
 -- Evaluated now: a fold of the start would otherwise hold the table of
 -- blocks of each index before it.
-settleWatchOf :: Follower -> Layers -> IO ()
+settleWatchOf :: Follower n -> Layers n -> IO ()
 settleWatchOf follower folded = do
   watch <- readIORef follower.watch
   writeIORef follower.watch $! settleWatch folded.settled.blocks watch
@@ -605,7 +623,7 @@ settleWatchOf follower folded = do
 -- module. It gives the height of the last settled block after the fold,
 -- or 'Nothing' when no fold was due, or when a join writes. One runs at a
 -- time.
-foldBeside :: Follower -> IO (Either FollowFailure (Maybe BlockHeight))
+foldBeside :: Follower n -> IO (Either FollowFailure (Maybe BlockHeight))
 foldBeside follower = (begin >>= maybe (pure (Right Nothing)) write) `finally` atomically (writeTVar follower.folding 0)
   where
     settings = follower.settings
@@ -650,7 +668,7 @@ data Joining
 -- The files before are deleted once the new index is published: a
 -- follower that cannot open the new index keeps the index before, and
 -- its files.
-joinBeside :: Follower -> IO (Either FollowFailure Joining)
+joinBeside :: Follower n -> IO (Either FollowFailure Joining)
 joinBeside follower = mask $ \restore -> do
   due <- begin
   if due
@@ -681,7 +699,7 @@ joinBeside follower = mask $ \restore -> do
 -- manifest of the fold, the blocks that the tip layer keeps and the
 -- mempool, and gives new questions its layers. Masked from the opening to
 -- the publication: a stop between the two would leave the new index open.
-switchIndex :: Follower -> Index -> Manifest -> Tip -> Mempool -> IO (Either FollowFailure Layers)
+switchIndex :: Follower n -> Index n -> Manifest -> Tip -> Mempool n -> IO (Either FollowFailure (Layers n))
 switchIndex follower before manifest left mempool = mask_ . runExceptT $ do
   (index, close) <- withExceptT IndexRefused (ExceptT (reopenIndex follower.settings.index follower.node before))
   unless (indexBelow index == tipBelow left && manifest.height == (tipBelow left).height) $ do
@@ -697,7 +715,7 @@ switchIndex follower before manifest left mempool = mask_ . runExceptT $ do
 
 -- | Gives new questions these layers, of the open index that they have
 -- now.
-publish :: Follower -> Layers -> IO ()
+publish :: Follower n -> Layers n -> IO ()
 publish follower layers = atomically (modifyTVar' follower.current (\now -> Current {layers, generation = now.generation}))
 
 -- | An action, or the error of the system that it threw.

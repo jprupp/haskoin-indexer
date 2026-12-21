@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Node.ChainMap
@@ -239,10 +239,10 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, isNothing, mapMaybe)
 import Data.Ord (Down (..))
-import Data.Serialize (Serialize, decode, encode)
+import Data.Persist (Persist, decode, encode)
 import Data.Set qualified as Set
-import Data.Vector.Unboxed qualified as VU
 import Data.Text qualified as T
+import Data.Vector.Unboxed qualified as VU
 import Haskoin.Block.Common (BlockHash, BlockHeader (..), BlockHeight, blockHashToHex, headerHash)
 import Haskoin.Indexer.Kernel.Sha256 (doubleSha256)
 import Haskoin.Indexer.Node.BlockFiles (BlockRecord (..), Place (..))
@@ -250,7 +250,7 @@ import Haskoin.Indexer.Node.BlockTable
 import Haskoin.Indexer.Node.HashIndex
 import Haskoin.Indexer.Node.UndoFiles (UndoRecord (..), checkUndo, checksumSize, undoChecksum)
 import Haskoin.Indexer.Work (headerWork)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Network)
 
 -- | A block of the files that links to the first block of the network, as
 -- a tree gives it. It is built when it is asked for: see the head of the
@@ -332,7 +332,7 @@ none = -1
 --
 -- Join the tables of the files with 'mconcat', in the order of the files:
 -- the table is then by place already, and is not copied again.
-linkBlocks :: Network -> BlockTable -> Either MapError BlockTree
+linkBlocks :: Network n -> BlockTable -> Either MapError BlockTree
 linkBlocks net records = case firstRow hashes (encode (headerHash net.genesisHeader)) of
   Nothing -> Left NoFirstBlock
   Just first ->
@@ -428,7 +428,7 @@ rowHeader tree = decoded "block header" . headerAt tree.table
 
 -- | A value from bytes that always decode: the 80 bytes of a header of
 -- the table, and the 32 bytes of a hash.
-decoded :: (Serialize a) => String -> ByteString -> a
+decoded :: (Persist a) => String -> ByteString -> a
 decoded what = either (\problem -> error ("ChainMap: a " <> what <> " does not decode: " <> problem)) id . decode
 
 -- | The block of a linked row.
@@ -742,7 +742,8 @@ pairByChecksum blocks records =
       -- A record of the one byte @00@ and its checksum is the key of its
       -- family or belongs to none: no family is tried for it, so a record
       -- that is left over costs one lookup too
-      | record.txCount == 0, BS.length bytes == BS.length emptyUndo + checksumSize = do
+      | record.txCount == 0,
+        BS.length bytes == BS.length emptyUndo + checksumSize = do
           key <- Map.lookup bytes coinbaseOnly
           (key,) <$> (Map.lookup key search.ready <|> Map.lookup key search.blocked)
       | otherwise =

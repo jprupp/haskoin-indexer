@@ -68,9 +68,9 @@ import GHC.Clock (getMonotonicTime)
 import GHC.Stats (GCDetails (..), RTSStats (..), getRTSStats)
 import Haskoin.Block.Common (BlockHash, BlockHeight, blockHashToHex, headerHash, hexToBlockHash)
 import Haskoin.Indexer.Answers
+import Haskoin.Indexer.Build.Drive (freeBytes)
 import Haskoin.Indexer.Files.Manifest (Manifest (..), SortedFile (..), SortedFiles (..))
 import Haskoin.Indexer.Follow
-import Haskoin.Indexer.Build.Drive (freeBytes)
 import Haskoin.Indexer.Follow.Fold (FoldStep (..), journalPath)
 import Haskoin.Indexer.Follow.Join (JoinStep)
 import Haskoin.Indexer.Follow.Watch (describeWatchFailure, startWatch)
@@ -79,22 +79,30 @@ import Haskoin.Indexer.Layers.Tip (Below (..), tipBelow, tipBlocks)
 import Haskoin.Indexer.Networks (networkNamed)
 import Haskoin.Indexer.Node.BlocksFolder (BlocksFolder, openBlocksFolder)
 import Haskoin.Indexer.Settled.Index
-import Haskoin.Network.Constants (btc)
-import Haskoin.Network.Data (Network)
+import Haskoin.Network.Constants (KnownNetwork, SomeNetwork (..), btc, withNetwork)
+import Haskoin.Network.Data (Net, Network)
 import Haskoin.Store.Data (BlockData (..), StoreInput (..), StoreOutput (..), Transaction (..))
 import Haskoin.Transaction.Common (OutPoint (..))
 import Measure (line, seconds, statusBytes, timed)
 import System.Directory (getFileSize)
 import System.Environment (getArgs)
 import System.Exit (die)
-import System.Mem (performMajorGC)
 import System.FilePath ((</>))
+import System.Mem (performMajorGC)
 import Text.Printf (printf)
 
 main :: IO ()
 main = do
   run <- maybe (die usage) pure . options =<< getArgs
-  node <- openBlocksFolder run.net run.blocks
+  -- The network of the options is opened here, once: the follower is typed by it
+  withNetwork run.net (followOn run)
+  where
+    usage = "follow BLOCKS INDEX [--network NAME] [--best HASH] [--then HASH]... [--start] [--beside] [--keep N] [--fold N] [--hash-at HEIGHT] [--join [--parts BYTES]] [--compare OTHER]"
+
+-- | The measures of a command line, on the node's files of a network.
+followOn :: (KnownNetwork n) => Run -> Network n -> IO ()
+followOn run net = do
+  node <- openBlocksFolder net run.blocks
   cores <- getNumCapabilities
   line "cores" cores
   let index = settingsFor run.folder
@@ -157,26 +165,27 @@ main = do
     live <- liveBytes
     line "memory of the open index and the tip layer: live data (bytes)" live
     line "memory of the tip layer and the walk: live data (bytes)" (live - fst alone)
-    if run.beside then besideCalls follower run.thens else forM_ run.thens $ \hash -> do
-      called <- getMonotonicTime
-      (followed, time) <- timed (followChain follower (Just hash))
-      foldSteps called
-      case followed of
-        Left failure -> printf "follow to %s: %s\n" (show hash) (describeFollowFailure failure)
-        Right done -> printf "follow to %s: %d blocks out, %d in, folds at %s: %.3f s\n" (show hash) (length done.disconnected) (length done.connected) (show done.folded) time
-      describeLayers follower
-      line "memory of the tip layer and the walk: live data (bytes)" . subtract (fst alone) =<< liveBytes
+    if run.beside
+      then besideCalls follower run.thens
+      else forM_ run.thens $ \hash -> do
+        called <- getMonotonicTime
+        (followed, time) <- timed (followChain follower (Just hash))
+        foldSteps called
+        case followed of
+          Left failure -> printf "follow to %s: %s\n" (show hash) (describeFollowFailure failure)
+          Right done -> printf "follow to %s: %d blocks out, %d in, folds at %s: %.3f s\n" (show hash) (length done.disconnected) (length done.connected) (show done.folded) time
+        describeLayers follower
+        line "memory of the tip layer and the walk: live data (bytes)" . subtract (fst alone) =<< liveBytes
     when run.join (joinNow run.folder joinFrom follower)
     forM_ run.compare $ \other -> compareWith settings node (lastBest run) follower other
     line "largest resident memory (bytes)" =<< statusBytes "VmHWM"
   either (die . describeFollowFailure) pure result
   where
-    usage = "follow BLOCKS INDEX [--network NAME] [--best HASH] [--then HASH]... [--start] [--beside] [--keep N] [--fold N] [--hash-at HEIGHT] [--join [--parts BYTES]] [--compare OTHER]"
     orOpenFailure action = action >>= either (die . describeOpenFailure) pure
 
 -- | The calls of @--then@ with the fold beside them: see the head of the
 -- module.
-besideCalls :: Follower -> [BlockHash] -> IO ()
+besideCalls :: (KnownNetwork n) => Follower n -> [BlockHash] -> IO ()
 besideCalls follower = \case
   [] -> pure ()
   first : later -> do
@@ -205,7 +214,7 @@ besideCalls follower = \case
 
 -- | Joins the base and recent files, and prints the time of each step,
 -- the whole time and the room on the drive before and after.
-joinNow :: FilePath -> IORef Double -> Follower -> IO ()
+joinNow :: FilePath -> IORef Double -> Follower n -> IO ()
 joinNow folder started follower = do
   line "free on the drive before the join (bytes)" =<< freeBytes folder
   performMajorGC
@@ -221,7 +230,7 @@ joinNow folder started follower = do
   describeLayers follower
 
 -- | Prints the heights of the layers, and the sizes of the recent files.
-describeLayers :: Follower -> IO ()
+describeLayers :: Follower n -> IO ()
 describeLayers follower = withLayers follower $ \layers -> do
   let below = tipBelow layers.tip
   line "last settled block" below.height
@@ -253,7 +262,8 @@ lastBest run = case reverse run.thens of
 
 -- | Compares the answers of the follower with those of a follower of
 -- another index, to the same best block: see the head of the module.
-compareWith :: FollowSettings -> BlocksFolder -> Maybe BlockHash -> Follower -> FilePath -> IO ()
+compareWith ::
+  (KnownNetwork n) => FollowSettings -> BlocksFolder n -> Maybe BlockHash -> Follower n -> FilePath -> IO ()
 compareWith settings node best follower other = do
   result <- withFollower (followSettings (settingsFor other)) {keep = settings.keep, foldSize = settings.foldSize} node best $ \reference ->
     withLayers reference $ \theirs -> withLayers follower $ \ours -> do
@@ -267,13 +277,13 @@ compareWith settings node best follower other = do
   either (die . describeFollowFailure) pure result
 
 -- | A question, by its name, and its answer shown.
-data Question = Question {name :: String, ask :: Layers -> IO String}
+data Question (n :: Net) = Question {name :: String, ask :: Layers n -> IO String}
 
 -- | The questions of a comparison, from the answers of the layers of the
 -- reference: the blocks of the tip layer and 144 below it, the
 -- transactions of some of these blocks, the transactions that they
 -- spend, and the addresses of their inputs and outputs.
-questionsOf :: Layers -> IO [Question]
+questionsOf :: forall n. (KnownNetwork n) => Layers n -> IO [Question n]
 questionsOf layers = do
   let below = tipBelow layers.tip
       top = below.height + fromIntegral (length (tipBlocks layers.tip))
@@ -296,7 +306,7 @@ questionsOf layers = do
       <> [ask ("history from " <> show top <> " " <> show address) (\l -> addressTxs l address page {start = Just (AtBlock (top - 50))}) | address <- take 500 addresses]
       <> [ask ("unspent " <> show (take 1 group)) (\l -> unspents l group page) | group <- chunks 10 addresses]
   where
-    ask :: (Show a) => String -> (Layers -> IO a) -> Question
+    ask :: (Show a) => String -> (Layers n -> IO a) -> Question n
     ask name answer = Question {name, ask = fmap show . answer}
 
 -- | Lists of so many items, the last one shorter.
@@ -313,8 +323,8 @@ orDie action = action >>= either (die . describeFailure) pure
 data Run = Run
   { blocks :: FilePath,
     folder :: FilePath,
-    -- | the network of the node
-    net :: Network,
+    -- | the network of the node, which 'main' opens once
+    net :: SomeNetwork,
     best :: Maybe BlockHash,
     thens :: [BlockHash],
     tipKeep :: Int,
@@ -329,7 +339,7 @@ data Run = Run
 
 -- | The run of a command line.
 options :: [String] -> Maybe Run
-options (blocks : folder : rest) = go Run {blocks, folder, net = btc, best = Nothing, thens = [], tipKeep = 100, tipFold = 144, hashAt = Nothing, compare = Nothing, beside = False, startOnly = False, join = False, parts = Nothing} rest
+options (blocks : folder : rest) = go Run {blocks, folder, net = SomeNetwork btc, best = Nothing, thens = [], tipKeep = 100, tipFold = 144, hashAt = Nothing, compare = Nothing, beside = False, startOnly = False, join = False, parts = Nothing} rest
   where
     go run = \case
       [] -> Just run {thens = reverse run.thens}

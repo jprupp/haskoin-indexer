@@ -54,12 +54,12 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Haskoin.Indexer.Wallet.Descriptor (Descriptor, parseDescriptor)
 import Haskoin.Indexer.Wallet.Descriptor.Refusal (Refusal (..))
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Network)
 
 -- | The descriptor of a JSON line, for a network: 'Nothing' for a record
 -- that the indexer leaves, the descriptor of an @xpub@ record that it
 -- takes, or why the line is refused.
-recordDescriptor :: Network -> Text -> Either Refusal (Maybe Descriptor)
+recordDescriptor :: Network n -> Text -> Either Refusal (Maybe Descriptor)
 recordDescriptor network line = do
   record <- maybe (Left BrokenJson) Right (Json.decodeStrictText line)
   kind <- field record "type" >>= maybe (Left RecordWithoutType) Right

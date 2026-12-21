@@ -23,12 +23,12 @@ import Data.ByteString qualified as B
 import Data.Char (isAlpha, toUpper)
 import Data.List (elemIndex)
 import Data.Maybe (fromMaybe)
+import Data.Persist (encode)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word8)
 import Haskoin.Address.Base58 (encodeBase58Check)
 import Haskoin.Address.CashAddr (cash32decode, cash32encode)
-import Data.Serialize (encode)
 import Haskoin.Crypto.Hash (sha256)
 import Trial.Rpc (items, maybeField, text)
 

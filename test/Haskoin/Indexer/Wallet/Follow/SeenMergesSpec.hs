@@ -38,6 +38,7 @@ import Haskoin.Indexer.Wallet.Store (StorePoint (..), storeHeight, storeSeen)
 import Haskoin.Indexer.Wallet.Store.Manifest (StoreManifest (..), decodeStoreManifest, storeManifestPath)
 import Haskoin.Indexer.Wallet.View (addressTxRefs)
 import Haskoin.Network.Constants (btcRegTest)
+import Haskoin.Network.Data (Net (..))
 import Haskoin.Store.Data (BlockRef (..), TxRef (..))
 import System.Directory (createDirectory, listDirectory, removeDirectory, removeFile)
 import System.FilePath ((</>))
@@ -135,7 +136,6 @@ spec = do
         it "ends with the answers of the fixture, the key of every folded block seen, no merge due, and one base run" $ \run ->
           run.end `shouldBe` fixtureEnd
 
-
   -- The delete of the file of the step reads the manifest on the drive
   -- first, which a directory in its place makes fail
   describe "a read of a range that fails while a step is in flight, with a manifest on the drive that cannot be read" $
@@ -198,11 +198,12 @@ spec = do
       run.end `shouldBe` fixtureEnd
 
   describe "a step whose write throws" $
-    it "stops the index with a halt that lasts, which says that a write of the wallet index failed" $ withFolderOf [] $ \folder -> do
-      halt <- throwingRun folder
-      halt `shouldSatisfy` \case
-        Left (Lasting sentence) -> "A write of the wallet index failed: " `isPrefixOf` sentence && " The index stops; its next start goes on from its files." `isSuffixOf` sentence
-        _ -> False
+    it "stops the index with a halt that lasts, which says that a write of the wallet index failed" $
+      withFolderOf [] $ \folder -> do
+        halt <- throwingRun folder
+        halt `shouldSatisfy` \case
+          Left (Lasting sentence) -> "A write of the wallet index failed: " `isPrefixOf` sentence && " The index stops; its next start goes on from its files." `isSuffixOf` sentence
+          _ -> False
 
   describe "a worker that ends before it puts the result of its step" $ do
     it "stops the index with a halt that lasts, which says that the writer of the merges of the seen set ended" $ withFolderOf [] $ \folder ->
@@ -307,7 +308,7 @@ fixtureEnd :: End
 fixtureEnd = End {w0 = Right [BlockRef 0 0], w1 = Right [BlockRef 25 0], unseen = Right 0, mergeDue = False, baseRuns = 1}
 
 -- | How the read of a follower ends.
-endOf :: Context -> IO End
+endOf :: Context 'BtcRegTest -> IO End
 endOf followed = do
   follower <- currentState followed
   let wallet = follower.wallet
@@ -383,11 +384,22 @@ notedCommits notes = reverse <$> readIORef notes.noted
 -- | A follower with 'mergingSettings' in a folder, on the blocks of
 -- 'besideChain', with a gate and a point, given the context once it
 -- exists, and an action that logs a line.
-mergingFollower :: FilePath -> (Gate -> IO ()) -> (String -> IO ()) -> (IORef (Maybe Context) -> Point -> IO ()) -> IO Context
+mergingFollower ::
+  FilePath ->
+  (Gate -> IO ()) ->
+  (String -> IO ()) ->
+  (IORef (Maybe (Context 'BtcRegTest)) -> Point -> IO ()) ->
+  IO (Context 'BtcRegTest)
 mergingFollower = boundedFollower mergingSettings.pileBound
 
 -- | 'mergingFollower' with a bound on the pile of the seen set.
-boundedFollower :: Int -> FilePath -> (Gate -> IO ()) -> (String -> IO ()) -> (IORef (Maybe Context) -> Point -> IO ()) -> IO Context
+boundedFollower ::
+  Int ->
+  FilePath ->
+  (Gate -> IO ()) ->
+  (String -> IO ()) ->
+  (IORef (Maybe (Context 'BtcRegTest)) -> Point -> IO ()) ->
+  IO (Context 'BtcRegTest)
 boundedFollower bound folder gate logLine point = do
   current <- newIORef Nothing
   followed <- followerWith mergingSettings {pileBound = bound} gate logLine folder noLookups (point current) (madeSource besideChain)
@@ -395,7 +407,7 @@ boundedFollower bound folder gate logLine point = do
   pure followed
 
 -- | Reads the whole fixture in its ranges.
-readsFixture :: Context -> IO ()
+readsFixture :: Context 'BtcRegTest -> IO ()
 readsFixture followed = mapM_ (readsUpTo followed mergingChain) mergingRanges
 
 -- | What a read of the fixture under a schedule shows.

@@ -42,7 +42,7 @@ import Data.IORef (atomicModifyIORef', newIORef, readIORef)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
-import Data.Serialize (encode)
+import Data.Persist (encode)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
@@ -50,6 +50,7 @@ import Data.Vector qualified as V
 import Haskoin.Block.Common (BlockHash, blockHashToHex)
 import Haskoin.Indexer.Hex (blockHash, hex, txHash)
 import Haskoin.Indexer.RegtestData
+import Haskoin.Network.Data (Net)
 import Haskoin.Transaction.Common (OutPoint (..), TxHash, txHashToHex)
 import Network.HTTP.Types (mkStatus)
 import Network.Wai (Response, rawPathInfo, responseLBS, responseRaw)
@@ -57,8 +58,8 @@ import Network.Wai.Handler.Warp (defaultSettings, setOnOpen, testWithApplication
 import Text.Read (readMaybe)
 
 -- | What the recorded node answered for the chain of a fixture.
-data RestChain = RestChain
-  { fixture :: Fixture,
+data RestChain (n :: Net) = RestChain
+  { fixture :: Fixture n,
     -- | the main chain, from height 0
     chain :: [NodeBlock],
     -- | the stale blocks, as @stale.json@ has them
@@ -97,7 +98,7 @@ instance FromJSON Recorded where
 
 -- | The answers of the node of a fixture: Bitcoin Core for
 -- 'bitcoinRegtest', Bitcoin Cash Node for 'cashRegtest'.
-loadRestChain :: Fixture -> IO RestChain
+loadRestChain :: Fixture n -> IO (RestChain n)
 loadRestChain fixture = do
   chain <- loadChainFrom fixture
   stale <- loadStaleFrom fixture
@@ -117,12 +118,12 @@ loadRestChain fixture = do
       }
 
 -- | The hash of the block of the main chain at a height.
-hashOfHeight :: RestChain -> Int -> BlockHash
+hashOfHeight :: RestChain n -> Int -> BlockHash
 hashOfHeight rest height = blockHash (hashAt rest.chain height)
 
 -- | The answers of a node that does not have the spent outputs of a
 -- block.
-withoutSpent :: BlockHash -> RestChain -> RestChain
+withoutSpent :: BlockHash -> RestChain n -> RestChain n
 withoutSpent hash rest = rest {spent = Map.delete hash rest.spent}
 
 -- | What the node holds: the hash of its block at each height, from 0, the
@@ -135,7 +136,7 @@ data View = View
   }
 
 -- | The main chain of the fixture, every block kept, an empty mempool.
-mainView :: RestChain -> View
+mainView :: RestChain n -> View
 mainView rest = View {heights = V.fromList (map (blockHash . (.hash)) rest.chain), prunedBelow = Nothing, mempool = Map.empty}
 
 -- | What the server does for a request.
@@ -158,7 +159,7 @@ data Answer
 -- and Bitcoin Cash Node 29.2.0, which are the same: each is in
 -- @test\/data\/rest\/README.md@, but for the words of a pruned block, which
 -- are those of @rest.cpp@.
-nodeAnswer :: RestChain -> View -> ByteString -> Answer
+nodeAnswer :: RestChain n -> View -> ByteString -> Answer
 nodeAnswer rest view path
   | path == "/rest/chaininfo.json" = Answer 200 (BL.toStrict (Aeson.encode info))
   | Just height <- bin "/rest/blockhashbyheight/" >>= readMaybe . C.unpack =
@@ -189,7 +190,7 @@ nodeAnswer rest view path
           <> maybe [] (\below -> ["pruneheight" .= below]) view.prunedBelow
 
 -- | The path of the recorded @\/rest\/getutxos@.
-unspentPathOf :: RestChain -> ByteString
+unspentPathOf :: RestChain n -> ByteString
 unspentPathOf rest = "/rest/getutxos" <> BS.concat ["/" <> encodeUtf8 (txHashToHex outpoint.hash) <> "-" <> C.pack (show outpoint.index) | outpoint <- rest.unspentAsked] <> ".bin"
 
 -- | A server that runs: its port, and the count of the connections that
@@ -229,5 +230,5 @@ withServer answerOf action = do
 -- | Runs an action with a server that answers as the node of a chain with
 -- the view that it reads at each request: a test may change the view
 -- between two requests.
-withNodeOf :: RestChain -> IO View -> (Server -> IO a) -> IO a
+withNodeOf :: RestChain n -> IO View -> (Server -> IO a) -> IO a
 withNodeOf rest view = withServer (\path -> (\now -> nodeAnswer rest now path) <$> view)

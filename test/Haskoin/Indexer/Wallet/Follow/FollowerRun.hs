@@ -43,13 +43,11 @@ where
 
 import Control.Concurrent.MVar (newEmptyMVar, takeMVar, tryPutMVar)
 import Control.Monad (forM_, unless, void)
-import Data.IORef (newIORef, readIORef, writeIORef)
-
 import Data.ByteString (ByteString)
 import Data.ByteString.Short (toShort)
+import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Serialize (encode)
 import Data.Word (Word64)
 import Haskoin.Indexer.Kernel.ScanRecords (addressKinds)
 import Haskoin.Indexer.Layers.Mempool (Coin (..))
@@ -58,30 +56,48 @@ import Haskoin.Indexer.Wallet.Follow.SeenMerges (afterBlock, rangeEnds, withWork
 import Haskoin.Indexer.Wallet.Follow.Steps
 import Haskoin.Indexer.Wallet.Index
 import Haskoin.Indexer.Wallet.MadeChain hiding (Coin)
-import Haskoin.Indexer.Wallet.Seen.State (Policy (..))
 import Haskoin.Indexer.Wallet.Rest.Block (CheckedBlock)
+import Haskoin.Indexer.Wallet.Seen.State (Policy (..))
 import Haskoin.Indexer.Wallet.WalletRun
-import Haskoin.Network.Constants (btcRegTest)
-import Haskoin.Network.Data (Network)
-import Haskoin.Transaction.Common (OutPoint, Tx, TxHash, TxOut (..), txHash)
+import Haskoin.Network.Constants (KnownNetwork, btcRegTest)
+import Haskoin.Network.Data (KnownChain, Net (..), Network)
+import Haskoin.Transaction.Common (OutPoint, Satoshi (..), Tx, TxHash, TxOut (..), encodeTx, txHash)
 import System.Timeout (timeout)
 
 -- | The context of a follower of a wallet just opened in a folder, on
 -- Bitcoin's regtest, given how the played node answers, the action at
 -- each point of a write, and the blocks that it reads again: with the
 -- small settings, which log nothing, and whose merges run in any order.
-followerIn :: FilePath -> Lookups -> (Point -> IO ()) -> BlockSource -> IO Context
-followerIn = followerWith (smallSettings (addressKinds btcRegTest)) (\_ -> pure ()) (\_ -> pure ())
+followerIn :: FilePath -> Lookups -> (Point -> IO ()) -> BlockSource -> IO (Context 'BtcRegTest)
+followerIn = followerWith (smallSettings btcRegTest) (\_ -> pure ()) (\_ -> pure ())
 
 -- | 'followerIn' with settings of the wallet, the gate of the merges of
 -- the seen set beside the steps ('scheduled'), and the action that logs
 -- a line.
-followerWith :: WalletSettings -> (Gate -> IO ()) -> (String -> IO ()) -> FilePath -> Lookups -> (Point -> IO ()) -> BlockSource -> IO Context
+followerWith ::
+  WalletSettings 'BtcRegTest ->
+  (Gate -> IO ()) ->
+  (String -> IO ()) ->
+  FilePath ->
+  Lookups ->
+  (Point -> IO ()) ->
+  BlockSource ->
+  IO (Context 'BtcRegTest)
 followerWith = followerOn btcRegTest
 
 -- | 'followerWith' on a network: the one whose rules the follower reads
 -- the chain of its blocks with.
-followerOn :: Network -> WalletSettings -> (Gate -> IO ()) -> (String -> IO ()) -> FilePath -> Lookups -> (Point -> IO ()) -> BlockSource -> IO Context
+followerOn ::
+  (KnownChain n) =>
+  Network n ->
+  WalletSettings n ->
+  (Gate -> IO ()) ->
+  (String -> IO ()) ->
+  FilePath ->
+  Lookups ->
+  (Point -> IO ()) ->
+  BlockSource ->
+  IO (Context n)
 followerOn network settings gate logLine folder lookups point source = do
   wallet <- openedWallet settings folder [namedChain settings.kinds "w"] quietHooks
   readers <- shareWallet network wallet >>= orFail
@@ -94,22 +110,22 @@ noLookups :: Lookups
 noLookups = Lookups {coins = \_ -> pure (Right Map.empty), stillHeld = \_ -> pure (Right Map.empty)}
 
 -- | The outputs of transactions, as the node gives them to 'coins'.
-coinsOf :: [Tx] -> Map OutPoint Coin
-coinsOf txs = Map.fromList [(outpoint, Coin {value = output.value, script = toShort output.script}) | (outpoint, output) <- Map.toList (outpointsOf txs)]
+coinsOf :: [Tx n] -> Map OutPoint Coin
+coinsOf txs = Map.fromList [(outpoint, Coin {value = output.value.get, script = toShort output.script}) | (outpoint, output) <- Map.toList (outpointsOf txs)]
 
 -- | Transactions as the node gives them: their bytes, and a second.
-entriesOf :: [Tx] -> Map TxHash (ByteString, Word64)
-entriesOf txs = Map.fromList [(txHash tx, (encode tx, 1750000000)) | tx <- txs]
+entriesOf :: [Tx n] -> Map TxHash (ByteString, Word64)
+entriesOf txs = Map.fromList [(txHash tx, (encodeTx tx, 1750000000)) | tx <- txs]
 
 -- | A block, then the folds that it made due, each step given to the
 -- readers: as the follower reads a block of the node, which is the
 -- node's best block, so the index is never far behind.
-follows :: Context -> CheckedBlock -> IO ()
+follows :: (KnownNetwork n) => Context n -> CheckedBlock -> IO ()
 follows context block = currentState context >>= \follower -> followsTo context (newestHeight follower.wallet + 1) block
 
 -- | 'follows' in a read up to the node's best block at a height: the
 -- folds are those of an index far behind it, when the block is far below.
-followsTo :: Context -> Int -> CheckedBlock -> IO ()
+followsTo :: (KnownNetwork n) => Context n -> Int -> CheckedBlock -> IO ()
 followsTo context best block = readsTo context best [block]
 
 -- | Blocks that follow the newest one read in one range, up to the
@@ -118,7 +134,7 @@ followsTo context best block = readsTo context best [block]
 -- ('Haskoin.Indexer.Wallet.Follow.SeenMerges.afterBlock'), the block at
 -- that height being the last of the range; then the end of the range,
 -- level with the node when the newest block is at that height.
-readsTo :: Context -> Int -> [CheckedBlock] -> IO ()
+readsTo :: (KnownNetwork n) => Context n -> Int -> [CheckedBlock] -> IO ()
 readsTo context best blocks = withWorker context $ \worker -> do
   forM_ blocks $ \block -> do
     connected <- currentState context >>= \follower -> connectStep context follower block >>= orFail
@@ -128,7 +144,7 @@ readsTo context best blocks = withWorker context $ \worker -> do
 
 -- | The newest block leaves, and the state after is given to the
 -- readers: as the follower undoes a block that the node left.
-undoes :: Context -> IO ()
+undoes :: Context n -> IO ()
 undoes context = currentState context >>= disconnectStep context >>= orFail >>= \_ -> pure ()
 
 -- | Blocks from height 0, whose coinbase of 50 coins pays each name in
@@ -206,8 +222,8 @@ scheduled = \case
 -- 3 runs of a tier merge, a part holds 3 blocks of 4,104 bytes (4,096
 -- and a first fingerprint of 8 bytes), and the base is flushed once the
 -- other runs hold more bytes than it.
-mergingSettings :: WalletSettings
-mergingSettings = (smallSettings (addressKinds btcRegTest)) {seenPolicy = Policy {fanIn = 3, flushShare = 1, partBytes = 3 * 4104, foldKeys = 2}}
+mergingSettings :: WalletSettings 'BtcRegTest
+mergingSettings = (smallSettings btcRegTest) {seenPolicy = Policy {fanIn = 3, flushShare = 1, partBytes = 3 * 4104, foldKeys = 2}}
 
 -- | Blocks 0 to 26, whose coinbase pays w0 at height 0, w1 at height 25,
 -- and a stranger x1, x2... at each other height.
@@ -243,7 +259,7 @@ besideRanges = [5, 29]
 
 -- | Reads the blocks of a chain above the follower's newest one in one
 -- range, up to the node's best block at a height ('readsTo').
-readsUpTo :: Context -> [Made] -> Int -> IO ()
+readsUpTo :: (KnownNetwork n) => Context n -> [Made] -> Int -> IO ()
 readsUpTo context chain best = do
   follower <- currentState context
   readsTo context best [one.checked | one <- take (best - newestHeight follower.wallet) (drop (newestHeight follower.wallet + 1) chain)]

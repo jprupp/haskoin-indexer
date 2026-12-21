@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Managed.Node
@@ -191,7 +191,7 @@ import Haskoin.Indexer.Managed.IndexId (IndexId, indexIdText, parseIndexId)
 import Haskoin.Indexer.Managed.Spawn (Child (..), Program (..), describeConfineFailure, startChild)
 import Haskoin.Indexer.Node.BlocksFolder (hasBlockFiles)
 import Haskoin.Indexer.Options (blocksPath)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Net, Network)
 import Network.Socket (Family (..), SockAddr (..), SocketOption (..), SocketType (..), bind, close, defaultProtocol, setSocketOption, socket, socketPort, tupleToHostAddress)
 import System.Directory (createDirectoryIfMissing, listDirectory)
 import System.FilePath ((</>))
@@ -253,9 +253,10 @@ data Owner
 -- 'renderNodeFile', then, in wallet mode, @mode wallet@ and @index@ with
 -- the id of the index.
 renderOwnedNodeFile :: Owner -> NodeFile -> String
-renderOwnedNodeFile owner file = renderNodeFile file <> case owner of
-  WholeIndex -> ""
-  WalletIndex index -> unlines ["mode wallet", "index " <> indexIdText index]
+renderOwnedNodeFile owner file =
+  renderNodeFile file <> case owner of
+    WholeIndex -> ""
+    WalletIndex index -> unlines ["mode wallet", "index " <> indexIdText index]
 
 -- | What a file @indexer-node@ of either mode says, or 'Nothing' for one
 -- that the indexer did not write whole.
@@ -312,7 +313,7 @@ data OthersFolder = OthersFolder
 
 -- | Whether a start of the wallet index of this id may use a node folder
 -- of a network: see 'otherOwner'. Reads the folder, and changes nothing.
-checkNodeFolder :: IndexId -> Network -> FilePath -> IO (Either OthersFolder Cleared)
+checkNodeFolder :: IndexId -> Network n -> FilePath -> IO (Either OthersFolder Cleared)
 checkNodeFolder index network folder = do
   noted <- either (\(_ :: IOException) -> Nothing) Just <$> try (readFile' (nodeFilePath folder))
   blocks <- hasBlockFiles (blocksPath network folder)
@@ -338,7 +339,7 @@ describeOtherOwner = \case
 -- The blocks of mainnet are in @blocks@, and those of a test network in
 -- @blocks@ of a subfolder; a folder that is not there, or that cannot be
 -- read, holds none.
-otherNetworkBlocks :: Network -> FilePath -> IO (Maybe FilePath)
+otherNetworkBlocks :: Network n -> FilePath -> IO (Maybe FilePath)
 otherNetworkBlocks network folder = do
   own <- holds (blocksPath network folder)
   if own
@@ -352,14 +353,14 @@ otherNetworkBlocks network folder = do
 
 -- | Why a start refuses a data folder of the node of a network, given the
 -- folder of the blocks of another network that it holds, for a reader.
-describeOtherNetwork :: Audience -> Network -> FilePath -> FilePath -> String
+describeOtherNetwork :: Audience -> Network n -> FilePath -> FilePath -> String
 describeOtherNetwork audience network folder blocks =
   "The folder " <> folder <> " holds the blocks of a node of another network, in " <> blocks <> ", and none of " <> network.name <> ". The indexer runs its node of " <> network.name <> " in a folder of that network only: give it another folder" <> byAudience audience " with --node-data." "."
 
 -- | The node of the indexer.
-data ManagedNode = ManagedNode
+data ManagedNode (n :: Net) = ManagedNode
   { owner :: !Owner,
-    settings :: !NodeSettings,
+    settings :: !(NodeSettings n),
     -- | the arguments that each spawn adds, asked at that spawn: none for
     -- the whole index; @-reindex@ for the node of wallet mode while the
     -- mode file wants it
@@ -368,7 +369,7 @@ data ManagedNode = ManagedNode
   }
 
 -- | The ports of the node.
-nodePorts :: ManagedNode -> Ports
+nodePorts :: ManagedNode n -> Ports
 nodePorts node = node.settings.ports
 
 -- | What happens to the node, for the log.
@@ -463,7 +464,7 @@ describeNotStopped folder pid why =
 -- node answers, which the third argument asks, given the ports. The node
 -- is watched meanwhile, and stopped after the action: see the head of
 -- the module. The first argument takes the lines of the log.
-withManagedNode :: (NodeEvent -> IO ()) -> FilePath -> (Ports -> NodeSettings) -> (Ports -> IO Readiness) -> (ManagedNode -> IO a) -> IO (Either StartFailure a)
+withManagedNode :: (NodeEvent -> IO ()) -> FilePath -> (Ports -> NodeSettings n) -> (Ports -> IO Readiness) -> (ManagedNode n -> IO a) -> IO (Either StartFailure a)
 withManagedNode tell = withNodeOf WholeIndex (pure []) tell
 
 -- | 'withManagedNode' for the node of wallet mode, on a folder cleared
@@ -472,11 +473,11 @@ withManagedNode tell = withNodeOf WholeIndex (pure []) tell
 -- spawn, the first and each start again after an end of its own, and
 -- the death signal; a node that runs there already is stopped first,
 -- and started again.
-withWalletNode :: (NodeEvent -> IO ()) -> Cleared -> IO [String] -> (Ports -> NodeSettings) -> (Ports -> IO Readiness) -> (ManagedNode -> IO a) -> IO (Either StartFailure a)
+withWalletNode :: (NodeEvent -> IO ()) -> Cleared -> IO [String] -> (Ports -> NodeSettings n) -> (Ports -> IO Readiness) -> (ManagedNode n -> IO a) -> IO (Either StartFailure a)
 withWalletNode tell cleared added = withNodeOf (WalletIndex cleared.index) added tell cleared.folder
 
 -- | The node of an owner beside an action: see 'withManagedNode'.
-withNodeOf :: Owner -> IO [String] -> (NodeEvent -> IO ()) -> FilePath -> (Ports -> NodeSettings) -> (Ports -> IO Readiness) -> (ManagedNode -> IO a) -> IO (Either StartFailure a)
+withNodeOf :: Owner -> IO [String] -> (NodeEvent -> IO ()) -> FilePath -> (Ports -> NodeSettings n) -> (Ports -> IO Readiness) -> (ManagedNode n -> IO a) -> IO (Either StartFailure a)
 withNodeOf owner added tell folder settingsWith ready action = do
   made <- try (createDirectoryIfMissing True folder)
   case made of
@@ -650,7 +651,7 @@ alive folder pid = either (\(_ :: IOException) -> False) (runsOn folder) <$> try
 -- A stop of the indexer in the meantime, such as Ctrl-C while the loader
 -- lists the libraries of the program, is not a failure of the start: it
 -- goes on as a stop, after the node, if it runs, has stopped.
-spawn :: Owner -> NodeSettings -> IO [String] -> System -> IO (Either String Child)
+spawn :: Owner -> NodeSettings n -> IO [String] -> System -> IO (Either String Child)
 spawn owner settings added system =
   trySync (added >>= \more -> startChild . program more =<< confinementFor system settings.folder settings.binary) >>= \case
     Left e -> pure (Left (startFailureOf settings.audience e))
@@ -674,11 +675,11 @@ startFailureOf audience e = maybe (displayException e) (describeConfineFailure a
 
 -- | 'spawn', after a probe of the system: the start of the watch, which
 -- says nothing of the confinement.
-spawnAgain :: Owner -> NodeSettings -> IO [String] -> IO (Either String Child)
+spawnAgain :: Owner -> NodeSettings n -> IO [String] -> IO (Either String Child)
 spawnAgain owner settings added = try probeSystem >>= either (\(e :: IOException) -> pure (Left (displayException e))) (spawn owner settings added)
 
 -- | Starts the node again each time that it ends by itself.
-watch :: (NodeEvent -> IO ()) -> ManagedNode -> IO Void
+watch :: (NodeEvent -> IO ()) -> ManagedNode n -> IO Void
 watch tell node = getMonotonicTime >>= go firstWait
   where
     go wait started = do

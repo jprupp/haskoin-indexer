@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- | The bytes of the files of a Bitcoin Cash Node, read by the check of the
 -- test data of Bitcoin Cash ("Trial.Cash.TestData.Check"): blocks,
@@ -44,12 +44,12 @@ import Control.Monad (replicateM, unless, when)
 import Data.Bits (shiftL, testBit, (.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Serialize (encode)
-import Data.Serialize.Get (Get, bytesRead, getBytes, getWord32le, getWord64le, getWord8, remaining, runGet)
+import Data.Persist (Get, encode, getBytes, getLE, remaining, runGet)
+import Data.Persist qualified as Persist
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Read qualified as T
-import Data.Word (Word8)
+import Data.Word (Word32, Word64, Word8)
 import Haskoin.Crypto.Hash (doubleSHA256)
 import Haskoin.Util (decodeHex, encodeHex)
 
@@ -96,32 +96,34 @@ readBlock raw = decoded (whole block) raw
       RawBlock header <$> replicateM (fromInteger count) placedTx
     -- a transaction with its bytes, cut from the block where it lies
     placedTx = do
-      start <- bytesRead
+      start <- offset
       (inputs, outputs) <- txFields
-      end <- bytesRead
+      end <- offset
       pure RawTx {bytes = B.take (end - start) (B.drop start raw), inputs, outputs}
+    -- the bytes read so far: persist counts those left
+    offset = (B.length raw -) <$> remaining
 
 -- | The inputs and outputs of a transaction; Bitcoin Cash has no witness.
 txFields :: Get ([(Text, Integer)], [(Integer, ByteString)])
 txFields = do
-  _version <- getWord32le
+  _version <- getLE @Word32
   count <- compactSize
   when (count == 0) $ fail "a transaction with no input (or the marker of a witness)"
   inputs <- replicateM (fromInteger count) input
   outputs <- compactSize >>= \n -> replicateM (fromInteger n) output
-  _locktime <- getWord32le
+  _locktime <- getLE @Word32
   pure (inputs, outputs)
   where
     input = do
       txid <- hashHex <$> getBytes 32
-      vout <- toInteger <$> getWord32le
+      vout <- toInteger <$> getLE @Word32
       _script <- sized
-      _sequence <- getWord32le
+      _sequence <- getLE @Word32
       pure (txid, vout)
-    output = (,) . toInteger <$> getWord64le <*> sized
+    output = (,) . toInteger <$> getLE @Word64 <*> sized
 
--- | A value of bytes, or why it is not one, in one line: cereal adds the
--- call stack of its failure.
+-- | A value of bytes, or why it is not one, in one line: persist names the
+-- kind of the failure, its offset in the bytes and its message.
 decoded :: Get a -> ByteString -> Either String a
 decoded get = either (Left . takeWhile (/= '\n')) Right . runGet get
 
@@ -136,7 +138,7 @@ whole get = do
 -- | A compact size, which the node refuses in any but its shortest form.
 compactSize :: Get Integer
 compactSize =
-  getWord8 >>= \case
+  word8 >>= \case
     0xfd -> wide 2 0xfd
     0xfe -> wide 4 0x10000
     0xff -> wide 8 0x100000000
@@ -146,6 +148,10 @@ compactSize =
       n <- littleEndian <$> getBytes width
       when (n < least) $ fail "a compact size that is not in its shortest form"
       pure n
+
+-- | One byte.
+word8 :: Get Word8
+word8 = Persist.get
 
 -- | Bytes that a compact size counts.
 sized :: Get ByteString
@@ -160,9 +166,9 @@ coreVarint :: Get Integer
 coreVarint = go 0
   where
     go n = do
-      byte <- getWord8
-      let n' = n `shiftL` 7 .|. toInteger (byte .&. 0x7f)
-      if testBit byte 7 then go (n' + 1) else pure n'
+      b <- word8
+      let n' = n `shiftL` 7 .|. toInteger (b .&. 0x7f)
+      if testBit b 7 then go (n' + 1) else pure n'
 
 -- | The merkle root of the ids of transactions, as bytes.
 merkleRoot :: [ByteString] -> ByteString
@@ -219,7 +225,7 @@ splitTokenPrefix field = case B.uncons field of
   where
     prefixed total = do
       category <- hashHex <$> getBytes 32
-      bits <- getWord8
+      bits <- word8
       let hasNft = testBit bits 5
           hasAmount = testBit bits 4
           hasCommitment = testBit bits 6

@@ -4,8 +4,8 @@ module Haskoin.Indexer.Wallet.KeyTableSpec (spec) where
 
 import Data.ByteString qualified as BS
 import Data.ByteString.Short qualified as SBS
-import Data.Serialize (putWord32be, putWord64be, runPut)
-import Data.Word (Word32)
+import Data.Persist (putBE, runPut)
+import Data.Word (Word32, Word64)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..))
 import Haskoin.Indexer.Wallet.KeyTable
 import Test.Hspec
@@ -68,7 +68,7 @@ spec = do
 -- | A key of 12 bytes for a number: its first word spread as the first
 -- bytes of a SHA-256 are, then the number in 8 bytes.
 keyAt :: Word32 -> AddressKey
-keyAt n = AddressKey (SBS.toShort (runPut (putWord32be (n * 2654435761) >> putWord64be (fromIntegral n))))
+keyAt n = AddressKey (SBS.toShort (runPut (putBE (n * 2654435761) >> putBE (fromIntegral n :: Word64))))
 
 -- | The bytes of a key.
 unKey :: AddressKey -> SBS.ShortByteString
