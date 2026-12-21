@@ -3,34 +3,34 @@
     "haskoin-client": {
       "flake": false,
       "locked": {
-        "lastModified": 1797858428,
-        "narHash": "sha256-IMnzl8UOKh3iwO0vLWQK5ALxOywkLaxmlG5gs2RU3sk=",
+        "lastModified": 1797865247,
+        "narHash": "sha256-PmsPGO2JOL8dvJ2OJTqkwAdSiWRcZR1Wv2W/o1NRaI0=",
         "owner": "jprupp",
         "repo": "haskoin-client",
-        "rev": "70c806aef7b273a86696cbb688e2fb23ee0f26c3",
+        "rev": "38ee21097190ed0d7404a0bd36076de960e24d83",
         "type": "github"
       },
       "original": {
         "owner": "jprupp",
         "repo": "haskoin-client",
-        "rev": "70c806aef7b273a86696cbb688e2fb23ee0f26c3",
+        "rev": "38ee21097190ed0d7404a0bd36076de960e24d83",
         "type": "github"
       }
     },
     "haskoin-core": {
       "flake": false,
       "locked": {
-        "lastModified": 1797858420,
-        "narHash": "sha256-yN+JF25AE4uga+S1VDRo+YpcKs3ZWaIwa8E5EL0bJqQ=",
+        "lastModified": 1797864554,
+        "narHash": "sha256-cocF/ye2J2FyzkexY715BfI5Pot/94ZV+ztesAGik+Y=",
         "owner": "jprupp",
         "repo": "haskoin-core",
-        "rev": "fea3f380a4a23cca2f8c8bf831099452de0a3922",
+        "rev": "02dc916b1760f8f8ecad683de105506f9ab8e9e1",
         "type": "github"
       },
       "original": {
         "owner": "jprupp",
         "repo": "haskoin-core",
-        "rev": "fea3f380a4a23cca2f8c8bf831099452de0a3922",
+        "rev": "02dc916b1760f8f8ecad683de105506f9ab8e9e1",
         "type": "github"
       }
     },
@@ -149,17 +149,17 @@
     "warpy-server": {
       "flake": false,
       "locked": {
-        "lastModified": 1797858573,
-        "narHash": "sha256-bG9ooV48oSDNADMiC8vpTUPVi7dXUudlT8t9e0b4WMo=",
+        "lastModified": 1797861856,
+        "narHash": "sha256-QLScFE7s1lvGaXZn6pujSexLNHdjgLIwkbQ4Dg7S6MU=",
         "owner": "jprupp",
         "repo": "warpy-server",
-        "rev": "6cfde57826b103dea315af01d19a469ed2b90c72",
+        "rev": "4656835c305234f0837d830894116c271b717b1a",
         "type": "github"
       },
       "original": {
         "owner": "jprupp",
         "repo": "warpy-server",
-        "rev": "6cfde57826b103dea315af01d19a469ed2b90c72",
+        "rev": "4656835c305234f0837d830894116c271b717b1a",
         "type": "github"
       }
     }
