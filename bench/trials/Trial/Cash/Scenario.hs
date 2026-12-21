@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- | The chain of the test data of Bitcoin Cash (@test\/data\/bch-regtest@),
 -- step by step, whose README lists the same cases: the trial makes it, and
@@ -36,8 +36,8 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word64)
 import Haskoin.Block.Common (Block (..))
-import Haskoin.Script.CashToken (NFToken (..), TokenCapability (..), TokenData (..), maxTokenAmount)
-import Haskoin.Transaction.Common (Tx, TxHash, hexToTxHash)
+import Haskoin.Script.CashToken (NFToken (..), TokenAmount (..), TokenCapability (..), TokenData (..), maxTokenAmount)
+import Haskoin.Transaction.Common (TxHash, hexToTxHash)
 import Haskoin.Util (encodeHex)
 import Trial.Cash.Chain
 import Trial.Cash.Kit
@@ -57,12 +57,13 @@ tokens amount lock token = (amount, lock, Just token)
 
 -- | Fungible tokens of a category.
 fungible :: TxHash -> Word64 -> TokenData
-fungible category amount = TokenData {category, amount, nft = Nothing}
+fungible category amount = TokenData {category, amount = TokenAmount amount, nft = Nothing}
 
 -- | Fungible tokens, maybe none, beside a non-fungible token of a
 -- capability and a commitment.
 withNft :: TxHash -> Word64 -> TokenCapability -> ByteString -> TokenData
-withNft category amount capability commitment = TokenData {category, amount, nft = Just NFToken {capability, commitment}}
+withNft category amount capability commitment =
+  TokenData {category, amount = TokenAmount amount, nft = Just NFToken {capability, commitment}}
 
 -- | The category of the tokens that a transaction creates, from its id.
 categoryOf :: Text -> TxHash
@@ -75,8 +76,9 @@ categoryHeld c = maybe (error "a coin with no tokens") (.category) c.token
 -- | One for each path of the amount compression of the undo data, and more.
 specialAmounts :: [Integer]
 specialAmounts =
-  0 : [10 ^ e | e <- [0 .. 9 :: Int]]
-    <> [2, 9, 99, 546, 2 * coinSatoshis, 25 * coinSatoshis `div` 10, 25 * coinSatoshis, 123456789, 100000001, 99999999, 12345678, 87654321, 0xffffffff, 0x100000000]
+  0
+    : [10 ^ e | e <- [0 .. 9 :: Int]]
+      <> [2, 9, 99, 546, 2 * coinSatoshis, 25 * coinSatoshis `div` 10, 25 * coinSatoshis, 123456789, 100000001, 99999999, 12345678, 87654321, 0xffffffff, 0x100000000]
 
 -- | An OP_RETURN output of data.
 dataLock :: ByteString -> Lock
@@ -84,12 +86,12 @@ dataLock payload = anyone "OP_RETURN data" (opReturn <> push payload)
 
 -- | In a block, the first transaction comes before the second, whose
 -- output it spends.
-firstSpendsLater :: Tx -> Tx -> Bool
+firstSpendsLater :: CashTx -> CashTx -> Bool
 firstSpendsLater child parent = txid child < txid parent
 
 -- | A transaction that spends coins to one lock, its fee 'fee', in the
 -- place among the others of its block that a test asks.
-spender :: Kit -> [Coin] -> Lock -> (Tx -> Bool) -> IO (Tx, [Coin])
+spender :: Kit -> [Coin] -> Lock -> (CashTx -> Bool) -> IO (CashTx, [Coin])
 spender k coins lock = ordered k coins [plain (total coins - fee) lock]
 
 -- | The outputs that a later step spends, by name.
@@ -214,7 +216,7 @@ tokenGenesis chain = do
   genesis <- mature chain 13 -- its id becomes the category
   let a = categoryOf genesis.txid
       -- the category then holds the most it can
-      huge = maxTokenAmount - (1000 + 2 ^ (32 :: Int) + 1 + 7 + 5)
+      huge = maxTokenAmount.get - (1000 + 2 ^ (32 :: Int) + 1 + 7 + 5)
       outputs =
         [ tokens 10000 k.pkhA (fungible a 1000),
           tokens 10000 k.pkhB (withNft a 0 NoCapability "\xc0\xff\xee"),
@@ -312,7 +314,9 @@ largeBlock chain = do
       later = length [() | (tx, _) <- children, at tx < at fanOut] + length [() | (tx, _) <- children, at fanIn < at tx]
   noteCase
     chain
-    ( "block of " <> shown (length txids) <> " transactions: one with 256 outputs of every special amount, 255 that spend one each, one with 255 inputs; "
+    ( "block of "
+        <> shown (length txids)
+        <> " transactions: one with 256 outputs of every special amount, 255 that spend one each, one with 255 inputs; "
         <> shown later
         <> " spends of a transaction later in the block, "
         <> shown (2 * 255 - later)

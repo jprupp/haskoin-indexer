@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- | The transactions and blocks of Bitcoin Cash that a trial builds
 -- itself, on haskoin-core's types: Bitcoin Cash Node has no
@@ -35,6 +35,8 @@ module Trial.Cash.Tx
     sha256Bytes,
 
     -- * Transactions and blocks
+    CashTx,
+    CashBlock,
     txid,
     txHex,
     txSize,
@@ -53,15 +55,28 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.List (find, sortOn)
 import Data.Maybe (fromMaybe)
-import Data.Serialize (decode, encode)
+import Data.Persist (decode, encode)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word32, Word8)
-import Haskoin.Block.Common (Block (..), BlockHash (..), BlockHeader (..), blockHashToHex, hexToBlockHash, headerHash)
+import Haskoin.Block.Common (Block (..), BlockHash (..), BlockHeader (..), blockHashToHex, headerHash, hexToBlockHash)
 import Haskoin.Block.Merkle (buildMerkleRoot)
 import Haskoin.Crypto.Hash (sha256)
+import Haskoin.Network.Data (Net (..))
 import Haskoin.Script.CashToken (NFToken (..), TokenCapability (..), TokenData (..), encodeTokenPrefix)
-import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash (..), TxIn (..), TxOut (..), decodeLegacyTx, txHash, txHashToHex)
+import Haskoin.Transaction.Common
+  ( OutPoint (..),
+    Satoshi (..),
+    Tx (..),
+    TxHash (..),
+    TxIn (..),
+    TxOut (..),
+    decodeLegacyTx,
+    finalSequence,
+    noLockTime,
+    txHash,
+    txHashToHex,
+  )
 import Haskoin.Util (bsToInteger, encodeHex)
 
 -- | The last block of the rules from before CashTokens; the next one is
@@ -145,47 +160,53 @@ tokenJson token =
       MutableCapability -> "mutable"
       MintingCapability -> "minting"
 
+-- | A transaction of the chain of a trial: regtest of Bitcoin Cash.
+type CashTx = Tx 'BchRegTest
+
+-- | A block of the chain of a trial: regtest of Bitcoin Cash.
+type CashBlock = Block 'BchRegTest
+
 -- | The SHA-256 of bytes, as bytes.
 sha256Bytes :: ByteString -> ByteString
 sha256Bytes = encode . sha256
 
 -- | The id of a transaction, as the node prints it.
-txid :: Tx -> Text
+txid :: CashTx -> Text
 txid = txHashToHex . txHash
 
 -- | A transaction in hex, as the RPC takes it.
-txHex :: Tx -> Text
+txHex :: CashTx -> Text
 txHex = encodeHex . encode
 
 -- | The size of a transaction, in bytes.
-txSize :: Tx -> Integer
+txSize :: CashTx -> Integer
 txSize = toInteger . B.length . encode
 
 -- | A transaction of Bitcoin Cash from its bytes.
-parseTx :: ByteString -> Tx
+parseTx :: ByteString -> CashTx
 parseTx = either (error . ("not a transaction: " <>)) id . decodeLegacyTx
 
 -- | A block from its bytes.
-parseBlock :: ByteString -> Block
+parseBlock :: ByteString -> CashBlock
 parseBlock = either (error . ("not a block: " <>)) id . decode
 
 -- | The bytes of a block.
-blockBytes :: Block -> ByteString
+blockBytes :: CashBlock -> ByteString
 blockBytes = encode
 
 -- | The hash of a block, as the node prints it.
-blockId :: Block -> Text
+blockId :: CashBlock -> Text
 blockId block = blockHashToHex (headerHash block.header)
 
 -- | The hash of the block before a block.
-previousId :: Block -> Text
+previousId :: CashBlock -> Text
 previousId block = blockHashToHex block.header.prev
 
 -- | The coinbase of a block at a height that pays the subsidy to a
 -- script. Its input script names the height, as BIP 34 asks (regtest does
 -- not), so that no two coinbases have the same id, and it is padded to
 -- the smallest size of a transaction that the node takes.
-coinbaseTx :: Int -> ByteString -> Tx
+coinbaseTx :: Int -> ByteString -> CashTx
 coinbaseTx height script = if short > 0 then withSig (base <> push (B.replicate (max (short - 1) 1) 0)) else plain
   where
     subsidy = (50 * coinSatoshis) `div` (2 ^ (height `div` halvingInterval))
@@ -193,10 +214,16 @@ coinbaseTx height script = if short > 0 then withSig (base <> push (B.replicate 
     withSig sig =
       Tx
         { version = 1,
-          inputs = [TxIn {outpoint = OutPoint {hash = TxHash (zeroHash), index = 0xffffffff}, script = sig, sequence = 0xffffffff}],
-          outputs = [TxOut {value = fromInteger subsidy, script}],
+          inputs =
+            [ TxIn
+                { outpoint = OutPoint {hash = TxHash (zeroHash), index = 0xffffffff},
+                  script = sig,
+                  sequence = finalSequence
+                }
+            ],
+          outputs = [TxOut {value = Satoshi (fromInteger subsidy), script}],
           witness = [],
-          locktime = 0
+          locktime = noLockTime
         }
     plain = withSig base
     short = minTxSize - B.length (encode plain)
@@ -207,7 +234,7 @@ coinbaseTx height script = if short > 0 then withSig (base <> push (B.replicate 
 -- | A block on a previous one, at a height and a time, whose coinbase
 -- pays a script, with these transactions after it in the order of their
 -- ids, and the first nonce that meets the target of regtest.
-buildBlock :: Text -> Int -> Integer -> ByteString -> [Tx] -> Block
+buildBlock :: Text -> Int -> Integer -> ByteString -> [CashTx] -> CashBlock
 buildBlock previous height time coinbaseScript txs = Block {header = mined, txs = ordered}
   where
     ordered = coinbaseTx height coinbaseScript : sortOn txid txs

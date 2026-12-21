@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- | The keys, the kinds of output and the signed transactions of the chain
 -- of Bitcoin Cash of a trial, which is also the chain of the test data
@@ -48,7 +48,15 @@ import Data.Word (Word32)
 import Haskoin.Address.Base58 (encodeBase58Check)
 import Haskoin.Indexer.Node.Rpc (Rpc)
 import Haskoin.Script.CashToken (TokenData)
-import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxIn (..), TxOut (..))
+import Haskoin.Transaction.Common
+  ( LockTime (..),
+    OutPoint (..),
+    Satoshi (..),
+    Sequence (..),
+    Tx (..),
+    TxIn (..),
+    TxOut (..),
+  )
 import Haskoin.Transaction.Common qualified as Tx
 import Haskoin.Util (decodeHex, encodeHex)
 import Trial.Cash.Tx
@@ -237,12 +245,12 @@ plainShape = TxShape {version = 2, locktime = 0, sequence = 0xffffffff}
 -- | A signed transaction of version 2 that spends coins to outputs, each
 -- an amount, a lock and maybe tokens, and its outputs as coins. The fee is
 -- what is left over.
-pay :: Kit -> [Coin] -> [(Integer, Lock, Maybe TokenData)] -> IO (Tx, [Coin])
+pay :: Kit -> [Coin] -> [(Integer, Lock, Maybe TokenData)] -> IO (CashTx, [Coin])
 pay kit = payWith kit plainShape
 
 -- | A transaction that spends coins to outputs, with the first lock time
 -- that puts its id where a test asks among the others of its block.
-ordered :: Kit -> [Coin] -> [(Integer, Lock, Maybe TokenData)] -> (Tx -> Bool) -> IO (Tx, [Coin])
+ordered :: Kit -> [Coin] -> [(Integer, Lock, Maybe TokenData)] -> (CashTx -> Bool) -> IO (CashTx, [Coin])
 ordered kit spent outputs wanted = go 0
   where
     go locktime
@@ -252,12 +260,16 @@ ordered kit spent outputs wanted = go 0
           if wanted (fst made) then pure made else go (locktime + 1)
 
 -- | 'pay', of a shape.
-payWith :: Kit -> TxShape -> [Coin] -> [(Integer, Lock, Maybe TokenData)] -> IO (Tx, [Coin])
+payWith :: Kit -> TxShape -> [Coin] -> [(Integer, Lock, Maybe TokenData)] -> IO (CashTx, [Coin])
 payWith kit shape spent outputs = do
   when (total spent < sum [a | (a, _, _) <- outputs]) $ quit "the outputs are worth more than the inputs"
-  let inputs = [TxIn {outpoint = outPointOf c, script = "", sequence = shape.sequence} | c <- spent]
-      fields = [TxOut {value = fromInteger a, script = maybe "" tokenPrefix token <> lock.script} | (a, lock, token) <- outputs]
-  tx <- signed kit Tx {version = shape.version, inputs, outputs = fields, witness = [], locktime = shape.locktime} spent
+  let inputs = [TxIn {outpoint = outPointOf c, script = "", sequence = Sequence shape.sequence} | c <- spent]
+      fields =
+        [ TxOut {value = Satoshi (fromInteger a), script = maybe "" tokenPrefix token <> lock.script}
+        | (a, lock, token) <- outputs
+        ]
+      locktime = LockTime shape.locktime
+  tx <- signed kit Tx {version = shape.version, inputs, outputs = fields, witness = [], locktime} spent
   let made = [Coin {txid = txid tx, vout = n, amount = a, lock, token} | (n, (a, lock, token)) <- zip [0 ..] outputs]
   pure (tx, made)
 
@@ -267,7 +279,7 @@ outPointOf c = OutPoint {hash = fromMaybe (error "not a txid") (Tx.hexToTxHash c
 
 -- | A transaction signed by the miner with the keys of the coins that it
 -- spends; a coin of no key gets the input script of its lock.
-signed :: Kit -> Tx -> [Coin] -> IO Tx
+signed :: Kit -> CashTx -> [Coin] -> IO CashTx
 signed kit tx spent = do
   let keys = sort (nub (concatMap (.lock.keys) spent))
       keyless = [(c.txid, c.vout) | c <- spent, null c.lock.keys]
