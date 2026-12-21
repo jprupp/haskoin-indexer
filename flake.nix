@@ -21,15 +21,15 @@
     # release on Hackage). When a library is released, take it from its tag
     # (github:jprupp/NAME/vX.Y.Z) and update stack.yaml likewise.
     haskoin-core = {
-      url = "github:jprupp/haskoin-core/02dc916b1760f8f8ecad683de105506f9ab8e9e1";
+      url = "github:jprupp/haskoin-core/cca6319703031eda79ec2de72de22089cfffae84";
       flake = false;
     };
     haskoin-client = {
-      url = "github:jprupp/haskoin-client/38ee21097190ed0d7404a0bd36076de960e24d83";
+      url = "github:jprupp/haskoin-client/c0d0585a3e77e2389ebbcbf05b2bc5b099d67b50";
       flake = false;
     };
     secp256k1-haskell = {
-      url = "github:jprupp/secp256k1-haskell/ddde2cd669733c70e7beed25be17734c75504b0b";
+      url = "github:jprupp/secp256k1-haskell/e632ee17d0ceb82433a4470dacd0f8abf6ebb46d";
       flake = false;
     };
     murmur3 = {
@@ -41,12 +41,12 @@
       flake = false;
     };
     warpy-server = {
-      url = "github:jprupp/warpy-server/4656835c305234f0837d830894116c271b717b1a";
+      url = "github:jprupp/warpy-server/3170c65f08a216483a26d51abf83901df7048369";
       flake = false;
     };
     # the benchmarks only
     testbed = {
-      url = "github:jprupp/testbed/166ec17d90a5c3183586526ddf9ee0110b22300a";
+      url = "github:jprupp/testbed/9153a7bc65f1cd9fbf2cab5533979bbd92f9040b";
       flake = false;
     };
   };
