@@ -22,10 +22,11 @@
 -- give them, through the 'Data.Aeson.Encoding.Encoding' of aeson. On
 -- mainnet they took as long as the reads of the large answers: 50 ms for
 -- the 7 to 8 MB of the transactions of a block, and 0.46 s for 200,000
--- unspent outputs, most of it for the text of the addresses
--- ("Haskoin.Indexer.Web.AddressText"). The encoders of this module take
--- 8 ms and 84 ms, and 23 ms for the unspent outputs since 2026-12-05
--- (@docs\/design\/http.md@, "Through HTTP").
+-- unspent outputs, most of it for the text of the addresses. The encoders
+-- of this module take 8 ms and 84 ms, and 23 ms for the unspent outputs
+-- since 2026-12-05 (@docs\/design\/http.md@, "Through HTTP"). The text of
+-- an address is written by haskoin-core 5 ('addrJson'), which took the
+-- encoder that this package had.
 --
 -- == The design
 --
@@ -106,9 +107,8 @@ import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Time.Calendar (Day (ModifiedJulianDay), toGregorian)
 import Data.Word (Word64)
-import Haskoin.Address (Address)
+import Haskoin.Address (Address, addrJson, addrJsonBytes)
 import Haskoin.Block.Common (BlockHash (..), BlockHeader (..), headerHash)
-import Haskoin.Indexer.Web.AddressText (addressJson, addressJsonBytes)
 import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Network.Data (Network)
 import Haskoin.Store.Data (Balance (..), BlockData (..), BlockRef (..), BlocksHealth (..), Check (..), Detail (..), Health (..), MempoolHealth (..), NodeHealth (..), PreparationHealth (..), PreparePhase (..), ServiceHealth (..), Spender (..), StoreInput (..), StoreOutput (..), Transaction (..), TxRef (..), Unspent (..), blocksLag, checkType, following, scriptTokens)
@@ -215,7 +215,7 @@ inputJson network = \case
       <> lit ",\"value\":"
       <> word64Dec i.value.get
       <> lit ",\"address\":"
-      <> maybeAddressJson network i.address
+      <> maybeAddressJson i.address
       <> lit ",\"witness\":"
       <> listJson hexJson i.witness
       <> tokenJson network i.pkscript
@@ -238,7 +238,7 @@ inputJson network = \case
 outputJson :: (KnownNetwork n) => Network n -> StoreOutput n -> Builder
 outputJson network o =
   lit "{\"address\":"
-    <> maybeAddressJson network o.address
+    <> maybeAddressJson o.address
     <> lit ",\"pkscript\":"
     <> hexJson o.script
     <> lit ",\"value\":"
@@ -262,10 +262,10 @@ blockRefJson = \case
   MemRef {timestamp} -> lit "{\"mempool\":" <> word64Dec timestamp <> lit "}"
 
 -- | Balances, as @\/address\/balances@ gives them.
-balancesJson :: (KnownNetwork n) => Network n -> [Balance n] -> Builder
-balancesJson network = listJson $ \b ->
+balancesJson :: (KnownNetwork n) => [Balance n] -> Builder
+balancesJson = listJson $ \b ->
   lit "{\"address\":"
-    <> addressJson network b.address
+    <> addrJson b.address
     <> lit ",\"confirmed\":"
     <> word64Dec b.confirmed.get
     <> lit ",\"unconfirmed\":"
@@ -287,8 +287,8 @@ txRefsJson = listJson $ \r -> lit "{\"txid\":" <> txHashJson r.txid <> lit ",\"b
 --
 -- The outputs come by block, so that those of one address are often in
 -- a row, and a page of one address is one row. The string of the address
--- of a row is made once ('addressJsonBytes') and copied into each of its
--- outputs: the text of an address takes 0.23 µs in Bech32 and 0.36 µs in
+-- of a row is made once ('addrJsonBytes') and copied into each of its
+-- outputs: the text of an address took 0.23 µs in Bech32 and 0.36 µs in
 -- Base58, more than half the time of a page of one address before. An
 -- output whose next output has another address writes its address
 -- straight into the buffer, as before: a page of many addresses pays
@@ -305,7 +305,7 @@ unspentsJson network = listJson id . outputs
       [] -> []
       u : rest
         | sameAsNext u rest -> row (madeOnce u.address) u.address (u : rest)
-        | otherwise -> unspentJson network (maybeAddressJson network u.address) u : outputs rest
+        | otherwise -> unspentJson network (maybeAddressJson u.address) u : outputs rest
     sameAsNext u = \case
       v : _ -> v.address == u.address
       [] -> False
@@ -313,7 +313,7 @@ unspentsJson network = listJson id . outputs
     row made address = \case
       u : rest | u.address == address -> unspentJson network made u : row made address rest
       others -> outputs others
-    madeOnce = maybeJson (\a -> let bytes = addressJsonBytes network a in byteString bytes)
+    madeOnce = maybeJson (\a -> let bytes = addrJsonBytes a in byteString bytes)
 
 -- | An unspent output, with the JSON of its address.
 unspentJson :: (KnownNetwork n) => Network n -> Builder -> Unspent n -> Builder
@@ -532,8 +532,8 @@ maybeJson :: (a -> Builder) -> Maybe a -> Builder
 maybeJson = maybe (lit "null")
 
 -- | The address of a script, or @null@ for a script without one.
-maybeAddressJson :: (KnownNetwork n) => Network n -> Maybe (Address n) -> Builder
-maybeAddressJson network = maybeJson (addressJson network)
+maybeAddressJson :: (KnownNetwork n) => Maybe (Address n) -> Builder
+maybeAddressJson = maybeJson addrJson
 
 -- | The CashTokens of an output script, on the networks of Bitcoin Cash
 -- only, as haskoin-core writes them: rare, and left to aeson.

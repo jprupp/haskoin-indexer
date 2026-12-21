@@ -151,8 +151,7 @@ spec = do
   describe "balancesJson" $ do
     it "writes the address and the amounts of a balance" $
       json
-        ( balancesJson
-            btc
+        ( balancesJson @'Btc
             [ Balance
                 { address = p2pkh,
                   confirmed = Satoshi 1,
@@ -164,7 +163,7 @@ spec = do
             ]
         )
         `shouldBe` "[{\"address\":\"1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu\",\"confirmed\":1,\"unconfirmed\":2,\"utxo\":3,\"txs\":4,\"received\":5}]"
-    sameAsStore "list toEncoding" (\network -> sameBytes (balanceOf network) (balancesJson network) (list toEncoding))
+    sameAsStore "list toEncoding" (\network -> sameBytes (balanceOf network) balancesJson (list toEncoding))
 
   describe "blockJson" $ do
     it "writes a block with its weight on a network with SegWit" $

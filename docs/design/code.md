@@ -124,7 +124,6 @@ src/Haskoin/Indexer/
     Answers      the answers as a record of functions, those of one value of the layers, and their source
     Health       pure: the report of /health, in the format of Haskoin Store 3, from the layers and what the indexer knows of its node
     Json         pure: the JSON of the large answers, the bytes of Haskoin.Store.Data written at once
-    AddressText  pure: the text of an address in Base58 or Bech32, without haskoin-core's slow path
     Gate         input/output: the questions admitted and the turns of those that run, in order of arrival
     Application  the application of WAI: turns, bodies, encoding, failures to the log
     Compress     the compression of haskoin-store, for a client of another machine

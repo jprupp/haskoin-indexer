@@ -479,6 +479,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   format keeps its bytes (a golden test pins 34 of them). The file
   `haskoin-indexer.cabal` is no longer kept in git: hpack writes it from
   `package.yaml`, as Stack, Nix and `haskell-dev` do by themselves.
+- The text of the addresses in the JSON is written by haskoin-core 5, which
+  took the encoder of the indexer. The indexer has none of its own any
+  more, and the bytes are the same.
 - The text of a failed binary read changed with the library. Where the
   indexer shows one, cereal's `Failed reading: MSG\nEmpty call stack\n` is
   now persist's `GenericGetException OFFSET "Failed reading: MSG"`, with the

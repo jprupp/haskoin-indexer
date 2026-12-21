@@ -21,11 +21,11 @@
     # release on Hackage). When a library is released, take it from its tag
     # (github:jprupp/NAME/vX.Y.Z) and update stack.yaml likewise.
     haskoin-core = {
-      url = "github:jprupp/haskoin-core/fea3f380a4a23cca2f8c8bf831099452de0a3922";
+      url = "github:jprupp/haskoin-core/02dc916b1760f8f8ecad683de105506f9ab8e9e1";
       flake = false;
     };
     haskoin-client = {
-      url = "github:jprupp/haskoin-client/70c806aef7b273a86696cbb688e2fb23ee0f26c3";
+      url = "github:jprupp/haskoin-client/38ee21097190ed0d7404a0bd36076de960e24d83";
       flake = false;
     };
     secp256k1-haskell = {
@@ -41,7 +41,7 @@
       flake = false;
     };
     warpy-server = {
-      url = "github:jprupp/warpy-server/6cfde57826b103dea315af01d19a469ed2b90c72";
+      url = "github:jprupp/warpy-server/4656835c305234f0837d830894116c271b717b1a";
       flake = false;
     };
     # the benchmarks only
