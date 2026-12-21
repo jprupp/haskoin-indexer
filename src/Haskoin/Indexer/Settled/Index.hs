@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Settled.Index
@@ -134,7 +134,7 @@ import Data.ByteString.Internal (createAndTrim)
 import Data.IORef (atomicModifyIORef', newIORef, readIORef, writeIORef)
 import Data.List (sort)
 import Data.Maybe (isNothing)
-import Data.Serialize (encode)
+import Data.Persist (encode)
 import Data.Vector qualified as V
 import Data.Vector.Mutable qualified as MV
 import Data.Vector.Storable qualified as VS
@@ -154,7 +154,7 @@ import Haskoin.Indexer.Node.BlockFiles (File (..), Place (..), headerSize)
 import Haskoin.Indexer.Node.BlocksFolder (BlocksFolder (..), newCounter, pooled, readBlock, readUndo, readUndoPart, takeNext)
 import Haskoin.Indexer.Node.UndoFiles (checkUndo)
 import Haskoin.Indexer.Scan.AddressKey (addressKeySize)
-import Haskoin.Network.Data (Network)
+import Haskoin.Network.Data (Net, Network)
 import System.FilePath ((</>))
 import System.IO.Error (ioeGetErrorString, isUserError)
 import System.Posix.Files (fileSize, getFdStatus)
@@ -180,9 +180,9 @@ settingsFor folder = Settings {folder, readsAtOnce = 32}
 
 -- | An index, open: see the head of the module. 'withIndex' closes its
 -- files when no lookup uses it any more.
-data Index = Index
+data Index (n :: Net) = Index
   { -- | the network of the node, for the addresses of the answers
-    network :: !Network,
+    network :: !(Network n),
     manifest :: !Manifest,
     -- | the table of blocks, in memory
     blocks :: !Blocks,
@@ -264,7 +264,12 @@ describeOpenFailure = \case
   ManifestRefused why -> "The manifest of the index is refused: " <> why
   IndexDiffers path why -> path <> " is not the file that the manifest describes: " <> why
   NodeDiffers place why ->
-    "The node's files do not hold the last settled block at its place, in file " <> show place.file <> " at byte " <> show place.offset <> ": " <> why
+    "The node's files do not hold the last settled block at its place, in file "
+      <> show place.file
+      <> " at byte "
+      <> show place.offset
+      <> ": "
+      <> why
       <> ". The index was built from the files of another node or of another network, or the node was reindexed after the build. Give the folder of this node's index with --dir, or a new folder, where the indexer builds one."
 
 -- | Opens the index of a folder on the files of a node, runs an action
@@ -286,7 +291,7 @@ describeOpenFailure = \case
 -- block. It cannot find every such node: that needs the places of the
 -- whole chain, which the follower of the chain checks when it starts
 -- ("Haskoin.Indexer.Follow.Watch").
-withIndex :: Settings -> BlocksFolder -> (Index -> IO a) -> IO (Either OpenFailure a)
+withIndex :: Settings -> BlocksFolder n -> (Index n -> IO a) -> IO (Either OpenFailure a)
 withIndex settings node action =
   bracket (openIndex settings node) (either (const (pure ())) snd) $ \case
     Left failure -> pure (Left failure)
@@ -294,7 +299,7 @@ withIndex settings node action =
 
 -- | Opens the index of a folder, with the action that closes its files:
 -- see 'withIndex'.
-openIndex :: Settings -> BlocksFolder -> IO (Either OpenFailure (Index, IO ()))
+openIndex :: Settings -> BlocksFolder n -> IO (Either OpenFailure (Index n, IO ()))
 openIndex settings node = openWith settings node Nothing
 
 -- | Opens the index of a folder again after a fold or a join has
@@ -305,12 +310,12 @@ openIndex settings node = openWith settings node Nothing
 -- first build and a join of base and recent
 -- ("Haskoin.Indexer.Follow.Join") change them. The index before stays
 -- open, and its readers keep reading it: see "Haskoin.Indexer.Follow".
-reopenIndex :: Settings -> BlocksFolder -> Index -> IO (Either OpenFailure (Index, IO ()))
+reopenIndex :: Settings -> BlocksFolder n -> Index n -> IO (Either OpenFailure (Index n, IO ()))
 reopenIndex settings node before = openWith settings node (Just before)
 
 -- | Opens the index of a folder, with the tables of the base files of an
 -- index opened before, if any, when the manifest names the same files.
-openWith :: Settings -> BlocksFolder -> Maybe Index -> IO (Either OpenFailure (Index, IO ()))
+openWith :: Settings -> BlocksFolder n -> Maybe (Index n) -> IO (Either OpenFailure (Index n, IO ()))
 openWith settings node before = runExceptT $ do
   manifest <- withExceptT ManifestRefused . except . decodeManifest =<< readWhole NoManifest (manifestPath settings.folder)
   blocks <- loadBlocks (path manifest.blocks) manifest
@@ -329,24 +334,25 @@ openWith settings node before = runExceptT $ do
       ]
         <> concatMap sortedParts [manifest.txids, manifest.addresses]
   case (opened, pair txidKeys (drop 4 opened)) of
-    ((_, txs) : (_, ids) : (_, spenders) : (_, undoGroups) : _, Just (txids, rest)) | Just (addresses, []) <- pair addressKeys rest ->
-      pure
-        ( Index
-            { network = node.network,
-              manifest,
-              blocks,
-              txs,
-              ids,
-              spenders,
-              undoGroups,
-              firstGroups = groups,
-              txids,
-              addresses,
-              node = fromNode,
-              readsAtOnce
-            },
-          mapM_ (closeFd . fst) opened
-        )
+    ((_, txs) : (_, ids) : (_, spenders) : (_, undoGroups) : _, Just (txids, rest))
+      | Just (addresses, []) <- pair addressKeys rest ->
+          pure
+            ( Index
+                { network = node.network,
+                  manifest,
+                  blocks,
+                  txs,
+                  ids,
+                  spenders,
+                  undoGroups,
+                  firstGroups = groups,
+                  txids,
+                  addresses,
+                  node = fromNode,
+                  readsAtOnce
+                },
+              mapM_ (closeFd . fst) opened
+            )
     -- Never: 'openParts' opens each file that it is given, or none
     _ -> lift (mapM_ (closeFd . fst) opened) >> throwE (IndexDiffers settings.folder "the files of the index were not all opened")
   where
@@ -568,19 +574,19 @@ orNodeDefect place = either (nodeDefect place) pure
 
 -- | The bytes at a place of the node's block files. A file that has
 -- fewer, or that cannot be read, is a 'NodeDefect'.
-nodeBlock :: Index -> Place -> Lookup ByteString
+nodeBlock :: Index n -> Place -> Lookup ByteString
 nodeBlock index place = ExceptT (first (NodeDefect place . show) <$> tryIO (index.node.block place))
 
 -- | The undo data at a place of the node's undo files, then its
 -- checksum. A file that has fewer, or that cannot be read, is a
 -- 'NodeDefect'.
-nodeUndo :: Index -> Place -> Lookup ByteString
+nodeUndo :: Index n -> Place -> Lookup ByteString
 nodeUndo index place = ExceptT (first (NodeDefect place . show) <$> tryIO (index.node.undo place))
 
 -- | The bytes at a place of the node's undo files: a group of undo
 -- entries, with no checksum. A file that has fewer, or that cannot be
 -- read, is a 'NodeDefect'.
-nodeUndoPart :: Index -> Place -> Lookup ByteString
+nodeUndoPart :: Index n -> Place -> Lookup ByteString
 nodeUndoPart index place = ExceptT (first (NodeDefect place . show) <$> tryIO (index.node.undoPart place))
 
 -- | A lookup of each item, in the order of the items, or the failure of
@@ -600,7 +606,7 @@ nodeUndoPart index place = ExceptT (first (NodeDefect place . show) <$> tryIO (i
 -- ones mostly are too, and each attempt that ends costs a call of the
 -- system and runs its item twice. A single item runs once, in the
 -- thread of the caller: it has no other to wait with.
-inParallel :: Index -> (a -> Lookup b) -> [a] -> Lookup [b]
+inParallel :: Index n -> (a -> Lookup b) -> [a] -> Lookup [b]
 inParallel _ action [one] = (: []) <$> action one
 inParallel index action items = ExceptT $ do
   cores <- getNumCapabilities

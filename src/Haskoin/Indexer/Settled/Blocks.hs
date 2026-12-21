@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Settled.Blocks
@@ -74,7 +74,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.IntMap.Strict qualified as IntMap
 import Data.List (mapAccumL)
-import Data.Serialize (encode)
+import Data.Persist (encode)
 import Data.Vector qualified as V
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word32, Word64)
@@ -86,10 +86,11 @@ import Haskoin.Indexer.Scan.Record (BlockScan (..), TxRecord (..))
 import Haskoin.Indexer.Settled.Confirmed (Confirmed (..))
 import Haskoin.Indexer.Settled.Index
 import Haskoin.Indexer.Settled.Txs
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Constants (KnownNetwork)
+import Haskoin.Network.Data (KnownChain, Network)
 import Haskoin.Network.Ticks (blockSubsidy)
 import Haskoin.Store.Data (BlockData (..), TxData)
-import Haskoin.Transaction.Common (Tx (..), TxHash, TxOut (..))
+import Haskoin.Transaction.Common (Satoshi (..), Tx (..), TxHash, TxOut (..))
 import Text.Printf (printf)
 
 -- | Which ids of transactions a block lists.
@@ -103,7 +104,7 @@ data TxList
 
 -- | The settled block at a height, or 'Nothing' when the index settles
 -- no block there. See the head of the module for its reads.
-blockData :: Confirmed -> TxList -> BlockHeight -> Lookup (Maybe BlockData)
+blockData :: (KnownNetwork n) => Confirmed n -> TxList -> BlockHeight -> Lookup (Maybe (BlockData n))
 blockData confirmed list height = case confirmed.entryAt height of
   Nothing -> pure Nothing
   Just entry -> do
@@ -132,9 +133,17 @@ blockData confirmed list height = case confirmed.entryAt height of
 -- ('blockSubsidy'): a one-minute block of Bitcoin Cash pays a tenth of a
 -- ten-minute block, and a block of a chain that has not switched, or of
 -- Bitcoin, what its height alone gives.
-settledBlockData :: Network -> Maybe BlockHeight -> BlockHeight -> BlockEntry -> Tx -> [TxHash] -> Either String BlockData
+settledBlockData ::
+  (KnownNetwork n) =>
+  Network n ->
+  Maybe BlockHeight ->
+  BlockHeight ->
+  BlockEntry ->
+  Tx n ->
+  [TxHash] ->
+  Either String (BlockData n)
 settledBlockData network switched height entry coinbase txs = do
-  let minted = sum [output.value | output <- coinbase.outputs]
+  let minted = sum [output.value.get | output <- coinbase.outputs]
   when (minted > entry.outputValue) $
     Left (printf "the outputs of the block at height %d sum to %d, less than the %d of its coinbase" height entry.outputValue minted)
   pure (blockDataOf network switched height entry txs (entry.outputValue - minted))
@@ -145,7 +154,15 @@ settledBlockData network switched height entry coinbase txs = do
 -- the coinbase: see 'settledBlockData', which reads the last two from the
 -- coinbase. Wallet mode, which keeps no coinbase, gives the rest of a
 -- block from its entry alone.
-blockDataOf :: Network -> Maybe BlockHeight -> BlockHeight -> BlockEntry -> [TxHash] -> Word64 -> BlockData
+blockDataOf ::
+  (KnownNetwork n) =>
+  Network n ->
+  Maybe BlockHeight ->
+  BlockHeight ->
+  BlockEntry ->
+  [TxHash] ->
+  Word64 ->
+  BlockData n
 blockDataOf network switched height entry txs outputs =
   BlockData
     { height,
@@ -155,15 +172,15 @@ blockDataOf network switched height entry txs outputs =
       size = fromIntegral entry.block.size,
       weight = if network.segWit then entry.weight else 0,
       txs,
-      outputs,
-      fee = entry.fees,
-      subsidy = blockSubsidy network switched height
+      outputs = Satoshi outputs,
+      fee = Satoshi entry.fees,
+      subsidy = Satoshi (blockSubsidy network switched height)
     }
 
 -- | The coinbase of a block, with the header of the block checked: the
 -- block file is read from the first byte of the block to the end of the
 -- coinbase.
-readCoinbase :: Confirmed -> BlockEntry -> Lookup SettledTx
+readCoinbase :: (KnownChain n) => Confirmed n -> BlockEntry -> Lookup (SettledTx n)
 readCoinbase confirmed entry = do
   located <- locateTx confirmed TableOfBlocks entry.firstTx
   let before = located.place.offset - entry.block.offset
@@ -182,7 +199,7 @@ checkHeader place entry bytes =
 -- | A whole block, read and cut into transactions by the kernel of the
 -- scan, with its merkle root checked against its header: the bytes, and
 -- the record of each transaction.
-scannedBlock :: Index -> BlockEntry -> Lookup (ByteString, [TxRecord])
+scannedBlock :: Index n -> BlockEntry -> Lookup (ByteString, [TxRecord])
 scannedBlock index entry = do
   bytes <- nodeBlock index entry.block
   checkHeader entry.block entry bytes
@@ -201,7 +218,7 @@ slice record = BS.take record.size . BS.drop record.offset
 
 -- | The transactions of a settled block, read whole: see @scannedBlock@.
 -- Their ids are those of the scan, which the merkle root proves.
-wholeBlock :: Index -> BlockHeight -> BlockEntry -> Lookup [SettledTx]
+wholeBlock :: (KnownChain n) => Index n -> BlockHeight -> BlockEntry -> Lookup [SettledTx n]
 wholeBlock index height entry = do
   (bytes, records) <- scannedBlock index entry
   let firstOutputs = snd (mapAccumL (\first record -> (first + fromIntegral record.outputCount, first)) 0 records)
@@ -217,7 +234,7 @@ wholeBlock index height entry = do
 -- its id, the output that each input spends and the input that spends
 -- each output.
 -- 'Nothing' when the index settles no block at the height.
-blockTxs :: Confirmed -> BlockHeight -> Lookup (Maybe [(TxHash, TxData)])
+blockTxs :: (KnownChain n) => Confirmed n -> BlockHeight -> Lookup (Maybe [(TxHash, TxData n)])
 blockTxs confirmed height = case confirmed.entryAt height of
   Nothing -> pure Nothing
   Just entry -> do

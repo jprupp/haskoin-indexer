@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Build.Addresses
@@ -197,8 +197,8 @@ import Haskoin.Indexer.Build.AddressesPlan (bucketNeed, grownRoom, recordsRoom, 
 import Haskoin.Indexer.Build.Drive (PartReader (..), createFlat, readPart, sizesDiffer, syncFile, syncFolder, timed, withFd, withPartReader, writeAt, writeDurably, writeDurablyWith)
 import Haskoin.Indexer.Build.Replaced (ChainTx (..), nodeTx, replacedTxs)
 import Haskoin.Indexer.Build.ScanFiles (Marker (..), RecordKind (..), ScanFolders (..), bucketFile, bucketFileSizes, readMarker)
-import Haskoin.Indexer.Build.Step (Settings (..), Step (AddressesStep), startOver)
 import Haskoin.Indexer.Build.SpendersFiles (SpendersMarker (..), blocksFile, readSpendersMarker, unspentBytes, unspentFile)
+import Haskoin.Indexer.Build.Step (Settings (..), Step (AddressesStep), startOver)
 import Haskoin.Indexer.Build.Tasks (Room, borrowRoom, giveRoom, inThreads, newRoom, takeRoom)
 import Haskoin.Indexer.Build.TxidsFiles (TxidsMarker (..), readSameStarts, readTxidsMarker)
 import Haskoin.Indexer.Build.UnspentMark (ChainBlocks (..), MarkRefusal (..), wellFormed)
@@ -211,6 +211,7 @@ import Haskoin.Indexer.Kernel.Mark (markUnspent)
 import Haskoin.Indexer.Kernel.Sort (Layout (..), sortBuffer)
 import Haskoin.Indexer.Node.BlocksFolder (BlocksFolder)
 import Haskoin.Indexer.Scan.AddressKey (addressKeySize)
+import Haskoin.Network.Data (KnownChain)
 import Haskoin.Transaction.Common (TxHash)
 import System.IO (Handle)
 import System.Posix.Files (fileSize, getFdStatus)
@@ -355,7 +356,7 @@ data Custom = Custom
 -- | The parts of the step as the indexer runs it: the whole ids from
 -- the node's files, and the room of
 -- 'Haskoin.Indexer.Build.AddressesPlan.recordsRoom'.
-usual :: BlocksFolder -> Custom
+usual :: (KnownChain n) => BlocksFolder n -> Custom
 usual node = Custom {wholeId = \blocks number -> fmap (.txid) <$> nodeTx node blocks number, room = recordsRoom}
 
 -- | Step 4 of the first build, on the files of complete steps 2, 3 and
@@ -364,11 +365,22 @@ usual node = Custom {wholeId = \blocks number -> fmap (.txid) <$> nodeTx node bl
 --
 -- The action is called with the rank of each bucket when its task is
 -- done, by one thread at a time: for a caller that shows progress.
-addressesToFiles :: Settings -> BlocksFolder -> (Int -> IO ()) -> IO (Either AddressesFailure Written)
+addressesToFiles ::
+  (KnownChain n) =>
+  Settings ->
+  BlocksFolder n ->
+  (Int -> IO ()) ->
+  IO (Either AddressesFailure Written)
 addressesToFiles settings node = addressesWith (usual node) settings node
 
 -- | The same step with parts of a test.
-addressesWith :: Custom -> Settings -> BlocksFolder -> (Int -> IO ()) -> IO (Either AddressesFailure Written)
+addressesWith ::
+  (KnownChain n) =>
+  Custom ->
+  Settings ->
+  BlocksFolder n ->
+  (Int -> IO ()) ->
+  IO (Either AddressesFailure Written)
 addressesWith custom settings node report =
   readMarker settings.folders >>= \case
     Nothing -> pure (Left ScanNotComplete)
@@ -454,7 +466,15 @@ instance Monoid Sums where
 -- | Step 4 for the chain of the marker of step 2, in folders that hold
 -- nothing of the step: its marker, which is on the drive, and what it
 -- cost.
-fromNothing :: Custom -> Settings -> BlocksFolder -> Marker -> TxidsMarker -> (Int -> IO ()) -> IO (AddressesMarker, AddressesCost)
+fromNothing ::
+  (KnownChain n) =>
+  Custom ->
+  Settings ->
+  BlocksFolder n ->
+  Marker ->
+  TxidsMarker ->
+  (Int -> IO ()) ->
+  IO (AddressesMarker, AddressesCost)
 fromNothing custom settings node scanned ids report = do
   (blocks, loading) <- timed (chainTable folders scanned)
   let chain = ChainBlocks {firstTxs = firstTxs blocks, txCount = scanned.transactions, firstOutputs = firstOutputs blocks}
@@ -547,7 +567,15 @@ loadWhole reader size = do
 -- | Takes the outputs of the replaced transactions out of the bits:
 -- "Haskoin.Indexer.Build.Replaced". Gives the count of the outputs that
 -- it took out, and of the whole ids that it read.
-clearReplaced :: Custom -> BlocksFolder -> ScanFolders -> Blocks -> TxidsMarker -> Ptr Word8 -> IO (Int, Int)
+clearReplaced ::
+  (KnownChain n) =>
+  Custom ->
+  BlocksFolder n ->
+  ScanFolders ->
+  Blocks ->
+  TxidsMarker ->
+  Ptr Word8 ->
+  IO (Int, Int)
 clearReplaced custom node folders blocks ids bits = do
   groups <- either (differ . ("the transactions that share the start of their id: " <>)) pure =<< readSameStarts folders
   let idsRead = sum (map length groups)
@@ -612,8 +640,9 @@ encodeBucket :: Run -> Int -> (Int -> IO ()) -> IO (Ptr Word8, Packed, Addresses
 encodeBucket run bucket borrow =
   withPartReader (bucketFile run.folders Fundings bucket) fundingBytes $ \fundingFile ->
     withPartReader (bucketFile run.folders Histories bucket) historyBytes $ \historyFile -> do
-      ((fundings, histories), reading) <- timed $
-        (,) <$> loadWhole fundingFile fundingBytes <*> loadWhole historyFile historyBytes
+      ((fundings, histories), reading) <-
+        timed $
+          (,) <$> loadWhole fundingFile fundingBytes <*> loadWhole historyFile historyBytes
       ((marked, stop), marking) <- timed (markUnspent run.chain run.bits fundings fundingCount)
       forM_ stop $ \(rank, refusal) -> wrong (printf "its funding record %d %s" rank (refused refusal))
       ((), sorting) <- timed $ do

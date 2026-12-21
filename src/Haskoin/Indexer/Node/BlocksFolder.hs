@@ -1,8 +1,8 @@
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE MagicHash #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE UnboxedTuples #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Node.BlocksFolder
@@ -140,13 +140,14 @@ import GHC.Exts (Int (..), MutableByteArray#, RealWorld, fetchAddIntArray#, newB
 import GHC.IO (IO (..))
 import Haskoin.Indexer.CacheFirst (readAt)
 import Haskoin.Indexer.Kernel.Scan (unmask, unmaskInPlace)
+import Haskoin.Indexer.Networks (NetworkFacts (..), factsOf, networksOfMagic)
 import Haskoin.Indexer.Node.BlockFiles hiding (unmask)
 import Haskoin.Indexer.Node.BlockTable (blockTable)
 import Haskoin.Indexer.Node.ChainMap
 import Haskoin.Indexer.Node.OpenFiles (OpenFiles, keptBound, newOpenFiles, withOpenFile)
 import Haskoin.Indexer.Node.UndoFiles
-import Haskoin.Indexer.Networks (networksOfMagic)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Constants (SomeNetwork)
+import Haskoin.Network.Data (Net, Network)
 import System.Directory (doesDirectoryExist, doesFileExist, listDirectory)
 import System.FilePath (stripExtension, (</>))
 import System.Posix.Files (FileStatus, deviceID, fileID, fileSize, getFdStatus, getFileStatus, modificationTimeHiRes, statusChangeTimeHiRes)
@@ -156,13 +157,13 @@ import Text.Printf (printf)
 import Text.Read (readMaybe)
 
 -- | The @blocks@ folder of a node, with what is needed to read its files.
-data BlocksFolder = BlocksFolder
+data BlocksFolder (n :: Net) = BlocksFolder
   { -- | the folder: @blocks@ in the data directory of the node for
     -- mainnet, and in a folder of that directory for another network
     path :: !FilePath,
     -- | the network of the node, for the magic bytes of its records
     -- ('Haskoin.Indexer.Networks.fileMagic') and for its first block
-    network :: !Network,
+    network :: !(Network n),
     -- | the key that masks the files
     key :: !XorKey,
     -- | the files kept open for the reads at a place
@@ -178,7 +179,7 @@ hasBlockFiles folder = do
 -- | The folder of a node of this network, with its key read from
 -- @xor.dat@. Raises the limit of the open files of the process, for the
 -- files that it keeps open ('Haskoin.Indexer.Node.OpenFiles.keptBound').
-openBlocksFolder :: Network -> FilePath -> IO BlocksFolder
+openBlocksFolder :: Network n -> FilePath -> IO (BlocksFolder n)
 openBlocksFolder network path = BlocksFolder path network <$> readXorKey path <*> (newOpenFiles =<< keptBound)
 
 -- | The key of @xor.dat@ in this folder. A folder without that file, such
@@ -212,7 +213,7 @@ fileName kind = printf "%s%05d.dat" (prefix kind)
 
 -- | The numbers of the files of a kind in the folder, rising. An undo
 -- file has the number of its block file.
-fileNumbers :: BlocksFolder -> Kind -> IO [Int]
+fileNumbers :: BlocksFolder n -> Kind -> IO [Int]
 fileNumbers folder kind = sort . mapMaybe number <$> listDirectory folder.path
   where
     number name = do
@@ -226,7 +227,7 @@ fileNumbers folder kind = sort . mapMaybe number <$> listDirectory folder.path
 -- The file is read through its descriptor, and not through a
 -- 'System.IO.Handle': a walk reads about 100 bytes at each of a million
 -- places, and a handle makes a new buffer of 2 kB or more at each place.
-withNodeFile :: BlocksFolder -> Kind -> Int -> (File IO -> IO a) -> IO a
+withNodeFile :: BlocksFolder n -> Kind -> Int -> (File IO -> IO a) -> IO a
 withNodeFile folder kind number action =
   bracket (openFd path ReadOnly defaultFileFlags) closeFd $ \descriptor ->
     action
@@ -260,7 +261,7 @@ data FileStamp = FileStamp
 -- | The stamp of each file of a kind in the folder, by number, so many at
 -- once, and the time just before the first stamp, in nanoseconds since
 -- 1970. A file that the system cannot stamp has none: its walk says why.
-fileStamps :: Int -> BlocksFolder -> Kind -> IO (Int64, [(Int, Maybe FileStamp)])
+fileStamps :: Int -> BlocksFolder n -> Kind -> IO (Int64, [(Int, Maybe FileStamp)])
 fileStamps readers folder kind = do
   now <- nanoseconds <$> getPOSIXTime
   numbers <- fileNumbers folder kind
@@ -270,7 +271,7 @@ fileStamps readers folder kind = do
 
 -- | The device and the inode of the folder: another folder, or a copy of
 -- it, has others.
-folderStamp :: BlocksFolder -> IO (Word64, Word64)
+folderStamp :: BlocksFolder n -> IO (Word64, Word64)
 folderStamp folder = (\status -> (fromIntegral (deviceID status), fromIntegral (fileID status))) <$> getFileStatus folder.path
 
 -- | The stamp of a file from what the system says of it.
@@ -312,19 +313,19 @@ fillAt path descriptor buffer count offset = fill 0
 -- | The bytes of the block at this place, unmasked. Nothing checks them:
 -- the node can still be writing the last block of a file, so the reader
 -- checks that the header has the hash of the block it expects.
-readBlock :: BlocksFolder -> Place -> IO ByteString
+readBlock :: BlocksFolder n -> Place -> IO ByteString
 readBlock folder = readPlace folder BlockFile 0
 
 -- | The undo record at this place, unmasked: the undo data, then its
 -- checksum of 32 bytes. Give it to
 -- 'Haskoin.Indexer.Node.UndoFiles.checkUndo'.
-readUndo :: BlocksFolder -> Place -> IO ByteString
+readUndo :: BlocksFolder n -> Place -> IO ByteString
 readUndo folder = readPlace folder UndoFile checksumSize
 
 -- | The bytes at this place of an undo file, unmasked, with no checksum:
 -- a part of the undo data of a block, such as a group of its entries
 -- ("Haskoin.Indexer.Files.UndoGroups").
-readUndoPart :: BlocksFolder -> Place -> IO ByteString
+readUndoPart :: BlocksFolder n -> Place -> IO ByteString
 readUndoPart folder = readPlace folder UndoFile 0
 
 -- | The bytes at a place of a file, and some more after them, unmasked.
@@ -338,7 +339,7 @@ readUndoPart folder = readPlace folder UndoFile 0
 --
 -- The bytes are unmasked in the buffer that they were read into: a copy
 -- of a transaction cost 0.11 to 0.13 µs, a quarter of its read.
-readPlace :: BlocksFolder -> Kind -> Int -> Place -> IO ByteString
+readPlace :: BlocksFolder n -> Kind -> Int -> Place -> IO ByteString
 readPlace folder kind more place = do
   bytes <- withOpenFile folder.openFiles (keyOf kind place.file) path $ \descriptor size ->
     if place.offset < 0 || wanted < 0 || place.offset + wanted > size
@@ -388,8 +389,9 @@ data SurveyError
   | -- | The first block file has no record of the network of the folder,
     -- and starts with the magic bytes of these other networks: the files
     -- are those of another network, such as the testnet4 of the other
-    -- chain.
-    OtherNetworks !Network ![Network]
+    -- chain. The networks are without their types: a failure names them
+    -- and no more.
+    OtherNetworks !SomeNetwork ![SomeNetwork]
   deriving (Eq, Show)
 
 -- | A sentence that says why a folder gives no survey.
@@ -407,7 +409,7 @@ surveyFolder ::
   -- | How many files are read at once. A walk waits for the disk, so more
   -- than the count of cores is useful on a fast drive.
   Int ->
-  BlocksFolder ->
+  BlocksFolder n ->
   IO (Either SurveyError Survey)
 surveyFolder readers folder = runExceptT $ do
   undoWalks <- walkAll readers folder UndoFile (undoRecords VU.fromList)
@@ -457,11 +459,11 @@ firstWithoutRecord walks = case Map.lookupMin walks of
 -- first files, and the others have records: its failure stays the one of
 -- the map. The first bytes are read again, unmasked, only in this case:
 -- the walks keep no bytes.
-whyUnmapped :: BlocksFolder -> Maybe Int -> MapError -> IO SurveyError
+whyUnmapped :: BlocksFolder n -> Maybe Int -> MapError -> IO SurveyError
 whyUnmapped folder recordless failure = case (failure, recordless) of
   (NoFirstBlock, Just number) -> do
     found <- networksOfFile folder number
-    pure (if null found then Unmapped failure else OtherNetworks folder.network found)
+    pure (if null found then Unmapped failure else OtherNetworks (factsOf folder.network).network found)
   _ -> pure (Unmapped failure)
 
 -- | 'OtherNetworks' when the first block file of the folder starts with
@@ -474,18 +476,20 @@ whyUnmapped folder recordless failure = case (failure, recordless) of
 -- block files, or whose first file cannot be read or does not start with
 -- the magic bytes of a known network, passes too: the build and the
 -- follower say what is wrong with it.
-otherNetworks :: BlocksFolder -> IO (Maybe SurveyError)
+otherNetworks :: BlocksFolder n -> IO (Maybe SurveyError)
 otherNetworks folder =
   firstFileNetworks folder >>= \case
-    found | not (null found), folder.network `notElem` found -> pure (Just (OtherNetworks folder.network found))
+    found | not (null found), asked `notElem` found -> pure (Just (OtherNetworks asked found))
     _ -> pure Nothing
+  where
+    asked = (factsOf folder.network).network
 
 -- | The networks whose magic bytes start the first block file of a
 -- folder: none when it has no block file, or when the first cannot be
 -- read or starts with the magic bytes of no network that the indexer
 -- knows. The program also asks it of the default folder of the nodes
 -- before it starts a node of its own ("Haskoin.Indexer.Managed.Choice").
-firstFileNetworks :: BlocksFolder -> IO [Network]
+firstFileNetworks :: BlocksFolder n -> IO [SomeNetwork]
 firstFileNetworks folder =
   fileNumbers folder BlockFile >>= \case
     [] -> pure []
@@ -493,30 +497,30 @@ firstFileNetworks folder =
 
 -- | The networks whose magic bytes start a block file, read unmasked:
 -- none when the file has fewer than 4 bytes.
-networksOfFile :: BlocksFolder -> Int -> IO [Network]
+networksOfFile :: BlocksFolder n -> Int -> IO [SomeNetwork]
 networksOfFile folder number = do
   start <- withNodeFile folder BlockFile number (\file -> unmask folder.key 0 <$> file.range 0 4)
   pure (if BS.length start == 4 then networksOfMagic (BS.foldl' (\magic byte -> magic * 256 + fromIntegral byte) 0 start) else [])
 
 -- | A walk of a file, as the pure modules give it, with its records
 -- packed.
-type FileWalk records = Network -> XorKey -> Int -> File IO -> IO (Either FileError (Walk records))
+type FileWalk n records = Network n -> XorKey -> Int -> File IO -> IO (Either FileError (Walk records))
 
 -- | The records of every file of one kind, by the number of the file,
 -- several files at once.
-walkAll :: Int -> BlocksFolder -> Kind -> FileWalk records -> ExceptT SurveyError IO (Map Int (Walk records))
+walkAll :: Int -> BlocksFolder n -> Kind -> FileWalk n records -> ExceptT SurveyError IO (Map Int (Walk records))
 walkAll readers folder kind walk = do
   numbers <- lift (fileNumbers folder kind)
   walks <- withExceptT Damaged . ExceptT $ sequence <$> pooled readers numbers (walkFile folder kind walk)
   pure (Map.fromList (zip numbers walks))
 
 -- | The records of one file of the folder.
-walkFile :: BlocksFolder -> Kind -> FileWalk records -> Int -> IO (Either FileError (Walk records))
+walkFile :: BlocksFolder n -> Kind -> FileWalk n records -> Int -> IO (Either FileError (Walk records))
 walkFile folder kind walk number = withNodeFile folder kind number (walk folder.network folder.key number)
 
 -- | Pairs the blocks of a block file with these records of its undo file
 -- by the checksums, which reads the undo file whole.
-pairWhole :: BlocksFolder -> [LinkedBlock] -> Int -> [UndoRecord] -> IO Pairing
+pairWhole :: BlocksFolder n -> [LinkedBlock] -> Int -> [UndoRecord] -> IO Pairing
 pairWhole folder blocks number records = do
   bytes <- unmask folder.key 0 <$> BS.readFile (folder.path </> fileName UndoFile number)
   let stored record = BS.take (record.place.size + checksumSize) (BS.drop record.place.offset bytes)
@@ -532,7 +536,7 @@ pairWhole folder blocks number records = do
 pairAgain ::
   -- | the number of the file
   Int ->
-  BlocksFolder ->
+  BlocksFolder n ->
   Survey ->
   IO (Either SurveyError Survey)
 pairAgain number folder survey = runExceptT $ do

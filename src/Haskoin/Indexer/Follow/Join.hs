@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Follow.Join
@@ -120,8 +120,8 @@ import Haskoin.Indexer.Node.BlockFiles (File (..))
 import Haskoin.Indexer.Scan.AddressKey (addressKeySize)
 import Haskoin.Indexer.Settled.Index (Index (..), Sorted (..), SortedPair (..))
 import System.FilePath ((</>))
-import System.Posix.Files (fileSize, getFileStatus, setFileSize)
 import System.IO (Handle)
+import System.Posix.Files (fileSize, getFileStatus, setFileSize)
 import System.Posix.IO (OpenMode (WriteOnly))
 import System.Posix.Types (Fd)
 
@@ -173,7 +173,7 @@ roomMargin = 1024 * 1024 * 1024
 -- manifest before stays.
 joinFiles ::
   FilePath ->
-  Index ->
+  Index n ->
   -- | the bytes of a part of the address file
   Int ->
   -- | the bytes to leave free on the drive

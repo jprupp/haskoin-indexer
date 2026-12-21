@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Follow.Remembered
@@ -111,8 +111,7 @@ import Data.IntMap.Strict (IntMap)
 import Data.IntMap.Strict qualified as IntMap
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Serialize.Get (Get, getByteString, getInt64le, getWord32le, getWord64le, isEmpty, runGet)
-import Data.Serialize.Put (Put, putByteString, putInt64le, putWord32le, putWord64le, runPut)
+import Data.Persist (Get, Put, getByteString, getLE, putByteString, putLE, remaining, runGet, runPut)
 import Data.Word (Word32, Word64)
 import Haskoin.Indexer.Files.Blocks (Blocks, placesDigest)
 import Haskoin.Indexer.Kernel.Sha256 (sha256)
@@ -172,7 +171,7 @@ data NodeKey = NodeKey
   deriving (Eq, Show)
 
 -- | The key of a folder of the node.
-nodeKeyOf :: BlocksFolder -> IO NodeKey
+nodeKeyOf :: BlocksFolder n -> IO NodeKey
 nodeKeyOf folder = do
   (device, inode) <- folderStamp folder
   pure NodeKey {device, inode, magic = (factsOf folder.network).fileMagic, key = xorKeyBytes folder.key}
@@ -276,9 +275,9 @@ walkMagic = "HIXWALK1"
 encodeRemembered :: Remembered -> ByteString
 encodeRemembered memory = runPut $ do
   putByteString walkMagic
-  putWord64le memory.node.device
-  putWord64le memory.node.inode
-  putWord32le memory.node.magic
+  putLE @Word64 memory.node.device
+  putLE @Word64 memory.node.inode
+  putLE @Word32 memory.node.magic
   putBytes memory.node.key
   putNumber memory.settled
   putByteString memory.digest
@@ -292,24 +291,24 @@ decodeRemembered :: ByteString -> Either String Remembered
 decodeRemembered = runGet $ do
   magicBytes <- getByteString (BS.length walkMagic)
   unless (magicBytes == walkMagic) (fail "not a remembered walk of this version")
-  node <- NodeKey <$> getWord64le <*> getWord64le <*> getWord32le <*> getBytes
+  node <- NodeKey <$> getLE @Word64 <*> getLE @Word64 <*> getLE @Word32 <*> getBytes
   settled <- getNumber
   digest <- getByteString checksumSize
   blockFiles <- getFiles getBlockRecord
   undoFiles <- getFiles getUndoRecord
   pairings <- Map.fromList <$> getList ((,) <$> getPlace <*> getList getPlace)
-  done <- isEmpty
+  done <- (== 0) <$> remaining
   unless done (fail "bytes after a remembered walk")
   pure Remembered {node, settled, digest, blockFiles, undoFiles, pairings}
 
 -- | The files of a kind, each by its number.
-putFiles :: (record -> Put) -> IntMap (RememberedFile record) -> Put
+putFiles :: (record -> Put ()) -> IntMap (RememberedFile record) -> Put ()
 putFiles putRecord files = putList' putFile (IntMap.toList files)
   where
     putFile (number, file) = do
-      putWord32le (fromIntegral number)
-      mapM_ putWord64le [file.stamp.device, file.stamp.inode, fromIntegral file.stamp.size]
-      mapM_ putInt64le [file.stamp.modified, file.stamp.changed]
+      putLE @Word32 (fromIntegral number)
+      mapM_ (putLE @Word64) [file.stamp.device, file.stamp.inode, fromIntegral file.stamp.size]
+      mapM_ (putLE @Int64) [file.stamp.modified, file.stamp.changed]
       putNumber file.end
       putList' putRecord file.records
 
@@ -318,19 +317,19 @@ getFiles :: Get record -> Get (IntMap (RememberedFile record))
 getFiles getRecord = IntMap.fromList <$> getList getFile
   where
     getFile = do
-      number <- fromIntegral <$> getWord32le
-      stamp <- FileStamp <$> getWord64le <*> getWord64le <*> getNumber <*> getInt64le <*> getInt64le
+      number <- fromIntegral <$> getLE @Word32
+      stamp <- FileStamp <$> getLE @Word64 <*> getLE @Word64 <*> getNumber <*> getLE @Int64 <*> getLE @Int64
       end <- getNumber
       records <- getList getRecord
       pure (number, RememberedFile {stamp, end, records})
 
-putBlockRecord :: BlockRecord -> Put
+putBlockRecord :: BlockRecord -> Put ()
 putBlockRecord record = putPlace record.place >> putByteString record.header >> putNumber record.txCount
 
 getBlockRecord :: Get BlockRecord
 getBlockRecord = BlockRecord <$> getPlace <*> getByteString headerSize <*> getNumber
 
-putUndoRecord :: UndoRecord -> Put
+putUndoRecord :: UndoRecord -> Put ()
 putUndoRecord record = putPlace record.place >> putNumber record.txCount
 
 getUndoRecord :: Get UndoRecord
@@ -338,35 +337,35 @@ getUndoRecord = UndoRecord <$> getPlace <*> getNumber
 
 -- | A place in the files of the follower: its file, 4 bytes, its offset
 -- and its size, 8 each, least significant byte first.
-putPlace :: Place -> Put
-putPlace place = putWord32le (fromIntegral place.file) >> putNumber place.offset >> putNumber place.size
+putPlace :: Place -> Put ()
+putPlace place = putLE @Word32 (fromIntegral place.file) >> putNumber place.offset >> putNumber place.size
 
 -- | Reads a place that 'putPlace' wrote.
 getPlace :: Get Place
-getPlace = Place <$> (fromIntegral <$> getWord32le) <*> getNumber <*> getNumber
+getPlace = Place <$> (fromIntegral <$> getLE @Word32) <*> getNumber <*> getNumber
 
 -- | A count of 4 bytes, then each item.
-putList' :: (a -> Put) -> [a] -> Put
-putList' putItem items = putWord32le (fromIntegral (length items)) >> mapM_ putItem items
+putList' :: (a -> Put ()) -> [a] -> Put ()
+putList' putItem items = putLE @Word32 (fromIntegral (length items)) >> mapM_ putItem items
 
 -- | Reads a count of 4 bytes, then so many items.
 getList :: Get a -> Get [a]
-getList getItem = getWord32le >>= \count -> replicateM (fromIntegral count) getItem
+getList getItem = getLE @Word32 >>= \count -> replicateM (fromIntegral count) getItem
 
 -- | Bytes after their count of 4 bytes.
-putBytes :: ByteString -> Put
-putBytes bytes = putWord32le (fromIntegral (BS.length bytes)) >> putByteString bytes
+putBytes :: ByteString -> Put ()
+putBytes bytes = putLE @Word32 (fromIntegral (BS.length bytes)) >> putByteString bytes
 
 getBytes :: Get ByteString
-getBytes = getWord32le >>= getByteString . fromIntegral
+getBytes = getLE @Word32 >>= getByteString . fromIntegral
 
 -- | A number that is not negative, in 8 bytes.
-putNumber :: Int -> Put
-putNumber = putWord64le . fromIntegral
+putNumber :: Int -> Put ()
+putNumber = putLE @Word64 . fromIntegral
 
 -- | Reads a number of 8 bytes, refused when it does not fit an 'Int'.
 getNumber :: Get Int
 getNumber = do
-  number <- getWord64le
+  number <- getLE @Word64
   when (number > fromIntegral (maxBound :: Int)) (fail "a number of a remembered walk is too large")
   pure (fromIntegral number)

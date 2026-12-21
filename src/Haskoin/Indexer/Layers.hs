@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Layers
@@ -82,8 +82,8 @@ import Data.Containers.ListUtils (nubOrd)
 import Data.List (partition, sort)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Persist (encode)
 import Data.Text qualified as T
-import Data.Serialize (encode)
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word32)
 import Haskoin.Block.Common (BlockHeader, BlockHeight)
@@ -97,25 +97,26 @@ import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds)
 import Haskoin.Indexer.Layers.Mempool (Coin (..), Mempool, emptyMempool)
 import Haskoin.Indexer.Layers.Mempool qualified as Mempool
 import Haskoin.Indexer.Layers.Tip
-import Haskoin.Indexer.Node.BlocksFolder (pooled)
 import Haskoin.Indexer.Node.BlockFiles (Place)
+import Haskoin.Indexer.Node.BlocksFolder (pooled)
 import Haskoin.Indexer.Scan.BuildRecord (BlockRecords (..), BlockResult (..), IdPrefix (..), SpendRecord (..), TxPlace (..), WholeId (..))
 import Haskoin.Indexer.Scan.Summary
 import Haskoin.Indexer.Settled.Confirmed (Confirmed (..), settledIds, settledTxids, settledTxidsAt, switchOfBlocks)
 import Haskoin.Indexer.Settled.Index
 import Haskoin.Indexer.Settled.Txs (Located (..), SettledTx (..), decodeSettledTx, findTx, idsOf, locateTx, txidOf)
-import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash, TxIn (..), TxOut (..), decodeTx)
+import Haskoin.Network.Data (KnownChain, Net)
+import Haskoin.Transaction.Common (OutPoint (..), Satoshi (..), Tx (..), TxHash, TxIn (..), TxOut (..), decodeTx)
 import Haskoin.Util (encodeHex)
 import Text.Printf (printf)
 
 -- | The layers of an answer: see the head of the module.
-data Layers = Layers
-  { settled :: !Index,
+data Layers (n :: Net) = Layers
+  { settled :: !(Index n),
     -- | the tip layer, which extends the last settled block of the index
     tip :: !Tip,
     -- | the unconfirmed transactions, which spend outputs of the chain of
     -- the two other layers or of each other
-    mempool :: !Mempool,
+    mempool :: !(Mempool n),
     -- | The height of the block that switched the chain of the first two
     -- layers to one-minute blocks, if it has, on Bitcoin Cash from May
     -- 2027: found when the chain changes, in the thread that changes it,
@@ -125,14 +126,14 @@ data Layers = Layers
 
 -- | The layers of an index with no block above its last settled block,
 -- and no mempool.
-settledLayers :: Index -> Layers
+settledLayers :: Index n -> Layers n
 settledLayers index = chainLayers index (emptyTip (indexBelow index)) (emptyMempool index.network)
 
 -- | The layers of an index, of a tip layer that extends its last settled
 -- block and of a mempool, with the switch of their chain searched from
 -- the times of its blocks ('Haskoin.Indexer.FasterBlocks.chainSwitch'):
 -- at a start, and after a fold or a join, which open another index.
-chainLayers :: Index -> Tip -> Mempool -> Layers
+chainLayers :: Index n -> Tip -> Mempool n -> Layers n
 chainLayers settled tip mempool = Layers {settled, tip, mempool, switched = switchOfBlocks settled.network (entryOf settled tip) Nothing (tipHeight tip)}
 
 -- | The layers with another tip layer above the same settled block:
@@ -141,7 +142,7 @@ chainLayers settled tip mempool = Layers {settled, tip, mempool, switched = swit
 -- otherwise ('Haskoin.Indexer.FasterBlocks.switchAfter'): the highest
 -- block that both chains hold is found here, from the hashes of the two
 -- tip layers, so that no caller can name a wrong one.
-setTip :: Tip -> Layers -> Layers
+setTip :: Tip -> Layers n -> Layers n
 setTip tip layers = Layers {settled = layers.settled, tip, mempool = layers.mempool, switched}
   where
     switched = switchOfBlocks layers.settled.network (entryOf layers.settled tip) (Just (layers.switched, kept)) (tipHeight tip)
@@ -150,19 +151,19 @@ setTip tip layers = Layers {settled = layers.settled, tip, mempool = layers.memp
 
 -- | The layers with another mempool, over the same chain: nothing of the
 -- chain is read.
-setMempool :: Mempool -> Layers -> Layers
+setMempool :: Mempool n -> Layers n -> Layers n
 setMempool mempool layers = Layers {settled = layers.settled, tip = layers.tip, mempool, switched = layers.switched}
 
 -- | The entry of the block at a height of the chain of an index and of
 -- the tip layer above it: from the table of blocks for a settled block,
 -- from memory for a block of the tip layer.
-entryOf :: Index -> Tip -> BlockHeight -> Maybe BlockEntry
+entryOf :: Index n -> Tip -> BlockHeight -> Maybe BlockEntry
 entryOf index tip height
   | height <= (tipBelow tip).height = blockAt index.blocks height
   | otherwise = tipEntry tip height
 
 -- | The last settled block of an index, as the block below a tip layer.
-indexBelow :: Index -> Below
+indexBelow :: Index n -> Below
 indexBelow index =
   Below
     { height = index.manifest.height,
@@ -172,7 +173,7 @@ indexBelow index =
     }
 
 -- | The confirmed chain of both layers: see the head of the module.
-confirmed :: Layers -> Confirmed
+confirmed :: Layers n -> Confirmed n
 confirmed layers =
   Confirmed
     { index,
@@ -246,7 +247,7 @@ data NewBlock = NewBlock
 -- order: see the head of the module. 'summarise' numbers them: their
 -- heights, their transactions and their outputs follow those of the
 -- layers.
-summarise :: Layers -> AddressKinds -> [NewBlock] -> Lookup [Summary]
+summarise :: (KnownChain n) => Layers n -> AddressKinds -> [NewBlock] -> Lookup [Summary]
 summarise layers kinds blocks = do
   cores <- lift getNumCapabilities
   scans <- ExceptT (sequence <$> pooled cores (numbered blocks) scan)
@@ -299,7 +300,13 @@ ranksOf scanned = Map.fromListWith (flip (<>)) [(prefix, [rank]) | (rank, prefix
 -- order: in a block of the batch when the record names the height of one,
 -- or else in the confirmed chain. Each block of the batch comes with the
 -- ranks of its transactions ('ranksOf').
-foundSpends :: Confirmed -> Map BlockHeight (Scanned, Map IdPrefix [Int]) -> Scanned -> Lookup [Found]
+foundSpends ::
+  forall n.
+  (KnownChain n) =>
+  Confirmed n ->
+  Map BlockHeight (Scanned, Map IdPrefix [Int]) ->
+  Scanned ->
+  Lookup [Found]
 foundSpends chain batch scanned = do
   let spends = VS.toList scanned.records.spends
       outside = nubOrd [(spend.txid, spend.height) | spend <- spends, Map.notMember spend.height batch]
@@ -355,7 +362,7 @@ foundSpends chain batch scanned = do
         input : _ -> pure input.outpoint.hash
         [] -> nodeDefect scanned.at.block (printf "transaction %d of the block has no input %d" rank spend.input)
     txidIn block rank = snd <$> txIn block rank
-    txIn :: Scanned -> Int -> Lookup (Tx, TxHash)
+    txIn :: Scanned -> Int -> Lookup (Tx n, TxHash)
     txIn block rank = case txBytes block rank of
       Just (raw, outputs) -> orNodeDefect block.at.block (decodeSettledTx outputs raw)
       Nothing -> nodeDefect block.at.block (printf "the block has no transaction %d" rank)
@@ -380,7 +387,7 @@ foundSpends chain batch scanned = do
 -- | The transactions of the confirmed chain whose id starts with these 8
 -- bytes, in the block at this height: from the tip layer or from the one
 -- file of ids that holds the block.
-locatedAt :: Confirmed -> (IdPrefix, BlockHeight) -> Lookup [Located]
+locatedAt :: Confirmed n -> (IdPrefix, BlockHeight) -> Lookup [Located]
 locatedAt chain (prefix, height) = mapM (locateTx chain TxidsFile) =<< chain.txidsAt prefix height
 
 -- | The transactions of a new block, with their ids, in their order, from
@@ -388,7 +395,7 @@ locatedAt chain (prefix, height) = mapM (locateTx chain TxidsFile) =<< chain.txi
 -- drops when the block joins the chain
 -- ('Haskoin.Indexer.Layers.Mempool.afterBlock'). Each is decoded and
 -- hashed again: the summary keeps 8 bytes of each id only.
-blockTxsOf :: NewBlock -> Summary -> Either String [(TxHash, Tx)]
+blockTxsOf :: (KnownChain n) => NewBlock -> Summary -> Either String [(TxHash, Tx n)]
 blockTxsOf block summary = mapM txAt (zip offsets (drop 1 offsets <> [BS.length block.bytes]))
   where
     offsets = [fromIntegral place.offset | place <- VS.toList summary.places]
@@ -411,7 +418,7 @@ blockTxsOf block summary = mapM txAt (zip offsets (drop 1 offsets <> [BS.length 
 -- Each transaction of the chain that is spent from is read once, several
 -- at once, its outputs walked once for all those that are spent, and
 -- only those are kept of it.
-coinsOf :: Layers -> (OutPoint -> Maybe Coin) -> [Tx] -> Lookup (Map OutPoint Coin)
+coinsOf :: (KnownChain n) => Layers n -> (OutPoint -> Maybe Coin) -> [Tx n] -> Lookup (Map OutPoint Coin)
 coinsOf layers given txs = do
   let outpoints = nubOrd [input.outpoint | tx <- txs, input <- tx.inputs]
       inMemory = Map.fromList [(outpoint, coin) | outpoint <- outpoints, Just coin <- [given outpoint <|> Mempool.outputOf layers.mempool outpoint]]
@@ -423,7 +430,7 @@ coinsOf layers given txs = do
     fromChain (txid, wanted) =
       findTx chain txid >>= \case
         Nothing -> pure []
-        Just found -> lift (evaluate (force [(OutPoint txid at, Coin {value = output.value, script = toShort output.script}) | (at, output) <- itemsAt wanted found.tx.outputs]))
+        Just found -> lift (evaluate (force [(OutPoint txid at, Coin {value = output.value.get, script = toShort output.script}) | (at, output) <- itemsAt wanted found.tx.outputs]))
 
 -- | Whether a block of the tip layer holds the transaction of an id, from
 -- memory: the ids of the layer that start with its first 8 bytes, each

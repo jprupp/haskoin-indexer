@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Build.FirstBuild
@@ -127,7 +127,7 @@ import Control.Monad (forM_, unless, when)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT, runExceptT, throwE)
 import Data.IORef (atomicModifyIORef', newIORef)
-import Data.Serialize (decode, encode)
+import Data.Persist (decode, encode)
 import Data.Vector.Unboxed qualified as VU
 import Foreign.Storable (sizeOf)
 import Haskoin.Block.Common (BlockHash)
@@ -141,7 +141,6 @@ import Haskoin.Indexer.Build.ScanFiles (Marker (..), ScanFolders (..), ScanPart 
 import Haskoin.Indexer.Build.ScanPlan (Machine (..))
 import Haskoin.Indexer.Build.Spenders qualified as Spenders
 import Haskoin.Indexer.Build.SpendersFiles (SpendersMarker (..), blocksFile, spendersFile)
-import Haskoin.Indexer.Files.Spenders (spenderSize)
 import Haskoin.Indexer.Build.Step (Step (..), startOver, stepFolder)
 import Haskoin.Indexer.Build.Step qualified as Step
 import Haskoin.Indexer.Build.Tip (ChainGone (..), markedChain, settledChain, unsettled)
@@ -150,6 +149,7 @@ import Haskoin.Indexer.Build.TxidsFiles (TxidsMarker (..), txidKeysFile, txidsFi
 import Haskoin.Indexer.Build.TxidsPlan (Plan (..), planTxids)
 import Haskoin.Indexer.Files.Blocks (entrySize)
 import Haskoin.Indexer.Files.Manifest (GroupsFile (..), Manifest (..), SortedFile (..), SortedFiles (..), decodeManifest, encodeManifest, fileName, manifestPath, otherVersion)
+import Haskoin.Indexer.Files.Spenders (spenderSize)
 import Haskoin.Indexer.Files.Txids (txidSize)
 import Haskoin.Indexer.Node.BlocksFolder (BlocksFolder (..), Survey (..), SurveyError, describeSurveyError, surveyFolder, walksAtOnce)
 import Haskoin.Indexer.Node.ChainMap (BlockTree, ChainBlock (..), ChainMap, LinkedBlock (..), MapError, Pairing (..), chainBlock, chainTip, chainTo, describeMapError)
@@ -157,6 +157,7 @@ import Haskoin.Indexer.Node.Splits (ChainMismatch, chainMismatch, describeMismat
 import Haskoin.Indexer.Scan.BuildRecord (TxPlace, UndoGroup, WholeId)
 import Haskoin.Indexer.Scan.Plan (filesOfChain)
 import Haskoin.Indexer.Wallet.Mode.File (modeFilePath)
+import Haskoin.Network.Data (KnownChain, Net)
 import System.Directory (createDirectoryIfMissing, doesPathExist, removeDirectory, removePathForcibly)
 import System.FilePath (equalFilePath, takeFileName, (</>))
 import Text.Printf (printf)
@@ -305,7 +306,7 @@ tipFile folders = folders.build </> "tip"
 
 -- | The first build: see the head of the module. The action is called
 -- with each t'Event', by one thread at a time.
-firstBuild :: Settings -> BlocksFolder -> (Event -> IO ()) -> IO (Either BuildFailure Manifest)
+firstBuild :: (KnownChain n) => Settings -> BlocksFolder n -> (Event -> IO ()) -> IO (Either BuildFailure Manifest)
 firstBuild settings node tell =
   -- One look, before anything is read or written
   doesPathExist (modeFilePath settings.folders.index) >>= \case
@@ -313,7 +314,7 @@ firstBuild settings node tell =
     False -> buildIndex settings node tell
 
 -- | 'firstBuild' in a folder that holds no mode file of wallet mode.
-buildIndex :: Settings -> BlocksFolder -> (Event -> IO ()) -> IO (Either BuildFailure Manifest)
+buildIndex :: (KnownChain n) => Settings -> BlocksFolder n -> (Event -> IO ()) -> IO (Either BuildFailure Manifest)
 buildIndex settings node tell = do
   (result, time) <-
     timed $
@@ -335,9 +336,9 @@ buildIndex settings node tell = do
     known bytes = maybe (Right <$> decodeManifest bytes) (Right . Left) (otherVersion bytes)
 
 -- | What the steps of a run share.
-data Run = Run
+data Run (n :: Net) = Run
   { settings :: !Settings,
-    node :: !BlocksFolder,
+    node :: !(BlocksFolder n),
     survey :: !Survey,
     chain :: !ChainMap,
     -- | what each step is given, with the machine of the build
@@ -356,7 +357,7 @@ data Stop
 
 -- | The build of an index that has no manifest: the map, the chain, the
 -- machine, then the steps.
-fromMarkers :: Settings -> BlocksFolder -> (Event -> IO ()) -> ExceptT BuildFailure IO Manifest
+fromMarkers :: (KnownChain n) => Settings -> BlocksFolder n -> (Event -> IO ()) -> ExceptT BuildFailure IO Manifest
 fromMarkers settings node tell = do
   started <- lift residentBytes
   (surveyed, mapping) <- lift (timed (surveyFolder walksAtOnce node))
@@ -387,7 +388,14 @@ fromMarkers settings node tell = do
 -- chain of the node. A chain whose places moved is the chain of the
 -- marker all the same, as its blocks are the same. See the head of the
 -- module.
-chooseChain :: Int -> Maybe BlockHash -> Maybe Marker -> Maybe BlockHash -> BlockTree -> Pairing -> Either MapError (ChainMap, Maybe Rescan)
+chooseChain ::
+  Int ->
+  Maybe BlockHash ->
+  Maybe Marker ->
+  Maybe BlockHash ->
+  BlockTree ->
+  Pairing ->
+  Either MapError (ChainMap, Maybe Rescan)
 chooseChain left best marker recorded tree pairing = case marker of
   Just found -> case markedChain found tree pairing of
     Right chain -> Right (chain, Nothing)
@@ -402,13 +410,13 @@ chooseChain left best marker recorded tree pairing = case marker of
 -- | Tells why step 2 runs again, and deletes all that it wrote, with the
 -- markers of the steps after it: the step then runs from nothing, even
 -- on the chain of its marker.
-scanAgain :: Run -> Rescan -> IO ()
+scanAgain :: Run n -> Rescan -> IO ()
 scanAgain run reason = run.tell (ScanAgain reason) >> startOver run.step.folders ScanStep
 
 -- | The steps, then the manifest and the removal of the temporary
 -- files. Step 2 runs again once at most, when a step needs it: a second
 -- time stops the build with the failure of that step.
-steps :: Run -> Bool -> ExceptT BuildFailure IO Manifest
+steps :: (KnownChain n) => Run n -> Bool -> ExceptT BuildFailure IO Manifest
 steps run again =
   lift (runExceptT (stepsOnce run)) >>= \case
     Right manifest -> pure manifest
@@ -419,7 +427,7 @@ steps run again =
 -- | Each step in its order, each part of the files of step 2 deleted as
 -- soon as no step needs it, then the manifest, then the removal of the
 -- build folder.
-stepsOnce :: Run -> ExceptT Stop IO Manifest
+stepsOnce :: (KnownChain n) => Run n -> ExceptT Stop IO Manifest
 stepsOnce run = do
   scanned <-
     (.marker)
@@ -451,7 +459,15 @@ stepsOnce run = do
 -- | Runs a step that needs this memory at least, and reports this many
 -- parts, with the machine that it is given ('stepSettings'), and tells
 -- when it starts, each part that it did, and when it is complete.
-runStep :: Run -> Step -> Int -> (Machine -> Int) -> (Step.Settings -> (Int -> IO ()) -> IO (Either failure done)) -> (failure -> Stop) -> (done -> Outcome) -> ExceptT Stop IO done
+runStep ::
+  Run n ->
+  Step ->
+  Int ->
+  (Machine -> Int) ->
+  (Step.Settings -> (Int -> IO ()) -> IO (Either failure done)) ->
+  (failure -> Stop) ->
+  (done -> Outcome) ->
+  ExceptT Stop IO done
 runStep run step least parts action stop outcome = do
   given <- lift (stepSettings run least)
   lift (run.tell (Started step given.machine))
@@ -464,7 +480,7 @@ runStep run step least parts action stop outcome = do
 
 -- | What a step that needs this memory at least is given: the machine
 -- of the build, with the memory of 'stepMemory'.
-stepSettings :: Run -> Int -> IO Step.Settings
+stepSettings :: Run n -> Int -> IO Step.Settings
 stepSettings run least = do
   resident <- residentBytes
   let whole = run.step.machine
@@ -500,7 +516,7 @@ addressesLeast scanned = leastMemory recordsRoom scanned.outputs (fromIntegral s
 
 -- | Deletes a part of the files of step 2, when the settings say so,
 -- and tells it when it was there.
-release :: Run -> ScanPart -> ExceptT Stop IO ()
+release :: Run n -> ScanPart -> ExceptT Stop IO ()
 release run part = when (run.settings.temporaryFiles == DeleteTemporaryFiles) . lift $ do
   newly <- Scan.releaseParts run.step.folders [part]
   mapM_ (run.tell . Released) newly
