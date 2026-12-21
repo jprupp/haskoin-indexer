@@ -16,8 +16,7 @@ import Data.Text (Text)
 import Haskoin.Indexer.Audience (Audience (..), RunBy (..))
 import Haskoin.Indexer.Hex (blockHash)
 import Haskoin.Indexer.Wallet.Node.Network
-import Haskoin.Network.Constants (bch, bchRegTest, bchTest4, btc, btcRegTest, btcTest4)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Constants (SomeNetwork (..), bch, bchRegTest, bchTest4, btc, btcRegTest, btcTest4)
 import Test.Hspec
 
 spec :: Spec
@@ -38,14 +37,14 @@ answersSpec = describe "the chain of a node, from its answers" $ do
 chainSpec :: Spec
 chainSpec = describe "a node" $ do
   forM_
-    [ (btc, mainGenesis, "main"),
-      (btcTest4, "00000000da84f2bafbbc53dee25a72ae507ff4914b867c565be350b0da8bf043", "testnet4"),
-      (btcRegTest, regtestGenesis, "regtest"),
-      (bch, mainGenesis, "main"),
-      (bchTest4, "000000001dd410c49a788668ce26751718cc797474d3152a5fc073dd44fd9f7b", "test4"),
-      (bchRegTest, regtestGenesis, "regtest")
+    [ (SomeNetwork btc, mainGenesis, "main"),
+      (SomeNetwork btcTest4, "00000000da84f2bafbbc53dee25a72ae507ff4914b867c565be350b0da8bf043", "testnet4"),
+      (SomeNetwork btcRegTest, regtestGenesis, "regtest"),
+      (SomeNetwork bch, mainGenesis, "main"),
+      (SomeNetwork bchTest4, "000000001dd410c49a788668ce26751718cc797474d3152a5fc073dd44fd9f7b", "test4"),
+      (SomeNetwork bchRegTest, regtestGenesis, "regtest")
     ]
-    $ \(network, genesis, chain) ->
+    $ \(SomeNetwork network, genesis, chain) ->
       it ("is taken for " <> network.name <> " with the block 0 and the chain name of its nodes") $
         chainRefusal RunByUser network node (NodeChain (blockHash genesis) chain) `shouldBe` Nothing
   it "of regtest, a node of the user's, is refused for btctest4, with both chains and what to do" $

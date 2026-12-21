@@ -5,25 +5,28 @@
 -- gives for any address on any network.
 module Haskoin.Indexer.Web.AddressTextSpec (spec) where
 
-import Control.Exception (ErrorCall, evaluate, try)
-import Data.ByteString (ByteString)
 import Data.ByteString.Builder (toLazyByteString)
-import Data.ByteString.Lazy qualified as L
-import Data.Either (isLeft)
-import Data.Int (Int64)
 import Data.Maybe (fromJust)
-import Data.Serialize (decode)
+import Data.Persist (decode)
 import Data.Text.Encoding (encodeUtf8)
-import Haskoin.Address (Address, addrToText, pubKeyAddress, script32Address, scriptAddress, witnessAddress, witnessPubKeyAddress, witnessScriptAddress)
+import Haskoin.Address
+  ( Address,
+    addrToText,
+    pubKeyAddress,
+    scriptAddress,
+    witnessAddress,
+    witnessPubKeyAddress,
+    witnessScriptAddress,
+  )
 import Haskoin.Crypto.Hash (Hash160, Hash256)
 import Haskoin.Indexer.Hex (hex)
 import Haskoin.Indexer.StoreValues (leadingZeros, networks)
 import Haskoin.Indexer.Web.AddressText (addressJson, addressJsonBytes, addressText)
-import Haskoin.Network.Constants (bch, bchTest4, btc, btcRegTest, btcTest4)
-import Haskoin.Util.Arbitrary.Address (arbitraryBitcoinAddress, arbitraryBitcoinCashAddress)
+import Haskoin.Network.Constants (KnownNetwork, SomeNetwork (..), bchTest4, btc, btcRegTest, btcTest4)
+import Haskoin.Util.Arbitrary.Address (arbitraryAddress)
 import Test.Hspec
 import Test.Hspec.QuickCheck (modifyMaxSuccess, prop)
-import Test.QuickCheck (Gen, discard, elements, forAll, oneof, (===))
+import Test.QuickCheck (Gen, elements, forAll, oneof, (===))
 
 spec :: Spec
 spec = do
@@ -56,33 +59,33 @@ spec = do
     it "writes the CashAddr of a network of Bitcoin Cash" $
       addressText bchTest4 (pubKeyAddress hash20) `shouldBe` Just "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap"
     it "has no text for a SegWit address on a network of Bitcoin Cash" $
-      addressText bch (witnessPubKeyAddress hash20) `shouldBe` Nothing
+      -- Address 'Bch has no SegWit constructor in haskoin-core 5
+      pendingWith unwritable
     it "has no text for the hash of a script of 32 bytes on Bitcoin" $
-      addressText btc (script32Address hash32) `shouldBe` Nothing
+      -- Address 'Btc has no constructor for a script of 32 bytes in haskoin-core 5
+      pendingWith unwritable
     modifyMaxSuccess (const 5000) . prop "gives the text of haskoin-core for any address on any network" $
-      forAll ((,) <$> elements networks <*> anyAddress) $ \(network, address) ->
-        addressText network address === (encodeUtf8 <$> addrToText network address)
+      forAll (elements networks) $ \(SomeNetwork network) ->
+        forAll anyAddress $ \address ->
+          addressText network address === Just (encodeUtf8 (addrToText address))
 
   describe "addressJson" $ do
     it "writes the text between quotes" $
       toLazyByteString (addressJson btc (pubKeyAddress hash20)) `shouldBe` "\"1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu\""
-    it "fails for an address that the network has no text for, as haskoin-core does" $ do
-      written <- try (evaluate (L.length (toLazyByteString (addressJson bch (witnessPubKeyAddress hash20)))))
-      isLeft (written :: Either ErrorCall Int64) `shouldBe` True
+    it "fails for an address that the network has no text for, as haskoin-core does" $
+      pendingWith unwritable
 
   describe "addressJsonBytes" $ do
     it "writes an address in Base58 between quotes" $
       addressJsonBytes btc (pubKeyAddress hash20) `shouldBe` "\"1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu\""
     it "writes the CashAddr of haskoin-core between quotes" $
       addressJsonBytes bchTest4 (pubKeyAddress hash20) `shouldBe` "\"bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap\""
-    it "fails for an address that the network has no text for, as haskoin-core does" $ do
-      written <- try (evaluate (addressJsonBytes bch (witnessPubKeyAddress hash20)))
-      isLeft (written :: Either ErrorCall ByteString) `shouldBe` True
+    it "fails for an address that the network has no text for, as haskoin-core does" $
+      pendingWith unwritable
     modifyMaxSuccess (const 5000) . prop "gives the text of haskoin-core between quotes for any address that has one" $
-      forAll ((,) <$> elements networks <*> anyAddress) $ \(network, address) ->
-        case addrToText network address of
-          Nothing -> discard
-          Just text -> addressJsonBytes network address === "\"" <> encodeUtf8 text <> "\""
+      forAll (elements networks) $ \(SomeNetwork network) ->
+        forAll anyAddress $ \address ->
+          addressJsonBytes network address === "\"" <> encodeUtf8 (addrToText address) <> "\""
   where
     -- The hashes of the tests of haskoin-core: the second is the SHA-256
     -- behind the P2WSH vector of BIP 173
@@ -91,8 +94,12 @@ spec = do
     zeroHash = fromJust (decodeHash "0000000000000000000000000000000000000000") :: Hash160
     decodeHash text = either (const Nothing) Just (decode (hex text))
     witness version program = fromJust (witnessAddress version (hex program))
+    -- haskoin-core 5 gives an address the type of its network: a SegWit
+    -- address of Bitcoin Cash, or a script of 32 bytes of Bitcoin, is not
+    -- a value any more, so the tests of such addresses cannot be written
+    unwritable = "haskoin-core 5: the type of an address says its chain, and this address is not a value of it"
 
--- | Any address of haskoin-core: of Bitcoin, of Bitcoin Cash, or a hash
--- that starts with zero bytes.
-anyAddress :: Gen Address
-anyAddress = oneof [arbitraryBitcoinAddress, arbitraryBitcoinCashAddress, pubKeyAddress <$> leadingZeros, scriptAddress <$> leadingZeros]
+-- | Any address of haskoin-core on a network: of Bitcoin or of Bitcoin
+-- Cash, as the network is, or a hash that starts with zero bytes.
+anyAddress :: (KnownNetwork n) => Gen (Address n)
+anyAddress = oneof [arbitraryAddress, pubKeyAddress <$> leadingZeros, scriptAddress <$> leadingZeros]

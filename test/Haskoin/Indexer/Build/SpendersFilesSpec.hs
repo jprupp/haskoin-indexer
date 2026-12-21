@@ -62,7 +62,7 @@ spec = do
       decodeSpendersMarker (encodeSpendersMarker marker <> "\0") `shouldSatisfy` isLeft
     it "refuses a file of another version" $
       decodeSpendersMarker ("haskoin-indexer spenders 2\n" <> BS.drop 27 (encodeSpendersMarker marker))
-        `shouldBe` Left "Failed reading: not a marker of step 3 of this version\nEmpty call stack\n"
+        `shouldBe` Left "GenericGetException 27 \"Failed reading: not a marker of step 3 of this version\""
 
   describe "readSpendersMarker" $ do
     it "gives nothing in a folder that has no marker" $

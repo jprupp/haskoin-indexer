@@ -21,13 +21,13 @@ import Data.Text qualified as T
 import Haskoin.Indexer.Hex (hex)
 import Haskoin.Indexer.RegtestData
 import Haskoin.Indexer.Scan.AddressKey (AddressKey)
-import Haskoin.Network.Constants (bch, bchRegTest, btc, btcRegTest)
+import Haskoin.Network.Constants (KnownNetwork, bch, bchRegTest, btc, btcRegTest)
 import Haskoin.Network.Data (Network)
 import Test.Hspec
 
 -- | The cases, for one function that gives the address key of a script
 -- on a network.
-keysOfExamples :: (Network -> ByteString -> Maybe AddressKey) -> Spec
+keysOfExamples :: (forall n. (KnownNetwork n) => Network n -> ByteString -> Maybe AddressKey) -> Spec
 keysOfExamples keyOn = do
   forM_ keyExamples $ \(what, script, key) ->
     it ("gives " <> what <> " on Bitcoin") $

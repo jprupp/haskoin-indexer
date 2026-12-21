@@ -79,14 +79,16 @@ spec = do
       -- 20 = 14
       let bytes = encodeMarker marker
        in decodeMarker (BS.dropEnd 14 bytes <> hex "1400000000000000" <> BS.takeEnd 6 bytes)
-            `shouldBe` Left "Failed reading: the marker is of spend records of another size\nEmpty call stack\n"
+            `shouldBe` Left
+              "GenericGetException 203 \"Failed reading: the marker is of spend records of another size\""
     it "refuses a file of another version" $
       decodeMarker ("haskoin-indexer scan 1\n" <> BS.drop 23 (encodeMarker marker))
-        `shouldBe` Left "Failed reading: not a marker of step 2 of this version\nEmpty call stack\n"
+        `shouldBe` Left "GenericGetException 23 \"Failed reading: not a marker of step 2 of this version\""
     it "refuses a part of the files that is not one" $
       -- The last byte names the part: 2 is none
       decodeMarker (BS.dropEnd 1 (encodeMarker marker) <> hex "02")
-        `shouldBe` Left "Failed reading: the marker names a part of the files that is not one\nEmpty call stack\n"
+        `shouldBe` Left
+          "GenericGetException 209 \"Failed reading: the marker names a part of the files that is not one\""
 
   describe "readMarker" $ do
     it "gives nothing in a folder that has no marker" $

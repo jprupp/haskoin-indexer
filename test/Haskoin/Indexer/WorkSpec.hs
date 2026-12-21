@@ -9,7 +9,6 @@ import Data.Word (Word32)
 import Haskoin.Block.Common (BlockHeader (..))
 import Haskoin.Indexer.Work (headerWork)
 import Haskoin.Network.Constants (btc, btcRegTest)
-import Haskoin.Network.Data (Network (..))
 import Test.Hspec
 
 spec :: Spec

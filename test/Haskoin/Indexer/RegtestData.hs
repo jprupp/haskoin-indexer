@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- | The regtest data of @test\/data\/regtest@, for the tests of the code
 -- that reads the files of a node: the JSON files, which are the node's own
@@ -105,28 +105,28 @@ import Data.Text qualified as T
 import Data.Word (Word32, Word64)
 import GHC.Generics (Generic)
 import Haskoin.Network.Constants (bchRegTest, btcRegTest)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Net (..), Network, setFasterBlocksTime)
 import System.Directory (copyFile, doesFileExist, getTemporaryDirectory, removeDirectoryRecursive, removePathForcibly, renameFile)
 import System.FilePath ((</>))
 import System.Posix.Temp (mkdtemp)
 import Text.Printf (printf)
 
 -- | The data that a regtest node of one program wrote, and its network.
-data Fixture = Fixture
+data Fixture (n :: Net) = Fixture
   { -- | its folder, from the root of the package, where the tests run
     folder :: FilePath,
     -- | the network of the node
-    network :: Network
+    network :: Network n
   }
 
 -- | The data of Bitcoin Core 32.1, @test\/data\/regtest@.
-bitcoinRegtest :: Fixture
+bitcoinRegtest :: Fixture 'BtcRegTest
 bitcoinRegtest = Fixture {folder = "test/data/regtest/", network = btcRegTest}
 
 -- | The data of Bitcoin Cash Node 29.2.0, @test\/data\/bch-regtest@: one
 -- block file and one undo file, cut after their records, and no
 -- @xor.dat@.
-cashRegtest :: Fixture
+cashRegtest :: Fixture 'BchRegTest
 cashRegtest = Fixture {folder = "test/data/bch-regtest/", network = bchRegTest}
 
 -- | The data of Bitcoin Cash Node read on a network that switches to
@@ -146,8 +146,8 @@ cashRegtest = Fixture {folder = "test/data/bch-regtest/", network = bchRegTest}
 -- A stale branch of the data is 2 blocks long: its blocks have the median
 -- times of the blocks that they rival, so no reorganisation of the data
 -- moves the switch.
-cashRegtestFasterAt :: Word32 -> Fixture
-cashRegtestFasterAt time = Fixture {folder = cashRegtest.folder, network = bchRegTest {fasterBlocksTime = Just time}}
+cashRegtestFasterAt :: Word32 -> Fixture 'BchRegTest
+cashRegtestFasterAt time = Fixture {folder = cashRegtest.folder, network = setFasterBlocksTime time bchRegTest}
 
 -- | The @blocks@ folder of the regtest node: @xor.dat@, 5 block files and
 -- 5 undo files. The last undo file is cut: see the README.
@@ -155,7 +155,7 @@ blocksFolder :: FilePath
 blocksFolder = blocksFolderOf bitcoinRegtest
 
 -- | The @blocks@ folder of the node of a fixture.
-blocksFolderOf :: Fixture -> FilePath
+blocksFolderOf :: Fixture n -> FilePath
 blocksFolderOf fixture = fixture.folder <> "blocks"
 
 -- | The 8 bytes of @xor.dat@, the key that masks the block and undo files.
@@ -165,7 +165,7 @@ loadXorKey = loadXorKeyFrom bitcoinRegtest
 -- | The 8 bytes of the @xor.dat@ of a fixture, or 8 zero bytes, which
 -- mask nothing, when it has none: Bitcoin Cash Node writes none, and
 -- writes its files as they are.
-loadXorKeyFrom :: Fixture -> IO ByteString
+loadXorKeyFrom :: Fixture n -> IO ByteString
 loadXorKeyFrom fixture = do
   let path = blocksFolderOf fixture <> "/xor.dat"
   there <- doesFileExist path
@@ -177,7 +177,7 @@ loadBlockFile :: Int -> IO ByteString
 loadBlockFile = loadBlockFileFrom bitcoinRegtest
 
 -- | The bytes of a block file of a fixture, as they are on disk.
-loadBlockFileFrom :: Fixture -> Int -> IO ByteString
+loadBlockFileFrom :: Fixture n -> Int -> IO ByteString
 loadBlockFileFrom fixture = BS.readFile . printf "%s/blk%05d.dat" (blocksFolderOf fixture)
 
 -- | The bytes of the undo file with this number, 0 to 4, as they are on
@@ -186,7 +186,7 @@ loadUndoFile :: Int -> IO ByteString
 loadUndoFile = loadUndoFileFrom bitcoinRegtest
 
 -- | The bytes of an undo file of a fixture, as they are on disk.
-loadUndoFileFrom :: Fixture -> Int -> IO ByteString
+loadUndoFileFrom :: Fixture n -> Int -> IO ByteString
 loadUndoFileFrom fixture = BS.readFile . printf "%s/rev%05d.dat" (blocksFolderOf fixture)
 
 -- | The bytes of the block file with this number, 0 to 4, with the mask
@@ -197,7 +197,7 @@ loadUnmaskedBlockFile :: Int -> IO ByteString
 loadUnmaskedBlockFile = unmaskedBlockFile bitcoinRegtest
 
 -- | The bytes of a block file of a fixture, with the mask taken off.
-unmaskedBlockFile :: Fixture -> Int -> IO ByteString
+unmaskedBlockFile :: Fixture n -> Int -> IO ByteString
 unmaskedBlockFile fixture number = unmasked <$> loadXorKeyFrom fixture <*> loadBlockFileFrom fixture number
 
 -- | The bytes of the undo file with this number, 0 to 4, with the mask
@@ -206,7 +206,7 @@ loadUnmaskedUndoFile :: Int -> IO ByteString
 loadUnmaskedUndoFile = unmaskedUndoFile bitcoinRegtest
 
 -- | The bytes of an undo file of a fixture, with the mask taken off.
-unmaskedUndoFile :: Fixture -> Int -> IO ByteString
+unmaskedUndoFile :: Fixture n -> Int -> IO ByteString
 unmaskedUndoFile fixture number = unmasked <$> loadXorKeyFrom fixture <*> loadUndoFileFrom fixture number
 
 -- | The bytes of a file from its first byte, with the mask of a key taken
@@ -221,7 +221,7 @@ loadBlocks = loadBlocksFrom bitcoinRegtest
 
 -- | The bytes of each block of the block files of a fixture, unmasked, by
 -- the hash of the block as its @files.json@ has it.
-loadBlocksFrom :: Fixture -> IO (Map Text ByteString)
+loadBlocksFrom :: Fixture n -> IO (Map Text ByteString)
 loadBlocksFrom fixture = do
   files <- loadFilesFrom fixture
   Map.unions <$> mapM blocksOf (zip [0 ..] files.blockFiles)
@@ -237,7 +237,7 @@ loadBlockAt :: Int -> IO (Int, ByteString)
 loadBlockAt = loadBlockAtFrom bitcoinRegtest
 
 -- | 'loadBlockAt' in the files of a fixture.
-loadBlockAtFrom :: Fixture -> Int -> IO (Int, ByteString)
+loadBlockAtFrom :: Fixture n -> Int -> IO (Int, ByteString)
 loadBlockAtFrom fixture height = do
   node <- (!! height) <$> loadChainFrom fixture
   blocks <- loadBlocksFrom fixture
@@ -252,7 +252,7 @@ loadUndoRecords = loadUndoRecordsFrom bitcoinRegtest
 -- | The undo record of each block of a fixture that has one, unmasked, by
 -- the hash of the block as its @files.json@ has it: the undo data, then
 -- its checksum of 32 bytes.
-loadUndoRecordsFrom :: Fixture -> IO (Map Text ByteString)
+loadUndoRecordsFrom :: Fixture n -> IO (Map Text ByteString)
 loadUndoRecordsFrom fixture = do
   files <- loadFilesFrom fixture
   Map.unions <$> mapM recordsOf (zip [0 ..] files.undoFiles)
@@ -269,7 +269,7 @@ withFolderOf = withFolderFrom bitcoinRegtest
 
 -- | Runs an action on a new folder that holds copies of these files of
 -- the @blocks@ folder of a fixture, then removes it.
-withFolderFrom :: Fixture -> [FilePath] -> (FilePath -> IO a) -> IO a
+withFolderFrom :: Fixture n -> [FilePath] -> (FilePath -> IO a) -> IO a
 withFolderFrom fixture names action =
   bracket (getTemporaryDirectory >>= \tmp -> mkdtemp (tmp </> "haskoin-indexer-blocks")) removeDirectoryRecursive $ \path -> do
     forM_ names (\name -> copyFile (blocksFolderOf fixture </> name) (path </> name))
@@ -334,7 +334,7 @@ grownTo :: FilePath -> Text -> Text -> IO ()
 grownTo = grownToFrom bitcoinRegtest
 
 -- | 'grownTo' on a copy of the folder of the node of a fixture.
-grownToFrom :: Fixture -> FilePath -> Text -> Text -> IO ()
+grownToFrom :: Fixture n -> FilePath -> Text -> Text -> IO ()
 grownToFrom fixture folder lastBlock lastUndo = do
   files <- loadFilesFrom fixture
   cutAfter [(file.file, [(placed.hash, placed.offset + placed.size) | placed <- file.blocks]) | file <- files.blockFiles] lastBlock
@@ -521,7 +521,7 @@ loadChain = loadChainFrom bitcoinRegtest
 
 -- | The blocks of the main chain of a fixture: of Bitcoin Cash Node, the
 -- 131 blocks of heights 0 to 130.
-loadChainFrom :: Fixture -> IO [NodeBlock]
+loadChainFrom :: Fixture n -> IO [NodeBlock]
 loadChainFrom fixture = loadJson fixture "chain.json"
 
 -- | The 9 blocks that are in the block files and not in the main chain.
@@ -530,7 +530,7 @@ loadStale = loadStaleFrom bitcoinRegtest
 
 -- | The blocks of the block files of a fixture that are not in its main
 -- chain: of Bitcoin Cash Node, 6.
-loadStaleFrom :: Fixture -> IO [NodeBlock]
+loadStaleFrom :: Fixture n -> IO [NodeBlock]
 loadStaleFrom fixture = loadJson fixture "stale.json"
 
 -- | The 250 blocks of the block files: the main chain of @chain.json@,
@@ -540,7 +540,7 @@ loadChainAndStale = loadChainAndStaleFrom bitcoinRegtest
 
 -- | The blocks of the block files of a fixture: its main chain, then its
 -- stale blocks.
-loadChainAndStaleFrom :: Fixture -> IO [NodeBlock]
+loadChainAndStaleFrom :: Fixture n -> IO [NodeBlock]
 loadChainAndStaleFrom fixture = (<>) <$> loadChainFrom fixture <*> loadStaleFrom fixture
 
 -- | The hash of the first block at a height of a list of the node's
@@ -571,10 +571,10 @@ loadFiles :: IO NodeFiles
 loadFiles = loadFilesFrom bitcoinRegtest
 
 -- | Where each block and each undo record is in the files of a fixture.
-loadFilesFrom :: Fixture -> IO NodeFiles
+loadFilesFrom :: Fixture n -> IO NodeFiles
 loadFilesFrom fixture = loadJson fixture "files.json"
 
 -- | A JSON file of the data of a fixture. A file that does not decode
 -- stops the test.
-loadJson :: (FromJSON a) => Fixture -> FilePath -> IO a
+loadJson :: (FromJSON a) => Fixture n -> FilePath -> IO a
 loadJson fixture name = either (fail . ((name <> ": ") <>)) pure =<< eitherDecodeFileStrict (fixture.folder <> name)

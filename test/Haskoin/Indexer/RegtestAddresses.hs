@@ -28,8 +28,8 @@ module Haskoin.Indexer.RegtestAddresses
 where
 
 import Control.Applicative ((<|>))
-import Data.List (sortOn)
 import Data.ByteString (ByteString)
+import Data.List (sortOn)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Ord (Down (..))
@@ -41,8 +41,8 @@ import Haskoin.Address (Address, addressToScriptBS, textToAddr)
 import Haskoin.Indexer.RegtestData
 import Haskoin.Indexer.Scan.AddressKey (AddressKey)
 import Haskoin.Indexer.Scan.RecordCases (keyOf)
-import Haskoin.Network.Constants (btcRegTest)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Constants (KnownNetwork, btcRegTest)
+import Haskoin.Network.Data (Net (..), Network)
 
 -- | What blocks of the node say of an address.
 data NodeAddress = NodeAddress
@@ -107,22 +107,23 @@ addressOfOutput output = output.address <|> listed
 
 -- | An address of the regtest chain of Bitcoin Core, from the name that
 -- the node gives it.
-addressOf :: NodeAddress -> Address
+addressOf :: NodeAddress -> Address 'BtcRegTest
 addressOf = addressAs btcRegTest
 
 -- | An address of the chain of a network, from the name that the node
 -- gives it.
-addressAs :: Network -> NodeAddress -> Address
+addressAs :: (KnownNetwork n) => Network n -> NodeAddress -> Address n
 addressAs network node = namedAs network (read node.name)
 
 -- | The output script of an address of the chain of a network.
-scriptAs :: Network -> NodeAddress -> ByteString
+scriptAs :: (KnownNetwork n) => Network n -> NodeAddress -> ByteString
 scriptAs network node = fromMaybe (error ("no script for " <> node.name)) (addressToScriptBS (addressAs network node))
 
 -- | An address of regtest from its name.
-named :: String -> Address
+named :: String -> Address 'BtcRegTest
 named = namedAs btcRegTest
 
 -- | An address of a network from its name.
-namedAs :: Network -> String -> Address
-namedAs network name = fromMaybe (error ("not an address of " <> network.name <> ": " <> name)) (textToAddr network (T.pack name))
+namedAs :: (KnownNetwork n) => Network n -> String -> Address n
+namedAs network name =
+  fromMaybe (error ("not an address of " <> network.name <> ": " <> name)) (textToAddr (T.pack name))

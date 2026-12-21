@@ -47,7 +47,7 @@ import Haskoin.Indexer.MempoolTxs (Pooled (..))
 import Haskoin.Indexer.Networks (Client (..), NetworkFacts (..), NodeWay (..), factsOf)
 import Haskoin.Indexer.Node.Rpc (Rpc, RpcAddress (..), newRpc)
 import Haskoin.Indexer.Node.Zmq (command, frame, greeting)
-import Haskoin.Network.Data (Network)
+import Haskoin.Network.Data (Net, Network)
 import Haskoin.Transaction.Common (TxHash, txHashToHex)
 import Haskoin.Util (encodeHex)
 import Network.HTTP.Types (status200)
@@ -57,11 +57,11 @@ import Network.Wai (responseLBS, strictRequestBody)
 import Network.Wai.Handler.Warp (testWithApplication)
 
 -- | What the node holds.
-data Holds = Holds
+data Holds (n :: Net) = Holds
   { -- | the hash of its best block, as it writes it
     best :: Text,
     -- | the transactions of its mempool
-    mempool :: [Pooled],
+    mempool :: [Pooled n],
     -- | the sequence of the next change of its mempool
     sequence :: Word64,
     -- | whether it has loaded the mempool that it kept on its drive, as
@@ -70,11 +70,11 @@ data Holds = Holds
   }
 
 -- | A node that runs.
-data RpcNode = RpcNode
+data RpcNode (n :: Net) = RpcNode
   { -- | its RPC, with a user and a password
     rpc :: Rpc,
     -- | what it holds, which a test changes
-    holds :: IORef Holds,
+    holds :: IORef (Holds n),
     -- | publishes a message of a topic, given its body, with the next
     -- counter of the topic, from 0
     publish :: ByteString -> ByteString -> IO (),
@@ -84,7 +84,7 @@ data RpcNode = RpcNode
 
 -- | Runs an action with a node of the program of a network, which holds
 -- something at first.
-withRpcNode :: Network -> Holds -> (RpcNode -> IO a) -> IO a
+withRpcNode :: Network n -> Holds n -> (RpcNode n -> IO a) -> IO a
 withRpcNode network start action = do
   holds <- newIORef start
   methods <- newIORef []
@@ -129,7 +129,7 @@ answerJson call answer =
 -- indexer follows its program and the address of its notifications: the
 -- calls of the follower of the node, and the error of the node for any
 -- other method.
-answerOf :: NodeWay -> Holds -> String -> Text -> [Value] -> Either (Int, Text) Value
+answerOf :: NodeWay -> Holds n -> String -> Text -> [Value] -> Either (Int, Text) Value
 answerOf way holds address method params = case (method, params) of
   ("getbestblockhash", []) -> Right (String holds.best)
   ("getrawmempool", []) -> Right (toJSON ids)

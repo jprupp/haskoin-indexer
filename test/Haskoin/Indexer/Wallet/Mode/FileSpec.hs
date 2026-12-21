@@ -8,7 +8,7 @@ import Haskoin.Indexer.ModeFiles (bits, firstWalletFile, firstWalletIndex, gener
 import Haskoin.Indexer.Wallet.Mode.File
 import Haskoin.Indexer.Wallet.Mode.Request (RequestId (..))
 import Haskoin.Indexer.Wallet.Seen.Coder qualified as Coder
-import Haskoin.Network.Constants (btc, btcRegTest)
+import Haskoin.Network.Constants (SomeNetwork (..), btc, btcRegTest)
 import Test.Hspec
 
 spec :: Spec
@@ -29,7 +29,7 @@ fullFile = "haskoin-indexer-wallet 1\nnetwork btc\nwidth 64\nlive wallet-7\nrein
 fullMode :: ModeFile
 fullMode =
   ModeFile
-    { network = btc,
+    { network = SomeNetwork btc,
       width = bits 64,
       live = generation 7,
       reindex = Just ReindexStarted,

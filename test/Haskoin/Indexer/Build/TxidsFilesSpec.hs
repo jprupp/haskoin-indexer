@@ -72,7 +72,7 @@ spec = do
       decodeTxidsMarker (encodeTxidsMarker marker <> "\0") `shouldSatisfy` isLeft
     it "refuses the marker of step 2" $
       decodeTxidsMarker ("haskoin-indexer scan 1\n" <> BS.drop 23 (encodeTxidsMarker marker))
-        `shouldBe` Left "Failed reading: not a marker of step 5 of this version\nEmpty call stack\n"
+        `shouldBe` Left "GenericGetException 24 \"Failed reading: not a marker of step 5 of this version\""
 
   describe "readTxidsMarker" $ do
     it "gives nothing in a folder that has no marker" $

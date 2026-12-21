@@ -61,34 +61,34 @@ module Haskoin.Indexer.MempoolTxs
   )
 where
 
-import Data.ByteString.Short (toShort)
 import Data.ByteString (ByteString)
-import Data.Word (Word64)
+import Data.ByteString.Short (toShort)
+import Data.Foldable (fold)
+import Data.Persist (decode)
 import Data.Text (Text)
+import Data.Word (Word64)
 import Haskoin.Address (Address)
+import Haskoin.Block.Common (Block (..))
 import Haskoin.Indexer.Hex (hex, txHash)
 import Haskoin.Indexer.Layers.Mempool (Coin (..), Member (..), Mempool, addTx, emptyMempool)
 import Haskoin.Indexer.Layers.Outputs (outputIn, outputStarts)
-import Data.Serialize (decode, encode)
-import Haskoin.Block.Common (Block (..))
 import Haskoin.Indexer.RegtestAddresses (named)
-import Data.Foldable (fold)
 import Haskoin.Indexer.RegtestData (Fixture, NodeBlock (..), NodeInput (..), NodePrevout (..), NodeTx (..), bitcoinRegtest, loadBlockAtFrom, loadChainFrom)
-import Haskoin.Network.Constants (btcRegTest)
-import Haskoin.Network.Data (Network)
-import Haskoin.Transaction.Common (OutPoint (..), Tx, TxHash, decodeTx)
+import Haskoin.Network.Constants (KnownNetwork, btcRegTest)
+import Haskoin.Network.Data (KnownChain, Net (..), Network)
+import Haskoin.Transaction.Common (OutPoint (..), Tx, TxHash, decodeTx, encodeTx)
 import Haskoin.Transaction.Common qualified
 
 -- | An unconfirmed transaction: its id, the transaction, and what the
 -- mempool layer keeps of it.
-data Pooled = Pooled
+data Pooled (n :: Net) = Pooled
   { txid :: TxHash,
-    tx :: Tx,
+    tx :: Tx n,
     member :: Member
   }
 
 -- | See the head of the module.
-spend, child, rival :: Pooled
+spend, child, rival :: Pooled 'BtcRegTest
 spend =
   pooled
     "be28e8b9b9db41699fdda56e3dc392c52d753daea2161b61d8798022810f4f9b"
@@ -109,7 +109,7 @@ rival =
     [Coin {value = 2499990000, script = toShort mqxiScript}]
 
 -- | See the head of the module.
-doomed, doomedChild :: Pooled
+doomed, doomedChild :: Pooled 'BtcRegTest
 doomed =
   pooled
     "09434fd255387dfa955659b8af428306db809e48abe2553c258d875788d7e718"
@@ -124,7 +124,7 @@ doomedChild =
     [Coin {value = 19999980000, script = toShort mh5cScript}]
 
 -- | See the head of the module.
-fan, fanA, fanB, fanC, fanD :: Pooled
+fan, fanA, fanB, fanC, fanD :: Pooled 'BtcRegTest
 fan =
   pooled
     "382824fe754f6445094f16fe3b6b9837fde23306383f69c94a5dc0a87af29f00"
@@ -157,7 +157,7 @@ fanD =
     [Coin {value = 999970000, script = toShort mh5cScript}]
 
 -- | See the head of the module.
-sweep :: Pooled
+sweep :: Pooled 'BtcRegTest
 sweep =
   pooled
     "6ebaf6719d27c29417bdbee00622529592ee1d5877ef89f81c1f44de8e57f0f9"
@@ -171,29 +171,30 @@ sweep =
 -- height, as though it came unconfirmed at a second: its bytes from the
 -- block file, decoded by haskoin-core, and its coins from the node's
 -- description of the chain.
-fromChain :: Int -> Int -> Word -> IO Pooled
+fromChain :: Int -> Int -> Word -> IO (Pooled 'BtcRegTest)
 fromChain = fromChainOf bitcoinRegtest
 
 -- | 'fromChain' on the chain of the node of a fixture. The script of a
 -- coin is the whole script field of the output: on Bitcoin Cash, its
 -- token prefix, then its locking script.
-fromChainOf :: Fixture -> Int -> Int -> Word -> IO Pooled
+fromChainOf :: forall n. (KnownChain n) => Fixture n -> Int -> Int -> Word -> IO (Pooled n)
 fromChainOf fixture height place time = do
   chain <- loadChainFrom fixture
   (_, bytes) <- loadBlockAtFrom fixture height
-  block <- either fail pure (decode bytes) :: IO Block
+  block <- either fail pure (decode bytes) :: IO (Block n)
   let tx = block.txs !! place
       node = (chain !! height).transactions !! place
       coins = [Coin {value = prevout.amount, script = toShort (hex (fold prevout.tokenPrefix <> prevout.script))} | NodeInput {prevout = Just prevout} <- node.inputs]
-  pure Pooled {txid = txHash node.txid, tx, member = pooledMember (encode tx) (fromIntegral time) coins}
+  pure Pooled {txid = txHash node.txid, tx, member = pooledMember (encodeTx tx) (fromIntegral time) coins}
 
 -- | A transaction made in a test, that came at a second and spends coins.
-pooledTx :: Tx -> Word64 -> [Coin] -> Pooled
-pooledTx tx time coins = Pooled {txid = Haskoin.Transaction.Common.txHash tx, tx, member = pooledMember (encode tx) time coins}
+pooledTx :: Tx n -> Word64 -> [Coin] -> Pooled n
+pooledTx tx time coins =
+  Pooled {txid = Haskoin.Transaction.Common.txHash tx, tx, member = pooledMember (encodeTx tx) time coins}
 
 -- | A transaction of an id and bytes in hex, that came at a second and
 -- spends coins.
-pooled :: Text -> Text -> Word -> [Coin] -> Pooled
+pooled :: (KnownChain n) => Text -> Text -> Word -> [Coin] -> Pooled n
 pooled txid bytes time coins =
   Pooled
     { txid = txHash txid,
@@ -209,17 +210,17 @@ pooledMember bytes time coins = Member {raw = toShort bytes, starts = maybe (err
 -- | The output that an outpoint names among unconfirmed transactions, as
 -- the follower gives those that come together to
 -- 'Haskoin.Indexer.Layers.coinsOf'.
-outputsAmong :: [Pooled] -> OutPoint -> Maybe Coin
+outputsAmong :: [Pooled n] -> OutPoint -> Maybe Coin
 outputsAmong txs outpoint = case [one.member | one <- txs, one.txid == outpoint.hash] of
   member : _ -> outputIn member.raw member.starts outpoint.index
   [] -> Nothing
 
 -- | A mempool of regtest with transactions, added in their order.
-mempoolOf :: [Pooled] -> Mempool
+mempoolOf :: [Pooled 'BtcRegTest] -> Mempool 'BtcRegTest
 mempoolOf = mempoolOn btcRegTest
 
 -- | 'mempoolOf' on a network.
-mempoolOn :: Network -> [Pooled] -> Mempool
+mempoolOn :: (KnownNetwork n) => Network n -> [Pooled n] -> Mempool n
 mempoolOn network = foldl (\mempool one -> addTx one.txid one.tx one.member mempool) (emptyMempool network)
 
 -- | The scripts of mqxi and of mh5C, the address of the hash 11…11.
@@ -229,5 +230,5 @@ mh5cScript = hex "76a914111111111111111111111111111111111111111188ac"
 
 -- | The address mh5CE8Nbj38iND267s4XnvhSmhDW7yWc6Q, which no transaction
 -- of the regtest chain pays: only those of this module do.
-mh5c :: Address
+mh5c :: Address 'BtcRegTest
 mh5c = named "mh5CE8Nbj38iND267s4XnvhSmhDW7yWc6Q"
