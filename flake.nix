@@ -29,15 +29,15 @@
       flake = false;
     };
     secp256k1-haskell = {
-      url = "github:jprupp/secp256k1-haskell/bf00cd232cf9e97f457057be6996835230fcb460";
+      url = "github:jprupp/secp256k1-haskell/ddde2cd669733c70e7beed25be17734c75504b0b";
       flake = false;
     };
     murmur3 = {
-      url = "github:jprupp/murmur3/0ab46e0e5d43df7194320bba07df7df1f09e45a9";
+      url = "github:jprupp/murmur3/ff58a70e3914dde118fd1537ce0defb3d21fef9f";
       flake = false;
     };
     warpy = {
-      url = "github:jprupp/warpy/8521b9528e8cb1e604c407cb6fc873de85e236e9";
+      url = "github:jprupp/warpy/d6a72ea6cb0f05ad1616aa33cb676c3a0f5406ff";
       flake = false;
     };
     warpy-server = {
@@ -46,7 +46,7 @@
     };
     # the benchmarks only
     testbed = {
-      url = "github:jprupp/testbed/641923bbbbdb27056be30470e4413e1ef4b897d5";
+      url = "github:jprupp/testbed/166ec17d90a5c3183586526ddf9ee0110b22300a";
       flake = false;
     };
   };

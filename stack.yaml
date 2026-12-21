@@ -33,13 +33,13 @@ extra-deps:
     commit: 70c806aef7b273a86696cbb688e2fb23ee0f26c3
   # What haskoin-core and haskoin-client link; master is 3.2.0 with plain IO.
   - git: https://github.com/jprupp/secp256k1-haskell
-    commit: bf00cd232cf9e97f457057be6996835230fcb460
+    commit: ddde2cd669733c70e7beed25be17734c75504b0b
   - git: https://github.com/jprupp/murmur3
-    commit: 0ab46e0e5d43df7194320bba07df7df1f09e45a9
+    commit: ff58a70e3914dde118fd1537ce0defb3d21fef9f
   # warpy describes the endpoints of Haskoin Store (haskoin-client uses it);
   # the indexer imports nothing of it.
   - git: https://github.com/jprupp/warpy
-    commit: 8521b9528e8cb1e604c407cb6fc873de85e236e9
+    commit: d6a72ea6cb0f05ad1616aa33cb676c3a0f5406ff
   # warpy-server, whose middleware Warpy.Compression compresses the answers
   # with zstd or gzip by the rules of Haskoin Store. The middleware sizes its
   # buffers for the body and keeps a compressor for each capability: before
@@ -64,4 +64,4 @@ extra-deps:
   # benchmarks store-compare and cash-test-data (bench/trials) use it,
   # which are never released.
   - git: https://github.com/jprupp/testbed
-    commit: 641923bbbbdb27056be30470e4413e1ef4b897d5
+    commit: 166ec17d90a5c3183586526ddf9ee0110b22300a
