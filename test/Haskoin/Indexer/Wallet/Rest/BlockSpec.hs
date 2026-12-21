@@ -37,8 +37,10 @@ import Haskoin.Indexer.Scan.ScriptFields qualified as ScriptFields
 import Haskoin.Indexer.Wallet.MadeChain (firstCoinbase, genesisPrev, madeAnswers, spending)
 import Haskoin.Indexer.Wallet.Rest.Block
 import Haskoin.Indexer.Wallet.Rest.Reference qualified as Reference
+import Haskoin.Network.Constants (SomeNetwork (..))
 import Haskoin.Network.Constants qualified as Constants
-import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxIn (..), TxOut (..))
+import Haskoin.Network.Data (Net (..))
+import Haskoin.Transaction.Common (OutPoint (..), Satoshi (..), Tx (..), TxIn (..), TxOut (..))
 import Haskoin.Util.Arbitrary.Block (arbitraryBlockHash)
 import Haskoin.Util.Arbitrary.Transaction (arbitraryTx)
 import Test.Hspec
@@ -259,7 +261,7 @@ spec = do
 
     describe "against the walk in Haskell" $ do
       it "gives every block of both regtest chains, with its spent outputs, the records of the walk in Haskell, byte for byte" $
-        forM_ [bitcoinRegtest, cashRegtest] $ \fixture -> do
+        forM_ [AnyFixture bitcoinRegtest, AnyFixture cashRegtest] $ \(AnyFixture fixture) -> do
           rest <- loadRestChain fixture
           [ hash
             | (hash, spent) <- Map.toList rest.spent,
@@ -268,7 +270,7 @@ spec = do
             ]
             `shouldBe` []
       it "gives the spent outputs of every block of both regtest chains the records of the walk in Haskell, byte for byte" $
-        forM_ [bitcoinRegtest, cashRegtest] $ \fixture -> do
+        forM_ [AnyFixture bitcoinRegtest, AnyFixture cashRegtest] $ \(AnyFixture fixture) -> do
           rest <- loadRestChain fixture
           let kinds = addressKinds fixture.network
           [ hash
@@ -279,7 +281,7 @@ spec = do
             ]
             `shouldBe` []
       it "gives the bytes of every block of both regtest chains, checked with the scan and the spent outputs of each other block of its chain, the answer of the walk in Haskell: the same records, or the same refusal" $
-        forM_ [bitcoinRegtest, cashRegtest] $ \fixture -> do
+        forM_ [AnyFixture bitcoinRegtest, AnyFixture cashRegtest] $ \(AnyFixture fixture) -> do
           rest <- loadRestChain fixture
           let kinds = addressKinds fixture.network
               blocks = [(scannedOf rest hash, spent) | (hash, spent) <- Map.toList rest.spent]
@@ -293,20 +295,23 @@ spec = do
             `shouldBe` []
       modifyMaxSuccess (const 200) $
         prop "gives blocks made at random, with script fields of every kind in their outputs and in their spent outputs, the records of the walk in Haskell, on Bitcoin and on Bitcoin Cash" $
-          forAll ((,) <$> elements [Constants.btc, Constants.bch] <*> restBlock) $ \(network, (hash, bytes, spent)) ->
-            withScan hash bytes $ \scanned ->
-              let (new, reference) = bothWalks (addressKinds network) scanned spent
-               in property (isRight new) .&&. new === reference
+          forAll ((,) <$> elements [SomeNetwork Constants.btc, SomeNetwork Constants.bch] <*> restBlock) $
+            \(SomeNetwork network, (hash, bytes, spent)) ->
+              withScan hash bytes $ \scanned ->
+                let (new, reference) = bothWalks (addressKinds network) scanned spent
+                 in property (isRight new) .&&. new === reference
       modifyMaxSuccess (const 300) $
         prop "gives blocks made at random, with a damage of their bytes or of their spent outputs, the answer of the walk in Haskell: the same records, or the same refusal" $
-          forAll ((,) <$> elements [Constants.btc, Constants.bch] <*> restBlock) $ \(network, (hash, bytes, spent)) ->
-            withScan hash bytes $ \scanned ->
-              forAll (oneof [(True,) <$> damageOf bytes, (False,) <$> damageOf spent]) $ \(inBlock, (damage, damaged)) ->
-                counterexample damage $
-                  uncurry (===) $
-                    if inBlock
-                      then bothWalks (addressKinds network) (withBytes damaged scanned) spent
-                      else bothWalks (addressKinds network) scanned damaged
+          forAll ((,) <$> elements [SomeNetwork Constants.btc, SomeNetwork Constants.bch] <*> restBlock) $
+            \(SomeNetwork network, (hash, bytes, spent)) ->
+              withScan hash bytes $ \scanned ->
+                forAll (oneof [(True,) <$> damageOf bytes, (False,) <$> damageOf spent]) $
+                  \(inBlock, (damage, damaged)) ->
+                    counterexample damage $
+                      uncurry (===) $
+                        if inBlock
+                          then bothWalks (addressKinds network) (withBytes damaged scanned) spent
+                          else bothWalks (addressKinds network) scanned damaged
 
     describe "on blocks damaged at every byte" $ beforeAll damagedSmallBlocks $ do
       it "gives blocks 121 and 125 of Bitcoin Core with each damage at each byte of their bytes or of their spent outputs, and block 118 of Bitcoin Cash Node with each damage of its spent outputs, the answer of the walk in Haskell" $ \outcomes ->
@@ -330,8 +335,14 @@ spec = do
               "TxUnreadable an output ends past it"
             ]
 
-    describe "on large blocks damaged at a byte drawn at random" $
-      forM_ [(bitcoinRegtest, 130), (bitcoinRegtest, 131), (bitcoinRegtest, 209), (cashRegtest, 119)] $ \(fixture, height) ->
+    describe "on large blocks damaged at a byte drawn at random"
+      $ forM_
+        [ (AnyFixture bitcoinRegtest, 130),
+          (AnyFixture bitcoinRegtest, 131),
+          (AnyFixture bitcoinRegtest, 209),
+          (AnyFixture cashRegtest, 119)
+        ]
+      $ \(AnyFixture fixture, height) ->
         beforeAll (loadRestChain fixture) $
           modifyMaxSuccess (const 200) $
             it ("gives block " <> show height <> " of " <> fixture.folder <> " with a damage of its bytes or of its spent outputs the answer of the walk in Haskell") $ \rest ->
@@ -363,10 +374,13 @@ spec = do
       pure (fmap (.hash) (checkSpent btc (withBytes (change scanned.bytes) scanned) (spentOf' rest 121)))
     setByte at byte bytes = BS.take at bytes <> BS.singleton byte <> BS.drop (at + 1) bytes
 
+-- | The fixture of a node of any network: a list holds those of both chains.
+data AnyFixture = forall n. AnyFixture (Fixture n)
+
 -- | The amount, the address key, whether it holds tokens and the script
 -- field of each output that the blocks of the main chain at these heights
 -- spend, in order, from the recorded answers of the node.
-spentOf :: Fixture -> [Int] -> IO [(Word64, Maybe AddressKey, Bool, ByteString)]
+spentOf :: Fixture n -> [Int] -> IO [(Word64, Maybe AddressKey, Bool, ByteString)]
 spentOf fixture heights = do
   rest <- loadRestChain fixture
   pure . concat $
@@ -397,7 +411,7 @@ spentFacts (counts, outputs) = (counts, outputs, VS.unsafeCast outputs)
 
 -- | The block of a recorded chain with this hash, whose bytes pass
 -- 'checkBytes'.
-scannedOf :: RestChain -> BlockHash -> ScannedBlock
+scannedOf :: RestChain n -> BlockHash -> ScannedBlock
 scannedOf rest hash = either (error . describeBlockFailure) id (checkBytes hash (rest.blocks Map.! hash))
 
 -- | A block with other bytes than those that it was scanned from.
@@ -462,17 +476,24 @@ damagedSmallBlocks :: IO [(Int, String, Either BlockFailure Walked, Either Block
 damagedSmallBlocks = do
   core <- loadRestChain bitcoinRegtest
   cash <- loadRestChain cashRegtest
-  pure
-    [ (height, damage, new, reference)
-    | (rest, height, ofBlock) <- [(core, 121, True), (core, 125, True), (cash, 118, False)],
-      let hash = hashOfHeight rest height
-          scanned = scannedOf rest hash
-          spent = rest.spent Map.! hash
-          kinds = addressKinds rest.fixture.network,
-      (damage, (new, reference)) <-
-        [("block: " <> name, bothWalks kinds (withBytes damaged scanned) spent) | ofBlock, (name, damaged) <- everyDamage scanned.bytes]
-          <> [("spent: " <> name, bothWalks kinds scanned damaged) | (name, damaged) <- everyDamage spent]
-    ]
+  pure (damagesOf core 121 True <> damagesOf core 125 True <> damagesOf cash 118 False)
+
+-- | Block of a height of a chain with each damage of its bytes, when asked,
+-- then with each damage of its spent outputs, and the answers of both walks.
+damagesOf :: RestChain n -> Int -> Bool -> [(Int, String, Either BlockFailure Walked, Either BlockFailure Walked)]
+damagesOf rest height ofBlock =
+  [ (height, damage, new, reference)
+  | let hash = hashOfHeight rest height
+        scanned = scannedOf rest hash
+        spent = rest.spent Map.! hash
+        kinds = addressKinds rest.fixture.network,
+    (damage, (new, reference)) <-
+      [ ("block: " <> name, bothWalks kinds (withBytes damaged scanned) spent)
+      | ofBlock,
+        (name, damaged) <- everyDamage scanned.bytes
+      ]
+        <> [("spent: " <> name, bothWalks kinds scanned damaged) | (name, damaged) <- everyDamage spent]
+  ]
 
 -- | A block of 1 to 10 transactions of the generators of haskoin-core,
 -- whose outputs have script fields of every kind, and its spent outputs:
@@ -484,9 +505,9 @@ damagedSmallBlocks = do
 restBlock :: Gen (BlockHash, ByteString, ByteString)
 restBlock = do
   count <- chooseInt (1, 10)
-  txs <- vectorOf count (arbitraryTx Constants.btc >>= withFields)
+  txs <- vectorOf count (arbitraryTx @'Btc >>= withFields)
   spent <- forM [input.outpoint | tx <- drop 1 txs, input <- tx.inputs] $ \outpoint ->
-    (outpoint,) <$> (TxOut <$> arbitrary <*> field)
+    (outpoint,) <$> (TxOut . Satoshi <$> arbitrary <*> field)
   prev <- arbitraryBlockHash
   nonce <- arbitrary
   pure (madeAnswers (Map.fromList spent) prev nonce txs)

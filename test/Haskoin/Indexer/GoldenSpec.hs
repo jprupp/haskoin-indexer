@@ -137,7 +137,7 @@ import Haskoin.Indexer.Wallet.Store.Small
 import Haskoin.Indexer.Wallet.TestKeys (bip84Zpub, chainOf, parsed)
 import Haskoin.Network.Constants (btc)
 import Haskoin.Store.Data (Prev (..))
-import Haskoin.Transaction.Common (TxHash)
+import Haskoin.Transaction.Common (Satoshi (..), TxHash)
 import Haskoin.Util (encodeHex)
 import System.FilePath ((</>))
 import Test.Hspec
@@ -852,7 +852,7 @@ sampleRecord =
       kind = SpenderRecord,
       txid = sampleTxid,
       raw = sampleRaw,
-      prevs = [Prev {script = sampleScript, value = 0x0102030405}, Prev {script = "", value = 1}]
+      prevs = [Prev {script = sampleScript, value = Satoshi 0x0102030405}, Prev {script = "", value = Satoshi 1}]
     }
 
 sampleJournal :: [JournalEntry]

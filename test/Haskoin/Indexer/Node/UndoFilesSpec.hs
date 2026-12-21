@@ -18,7 +18,7 @@ import Data.Either (isLeft)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromJust, fromMaybe)
-import Data.Serialize.Get (runGet)
+import Data.Persist (runGet)
 import Data.Text (Text)
 import Data.Word (Word32, Word64)
 import Foreign.Ptr (plusPtr)
@@ -484,7 +484,7 @@ loadBlocksByHash = loadBlocksByHashFrom bitcoinRegtest
 
 -- | The blocks of the main chain and the stale blocks of a fixture, by
 -- hash.
-loadBlocksByHashFrom :: Fixture -> IO (Map Text NodeBlock)
+loadBlocksByHashFrom :: Fixture n -> IO (Map Text NodeBlock)
 loadBlocksByHashFrom fixture = do
   blocks <- loadChainAndStaleFrom fixture
   pure (Map.fromList [(b.hash, b) | b <- blocks])
@@ -496,7 +496,7 @@ loadRecords = loadRecordsFrom bitcoinRegtest
 
 -- | Each record of the files.json of a fixture with its bytes in its undo
 -- file, unmasked.
-loadRecordsFrom :: Fixture -> IO [(PlacedUndo, ByteString)]
+loadRecordsFrom :: Fixture n -> IO [(PlacedUndo, ByteString)]
 loadRecordsFrom fixture = do
   files <- loadFilesFrom fixture
   fileKey <- loadKeyFrom fixture
@@ -515,7 +515,7 @@ storedUndoOfHeight = storedUndoOfHeightFrom bitcoinRegtest
 
 -- | The undo data of the block of the main chain of a fixture at a
 -- height, without its checksum, when the checksum is right.
-storedUndoOfHeightFrom :: Fixture -> Int -> IO (Either String ByteString)
+storedUndoOfHeightFrom :: Fixture n -> Int -> IO (Either String ByteString)
 storedUndoOfHeightFrom fixture height = do
   chain <- loadChainFrom fixture
   records <- loadRecordsFrom fixture
@@ -529,7 +529,7 @@ undoOfHeight = undoOfHeightFrom bitcoinRegtest
 
 -- | The outputs that the block of the main chain of a fixture at a height
 -- spends.
-undoOfHeightFrom :: Fixture -> Int -> IO (Either String [[SpentOutput]])
+undoOfHeightFrom :: Fixture n -> Int -> IO (Either String [[SpentOutput]])
 undoOfHeightFrom fixture height = (>>= decodeUndo) <$> storedUndoOfHeightFrom fixture height
 
 -- | The outputs that a block spends, as the node gives them: the prevout

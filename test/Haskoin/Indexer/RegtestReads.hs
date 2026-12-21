@@ -67,7 +67,7 @@ loadKey = loadKeyFrom bitcoinRegtest
 
 -- | The key of the node of a fixture: of 8 zero bytes for Bitcoin Cash
 -- Node, which has no @xor.dat@.
-loadKeyFrom :: Fixture -> IO XorKey
+loadKeyFrom :: Fixture n -> IO XorKey
 loadKeyFrom fixture = either fail pure . xorKey =<< loadXorKeyFrom fixture
 
 -- | The walk of these masked bytes as the regtest block file with this
@@ -77,7 +77,7 @@ walkBlockBytes = walkBlockBytesAs btcRegTest
 
 -- | The walk of these bytes as the block file with this number of a node
 -- of a network.
-walkBlockBytesAs :: Network -> XorKey -> Int -> ByteString -> Either FileError (Walk [BlockRecord])
+walkBlockBytesAs :: Network n -> XorKey -> Int -> ByteString -> Either FileError (Walk [BlockRecord])
 walkBlockBytesAs network fileKey number = runIdentity . blockRecords id network fileKey number . bytesFile
 
 -- | The walk of the regtest block file with this number, 0 to 4.
@@ -85,7 +85,7 @@ walkBlockFile :: Int -> IO (Either FileError (Walk [BlockRecord]))
 walkBlockFile = walkBlockFileFrom bitcoinRegtest
 
 -- | The walk of a block file of a fixture, as a file of its network.
-walkBlockFileFrom :: Fixture -> Int -> IO (Either FileError (Walk [BlockRecord]))
+walkBlockFileFrom :: Fixture n -> Int -> IO (Either FileError (Walk [BlockRecord]))
 walkBlockFileFrom fixture number = walkBlockBytesAs fixture.network <$> loadKeyFrom fixture <*> pure number <*> loadBlockFileFrom fixture number
 
 -- | The blocks of the regtest block file with this number, 0 to 4, as its
@@ -95,7 +95,7 @@ loadBlockRecords = loadBlockRecordsFrom bitcoinRegtest
 
 -- | The blocks of a block file of a fixture, as its walk gives them. A
 -- walk that fails stops the test.
-loadBlockRecordsFrom :: Fixture -> Int -> IO [BlockRecord]
+loadBlockRecordsFrom :: Fixture n -> Int -> IO [BlockRecord]
 loadBlockRecordsFrom fixture number = either (fail . show) (pure . (.records)) =<< walkBlockFileFrom fixture number
 
 -- | The walk of these masked bytes as the regtest undo file with this
@@ -105,7 +105,7 @@ walkUndoBytes = walkUndoBytesAs btcRegTest
 
 -- | The walk of these bytes as the undo file with this number of a node
 -- of a network.
-walkUndoBytesAs :: Network -> XorKey -> Int -> ByteString -> Either FileError (Walk [UndoRecord])
+walkUndoBytesAs :: Network n -> XorKey -> Int -> ByteString -> Either FileError (Walk [UndoRecord])
 walkUndoBytesAs network fileKey number = runIdentity . undoRecords id network fileKey number . bytesFile
 
 -- | The walk of the regtest undo file with this number, 0 to 4.
@@ -113,7 +113,7 @@ walkUndoFile :: Int -> IO (Either FileError (Walk [UndoRecord]))
 walkUndoFile = walkUndoFileFrom bitcoinRegtest
 
 -- | The walk of an undo file of a fixture, as a file of its network.
-walkUndoFileFrom :: Fixture -> Int -> IO (Either FileError (Walk [UndoRecord]))
+walkUndoFileFrom :: Fixture n -> Int -> IO (Either FileError (Walk [UndoRecord]))
 walkUndoFileFrom fixture number = walkUndoBytesAs fixture.network <$> loadKeyFrom fixture <*> pure number <*> loadUndoFileFrom fixture number
 
 -- | The survey of a folder of the regtest network, such as 'blocksFolder'
@@ -124,7 +124,7 @@ surveyOf = surveyAs btcRegTest
 
 -- | The survey of a folder as the folder of a node of a network, four
 -- files at a time. A folder that the survey refuses stops the test.
-surveyAs :: Network -> FilePath -> IO Survey
+surveyAs :: Network n -> FilePath -> IO Survey
 surveyAs network path = either (fail . show) pure =<< surveyFolder 4 =<< openBlocksFolder network path
 
 -- | The map of the main chain of a folder of the regtest network.
@@ -132,7 +132,7 @@ chainOf :: FilePath -> IO ChainMap
 chainOf = chainAs btcRegTest
 
 -- | The map of the main chain of a folder of a node of a network.
-chainAs :: Network -> FilePath -> IO ChainMap
+chainAs :: Network n -> FilePath -> IO ChainMap
 chainAs network path = do
   survey <- surveyAs network path
   pure (bestChain survey.tree survey.pairing)
@@ -148,7 +148,7 @@ loadPlacedBlocks = loadPlacedBlocksFrom bitcoinRegtest
 
 -- | The place of each block of the files of a fixture, by its hash, from
 -- its @files.json@.
-loadPlacedBlocksFrom :: Fixture -> IO (Map BlockHash Place)
+loadPlacedBlocksFrom :: Fixture n -> IO (Map BlockHash Place)
 loadPlacedBlocksFrom fixture = do
   files <- loadFilesFrom fixture
   pure (Map.fromList [(blockHash b.hash, Place number b.offset b.size) | (number, file) <- zip [0 ..] files.blockFiles, b <- file.blocks])
@@ -160,7 +160,7 @@ loadPlacedUndo = loadPlacedUndoFrom bitcoinRegtest
 
 -- | The place of the undo data of each block of the files of a fixture
 -- that has some, by the hash of the block, from its @files.json@.
-loadPlacedUndoFrom :: Fixture -> IO (Map BlockHash Place)
+loadPlacedUndoFrom :: Fixture n -> IO (Map BlockHash Place)
 loadPlacedUndoFrom fixture = do
   files <- loadFilesFrom fixture
   pure (Map.fromList [(blockHash r.block, Place number r.offset r.size) | (number, file) <- zip [0 ..] files.undoFiles, r <- file.records])

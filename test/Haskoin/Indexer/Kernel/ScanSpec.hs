@@ -14,7 +14,7 @@ import Data.ByteString qualified as BS
 import Data.Either (isLeft)
 import Data.List (sortOn)
 import Data.Map.Strict qualified as Map
-import Data.Serialize (encode)
+import Data.Persist (encode)
 import Data.Text qualified as T
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word8)
@@ -32,8 +32,18 @@ import Haskoin.Indexer.Scan.Record
 import Haskoin.Indexer.Scan.Reference qualified as Reference
 import Haskoin.Indexer.Scan.ScriptFields (changed)
 import Haskoin.Network.Common (VarInt (..))
-import Haskoin.Network.Constants (btc)
-import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxIn (..), TxOut (..), txHashToHex)
+import Haskoin.Network.Data (Net (..))
+import Haskoin.Transaction.Common
+  ( LockTime (..),
+    OutPoint (..),
+    Satoshi (..),
+    Sequence (..),
+    Tx (..),
+    TxIn (..),
+    TxOut (..),
+    encodeTx,
+    txHashToHex,
+  )
 import Haskoin.Util.Arbitrary.Block (arbitraryBlockHeader)
 import Haskoin.Util.Arbitrary.Transaction (arbitraryTx)
 import Test.Hspec
@@ -412,32 +422,38 @@ refusals =
 -- | A block of 1 to 10 transactions of the generators of haskoin-core,
 -- with and without a witness. Its header is random: a scan does not read
 -- it.
-generatedBlock :: Gen Block
-generatedBlock = Block <$> arbitraryBlockHeader <*> listOf1' (arbitraryTx btc)
+generatedBlock :: Gen (Block 'Btc)
+generatedBlock = Block <$> arbitraryBlockHeader <*> listOf1' arbitraryTx
   where
     listOf1' gen = choose (1, 10) >>= (`vectorOf` gen)
 
 -- | The bytes of a block of these transactions, after a header of 80
 -- zero bytes.
-blockOf :: [Tx] -> ByteString
-blockOf txs = BS.replicate 80 0 <> encode (VarInt (fromIntegral (length txs))) <> foldMap encode txs
+blockOf :: [Tx 'Btc] -> ByteString
+blockOf txs = BS.replicate 80 0 <> encode (VarInt (fromIntegral (length txs))) <> foldMap encodeTx txs
 
 -- | A transaction of haskoin-core from its inputs, its outputs and its
 -- witness. The lock time tells two transactions of a block apart.
-txOf :: Int -> [TxIn] -> [TxOut] -> [[ByteString]] -> Tx
-txOf lockTime inputs outputs witness = Tx {version = 2, inputs, outputs, witness, locktime = fromIntegral lockTime}
+txOf :: Int -> [TxIn] -> [TxOut] -> [[ByteString]] -> Tx 'Btc
+txOf lockTime inputs outputs witness =
+  Tx {version = 2, inputs, outputs, witness, locktime = LockTime (fromIntegral lockTime)}
 
 -- | An input with a script of this size.
 inputOf :: Int -> TxIn
-inputOf size = TxIn {outpoint = OutPoint "12d9670a57d494ef1c68731357868862b4ed5871b71942e5b607d8e62e2412eb" 7, script = BS.replicate size 0x51, sequence = 0xfffffffe}
+inputOf size =
+  TxIn
+    { outpoint = OutPoint "12d9670a57d494ef1c68731357868862b4ed5871b71942e5b607d8e62e2412eb" 7,
+      script = BS.replicate size 0x51,
+      sequence = Sequence 0xfffffffe
+    }
 
 -- | An output of 1,000 satoshis with a script of this size.
 outputOf :: Int -> TxOut
-outputOf size = TxOut {value = 1000, script = BS.replicate size 0x51}
+outputOf size = TxOut {value = Satoshi 1000, script = BS.replicate size 0x51}
 
 -- | The shapes that the generators of haskoin-core do not make: counts
 -- and sizes that take 3 and 5 bytes.
-shapes :: [(String, [Tx])]
+shapes :: [(String, [Tx 'Btc])]
 shapes =
   [ ("a transaction of 300 inputs, whose count takes 3 bytes", [txOf 0 (replicate 300 (inputOf 0)) [outputOf 0] []]),
     ("a transaction of 70,000 outputs, whose count takes 5 bytes", [txOf 0 [inputOf 0] (replicate 70000 (outputOf 0)) []]),

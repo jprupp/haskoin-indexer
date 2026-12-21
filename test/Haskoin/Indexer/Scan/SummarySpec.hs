@@ -10,7 +10,7 @@
 module Haskoin.Indexer.Scan.SummarySpec (spec) where
 
 import Data.ByteString qualified as BS
-import Data.Serialize (decode)
+import Data.Persist (decode)
 import Haskoin.Indexer.Kernel.ScanRecords (addressKinds)
 import Haskoin.Indexer.Node.BlockFiles (Place (..))
 import Haskoin.Indexer.RegtestData (cashRegtest)

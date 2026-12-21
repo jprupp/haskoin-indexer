@@ -23,7 +23,7 @@ import Data.ByteString.Short (toShort)
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust)
-import Data.Serialize (decode, encode)
+import Data.Persist (decode, encode)
 import Data.Vector qualified as V
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word16, Word32, Word64)
@@ -175,7 +175,7 @@ spec = do
 
 -- | The view of the node whose chain is the main chain up to block 204,
 -- then the stale blocks 205 to 207.
-staleView :: RestChain -> View
+staleView :: RestChain n -> View
 staleView rest =
   main
     { heights =
@@ -187,18 +187,25 @@ staleView rest =
 
 -- | The heights of the blocks that a reading gives, and where and why it
 -- stops, from a node of this view that answers as recorded.
-readHeights :: RestChain -> IO View -> Int -> Position -> IO ([BlockHeight], (Position, End))
+readHeights :: RestChain n -> IO View -> Int -> Position -> IO ([BlockHeight], (Position, End))
 readHeights rest view = readHeightsWith rest view (const (pure ()))
 
 -- | 'readHeights' with an action that runs after each answer, with its
 -- path.
-readHeightsWith :: RestChain -> IO View -> (BS.ByteString -> IO ()) -> Int -> Position -> IO ([BlockHeight], (Position, End))
+readHeightsWith ::
+  RestChain n -> IO View -> (BS.ByteString -> IO ()) -> Int -> Position -> IO ([BlockHeight], (Position, End))
 readHeightsWith rest view afterAnswer count start =
   fmap (\(blocks, end) -> (map fst blocks, end)) $
     readWith (\path -> do now <- view; let answer = nodeAnswer rest now path in answer <$ afterAnswer path) rest count start maxBound
 
 -- | 'readHeights' from a node that changes its answer to each path.
-readHeightsAnswering :: RestChain -> IO View -> (BS.ByteString -> Answer -> Answer) -> Int -> Position -> IO ([BlockHeight], (Position, End))
+readHeightsAnswering ::
+  RestChain n ->
+  IO View ->
+  (BS.ByteString -> Answer -> Answer) ->
+  Int ->
+  Position ->
+  IO ([BlockHeight], (Position, End))
 readHeightsAnswering rest view change count start =
   fmap (\(blocks, end) -> (map fst blocks, end)) $
     readWith (\path -> change path . (\now -> nodeAnswer rest now path) <$> view) rest count start maxBound
@@ -206,12 +213,27 @@ readHeightsAnswering rest view change count start =
 -- | Reads from a position up to a top height ('maxBound' for none) with
 -- so many connections to a server, and keeps the facts of each block that
 -- it gives.
-readWith :: (BS.ByteString -> IO Answer) -> RestChain -> Int -> Position -> BlockHeight -> IO ([(BlockHeight, Facts)], (Position, End))
+readWith ::
+  (BS.ByteString -> IO Answer) ->
+  RestChain n ->
+  Int ->
+  Position ->
+  BlockHeight ->
+  IO ([(BlockHeight, Facts)], (Position, End))
 readWith = readKept (const ()) (\block () -> restFacts block)
 
 -- | 'readWith' with a function that the readers apply to each block, and
 -- what to keep of each block and of what the function made of it.
-readKept :: (NFData made) => (CheckedBlock -> made) -> (CheckedBlock -> made -> kept) -> (BS.ByteString -> IO Answer) -> RestChain -> Int -> Position -> BlockHeight -> IO ([(BlockHeight, kept)], (Position, End))
+readKept ::
+  (NFData made) =>
+  (CheckedBlock -> made) ->
+  (CheckedBlock -> made -> kept) ->
+  (BS.ByteString -> IO Answer) ->
+  RestChain n ->
+  Int ->
+  Position ->
+  BlockHeight ->
+  IO ([(BlockHeight, kept)], (Position, End))
 readKept make keep answers rest count start top =
   withServer answers $ \server ->
     bracket (replicateM count (newConnection defaultSettings "127.0.0.1" server.port)) (mapM_ closeConnection) $ \connections -> do
@@ -221,7 +243,7 @@ readKept make keep answers rest count start top =
 
 -- | Reads the whole chain of a fixture with so many connections, and
 -- compares each block with the scan of the whole index.
-sameAsTheWholeIndex :: Fixture -> Int -> Expectation
+sameAsTheWholeIndex :: Fixture n -> Int -> Expectation
 sameAsTheWholeIndex fixture count = do
   rest <- loadRestChain fixture
   asked <- take (length rest.chain) <$> loadAskedFrom fixture
@@ -247,7 +269,7 @@ data Facts = Facts
 
 -- | The facts of a block as the whole index scans them from the block and
 -- undo files, with the transactions numbered from 0.
-wholeFacts :: Fixture -> Asked -> Facts
+wholeFacts :: Fixture n -> Asked -> Facts
 wholeFacts fixture asked =
   Facts
     { ids = VS.toList scanned.records.wholeIds,
