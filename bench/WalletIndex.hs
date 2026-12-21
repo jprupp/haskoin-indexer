@@ -66,10 +66,10 @@ import Control.Monad (foldM, forM_, when)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.Map.Strict qualified as Map
-import Data.Serialize (putWord32be, putWord64be, runPut)
+import Data.Persist (encode, putBE, runPut)
 import Data.Text qualified as T
 import Data.Vector.Storable qualified as VS
-import Data.Word (Word8)
+import Data.Word (Word32, Word64, Word8)
 import GHC.Conc (getAllocationCounter, setNumCapabilities)
 import GHC.Stats (GCDetails (..), RTSStats (..), getRTSStats)
 import Haskoin.Crypto.Hash (sha256)
@@ -78,19 +78,27 @@ import Haskoin.Indexer.Scan.AddressKey (AddressKey, scriptKey)
 import Haskoin.Indexer.Wallet.Derive (addressKeys, chainScript)
 import Haskoin.Indexer.Wallet.Descriptor (Chain, Descriptor (..), parseDescriptor)
 import Haskoin.Indexer.Wallet.Index
-import Haskoin.Indexer.Wallet.MadeChain
 import Haskoin.Indexer.Wallet.KeyTable (packKeys, tableCount)
+import Haskoin.Indexer.Wallet.MadeChain
 import Haskoin.Indexer.Wallet.Rest.Block (BlockOutput (..), CheckedBlock (..))
 import Haskoin.Indexer.Wallet.Seen.Coder (defaultWidth)
 import Haskoin.Indexer.Wallet.Store (storeFolder, storeHeight, storeWalletIds)
 import Haskoin.Indexer.Wallet.Store.Small (appendKeys)
 import Haskoin.Indexer.Wallet.Tip (TipBlock (..))
 import Haskoin.Indexer.Wallet.Window
-import Haskoin.Network.Constants (bch, btc)
-import Haskoin.Network.Data (Network)
-import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxIn (..), TxOut (..), txHash)
+import Haskoin.Network.Constants (SomeNetwork (..), bch, btc)
+import Haskoin.Network.Data (KnownChain, Network)
+import Haskoin.Transaction.Common
+  ( LockTime (..),
+    OutPoint (..),
+    Satoshi (..),
+    Tx (..),
+    TxIn (..),
+    TxOut (..),
+    finalSequence,
+    txHash,
+  )
 import Measure (line, seconds, statusBytes, timed)
-import Data.Serialize (encode)
 import System.Directory (getDirectoryContents)
 import System.Environment (getArgs)
 import System.Exit (die)
@@ -111,7 +119,7 @@ main =
     ["block-one", watched, folder] | Just n <- readMaybe watched -> blockCost False n folder
     ["fold", records, changed, folder] | Just r <- readMaybe records, Just c <- readMaybe changed -> foldCost r c folder
     ["tip", network, bytes, outputs, signature, blocks, folder]
-      | Just net <- lookup network [("btc", btc), ("bch", bch)],
+      | Just (SomeNetwork net) <- lookup network [("btc", SomeNetwork btc), ("bch", SomeNetwork bch)],
         Just b <- readMaybe bytes,
         Just o <- readMaybe outputs,
         Just s <- readMaybe signature,
@@ -122,7 +130,11 @@ main =
 -- | The script of a chain and an index with no key of an account behind
 -- it: a pay to public key hash of the first 20 bytes of a SHA-256.
 syntheticScript :: Int -> Int -> ByteString
-syntheticScript chain index = BS.concat [BS.pack [0x76, 0xa9, 0x14], BS.take 20 (encode (sha256 (runPut (putWord32be (fromIntegral chain) >> putWord64be (fromIntegral index))))), BS.pack [0x88, 0xac]]
+syntheticScript chain index =
+  BS.concat [BS.pack [0x76, 0xa9, 0x14], BS.take 20 (encode (sha256 hashed)), BS.pack [0x88, 0xac]]
+  where
+    -- big-endian, as the scripts of this benchmark have always been made
+    hashed = runPut (putBE @Word32 (fromIntegral chain) >> putBE @Word64 (fromIntegral index))
 
 -- | The key of 'syntheticScript'.
 syntheticKey :: Int -> Int -> AddressKey
@@ -242,10 +254,10 @@ matchCost count = do
 blockCost :: Bool -> Int -> FilePath -> IO ()
 blockCost spread watched folder = do
   let kinds = addressKinds btc
-      settings = walletSettings kinds
+      settings = walletSettings btc
       chains = [namedChain kinds "receiving" "w", namedChain kinds "change" "v"]
       -- 6,000 coins to spend, outside the block
-      funding = [(OutPoint {hash = txHash (coinbaseOf n 7 "x" 5000000000), index = 0}, TxOut {value = 5000000000, script = scriptOf ("x" <> show n)}) | n <- [0 .. 5999]]
+      funding = [(OutPoint {hash = txHash (coinbaseOf n 7 "x" 5000000000), index = 0}, TxOut {value = Satoshi 5000000000, script = scriptOf ("x" <> show n)}) | n <- [0 .. 5999]]
       txs = coinbaseOf 0 0 "x" 5000000000 : [spending [fst (funding !! (2 * t)), fst (funding !! (2 * t + 1))] [(payee t 0, 4000000000), (payee t 1, 5999990000)] | t <- [0 .. 2999]]
       payee t o
         | 2 * t + o >= watched = "x" <> show (2 * t + o)
@@ -271,11 +283,11 @@ blockCost spread watched folder = do
 foldCost :: Int -> Int -> FilePath -> IO ()
 foldCost records changed folder = do
   let kinds = addressKinds btc
-      settings = (walletSettings kinds) {keep = 0, foldSize = 144, journalKeep = Newest 288}
+      settings = (walletSettings btc) {keep = 0, foldSize = 144, journalKeep = Newest 288}
       chains = [namedChain kinds "receiving" "w"]
       -- The first fold: one block of so many transactions to 1,000
       -- addresses, spending coins outside the chain
-      funding = [(OutPoint {hash = txHash (coinbaseOf n 7 "x" 5000000000), index = 0}, TxOut {value = 5000000000, script = scriptOf "x"}) | n <- [0 .. records - 1]]
+      funding = [(OutPoint {hash = txHash (coinbaseOf n 7 "x" 5000000000), index = 0}, TxOut {value = Satoshi 5000000000, script = scriptOf "x"}) | n <- [0 .. records - 1]]
       big = coinbaseOf 0 0 "x" 5000000000 : [spending [fst (funding !! t)] [("w" <> show (t `mod` 1000), 4999990000)] | t <- [0 .. records - 1]]
       firstFold = big : [[coinbaseOf h 0 "x" 5000000000] | h <- [1 .. 143]]
       secondFold = [[coinbaseOf h 0 (if h - 144 < changed then "w" <> show (h - 144) else "x") 5000000000] | h <- [144 .. 287]]
@@ -302,24 +314,25 @@ foldCost records changed folder = do
         _ -> die "/proc/self/io has no wchar"
 
 -- | The mode @tip@: see the head of the module.
-tipCost :: Network -> Int -> Int -> Int -> Int -> FilePath -> IO ()
+tipCost :: forall n. (KnownChain n) => Network n -> Int -> Int -> Int -> Int -> FilePath -> IO ()
 tipCost network bytes outputs signature blocks folder = do
   let kinds = addressKinds network
-      settings = walletSettings kinds
+      settings = walletSettings network
       chains = [namedChain kinds "receiving" "w", namedChain kinds "change" "v"]
       -- A transaction: its version and lock time, its input (outpoint,
       -- script and sequence), the counts, and its outputs of 34 bytes
       size = 8 + 40 + signature + 1 + 34 * outputs + 4
       count = max 1 ((bytes - 200) `div` size)
       coin t = OutPoint {hash = txHash (coinbaseOf t 7 "x" 5000000000), index = 0}
-      spendable = Map.fromList [(coin t, TxOut {value = 5000000000, script = scriptOf ("x" <> show t)}) | t <- [0 .. count - 1]]
+      spendable = Map.fromList [(coin t, TxOut {value = Satoshi 5000000000, script = scriptOf ("x" <> show t)}) | t <- [0 .. count - 1]]
+      body :: [Tx n]
       body =
         [ Tx
             { version = 2,
-              inputs = [TxIn {outpoint = coin t, script = BS.replicate signature 0x51, sequence = maxBound}],
-              outputs = [TxOut {value = 1000, script = scriptOf ("p" <> show t <> "." <> show o)} | o <- [0 .. outputs - 1]],
+              inputs = [TxIn {outpoint = coin t, script = BS.replicate signature 0x51, sequence = finalSequence}],
+              outputs = [TxOut {value = Satoshi 1000, script = scriptOf ("p" <> show t <> "." <> show o)} | o <- [0 .. outputs - 1]],
               witness = [],
-              locktime = 0
+              locktime = LockTime 0
             }
         | t <- [0 .. count - 1]
         ]

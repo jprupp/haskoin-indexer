@@ -44,10 +44,10 @@ module Main (main) where
 
 import Control.Exception (evaluate)
 import Control.Monad (forM_, unless, when)
+import Data.ByteString qualified as BS
 import Data.Char (isDigit)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef, writeIORef)
 import Data.List (isPrefixOf)
-import Data.ByteString qualified as BS
 import Data.Maybe (fromMaybe, isJust)
 import Data.Text qualified as T
 import Data.Vector.Unboxed qualified as VU
@@ -73,8 +73,8 @@ import Haskoin.Indexer.Networks (networkNamed)
 import Haskoin.Indexer.Node.BlocksFolder
 import Haskoin.Indexer.Node.ChainMap
 import Haskoin.Indexer.Scan.Plan (FileBlocks (..), filesOfChain, firstTxNumbers)
-import Haskoin.Network.Constants (btc)
-import Haskoin.Network.Data (Network)
+import Haskoin.Network.Constants (SomeNetwork (..), btc, withNetwork)
+import Haskoin.Network.Data (KnownChain, Net, Network)
 import Measure
 import System.Directory (listDirectory)
 import System.Environment (getArgs)
@@ -88,7 +88,8 @@ data Options = Options
   { folderPath :: FilePath,
     indexPath :: FilePath,
     buildPath :: Maybe FilePath,
-    chosenNetwork :: Network,
+    -- | the network of the command line, which 'main' opens once
+    chosenNetwork :: SomeNetwork,
     memoryLimit :: Maybe Int,
     -- | the one step to run, or the whole build
     onlyStep :: Maybe Int,
@@ -111,9 +112,9 @@ data Options = Options
 
 -- | What the steps share: the node's files with their survey, the
 -- folders of the build, and what the machine gives a step.
-data Bench = Bench
+data Bench (n :: Net) = Bench
   { options :: Options,
-    folder :: BlocksFolder,
+    folder :: BlocksFolder n,
     survey :: Survey,
     folders :: ScanFolders,
     machine :: Machine
@@ -122,14 +123,20 @@ data Bench = Bench
 main :: IO ()
 main = do
   options <- either (die . (<> usage)) pure . parseOptions =<< getArgs
-  folder <- openBlocksFolder options.chosenNetwork options.folderPath
-  let folders = ScanFolders options.indexPath (fromMaybe options.indexPath options.buildPath)
-  when (options.onlyStep /= Just 2 && forStepTwo options) (die "--files and the numbers of the plan are for --step 2")
-  maybe (wholeBuild options folder folders) (oneStep options folder folders) options.onlyStep
+  -- The network of the options is opened here, once: the build is typed by it
+  withNetwork options.chosenNetwork (buildOn options)
   line "read: bytes that the program read, the map included" =<< bytesReadSoFar
   stats <- getRTSStats
   line "memory: most memory of the collector, bytes" stats.max_mem_in_use_bytes
   seconds "memory: seconds of collection" (fromIntegral stats.gc_elapsed_ns / 1e9)
+
+-- | The whole build or one step, on the node's files of a network.
+buildOn :: (KnownChain n) => Options -> Network n -> IO ()
+buildOn options network = do
+  folder <- openBlocksFolder network options.folderPath
+  let folders = ScanFolders options.indexPath (fromMaybe options.indexPath options.buildPath)
+  when (options.onlyStep /= Just 2 && forStepTwo options) (die "--files and the numbers of the plan are for --step 2")
+  maybe (wholeBuild options folder folders) (oneStep options folder folders) options.onlyStep
 
 -- | Whether the options give a part of the chain or a number of the
 -- plan of step 2.
@@ -140,7 +147,7 @@ forStepTwo options =
 
 -- | The whole build, as the indexer runs it, with the lines of each
 -- event.
-wholeBuild :: Options -> BlocksFolder -> ScanFolders -> IO ()
+wholeBuild :: (KnownChain n) => Options -> BlocksFolder n -> ScanFolders -> IO ()
 wholeBuild options folder folders = do
   let settings =
         (settingsFor folders)
@@ -205,7 +212,7 @@ printMachine machine = do
   line "machine: files that a step may open" machine.openFiles
 
 -- | One step alone, on what the steps before it left in the folders.
-oneStep :: Options -> BlocksFolder -> ScanFolders -> Int -> IO ()
+oneStep :: (KnownChain n) => Options -> BlocksFolder n -> ScanFolders -> Int -> IO ()
 oneStep options folder folders step = do
   marker <- readMarker folders
   beforeMap <- statusBytes "VmRSS"
@@ -228,7 +235,7 @@ oneStep options folder folders step = do
 
 -- | Step 2: plans it, runs it, and prints its plan, its files and its
 -- cost.
-scanStep :: Bench -> Maybe Marker -> IO ()
+scanStep :: (KnownChain n) => Bench n -> Maybe Marker -> IO ()
 scanStep bench marker = do
   chain <- evaluate (buildChain marker bench.survey.tree bench.survey.pairing)
   numbers <- evaluate (firstTxNumbers chain)
@@ -291,14 +298,14 @@ printScanned done time = do
 
 -- | Step 3, on what step 2 left: runs it, and prints its counts and its
 -- cost. Nothing here calls step 2.
-spendersStep :: Bench -> IO ()
+spendersStep :: (KnownChain n) => Bench n -> IO ()
 spendersStep bench = do
   let report range = hPutStrLn stderr (printf "joined the range of heights %d" range)
   (result, time) <- timed (Spenders.spendersToFiles (stepSettings bench) bench.folder bench.survey.tree bench.survey.pairing report)
   either (\failure -> putStrLn ("failed: " <> Spenders.describeSpendersFailure failure) >> exitFailure) (`printSpent` time) result
 
 -- | What a step alone is given.
-stepSettings :: Bench -> Step.Settings
+stepSettings :: Bench n -> Step.Settings
 stepSettings bench = Step.Settings {folders = bench.folders, machine = bench.machine}
 
 -- | What step 3 left, and what it cost when it ran.
@@ -335,7 +342,7 @@ printSpendersCost marker cost time = do
 
 -- | Step 5, on what step 2 left: runs it, and prints its counts and its
 -- cost. Nothing here calls step 2.
-txidsStep :: Bench -> IO ()
+txidsStep :: Bench n -> IO ()
 txidsStep bench = do
   (result, time) <- timed (Txids.buildTxids (stepSettings bench) (\_ -> pure ()))
   either (\failure -> putStrLn ("failed: " <> Txids.describeTxidsFailure failure) >> exitFailure) (`printTxids` time) result
@@ -370,7 +377,7 @@ printTxidsCost cost time = do
 
 -- | Step 4, on what steps 2, 3 and 5 left: runs it, and prints its
 -- counts and its cost. Nothing here calls another step.
-addressesStep :: Bench -> IO ()
+addressesStep :: (KnownChain n) => Bench n -> IO ()
 addressesStep bench = do
   let report bucket = hPutStrLn stderr (printf "wrote the addresses of bucket %d" bucket)
   (result, time) <- timed (Addresses.addressesToFiles (stepSettings bench) bench.folder report)
@@ -461,7 +468,7 @@ parseOptions :: [String] -> Either String Options
 parseOptions = \case
   folder : index : rest
     | not ("--" `isPrefixOf` folder) && not ("--" `isPrefixOf` index) ->
-        go (Options folder index Nothing btc Nothing Nothing False unsettled Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing) rest
+        go (Options folder index Nothing (SomeNetwork btc) Nothing Nothing False unsettled Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing) rest
   _ -> Left "the blocks folder or the index folder is missing"
   where
     go options = \case

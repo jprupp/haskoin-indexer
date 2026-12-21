@@ -89,7 +89,8 @@ import Haskoin.Indexer.Wallet.Seen.Coder (Width, defaultWidth, fingerprintsOf, m
 import Haskoin.Indexer.Wallet.Seen.Snapshot
 import Haskoin.Indexer.Wallet.Seen.State
 import Haskoin.Indexer.Wallet.Seen.Writer
-import Haskoin.Network.Constants (btc)
+import Haskoin.Network.Constants (SomeNetwork (..), btc, withNetwork)
+import Haskoin.Network.Data (Network)
 import Measure (line, seconds, statusBytes, timed)
 import System.Directory (createDirectoryIfMissing, listDirectory)
 import System.Environment (getArgs)
@@ -136,7 +137,15 @@ widthOption given = maybe (die "--width is 48 to 96 in whole bytes") pure (width
 -- written in their order.
 keys :: FilePath -> FilePath -> Map.Map String String -> IO ()
 keys blocksPath index given = do
-  network <- maybe (die "no such network") pure (maybe (Just btc) networkNamed (Map.lookup "network" given))
+  chosen <-
+    maybe (die "no such network") pure $
+      maybe (Just (SomeNetwork btc)) networkNamed (Map.lookup "network" given)
+  -- The network of the options is opened here, once: the scan is typed by it
+  withNetwork chosen (\network -> keysOn network blocksPath index given)
+
+-- | 'keys', on the node's files of a network.
+keysOn :: Network n -> FilePath -> FilePath -> Map.Map String String -> IO ()
+keysOn network blocksPath index given = do
   folder <- openBlocksFolder network blocksPath
   manifest <- either die pure . decodeManifest =<< BS.readFile (index </> "manifest")
   let count = min (number given "to" maxBound) (fromIntegral manifest.height) + 1
@@ -292,11 +301,13 @@ build folder given = do
             -- given in pieces; the head of the last one read, with the
             -- keys of all
             joinedHead <- newIORef first
-            let more left feed = whenRight (left > 1) $ readHead stdin >>= \case
-                  Nothing -> pure (Right ())
-                  Just next -> do
-                    modifyIORef' joinedHead (\h -> FoldHead {height = next.height, keyCount = h.keyCount + next.keyCount})
-                    feedKeys stdin next.keyCount feed >>= either (pure . Left) (const (more (left - 1) feed))
+            let more left feed =
+                  whenRight (left > 1) $
+                    readHead stdin >>= \case
+                      Nothing -> pure (Right ())
+                      Just next -> do
+                        modifyIORef' joinedHead (\h -> FoldHead {height = next.height, keyCount = h.keyCount + next.keyCount})
+                        feedKeys stdin next.keyCount feed >>= either (pure . Left) (const (more (left - 1) feed))
                 pieces feed = feedKeys stdin first.keyCount feed >>= either (pure . Left) (const (more joined feed))
             (w', time) <- timed $ do
               change <- writeFold atOnce w pieces ignore >>= either die pure

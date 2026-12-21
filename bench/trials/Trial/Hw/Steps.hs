@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- | The steps of the stage of @hw@ ("Trial.Hw") that every server of
 -- @hw@ goes through, each checked in @hw@'s own answers: a payment
@@ -25,15 +25,15 @@ import Data.Aeson.Key qualified as Key
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as T
-import Haskoin.Script.CashToken (TokenData (..))
+import Haskoin.Script.CashToken (TokenAmount (TokenAmount), TokenData (..))
 import Haskoin.Transaction.Common (hexToTxHash)
+import System.Exit (ExitCode (..))
 import Trial.Cash.Tx (tokenJson)
 import Trial.Env (Env (..), rpc)
 import Trial.Hw.Home
 import Trial.Hw.Run
 import Trial.Hw.WalletMode (WalletServer, startServer, stopServer)
 import Trial.Options (Ports (..))
-import System.Exit (ExitCode (..))
 import Trial.Rpc (callNode, coins, field, integer, items, quit, satoshisOf, text)
 import Trial.Stages (Fate (..))
 
@@ -75,9 +75,10 @@ sendPayment run index rate = do
   waitUntilServed run (Just (txid, InMempool))
   expect run "the change is what is left" (integer (field "value" change)) left
   balance run index >>= \b -> expect run "the change is unconfirmed" b (Balance 0 left left 1)
-  block <- mine run 1 >>= \case
-    [hash] -> pure hash
-    _ -> quit "one block mined, not one hash"
+  block <-
+    mine run 1 >>= \case
+      [hash] -> pure hash
+      _ -> quit "one block mined, not one hash"
   height <- integer . field "height" <$> rpc run.env "getblockheader" [String block]
   balance run index >>= \b -> expect run "the change is confirmed" b (Balance left 0 left 1)
   txOf run index txid >>= \tx -> expect run "the payment is in its block" (heightOf tx) (Just (AtHeight height))
@@ -165,7 +166,7 @@ payTokens run address = do
     [] -> quit "the node's wallet of the trial has no mature coinbase"
   change <- callNode run.funds "getrawchangeaddress" []
   let category = text (field "txid" coin)
-  token <- maybe (quit ("not a transaction id: " <> T.unpack category)) (\c -> pure TokenData {category = c, amount = 1000, nft = Nothing}) (hexToTxHash category)
+  token <- maybe (quit ("not a transaction id: " <> T.unpack category)) (\c -> pure TokenData {category = c, amount = TokenAmount 1000, nft = Nothing}) (hexToTxHash category)
   let outputs =
         [ object [Key.fromText address .= object ["amount" .= coins 10000, "tokenData" .= tokenJson token]],
           -- the fee: 1,000 satoshis
