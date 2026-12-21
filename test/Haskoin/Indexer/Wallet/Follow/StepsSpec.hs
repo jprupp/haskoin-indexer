@@ -33,6 +33,7 @@ import Haskoin.Indexer.Wallet.Store.Small (Carried (..), readCarried, writeCarri
 import Haskoin.Indexer.Wallet.Tip (TipBlock (..))
 import Haskoin.Indexer.Wallet.WalletRun
 import Haskoin.Network.Constants (btcRegTest)
+import Haskoin.Network.Data (Net (..))
 import Haskoin.Transaction.Common (OutPoint (..), Tx, TxHash, txHash)
 import Test.Hspec
 
@@ -89,15 +90,16 @@ spec = do
       state <- peekReaders run.readers
       Set.member (txHash spendX5) (walletRecent state.wallet) `shouldBe` True
   describe "a read up to the node's best block at height 30" $
-    it "folds the 6 oldest of 9 blocks at block 8, 22 below it, and none at block 11: blocks 0 to 5 are folded, 6 to 11 are in the tip layer" $ withFolderOf [] $ \folder -> do
-      -- The small settings: far behind, more than 10 blocks below the
-      -- node's best block, a fold is due at 3 + 6 = 9 blocks, not 3 + 3
-      let made = chainPaying ["x" <> show h | h <- [0 .. 11 :: Int]]
-      steps <- followerIn folder noLookups (\_ -> pure ()) (madeSource made)
-      mapM_ (\one -> followsTo steps 30 one.checked) made
-      state <- currentState steps
-      closeFollower steps.readers
-      (storeHeight (walletStore state.wallet), [block.height | block <- walletTip state.wallet]) `shouldBe` (5, [6, 7, 8, 9, 10, 11])
+    it "folds the 6 oldest of 9 blocks at block 8, 22 below it, and none at block 11: blocks 0 to 5 are folded, 6 to 11 are in the tip layer" $
+      withFolderOf [] $ \folder -> do
+        -- The small settings: far behind, more than 10 blocks below the
+        -- node's best block, a fold is due at 3 + 6 = 9 blocks, not 3 + 3
+        let made = chainPaying ["x" <> show h | h <- [0 .. 11 :: Int]]
+        steps <- followerIn folder noLookups (\_ -> pure ()) (madeSource made)
+        mapM_ (\one -> followsTo steps 30 one.checked) made
+        state <- currentState steps
+        closeFollower steps.readers
+        (storeHeight (walletStore state.wallet), [block.height | block <- walletTip state.wallet]) `shouldBe` (5, [6, 7, 8, 9, 10, 11])
   describe "the ids that a new first sync carries" $ do
     -- The sync carries the id of the coinbase of block 1, which pays w1,
     -- and payW0, which no block holds, to height 5
@@ -185,7 +187,7 @@ spec = do
     coinbaseW1 = coinbaseOf 1 0 "w1" 5000000000
     carriedIds = Set.fromList [txHash coinbaseW1, txHash payW0]
     -- A follower whose wallet carries the ids, in a new folder
-    withCarried :: (Context -> IO ()) -> IO ()
+    withCarried :: (Context 'BtcRegTest -> IO ()) -> IO ()
     withCarried action = withFolderOf [] $ \folder -> do
       writeCarried folder Carried {reach = 5, ids = carriedIds}
       steps <- followerIn folder noLookups (\_ -> pure ()) (madeSource [block0, paysW1])
@@ -197,7 +199,7 @@ kinds :: AddressKinds
 kinds = addressKinds btcRegTest
 
 -- | The coinbase of block 0, and its output.
-coinbase0 :: Tx
+coinbase0 :: Tx 'BtcRegTest
 coinbase0 = coinbaseOf 0 0 "x0" 5000000000
 
 coinOfBlock0 :: OutPoint
@@ -208,22 +210,22 @@ block0 :: Made
 block0 = madeBlock kinds mempty genesisPrev 0 [coinbase0]
 
 -- | Block 1, on block 0, whose coinbase pays a name, with transactions.
-block1 :: String -> [Tx] -> Made
+block1 :: String -> [Tx 'BtcRegTest] -> Made
 block1 payee txs = madeBlock kinds (outpointsOf [coinbase0]) block0.hash 1 (coinbaseOf 1 0 payee 5000000000 : txs)
 
 -- | The ids of the transactions of the mempool at a key.
-txsAt :: Follower -> AddressKey -> [TxHash]
+txsAt :: Follower 'BtcRegTest -> AddressKey -> [TxHash]
 txsAt follower at = maybe [] (map snd . Set.toList . (\pool -> pool.txs)) (addressPool follower.pool.layer at)
 
 -- | What the test plays of the node, and the follower.
 data Run = Run
-  { readers :: Readers Follower,
+  { readers :: Readers 'BtcRegTest (Follower 'BtcRegTest),
     -- | Transactions come; whether the node gives the outputs that they
     -- spend. The node still holds them.
-    came :: [Tx] -> Bool -> IO (),
+    came :: [Tx 'BtcRegTest] -> Bool -> IO (),
     -- | transactions come that the node no longer holds, and whose
     -- outputs it does not give
-    cameNotHeld :: [Tx] -> IO (),
+    cameNotHeld :: [Tx 'BtcRegTest] -> IO (),
     leave :: [TxHash] -> IO (),
     connect :: Made -> IO (),
     -- | the node's mempool no longer holds these transactions

@@ -35,26 +35,28 @@ import Haskoin.Indexer.RegtestData (withFolderOf)
 import Haskoin.Indexer.Settled.Index (Failure (..))
 import Haskoin.Indexer.Wallet.Follow (closeFollower, followerSource, webPublishedOf)
 import Haskoin.Indexer.Wallet.Follow.Course (Stage (..))
-import Haskoin.Indexer.Wallet.Follow.FollowerRun (chainPaying, coinsOf, entriesOf, follows, followerIn, madeSource, noLookups)
+import Haskoin.Indexer.Wallet.Follow.FollowerRun (chainPaying, coinsOf, entriesOf, followerIn, follows, madeSource, noLookups)
 import Haskoin.Indexer.Wallet.Follow.Pool (Pool (..), cameOf)
 import Haskoin.Indexer.Wallet.Follow.Steps (Context (..), Follower (..), Lookups (..), currentState, give, sweepStep, takeEntries)
 import Haskoin.Indexer.Wallet.Index (WalletSync (..), walletTip)
 import Haskoin.Indexer.Wallet.MadeChain (Made (..), addressOfName, coinbaseOf, genesisPrev, madeChain, spending)
+-- Without its fields, which would make the field stage of a follower ambiguous
+
+import Haskoin.Indexer.Wallet.Node.Kind (programAdvice)
 import Haskoin.Indexer.Wallet.Rest.Range (ReadFailure (..))
 import Haskoin.Indexer.Wallet.Store.Small (Carried (..), writeCarried)
 import Haskoin.Indexer.Wallet.Tip (TipBlock (..))
 import Haskoin.Indexer.Wallet.Web.Answers (fixedWalletSource)
--- Without its fields, which would make the field stage of a follower ambiguous
 import Haskoin.Indexer.Wallet.Web.Published (Published (..), Serving (..), SyncRun (SyncRun))
-import Haskoin.Indexer.Wallet.Node.Kind (programAdvice)
 import Haskoin.Indexer.Web.Answers (Answers (..), noNode, withAnswers)
 import Haskoin.Indexer.Web.Health (Course (..), defaultHealthLimits, onCourse)
 import Haskoin.Indexer.Web.Limits (defaultLimits)
 import Haskoin.Indexer.WebCalls (Reply (..), get, serveSource)
 import Haskoin.Network.Constants (btcRegTest)
+import Haskoin.Network.Data (Net (..))
 import Haskoin.Store.Data (Balance (..), Transaction (..), TxRef (..), Unspent (..))
 import Haskoin.Store.WebCommon (StartParam (..))
-import Haskoin.Transaction.Common (OutPoint (..), Tx, TxHash (..), txHash)
+import Haskoin.Transaction.Common (OutPoint (..), Satoshi (..), Tx, TxHash (..), txHash)
 import Test.Hspec
 
 spec :: Spec
@@ -131,13 +133,13 @@ chain :: [Made]
 chain = chainPaying names
 
 -- | The coinbase of block h, as 'chainPaying' makes it.
-coinbaseAt :: Int -> Tx
+coinbaseAt :: Int -> Tx 'BtcRegTest
 coinbaseAt height = coinbaseOf height 0 (names !! height) 5000000000
 
 -- | The transaction of the mempool after block h: it spends the coin of
 -- block h, and pays 10 coins to w(h mod 6) and the rest to x, less a fee
 -- of 10,000: 5,000,000,000 - 1,000,000,000 - 10,000 = 3,999,990,000.
-pooledAfter :: Int -> Tx
+pooledAfter :: Int -> Tx 'BtcRegTest
 pooledAfter height = spending [OutPoint {hash = txHash (coinbaseAt height), index = 0}] [("w" <> show (height `mod` 6), 1000000000), ("x", 3999990000)]
 
 -- | The follower steps through the blocks, and takes the transaction of
@@ -175,11 +177,11 @@ questions =
   ["/address/balances?addresses=" <> listed, "/address/unspent?addresses=" <> listed, "/block/best?notx=true"]
     <> ["/address/" <> address <> "/transactions" | address <- addresses]
   where
-    addresses = [maybe (error "an address with no text") T.encodeUtf8 (addrToText btcRegTest (addressOfName btcRegTest ("w" <> show n))) | n <- [0 .. 5 :: Int]]
+    addresses = [T.encodeUtf8 (addrToText (addressOfName btcRegTest ("w" <> show n))) | n <- [0 .. 5 :: Int]]
     listed = BC.intercalate "," addresses
 
 -- | What the routes ask the node: nothing that these questions need.
-serving :: Serving
+serving :: Serving 'BtcRegTest
 serving =
   Serving
     { network = btcRegTest,
@@ -190,17 +192,17 @@ serving =
     }
 
 -- | Something of the state of a follower after blocks 0 to 2.
-withState :: (Follower -> a) -> IO a
+withState :: (Follower 'BtcRegTest -> a) -> IO a
 withState = withStateAfter (\_ -> pure ())
 
 -- | 'withState' for a wallet whose folder carries an id of the index
 -- before it, to height 7: a new first sync.
-withCarriedState :: (Follower -> a) -> IO a
+withCarriedState :: (Follower 'BtcRegTest -> a) -> IO a
 withCarriedState = withStateAfter (\folder -> writeCarried folder Carried {reach = 7, ids = Set.fromList [txHash payW1]})
 
 -- | 'withState' after an action on the folder of the wallet, before it
 -- opens.
-withStateAfter :: (FilePath -> IO ()) -> (Follower -> a) -> IO a
+withStateAfter :: (FilePath -> IO ()) -> (Follower 'BtcRegTest -> a) -> IO a
 withStateAfter prepare pick = withFolderOf [] $ \folder -> do
   prepare folder
   run <- followerIn folder noLookups (\_ -> pure ()) (madeSource chain)
@@ -211,7 +213,7 @@ withStateAfter prepare pick = withFolderOf [] $ \folder -> do
 
 -- | What the routes answered about w0, w1 and w2 at one moment.
 data Answered = Answered
-  { balances :: [Balance],
+  { balances :: [Balance 'BtcRegTest],
     -- | the ids of the transactions of each address, newest first
     txids :: [[TxHash]],
     -- | the unspent outputs of the three
@@ -241,15 +243,15 @@ data BehindRun = BehindRun
   }
 
 -- | Block 0 pays 50 coins to w0.
-coinbase0 :: Tx
+coinbase0 :: Tx 'BtcRegTest
 coinbase0 = coinbaseOf 0 0 "w0" 5000000000
 
 -- | T: it spends the coin of block 0, and pays w1.
-payW1 :: Tx
+payW1 :: Tx 'BtcRegTest
 payW1 = spending [OutPoint {hash = txHash coinbase0, index = 0}] [("w1", 4999990000)]
 
 -- | The child of T: it spends the output of T, and pays w2.
-payW2 :: Tx
+payW2 :: Tx 'BtcRegTest
 payW2 = spending [OutPoint {hash = txHash payW1, index = 0}] [("w2", 4999980000)]
 
 -- | Block 0 pays w0, block 1 holds T, blocks 2 to 5 pay x2 to x5: block
@@ -295,27 +297,37 @@ behindRun folder = do
     listedOnly = Hex.txHash "2222222222222222222222222222222222222222222222222222222222222222"
 
 -- | One question to the routes, through the follower's readers.
-askedOf :: Context -> (Answers -> IO a) -> IO a
+askedOf :: Context 'BtcRegTest -> (Answers 'BtcRegTest -> IO a) -> IO a
 askedOf run question = followerSource serving run.readers >>= \source -> withAnswers source question
 
 -- | The ids of the transactions that the routes answer for ids, through
 -- the follower's readers, or their refusal.
-askedById :: Context -> [TxHash] -> IO (Either Failure [TxHash])
-askedById run txids = followerSource serving run.readers >>= \source -> withAnswers source $ \answers ->
-  fmap (map (\tx -> tx.txid)) <$> answers.transactions txids
+askedById :: Context 'BtcRegTest -> [TxHash] -> IO (Either Failure [TxHash])
+askedById run txids =
+  followerSource serving run.readers >>= \source -> withAnswers source $ \answers ->
+    fmap (map (\tx -> tx.txid)) <$> answers.transactions txids
 
 -- | What the routes answer through the follower's readers about w0, w1
 -- and w2.
-answeredBy :: Context -> IO Answered
-answeredBy run = followerSource serving run.readers >>= \source -> withAnswers source $ \answers -> do
-  balances <- answers.balances addresses >>= either (fail . show) pure
-  txids <- forM addresses $ \address -> map (\ref -> ref.txid) <$> (answers.addressTxs address (Limits 0 0 Nothing) >>= either (fail . show) pure)
-  unspent <- map (\one -> one.outpoint) <$> (answers.unspents addresses (Limits 0 0 Nothing) >>= either (fail . show) pure)
-  pure Answered {balances, txids, unspent}
+answeredBy :: Context 'BtcRegTest -> IO Answered
+answeredBy run =
+  followerSource serving run.readers >>= \source -> withAnswers source $ \answers -> do
+    balances <- answers.balances addresses >>= either (fail . show) pure
+    txids <- forM addresses $ \address -> map (\ref -> ref.txid) <$> (answers.addressTxs address (Limits 0 0 Nothing) >>= either (fail . show) pure)
+    unspent <- map (\one -> one.outpoint) <$> (answers.unspents addresses (Limits 0 0 Nothing) >>= either (fail . show) pure)
+    pure Answered {balances, txids, unspent}
   where
     addresses = map (addressOfName btcRegTest) ["w0", "w1", "w2"]
 
 -- | The balance of a name: confirmed, unconfirmed, outputs, transactions
 -- and received.
-balanceOf :: String -> Word64 -> Word64 -> Word64 -> Word64 -> Word64 -> Balance
-balanceOf name confirmed unconfirmed utxo txs received = Balance {address = addressOfName btcRegTest name, confirmed, unconfirmed, utxo, txs, received}
+balanceOf :: String -> Word64 -> Word64 -> Word64 -> Word64 -> Word64 -> Balance 'BtcRegTest
+balanceOf name confirmed unconfirmed utxo txs received =
+  Balance
+    { address = addressOfName btcRegTest name,
+      confirmed = Satoshi confirmed,
+      unconfirmed = Satoshi unconfirmed,
+      utxo,
+      txs,
+      received = Satoshi received
+    }

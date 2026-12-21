@@ -41,8 +41,9 @@ import Haskoin.Indexer.Wallet.Tip (TipBlock (..))
 import Haskoin.Indexer.Web.Json (blockJson, blocksJson, transactionsJson)
 import Haskoin.Indexer.Web.Limits (defaultLimits)
 import Haskoin.Indexer.WebCalls (Reply (..), fieldOf, get, post, serveLayersOn, serveSource)
+import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Store.Data (BlockData (..), Transaction (txid), TxRef (txid))
-import Haskoin.Transaction.Common (TxHash, txHashToHex)
+import Haskoin.Transaction.Common (Satoshi (..), TxHash, txHashToHex)
 import Network.Wai (Application)
 import Test.Hspec
 
@@ -79,17 +80,17 @@ spec = do
 
 -- | A wallet index and the whole index at the same block, with the same
 -- mempool, each served by the routes.
-data State = State
-  { fixture :: Fixture,
+data State n = State
+  { fixture :: Fixture n,
     -- | the height of the main chain that both are at
     height :: Int,
-    wallet :: Wallet,
+    wallet :: Wallet n,
     -- | the layers of the whole index, with the mempool
-    layers :: Layers,
+    layers :: Layers n,
     whole :: Application,
     mine :: Application,
     -- | the watched addresses
-    addresses :: [Address],
+    addresses :: [Address n],
     -- | the ids of the wallet transactions and of the spender records
     walletIds :: Set TxHash,
     spenderIds :: Set TxHash,
@@ -101,7 +102,9 @@ data State = State
 -- its wallet picks, given the last height, and the whole index at the
 -- same height, with the mempool of the transactions that a function
 -- gives for the height.
-withState :: Fixture -> (Int -> Int -> Wallet -> Bool) -> (Fixture -> Int -> IO [Pooled]) -> (State -> IO ()) -> IO ()
+withState ::
+  (KnownNetwork n) =>
+  Fixture n -> (Int -> Int -> Wallet n -> Bool) -> (Fixture n -> Int -> IO [Pooled n]) -> (State n -> IO ()) -> IO ()
 withState fixture wanted pooledAt action = do
   rest <- loadRestChain fixture
   withFolderOf [] $ \folder -> do
@@ -130,23 +133,23 @@ withState fixture wanted pooledAt action = do
             }
 
 -- | The last block of the main chain.
-atLastBlock :: Int -> Int -> Wallet -> Bool
+atLastBlock :: Int -> Int -> Wallet n -> Bool
 atLastBlock final height _ = height == final
 
 -- | The first block of the main chain from a height on where the tip layer
 -- holds 21 blocks: the next block makes it fold 12 of them.
-beforeFold :: Int -> Int -> Int -> Wallet -> Bool
+beforeFold :: Int -> Int -> Int -> Wallet n -> Bool
 beforeFold from _ height wallet = height >= from && length (walletTip wallet) == 21
 
 -- | An empty mempool.
-noMempool :: Fixture -> Int -> IO [Pooled]
+noMempool :: Fixture n -> Int -> IO [Pooled n]
 noMempool _ _ = pure []
 
 -- | The first 8 transactions after a height, but the coinbases, as
 -- though they waited in the mempool, in their order, 100 seconds apart:
 -- the outputs that each spends are in the chain at the height or in the
 -- transactions before it.
-nextTxs :: Fixture -> Int -> IO [Pooled]
+nextTxs :: (KnownNetwork n) => Fixture n -> Int -> IO [Pooled n]
 nextTxs fixture height = do
   rest <- loadRestChain fixture
   let places = take 8 [(at, place) | at <- [height + 1 .. length rest.chain - 1], place <- [1 .. length (rest.chain !! at).transactions - 1]]
@@ -154,7 +157,7 @@ nextTxs fixture height = do
 
 -- | The answers of both indexes to every question of haskoin-wallet about
 -- the watched addresses.
-sameAnswers :: String -> ((State -> IO ()) -> IO ()) -> Spec
+sameAnswers :: (KnownNetwork n) => String -> ((State n -> IO ()) -> IO ()) -> Spec
 sameAnswers name withIt = describe name $ aroundAll withIt $ do
   it "answers /address/balances as the whole index, a hundred addresses at a time" $ \state ->
     forM_ (batches state.addresses) $ \batch -> same state ("/address/balances?addresses=" <> listOf (map (addressOf state) batch))
@@ -202,7 +205,7 @@ sameAnswers name withIt = describe name $ aroundAll withIt $ do
       (,) <$> post state.mine "/transactions" "text/plain" hex <*> post state.whole "/transactions" "text/plain" hex >>= uncurry shouldBe
 
 -- | The same reply from both indexes to a request.
-same :: State -> ByteString -> Expectation
+same :: State n -> ByteString -> Expectation
 same state target = do
   expected <- get state.whole target
   mine <- get state.mine target
@@ -220,8 +223,8 @@ encoded = toLazyByteString
 
 -- | A block with no transaction listed and a sum of outputs of 0, as
 -- wallet mode gives it.
-withoutCoinbase :: BlockData -> BlockData
-withoutCoinbase block = block {txs = [], outputs = 0}
+withoutCoinbase :: BlockData n -> BlockData n
+withoutCoinbase block = block {txs = [], outputs = Satoshi 0}
 
 -- | Items a hundred at a time, as haskoin-wallet asks them.
 batches :: [a] -> [[a]]
@@ -233,8 +236,8 @@ listOf :: [ByteString] -> ByteString
 listOf = BC.intercalate ","
 
 -- | The text of an address of the network of a state.
-addressOf :: State -> Address -> ByteString
-addressOf state address = maybe (error "an address with no text") T.encodeUtf8 (addrToText state.fixture.network address)
+addressOf :: (KnownNetwork n) => State n -> Address n -> ByteString
+addressOf _ address = T.encodeUtf8 (addrToText address)
 
 -- | Hex as bytes.
 hexOf :: T.Text -> ByteString

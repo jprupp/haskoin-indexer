@@ -91,12 +91,12 @@ failedMerge folder = do
       logLine line = do
         modifyIORef' logs (line :)
         when (mergeLine `isPrefixOf` line) (writeIORef failed True >> giveBack cut)
-  followed <- followerWith (smallSettings kinds) (\_ -> pure ()) logLine folder noLookups point (madeSource made)
+  followed <- followerWith (smallSettings btcRegTest) (\_ -> pure ()) logLine folder noLookups point (madeSource made)
   forM_ made (\one -> follows followed one.checked)
   final <- currentState followed
   let folded = storeHeight (walletStore final.wallet)
   closeFollower followed.readers
-  reopened <- openedWallet (smallSettings kinds) folder [namedChain kinds "w"] quietHooks
+  reopened <- openedWallet (smallSettings btcRegTest) folder [namedChain kinds "w"] quietHooks
   let asked = [keyOfName kinds ("x" <> show height) | height <- [0 .. folded]]
   seen <- seenAmong (walletSeen reopened) asked
   closeWallet reopened

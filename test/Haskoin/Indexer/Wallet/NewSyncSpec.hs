@@ -29,8 +29,8 @@ import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds, addressKinds)
 import Haskoin.Indexer.Layers.Mempool (emptyMempool)
 import Haskoin.Indexer.RegtestData (withFolderOf)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..))
-import Haskoin.Indexer.Wallet.Follow.FollowerRun (chainPaying, madeSource)
 import Haskoin.Indexer.Wallet.Added (addedPast)
+import Haskoin.Indexer.Wallet.Follow.FollowerRun (chainPaying, madeSource)
 import Haskoin.Indexer.Wallet.Index (ChainSetting (..), Wallet, WalletSettings, closeWallet, quietHooks, walletSeen, walletStore)
 import Haskoin.Indexer.Wallet.MadeChain (Made (..), addressOfName, coinbaseOf, keyOfName)
 import Haskoin.Indexer.Wallet.NewSync
@@ -43,6 +43,7 @@ import Haskoin.Indexer.Wallet.Store.Small (Carried (..), ChainLine (..), readCar
 import Haskoin.Indexer.Wallet.WalletRun (Step (..), namedChain, openedWallet, smallSettings, stepsOf)
 import Haskoin.Indexer.Wallet.Web.Refusals (Standing (..), standingsOf)
 import Haskoin.Network.Constants (btcRegTest)
+import Haskoin.Network.Data (Net (..))
 import Haskoin.Transaction.Common (TxHash, hexToTxHash, txHash)
 import System.Directory (createDirectory, doesFileExist)
 import System.FilePath (takeDirectory, (</>))
@@ -210,8 +211,8 @@ chain :: ChainSetting
 chain = namedChain kinds "w"
 
 -- | The small settings.
-settings :: WalletSettings
-settings = smallSettings kinds
+settings :: WalletSettings 'BtcRegTest
+settings = smallSettings btcRegTest
 
 -- | The chain that the generation before followed.
 oldChain :: [Made]
@@ -225,7 +226,7 @@ connects made = [Connect one.checked | one <- made]
 key :: String -> AddressKey
 key = keyOfName kinds
 
-address :: String -> Address
+address :: String -> Address 'BtcRegTest
 address = addressOfName btcRegTest
 
 -- | A source that holds the keys of these names.
@@ -256,12 +257,12 @@ withBeforeOf made action = withFolderOf [] $ \root -> do
 
 -- | An action on the wallet of a generation folder, opened, then closed:
 -- with the files of every wallet that the steps made from it.
-withWallet :: FilePath -> (Wallet -> IO a) -> IO a
+withWallet :: FilePath -> (Wallet 'BtcRegTest -> IO a) -> IO a
 withWallet folder = bracket (openedWallet settings folder [chain] quietHooks) closeWallet
 
 -- | An action on the wallet of a generation folder once it has read
 -- blocks.
-followedAgain :: FilePath -> [Made] -> (Wallet -> IO a) -> IO a
+followedAgain :: FilePath -> [Made] -> (Wallet 'BtcRegTest -> IO a) -> IO a
 followedAgain folder made action = withWallet folder $ \wallet -> stepsOf quietHooks (madeSource made) wallet (connects made) >>= action
 
 -- | The lines of a file of blocks.
