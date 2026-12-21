@@ -278,7 +278,7 @@ benchmarks:
       - '"-with-rtsopts=-N -T -C0.001"'
     dependencies:
       - haskoin-indexer
-      - QuickCheck ^>= 2.17.1.0
+      - QuickCheck >= 2.16 && < 2.18
   # The comparison of the routes of the indexer with those of haskoin-store
   # 3, on a regtest chain made for it and on unconfirmed transactions of
   # every kind, with the nodes, Valkey and the store that it runs:
@@ -328,7 +328,7 @@ benchmarks:
       # The programs of the trial, and their end with it (stack.yaml)
       - testbed
       # The HMAC of the user of the RPC that haskoin-store is given
-      - crypton ^>= 2.3.4
+      - crypton >= 1.1.5 && < 2.4
       # The names of the headers that both servers must give alike
       - case-insensitive ^>= 1.2.1.0
       # The decoder of an answer in zstd, as a client reads it
@@ -370,7 +370,7 @@ benchmarks:
       # The nodes, and their end with the program (stack.yaml)
       - testbed
       # The HMAC of the user of the RPC of Trial.Rpc
-      - crypton ^>= 2.3.4
+      - crypton >= 1.1.5 && < 2.4
       # The amounts of the node, read as exact decimals
       - scientific
 tests:
@@ -386,10 +386,10 @@ tests:
       - -with-rtsopts=-N
     dependencies:
       - haskoin-indexer
-      - hspec ^>= 2.11.18
+      - hspec >= 2.11.17 && < 2.12
       # The SHA-256 of haskoin-core, to compare the kernel with
-      - crypton ^>= 2.3.4
-      - QuickCheck ^>= 2.17.1.0
+      - crypton >= 1.1.5 && < 2.4
+      - QuickCheck >= 2.16 && < 2.18
       # The hex of a digest, as haskoin-core writes it
       - text ^>= 2.1.4
       # The names of the headers of a reply of the routes
