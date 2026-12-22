@@ -92,7 +92,8 @@ import Data.Aeson qualified as A
 import Data.Aeson.Encoding (encodingToLazyByteString, fromEncoding)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.ByteString.Builder (toLazyByteString)
+import Data.ByteString.Builder (Builder)
+import Data.ByteString.Builder.Extra (defaultChunkSize, toLazyByteStringWith, untrimmedStrategy)
 import Data.ByteString.Char8 qualified as C
 import Data.ByteString.Lazy qualified as L
 import Data.Text qualified as T
@@ -213,7 +214,7 @@ reply network answers = \case
     -- the log, and could read what the files of a state that a fold
     -- replaced no longer give.
     ok json = do
-      let body = toLazyByteString json
+      let body = rendered json
       _ <- evaluate (L.length body)
       pure (jsonResponse status200 [] body, Nothing)
     withLimits paging answer =
@@ -255,8 +256,16 @@ healthResponse report
   | report.ok = jsonResponse status200 [noStore] body
   | otherwise = jsonResponse status503 [noStore, ("Retry-After", "5")] body
   where
-    body = toLazyByteString (healthJson report)
+    body = rendered (healthJson report)
     noStore = ("Cache-Control", "no-store")
+
+-- | The bytes of an answer. The first buffer is of 2 kB, under the size
+-- (some 3.2 kB) from which the garbage collector takes a buffer of pinned
+-- memory under the lock of its storage manager, as the 4 kB of
+-- 'toLazyByteString' are; the next ones are of 32 kB. The buffers are not
+-- trimmed: the body lives only until it is sent.
+rendered :: Builder -> L.ByteString
+rendered = toLazyByteStringWith (untrimmedStrategy 2048 defaultChunkSize) L.empty
 
 -- | A response in JSON.
 jsonResponse :: Status -> ResponseHeaders -> L.ByteString -> Response
