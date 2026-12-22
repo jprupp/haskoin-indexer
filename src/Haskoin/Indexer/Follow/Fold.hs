@@ -299,10 +299,12 @@ writeSpenders path spent = writeInPlace path spenderSize [(output, encodeSpender
 -- never deleted, nor any file when that manifest cannot be read: a
 -- follower that failed to open the index after a join or a fold has the
 -- manifest before, and the files that it reads must stay until its next
--- fold names the files that it keeps.
+-- fold names the files that it keeps. A manifest that is not there, or
+-- that does not decode, cannot be read: nothing is deleted then, and the
+-- next fold, which writes a manifest, cleans up.
 removeUnnamed :: FilePath -> Manifest -> IO ()
 removeUnnamed folder manifest =
-  Sediment.Fold.removeUnnamed folder sortedFile (fmap namesOf <$> readDecoded decodeManifest (manifestPath folder)) (namesOf manifest)
+  Sediment.Fold.removeUnnamed folder sortedFile (either (const Nothing) (Just . namesOf) <$> readDecoded decodeManifest (manifestPath folder)) (namesOf manifest)
   where
     namesOf named = [fileNameText name | files <- [named.txids, named.addresses], file <- files.base : maybe [] pure files.recent, name <- [file.records, file.keys]]
     -- The names that a manifest gives a sorted file, and the temporary

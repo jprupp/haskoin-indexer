@@ -36,7 +36,7 @@
     # TEMPORARY: sediment, the store of the settled files, from its branch
     # first-release until it is on Hackage; stack.yaml names the same commit.
     sediment = {
-      url = "github:jprupp/sediment/952378283f8e9e72069c19a78f593abc65c0d0f2";
+      url = "github:jprupp/sediment/dbf83a1dc840fffff5434b82c2e6fc87ab1ea938";
       flake = false;
     };
     secp256k1-haskell = {

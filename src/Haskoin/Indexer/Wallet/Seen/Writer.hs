@@ -132,6 +132,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Unsafe (unsafeIndex)
 import Data.Either (isRight)
+import Data.Functor ((<&>))
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.List (sortOn)
 import Data.Map.Strict (Map)
@@ -145,7 +146,7 @@ import Haskoin.Indexer.Settled.Index (positionedFile)
 import Haskoin.Indexer.Wallet.Seen.Coder (Coded (..), Width, blockBytes, decodeBlock, encodeEnd, encodeMore, mergeFingerprints, newEncoder, widthBits, widthBytes)
 import Haskoin.Indexer.Wallet.Seen.Gather (Gathered, gatherKeys, gatheredCount, gatheredFull, gathering, sortGathered)
 import Haskoin.Indexer.Wallet.Seen.State
-import Sediment.Drive (readDecoded, removeIfThere, syncFile, syncFolder, writeDurably)
+import Sediment.Drive (ReadFailure (..), readDecoded, removeIfThere, syncFile, syncFolder, writeDurably)
 import Sediment.Run (recordsBelow)
 import System.Directory (doesFileExist, listDirectory)
 import System.FilePath ((</>))
@@ -721,7 +722,11 @@ readAlone width folder = do
   there <- doesFileExist (manifestPath folder)
   if not there
     then pure (Right (emptyState width))
-    else maybe (Left (manifestPath folder <> " does not decode")) Right <$> readDecoded decodeState (manifestPath folder)
+    else
+      readDecoded decodeState (manifestPath folder) <&> \case
+        Right state -> Right state
+        Left Missing -> Left (manifestPath folder <> " is not there")
+        Left (Undecodable why) -> Left (manifestPath folder <> " does not decode: " <> why)
 
 -- | Links every file of the seen set of a writer into another folder,
 -- with the same names, and gives the state for that folder, whose new

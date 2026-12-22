@@ -56,8 +56,7 @@ import Data.Bytewise (Get, get, getLE, put, putLE)
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Indexer.Build.Marker (markerBytes, markerFields)
-import Haskoin.Indexer.Build.ScanFiles (ScanFolders (..))
-import Sediment.Drive (readDecoded)
+import Haskoin.Indexer.Build.ScanFiles (ScanFolders (..), readDecodedOrRedo)
 import System.FilePath ((</>))
 
 -- | The folder of step 4 in the build folder: @address-file@. Nothing
@@ -145,7 +144,8 @@ decodeAddressesMarker = markerFields magic "step 4" $ do
     count = fromIntegral <$> getLE @Word64
 
 -- | The marker of step 4 in the build folder: 'Nothing' when there is
--- none, or when its file does not decode, which a marker of another
--- version of the indexer does not.
+-- none, or when its file does not decode, as a marker of another
+-- version of the indexer does not: the step then runs again, and a line
+-- on the standard error names the file and why.
 readAddressesMarker :: ScanFolders -> IO (Maybe AddressesMarker)
-readAddressesMarker folders = readDecoded decodeAddressesMarker (addressesMarkerFile folders)
+readAddressesMarker folders = readDecodedOrRedo decodeAddressesMarker (addressesMarkerFile folders)

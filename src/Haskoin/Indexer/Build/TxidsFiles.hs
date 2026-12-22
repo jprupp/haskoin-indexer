@@ -83,8 +83,7 @@ import Data.Bytewise (Get, get, getByteString, getLE, put, putByteString, putLE,
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Indexer.Build.Marker (markerBytes, markerFields)
-import Haskoin.Indexer.Build.ScanFiles (ScanFolders (..))
-import Sediment.Drive (readDecoded)
+import Haskoin.Indexer.Build.ScanFiles (ScanFolders (..), readDecodedOrRedo)
 import System.FilePath ((</>))
 
 -- | The folder of step 5 in the build folder: @id-file@. Nothing else
@@ -197,7 +196,8 @@ decodeTxidsMarker = markerFields magic "step 5" $ do
     count = fromIntegral <$> getLE @Word64
 
 -- | The marker of step 5 in the build folder: 'Nothing' when there is
--- none, or when its file does not decode, which a marker of another
--- version of the indexer does not.
+-- none, or when its file does not decode, as a marker of another
+-- version of the indexer does not: the step then runs again, and a line
+-- on the standard error names the file and why.
 readTxidsMarker :: ScanFolders -> IO (Maybe TxidsMarker)
-readTxidsMarker folders = readDecoded decodeTxidsMarker (txidsMarkerFile folders)
+readTxidsMarker folders = readDecodedOrRedo decodeTxidsMarker (txidsMarkerFile folders)

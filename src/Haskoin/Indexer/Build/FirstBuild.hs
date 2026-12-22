@@ -136,7 +136,7 @@ import Haskoin.Indexer.Build.AddressesFiles (AddressesMarker (..), addressKeysFi
 import Haskoin.Indexer.Build.AddressesPlan (leastMemory, recordsRoom)
 import Haskoin.Indexer.Build.Machine (giveBackFreeMemory, readMachine, residentBytes)
 import Haskoin.Indexer.Build.Scan qualified as Scan
-import Haskoin.Indexer.Build.ScanFiles (Marker (..), ScanFolders (..), ScanPart (..), idTableFile, readMarker, txsFile, undoGroupsFile)
+import Haskoin.Indexer.Build.ScanFiles (Marker (..), ScanFolders (..), ScanPart (..), idTableFile, readDecodedOrRedo, readMarker, txsFile, undoGroupsFile)
 import Haskoin.Indexer.Build.ScanPlan (Machine (..))
 import Haskoin.Indexer.Build.Spenders qualified as Spenders
 import Haskoin.Indexer.Build.SpendersFiles (SpendersMarker (..), blocksFile, spendersFile)
@@ -157,7 +157,7 @@ import Haskoin.Indexer.Scan.BuildRecord (TxPlace, UndoGroup, WholeId)
 import Haskoin.Indexer.Scan.Plan (filesOfChain)
 import Haskoin.Indexer.Wallet.Mode.File (modeFilePath)
 import Haskoin.Network.Data (KnownChain, Net)
-import Sediment.Drive (readDecoded, removeIfThere, sizesDiffer, timed, writeDurably)
+import Sediment.Drive (removeIfThere, sizesDiffer, timed, writeDurably)
 import System.Directory (createDirectoryIfMissing, doesPathExist, removeDirectory, removePathForcibly)
 import System.FilePath (equalFilePath, takeFileName, (</>))
 import Text.Printf (printf)
@@ -318,7 +318,7 @@ buildIndex :: (KnownChain n) => Settings -> BlocksFolder n -> (Event -> IO ()) -
 buildIndex settings node tell = do
   (result, time) <-
     timed $
-      readDecoded known (manifestPath settings.folders.index) >>= \case
+      readDecodedOrRedo known (manifestPath settings.folders.index) >>= \case
         Just (Right manifest) -> Right manifest <$ tidy settings
         -- An index that another version of the indexer built is the
         -- user's to delete
@@ -363,7 +363,9 @@ fromMarkers settings node tell = do
   (surveyed, mapping) <- lift (timed (surveyFolder walksAtOnce node))
   survey <- either (throwE . SurveyFailed) pure surveyed
   marker <- lift (readMarker folders)
-  recorded <- lift (readDecoded decode (tipFile folders))
+  -- The tip of a run before is a hint: one that is not there or does not
+  -- decode is none, and the chain is the settled chain of the node
+  recorded <- lift (readDecodedOrRedo decode (tipFile folders))
   (chain, rescan) <- either (throwE . NoChain) pure (chooseChain settings.unsettledBlocks settings.bestBlock marker recorded survey.tree survey.pairing)
   forM_ (chainMismatch node.network (fmap (.block.hash) . chainBlock chain)) (throwE . WrongChain node.path)
   lift (tell (Mapped survey chain mapping))

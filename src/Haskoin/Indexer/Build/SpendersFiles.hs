@@ -79,8 +79,7 @@ import Data.Bytewise (get, getLE, put, putLE)
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Indexer.Build.Marker (markerBytes, markerFields)
-import Haskoin.Indexer.Build.ScanFiles (ScanFolders (..))
-import Sediment.Drive (readDecoded)
+import Haskoin.Indexer.Build.ScanFiles (ScanFolders (..), readDecodedOrRedo)
 import System.FilePath ((</>))
 
 -- | The table of blocks of the index.
@@ -160,6 +159,7 @@ decodeSpendersMarker = markerFields magic "step 3" $ do
 
 -- | The marker of the build folder, if step 3 is complete there:
 -- 'Nothing' when there is no marker, or when its file does not decode,
--- which a marker of another version of the indexer does not.
+-- as a marker of another version of the indexer does not: the step then
+-- runs again, and a line on the standard error names the file and why.
 readSpendersMarker :: ScanFolders -> IO (Maybe SpendersMarker)
-readSpendersMarker folders = readDecoded decodeSpendersMarker (spendersMarkerFile folders)
+readSpendersMarker folders = readDecodedOrRedo decodeSpendersMarker (spendersMarkerFile folders)

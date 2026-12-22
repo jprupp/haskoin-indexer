@@ -117,6 +117,7 @@ module Haskoin.Indexer.Build.ScanFiles
     encodeMarker,
     decodeMarker,
     readMarker,
+    readDecodedOrRedo,
 
     -- * Records read back
     storedRecords,
@@ -140,9 +141,10 @@ import Foreign.Storable (Storable (..))
 import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Indexer.Build.Marker (markerBytes, markerFields)
 import Haskoin.Indexer.Scan.BuildRecord (SpendRecord, idPrefixSize)
-import Sediment.Drive (readDecoded)
+import Sediment.Drive (ReadFailure (..), readDecoded)
 import System.Directory (doesFileExist)
 import System.FilePath ((</>))
+import System.IO (hPutStrLn, stderr)
 import System.IO.Unsafe (unsafePerformIO)
 import Text.Printf (printf)
 
@@ -445,9 +447,23 @@ decodeMarker = markerFields magic "step 2" $ do
 
 -- | The marker of the build folder, if step 2 is complete there:
 -- 'Nothing' when there is no marker, or when its file does not decode,
--- which a marker of another version of the indexer does not.
+-- as a marker of another version of the indexer does not: the step then
+-- runs again, and a line on the standard error names the file and why.
 readMarker :: ScanFolders -> IO (Maybe Marker)
-readMarker folders = readDecoded decodeMarker (markerFile folders)
+readMarker folders = readDecodedOrRedo decodeMarker (markerFile folders)
+
+-- | What a decoder gives for the bytes of a file that the build wrote,
+-- for a caller that does the work again when it is not there or is not
+-- usable: 'Nothing' when the file is not there, and also, with a line
+-- on the standard error that names the file and the reason, when the
+-- decoder refuses it, as it does a file of another version of the
+-- indexer, or one cut short. Any other failure to read it is thrown.
+readDecodedOrRedo :: (ByteString -> Either String a) -> FilePath -> IO (Maybe a)
+readDecodedOrRedo decoder path =
+  readDecoded decoder path >>= \case
+    Right found -> pure (Just found)
+    Left Missing -> pure Nothing
+    Left (Undecodable why) -> Nothing <$ hPutStrLn stderr (path <> " does not decode, so its work runs again: " <> why)
 
 -- | The records of the bytes of a file that holds whole records of one
 -- kind, such as a bucket file: a copy. 'Nothing' when the bytes are not
