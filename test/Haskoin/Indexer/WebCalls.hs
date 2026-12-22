@@ -32,9 +32,11 @@ where
 
 import Data.Aeson (Key, Value (..), decode)
 import Data.Aeson.KeyMap qualified as KeyMap
+import Control.Monad (unless)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Builder (toLazyByteString)
+import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Lazy qualified as L
 import Data.CaseInsensitive qualified as CI
 import Data.Foldable (toList)
@@ -131,7 +133,13 @@ callFrom client app method target headers body = do
     built <- newIORef mempty
     withBody (\streaming -> streaming (\part -> modifyIORef' built (<> part)) (pure ()))
     bytes <- toLazyByteString <$> readIORef built
-    writeIORef replied (Just (Reply (statusCode status) responseHeaders bytes))
+    -- The server states the length of its body: check it, then leave it out.
+    let isLength (name, _) = name == "Content-Length"
+        lengths = [value | (name, value) <- responseHeaders, name == "Content-Length"]
+        expected = BC.pack (show (L.length bytes))
+    unless (all (== expected) lengths) $
+      fail ("Content-Length " <> show lengths <> " is not the body length " <> show expected)
+    writeIORef replied (Just (Reply (statusCode status) (filter (not . isLength) responseHeaders) bytes))
     pure ResponseReceived
   maybe (fail "the application did not reply") pure =<< readIORef replied
 
