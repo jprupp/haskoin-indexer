@@ -93,7 +93,7 @@ import Data.ByteString.Builder (Builder, shortByteString, toLazyByteString, word
 import Data.ByteString.Internal qualified as BI
 import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Short (toShort)
-import Data.Persist (getBE, runGet)
+import Data.Bytewise (getBE, runGet)
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word16, Word32, Word64)
 import Foreign.ForeignPtr (castForeignPtr)

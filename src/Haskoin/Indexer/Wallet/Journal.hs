@@ -73,9 +73,9 @@ import Control.Monad (replicateM)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Short qualified as SBS
+import Data.Bytewise (Get, Put, getByteString, getLE, putByteString, putLE, remaining, runGet, runPut)
 import Data.List (sortOn)
 import Data.Ord (Down (..))
-import Data.Persist (Get, Put, getByteString, getLE, putByteString, putLE, remaining, runGet, runPut)
 import Data.Vector.Unboxed qualified as VU
 import Data.Word (Word32, Word64)
 import Haskoin.Indexer.Files.Address.Fold (Changes (..))

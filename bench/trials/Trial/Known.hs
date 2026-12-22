@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- | Why two answers of a request differ: a cause that
 -- @docs\/design\/decisions.md@ lists (decision 4, "The comparison with Haskoin Store 3"), which the

@@ -39,9 +39,9 @@ import Control.Exception (Exception, throwIO)
 import Crypto.Hash.Algorithms (SHA256)
 import Crypto.MAC.HMAC (HMAC, hmac, hmacGetDigest)
 import Data.Aeson (Value (..))
-import Data.Bifunctor (first)
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Bifunctor (first)
 import Data.ByteString.Char8 qualified as C
 import Data.Foldable (toList)
 import Data.Scientific (Scientific, floatingOrInteger)

@@ -79,8 +79,8 @@ where
 
 import Control.Monad (unless, when)
 import Data.ByteString qualified as BS
+import Data.Bytewise (putBE, runPut)
 import Data.Char (isAsciiLower, isAsciiUpper, isDigit, isHexDigit)
-import Data.Persist (putBE, runPut)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Word (Word32)

@@ -231,13 +231,13 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Short qualified as SBS
 import Data.ByteString.Unsafe (unsafeUseAsCStringLen)
+import Data.Bytewise (decode, encode, putBE, runPut)
 import Data.IntMap.Strict (IntMap)
 import Data.IntMap.Strict qualified as IntMap
 import Data.List (sort, sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, listToMaybe, maybeToList)
-import Data.Persist (decode, encode, putBE, runPut)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Vector.Unboxed qualified as VU

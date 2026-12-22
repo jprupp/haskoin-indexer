@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Store.Manifest
@@ -174,15 +174,18 @@ decodeStoreManifest bytes = case BC.lines bytes of
   _ -> Left "not a manifest of a wallet store of this version"
   where
     dropping text count = BC.drop count text
-    one name line = field name 1 line >>= \case
-      [a] -> Right a
-      _ -> Left "a field of one count"
-    two name line = field name 2 line >>= \case
-      [a, b] -> Right (a, b)
-      _ -> Left "a field of two counts"
-    three name line = field name 3 line >>= \case
-      [a, b, c] -> Right (a, b, c)
-      _ -> Left "a field of three counts"
+    one name line =
+      field name 1 line >>= \case
+        [a] -> Right a
+        _ -> Left "a field of one count"
+    two name line =
+      field name 2 line >>= \case
+        [a, b] -> Right (a, b)
+        _ -> Left "a field of two counts"
+    three name line =
+      field name 3 line >>= \case
+        [a, b, c] -> Right (a, b, c)
+        _ -> Left "a field of three counts"
     field :: ByteString -> Int -> ByteString -> Either String [Int]
     field name count line = case BC.words line of
       word : values

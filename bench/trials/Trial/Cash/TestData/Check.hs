@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- | The check of the test data of Bitcoin Cash: the block files and undo
 -- files of a folder against its JSON files, which say what the node said
@@ -354,4 +354,3 @@ measure main stale layout spent = do
       let place = Map.fromList (zip (map (.txid) b.transactions) [0 :: Int ..])
        in [p < n | (n, tx) <- zip [0 ..] b.transactions, Spends Spend {txid} <- tx.inputs, Just p <- [Map.lookup txid place]]
     tallyOf = Map.fromListWith (+) . map (,1)
-

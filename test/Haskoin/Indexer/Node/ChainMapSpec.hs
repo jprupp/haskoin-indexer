@@ -13,11 +13,11 @@ import Control.Exception (evaluate)
 import Control.Monad (forM, forM_)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
+import Data.Bytewise (encode)
 import Data.List (sort)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromJust)
-import Data.Persist (encode)
 import Data.Text (Text)
 import Haskoin.Block.Common (BlockHash, BlockHeader (..), blockHashToHex, headerHash)
 import Haskoin.Indexer.Backoff (backstopSeconds)

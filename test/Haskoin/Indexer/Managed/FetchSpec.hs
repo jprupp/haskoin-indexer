@@ -162,19 +162,25 @@ findSpec :: Spec
 findSpec = do
   describe "the program that the user gives" $ do
     it "is the one to run when this user can run it, with what it says that it is" $
-      withFolderOf [] $ \programs -> findGiven programs "test/data/managed/fake-node.sh" `shouldReturn` Right (Bitcoind Given "test/data/managed/fake-node.sh" (Unknown "Fake node daemon version v0.0.0"))
+      withFolderOf [] $
+        \programs -> findGiven programs "test/data/managed/fake-node.sh" `shouldReturn` Right (Bitcoind Given "test/data/managed/fake-node.sh" (Unknown "Fake node daemon version v0.0.0"))
     it "is refused when there is no such file" $
-      withFolderOf [] $ \programs -> findGiven programs "/nowhere/bitcoind" `shouldReturn` Left "/nowhere/bitcoind"
+      withFolderOf [] $
+        \programs -> findGiven programs "/nowhere/bitcoind" `shouldReturn` Left "/nowhere/bitcoind"
     it "is refused when it is a file that is no program" $
-      withFolderOf [] $ \programs -> findGiven programs "test/data/managed/release.tar" `shouldReturn` Left "test/data/managed/release.tar"
+      withFolderOf [] $
+        \programs -> findGiven programs "test/data/managed/release.tar" `shouldReturn` Left "test/data/managed/release.tar"
   describe "the program that the indexer downloaded before" $ do
     it "is there when this user can run it, with what it says that it is" $
-      withFolderOf [] $ \programs -> findDownloaded programs "test/data/managed/fake-node.sh" `shouldReturn` Just (Bitcoind Downloaded "test/data/managed/fake-node.sh" (Unknown "Fake node daemon version v0.0.0"))
+      withFolderOf [] $
+        \programs -> findDownloaded programs "test/data/managed/fake-node.sh" `shouldReturn` Just (Bitcoind Downloaded "test/data/managed/fake-node.sh" (Unknown "Fake node daemon version v0.0.0"))
     it "is none when it was not downloaded" $
-      withFolderOf [] $ \programs -> findDownloaded programs "/nowhere/bitcoind" `shouldReturn` Nothing
+      withFolderOf [] $
+        \programs -> findDownloaded programs "/nowhere/bitcoind" `shouldReturn` Nothing
   describe "what a program says that it is" $ do
     it "is nothing when the program cannot run" $
-      withFolderOf [] $ \programs -> askIdentity programs "test/data/managed/release.tar" `shouldReturn` Unknown ""
+      withFolderOf [] $
+        \programs -> askIdentity programs "test/data/managed/release.tar" `shouldReturn` Unknown ""
     -- fake-version.sh makes its data folder before it answers, as
     -- Bitcoin Core 32.1 does: in home/.bitcoin, beside it, without
     -- -datadir

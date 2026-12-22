@@ -11,10 +11,10 @@ module Haskoin.Indexer.Wallet.TipSpec (spec) where
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Short qualified as SBS
+import Data.Bytewise (encode)
 import Data.IntMap.Strict qualified as IntMap
 import Data.List (intercalate)
 import Data.Map.Strict qualified as Map
-import Data.Persist (encode)
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word32)
 import Haskoin.Indexer.Hex (hex)

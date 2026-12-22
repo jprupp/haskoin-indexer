@@ -87,7 +87,7 @@ import Control.Monad (unless, when)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Short (toShort)
-import Data.Persist (Get, encode, get, remaining, runGet)
+import Data.Bytewise (Get, encode, get, remaining, runGet)
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash, BlockHeader, BlockHeight)

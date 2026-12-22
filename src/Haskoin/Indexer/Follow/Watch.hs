@@ -103,6 +103,7 @@ import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), runExceptT, throwE)
 import Data.Bifunctor (first)
 import Data.Bits (shiftL, (.|.))
+import Data.Bytewise (decode)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Either (isRight)
 import Data.Int (Int64)
@@ -114,7 +115,6 @@ import Data.List (sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, isNothing)
-import Data.Persist (decode)
 import Data.Set qualified as Set
 import Data.Vector.Unboxed qualified as VU
 import Haskoin.Block.Common (BlockHash, BlockHeader (..), BlockHeight)

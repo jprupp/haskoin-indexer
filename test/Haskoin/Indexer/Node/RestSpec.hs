@@ -43,7 +43,7 @@ spec = do
       -- 9 outpoints need 2 bytes of bitmap: the answer has 1. The decoder
       -- fails at byte 38: after 4 of height, 32 of hash, 1 of the length of
       -- the bitmap and the bitmap
-      let text = "the unspent outputs: GenericGetException 38 \"Failed reading: a bitmap of 1 bytes for 9 outpoints\""
+      let text = "the unspent outputs: Failed reading: a bitmap of 1 bytes for 9 outpoints (at byte 38)"
       unspentFrom 9 rest.unspentAnswer `shouldBe` Left (Unreadable text)
 
   describe "unspentPath" $

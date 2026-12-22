@@ -17,14 +17,14 @@ type BufSize = Int
 -- /The buffer is not behind a lock, so using a 'BufferPool'/
 -- /in more than one thread might create race conditions./
 data BufferPool = BufferPool
-    { minBufSize :: Int
-    -- ^ If the buffer is larger than or equal to this size,
+  { -- | If the buffer is larger than or equal to this size,
     --   the buffer is used.
     --   Otherwise, a new buffer is allocated.
     --   The thrown buffer is eventually freed.
-    , maxBufSize :: Int
-    , poolBuffer :: IORef ByteString
-    }
+    minBufSize :: Int,
+    maxBufSize :: Int,
+    poolBuffer :: IORef ByteString
+  }
 
 -- | Type for the receiving function with a buffer pool.
 type Recv = IO ByteString

@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Run.Failure
@@ -165,7 +165,9 @@ describeFailure audience = \case
   NodeNotStopped folder pid why -> describeNotStopped folder pid why <> " The index is not deleted: stop that process first."
   DeletionFailed path why -> "The deletion of the index stopped at " <> path <> ": " <> why <> ". Delete the index again once the cause is gone."
   DeletionUnfinished folder ->
-    "A deletion of the index in " <> folder <> " stopped before its end: the folder holds a part of the index only, which no start uses. "
+    "A deletion of the index in "
+      <> folder
+      <> " stopped before its end: the folder holds a part of the index only, which no start uses. "
       <> byAudience audience ("Delete the folder " <> folder <> ".") "Delete the index again to finish it."
   WalletStopped why -> describeEnded (EndedFor why)
   ChainNotFollowed line -> line

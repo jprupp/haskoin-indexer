@@ -106,11 +106,11 @@ import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), runExceptT)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
+import Data.Bytewise (decode, encode)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
-import Data.Persist (decode, encode)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Word (Word64)

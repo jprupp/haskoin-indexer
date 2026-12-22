@@ -178,4 +178,3 @@ controlGroup content = case [path | '0' : ':' : ':' : path <- lines content] of
 -- has no limit: @\/a\/b@ gives @\/a\/b@ and @\/a@.
 groupsAbove :: FilePath -> [FilePath]
 groupsAbove = takeWhile (`notElem` ["/", ".", ""]) . iterate takeDirectory
-

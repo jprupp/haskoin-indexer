@@ -124,7 +124,7 @@ import Control.Monad (when)
 import Data.Bits (xor)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Persist (Get, get, getBE, getByteString, getLE, runGet)
+import Data.Bytewise (Get, get, getBE, getByteString, getLE, runGet)
 import Data.Semigroup (stimes)
 import Data.Vector.Generic qualified as VG
 import Data.Vector.Generic.Mutable qualified as VGM
@@ -421,7 +421,7 @@ blockRecordsFrom pack = walkRecords pack (headerSize + maxCompactSize) 0 blockSt
 -- | A block from its first bytes. A block has at least its coinbase.
 --
 -- The header is a copy of its 80 bytes: 'getByteString' makes one, where
--- 'Data.Persist.getBytes' gives a slice. A slice would keep all the
+-- 'Data.Bytewise.getBytes' gives a slice. A slice would keep all the
 -- bytes that the walk read at once alive for as long as the record: about
 -- 100 bytes of a file on disk, and the whole file when it is in memory
 -- ('bytesFile').

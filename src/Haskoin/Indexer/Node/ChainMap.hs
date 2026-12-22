@@ -231,6 +231,7 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Builder (byteString, toLazyByteString)
 import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Short (fromShort)
+import Data.Bytewise (encode)
 import Data.Either (isRight)
 import Data.IntMap.Strict (IntMap)
 import Data.IntMap.Strict qualified as IntMap
@@ -240,7 +241,6 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, isNothing, mapMaybe)
 import Data.Ord (Down (..))
-import Data.Persist (encode)
 import Data.Set qualified as Set
 import Data.Text qualified as T
 import Data.Vector.Unboxed qualified as VU

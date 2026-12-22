@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Node.Kind
@@ -91,8 +91,8 @@ import Data.Aeson.Types (Parser, parseEither)
 import Data.Char (toUpper)
 import Data.Word (Word64)
 import Haskoin.Block.Common (BlockHeight)
-import Haskoin.Indexer.Options (newSyncOption)
 import Haskoin.Indexer.Node.Rpc (RpcFailure (..))
+import Haskoin.Indexer.Options (newSyncOption)
 
 -- | What a node says of its blocks in @getblockchaininfo@, the same
 -- fields on Bitcoin Core and Bitcoin Cash Node.

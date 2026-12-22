@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- | The trial @store-compare@: the comparison of the routes of the indexer
 -- with those of a real haskoin-store 3, on a regtest chain made for it and
@@ -43,8 +43,8 @@ module Main (main) where
 
 import Control.Concurrent (myThreadId, threadDelay, throwTo)
 import Control.Exception (Exception (..), asyncExceptionFromException, asyncExceptionToException, finally, handle)
-import Data.Aeson (Value (..))
 import Control.Monad (forever, unless, void, when)
+import Data.Aeson (Value (..))
 import Data.List (isInfixOf)
 import Data.Maybe (isJust)
 import Data.Text (Text)

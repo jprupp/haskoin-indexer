@@ -24,7 +24,10 @@ import Data.List (sort)
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Vector.Unboxed qualified as VU
+import Haskoin.Indexer.Build.Runs (foldersIn, scanRegtest, stepSettings, writtenFiles)
+import Haskoin.Indexer.Build.Scan (releaseParts)
 import Haskoin.Indexer.Build.ScanFiles
+import Haskoin.Indexer.Build.Step (Settings)
 import Haskoin.Indexer.Build.Txids
 import Haskoin.Indexer.Build.TxidsFiles
 import Haskoin.Indexer.Build.TxidsPlan (Plan (..))
@@ -33,9 +36,6 @@ import Haskoin.Indexer.Files.Txids (candidates, idPrefix, txidKeySize)
 import Haskoin.Indexer.Hex (blockHash, hex, txHash)
 import Haskoin.Indexer.Node.BlockFiles (File, bytesFile)
 import Haskoin.Indexer.RegtestData
-import Haskoin.Indexer.Build.Runs (foldersIn, scanRegtest, stepSettings, writtenFiles)
-import Haskoin.Indexer.Build.Scan (releaseParts)
-import Haskoin.Indexer.Build.Step (Settings)
 import Haskoin.Indexer.Scan.BuildRecord (IdPrefix (..))
 import System.Directory (createDirectoryIfMissing, doesFileExist, removeFile)
 import System.FilePath ((</>))

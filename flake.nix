@@ -21,11 +21,16 @@
     # release on Hackage). When a library is released, take it from its tag
     # (github:jprupp/NAME/vX.Y.Z) and update stack.yaml likewise.
     haskoin-core = {
-      url = "github:jprupp/haskoin-core/cca6319703031eda79ec2de72de22089cfffae84";
+      url = "git+file:///home/jprupp/.cache/haskoin-work/core-serial?ref=own-serial";
       flake = false;
     };
     haskoin-client = {
-      url = "github:jprupp/haskoin-client/c0d0585a3e77e2389ebbcbf05b2bc5b099d67b50";
+      url = "git+file:///home/jprupp/.cache/haskoin-work/client-serial?ref=own-serial";
+      flake = false;
+    };
+    # LOCAL until pushed
+    bytewise = {
+      url = "git+file:///home/jprupp/.cache/haskoin-work/serial?ref=first-release";
       flake = false;
     };
     secp256k1-haskell = {
@@ -51,7 +56,7 @@
     };
   };
 
-  outputs = { self, nixpkgs, tools, haskoin-core, haskoin-client, secp256k1-haskell, murmur3, warpy, warpy-server, testbed }:
+  outputs = { self, nixpkgs, tools, bytewise, haskoin-core, haskoin-client, secp256k1-haskell, murmur3, warpy, warpy-server, testbed }:
     tools.lib.haskellFlake {
       inherit nixpkgs;
       name = "haskoin-indexer";
@@ -71,6 +76,7 @@
         in {
           overlay = final: prev: {
             # tests off: these packages run their own in their CI
+            bytewise = final.callCabal2nix "bytewise" bytewise { };
             haskoin-core = hl.dontCheck (final.callCabal2nix "haskoin-core" haskoin-core { });
             haskoin-client = hl.dontCheck (final.callCabal2nix "haskoin-client" haskoin-client { });
             # cabal2nix takes the C library libsecp256k1 for the old Haskell

@@ -64,7 +64,8 @@ spec = do
     -- then the w - 2 bits of the remainder: w - 3 bits of 1 and a 0. Its
     -- w + 2 bits are 0x1f, then w/8 - 1 bytes of 0xff, then 0x80.
     -- From 72 bits on, the remainder has more than 64 bits.
-    mapM_ smallestAndLargest
+    mapM_
+      smallestAndLargest
       [ -- k = 48 - 2 = 46 = 0x2e
         (48, "00022e" <> "1f" <> "ffffffffff" <> "80"),
         -- k = 54 = 0x36
@@ -84,7 +85,8 @@ spec = do
   describe "encodeRun, one fingerprint" $
     -- The count is 1, so m = 2^w and k = w - 1: the block holds its count
     -- and its parameter, and no code. The fingerprint goes to the table.
-    mapM_ oneFingerprint
+    mapM_
+      oneFingerprint
       [ (48, "00012f"),
         (56, "000137"),
         (64, "00013f"),

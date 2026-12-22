@@ -76,7 +76,8 @@ spec = do
     it "refuses a file of undo groups without its count of groups" $
       decodeManifest (BC.unlines (changed "undo-groups" "undo-groups undo-groups.dat 16")) `shouldSatisfy` isLeft
     prop "reads back what encodeManifest wrote" $
-      forAll manifests $ \manifest -> decodeManifest (encodeManifest manifest) === Right manifest
+      forAll manifests $
+        \manifest -> decodeManifest (encodeManifest manifest) === Right manifest
 
   describe "fileName" $ do
     it "takes letters, digits, dots, dashes and underscores" $

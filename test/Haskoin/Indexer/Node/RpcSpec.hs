@@ -154,11 +154,12 @@ sentSpec = describe "what the node did with a transaction to publish" $ do
     sentOf (Left (NodeError (-28) "Loading block index…")) `shouldBe` Left (NodeError (-28) "Loading block index…")
 
 versionSpec :: Spec
-versionSpec = describe "the version of the node" $
-  it "is the number and the user agent of its answer to getnetworkinfo" $
-    -- Fields of the answer of the testnet4 node of Bitcoin Core 32.1.0
-    versionOf (answerOf "{\"result\":{\"version\":320100,\"subversion\":\"/Satoshi:32.1.0/\",\"protocolversion\":70017,\"connections\":11},\"error\":null,\"id\":0}")
-      `shouldBe` Right NodeVersion {number = 320100, agent = "/Satoshi:32.1.0/"}
+versionSpec =
+  describe "the version of the node" $
+    it "is the number and the user agent of its answer to getnetworkinfo" $
+      -- Fields of the answer of the testnet4 node of Bitcoin Core 32.1.0
+      versionOf (answerOf "{\"result\":{\"version\":320100,\"subversion\":\"/Satoshi:32.1.0/\",\"protocolversion\":70017,\"connections\":11},\"error\":null,\"id\":0}")
+        `shouldBe` Right NodeVersion {number = 320100, agent = "/Satoshi:32.1.0/"}
 
 expirySpec :: Spec
 expirySpec = describe "the expiry of a release of Bitcoin Cash Node" $ do

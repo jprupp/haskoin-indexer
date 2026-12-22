@@ -90,8 +90,8 @@ import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Short (fromShort, toShort)
 import Data.ByteString.Unsafe (unsafeUseAsCStringLen)
+import Data.Bytewise (encode, getBE, getBytes, remaining, runGet)
 import Data.List (isPrefixOf, partition)
-import Data.Persist (encode, getBE, getBytes, remaining, runGet)
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word32, Word64)
 import Foreign.Ptr (castPtr)

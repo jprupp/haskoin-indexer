@@ -102,7 +102,7 @@ spec = do
           plan = planScan (Machine 2 1000000000 1024) (chainSize numbers (filesOfChain chain)) numbers
       -- With first[h] the count of the transactions of chain.json below
       -- height h: sorted(set(min(h for h in range(241) if first[h] >= i
-      -- * 530 // 16) for i in range(16))). Block 131 alone has 256
+      -- \* 530 // 16) for i in range(16))). Block 131 alone has 256
       -- transactions: 7 of the 16 ranges would start at block 132.
       (plan.keyBuckets, plan.idBuckets, VU.toList plan.heightRanges) `shouldBe` (16, 16, [0, 33, 66, 99, 125, 132, 152, 185, 211])
 

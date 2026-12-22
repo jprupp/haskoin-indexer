@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- | The stage of the one-minute blocks of Bitcoin Cash: blocks dated
 -- across the switch (CHIP-2025-03), then a longer branch from below the
@@ -83,8 +83,17 @@ crossSwitch env miner = do
   branch <- forM [0 .. 19] $ \k -> dated chain (fasterBlocksTime - 600 + 60 * (k + 1))
   bothAtBest env
   say
-    ( "blocks " <> shown (first !! 0).height <> " to " <> shown (first !! 25).height <> " crossed the switch, and a branch of "
-        <> shown (length branch) <> " blocks from block " <> shown fork.height <> " replaced the " <> shown (length first - 17) <> " above it"
+    ( "blocks "
+        <> shown (first !! 0).height
+        <> " to "
+        <> shown (first !! 25).height
+        <> " crossed the switch, and a branch of "
+        <> shown (length branch)
+        <> " blocks from block "
+        <> shown fork.height
+        <> " replaced the "
+        <> shown (length first - 17)
+        <> " above it"
     )
   compareSubsidies env "one-minute blocks, after a reorganisation" low True
   checkout chain today

@@ -109,8 +109,8 @@ import Control.Monad (forever)
 import Control.Monad.Trans.Except (ExceptT (..), runExceptT, withExceptT)
 import Data.Bifunctor (first)
 import Data.ByteString qualified as BS
+import Data.Bytewise (decode)
 import Data.Map.Strict qualified as Map
-import Data.Persist (decode)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Haskoin.Block.Common (BlockHash, BlockHeader (..), BlockHeight, blockHashToHex)

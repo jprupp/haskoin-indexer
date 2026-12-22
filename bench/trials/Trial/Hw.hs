@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- | The stage of @hw@ of @store-compare@ (@--hw BIN@): haskoin-wallet's
 -- @hw@ against the indexer, then against haskoin-store, on the trial's

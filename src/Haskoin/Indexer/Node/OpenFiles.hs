@@ -118,18 +118,18 @@ where
 import Control.Concurrent.MVar (MVar, newMVar, putMVar, tryTakeMVar, withMVar)
 import Control.Exception (IOException, bracket, finally, onException, try)
 import Control.Monad (forM, forM_, void, when)
+import Data.Bits (shiftR, xor)
 import Data.IORef (IORef, mkWeakIORef, newIORef, readIORef, writeIORef)
 import Data.IntMap.Strict (IntMap)
 import Data.IntMap.Strict qualified as IntMap
-import Data.Bits (shiftR, xor)
 import Data.Word (Word64)
+import Foreign.C.Types (CInt (..))
 import GHC.Clock (getMonotonicTimeNSec)
 import GHC.Exts (Int (..), MutableByteArray#, RealWorld, atomicReadIntArray#, casIntArray#, isTrue#, newByteArray#, readIntArray#, sameMutableByteArray#, writeIntArray#, (==#))
 import GHC.IO (IO (..))
 import System.Posix.Files (fileSize, getFdStatus, linkCount)
 import System.Posix.IO (OpenMode (ReadOnly), closeFd, defaultFileFlags, openFd)
 import System.Posix.Resource (Resource (ResourceOpenFiles), ResourceLimit (..), ResourceLimits (..), getResourceLimit, setResourceLimit)
-import Foreign.C.Types (CInt (..))
 import System.Posix.Types (Fd (..))
 
 -- | The files kept open.

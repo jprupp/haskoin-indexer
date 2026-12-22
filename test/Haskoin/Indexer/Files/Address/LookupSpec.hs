@@ -9,8 +9,8 @@ module Haskoin.Indexer.Files.Address.LookupSpec (spec) where
 
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Either (isLeft)
 import Data.ByteString.Short (toShort)
+import Data.Either (isLeft)
 import Data.Functor.Identity (Identity (..))
 import Data.Text (Text)
 import Data.Text qualified as T

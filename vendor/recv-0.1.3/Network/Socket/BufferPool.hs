@@ -20,8 +20,8 @@
 --  The latter is kept in the buffer pool and will be used next time.
 --  When the buffer gets small
 --  and usefless, a new large buffer is allocated.
-module Network.Socket.BufferPool (
-    -- * Recv
+module Network.Socket.BufferPool
+  ( -- * Recv
     Recv,
     receive,
     receiveNoWait,
@@ -42,7 +42,8 @@ module Network.Socket.BufferPool (
     -- * Utilities
     mallocBS,
     copy,
-) where
+  )
+where
 
 import Network.Socket.BufferPool.Buffer
 import Network.Socket.BufferPool.Recv

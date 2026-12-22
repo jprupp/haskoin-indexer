@@ -14,11 +14,11 @@ module Haskoin.Indexer.AnswersSpec (spec) where
 import Control.Concurrent.Async (mapConcurrently)
 import Data.ByteString qualified as BS
 import Data.ByteString.Short (toShort)
+import Data.Bytewise (encode, getLE, putLE, runGet, runPut)
 import Data.List (sort, sortOn)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Ord (Down (..))
-import Data.Persist (encode, getLE, putLE, runGet, runPut)
 import Data.Text (Text)
 import Data.Word (Word32, Word64)
 import Haskoin.Address (Address, cashAddress)

@@ -90,12 +90,12 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as C
 import Data.ByteString.Short (toShort)
+import Data.Bytewise (Get, decode, encode, getBytes, getLE, remaining, runGet, skip)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Int (Int32)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
-import Data.Persist (Get, decode, encode, getBytes, getLE, remaining, runGet, skip)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
 import Data.Word (Word64)

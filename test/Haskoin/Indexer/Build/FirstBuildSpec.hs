@@ -15,9 +15,9 @@
 module Haskoin.Indexer.Build.FirstBuildSpec (spec) where
 
 import Control.Monad (forM_)
-import Data.List (sort)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
+import Data.List (sort)
 import Haskoin.Indexer.Build.FirstBuild
 import Haskoin.Indexer.Build.Runs
 import Haskoin.Indexer.Build.ScanFiles (RecordKind (..), ScanFolders (..), ScanPart (..), kindFolder, txIdsFile)

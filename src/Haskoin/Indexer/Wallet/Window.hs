@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Window
@@ -131,12 +131,12 @@ module Haskoin.Indexer.Wallet.Window
   )
 where
 
-import Data.IntSet qualified as IntSet
 import Control.Concurrent.Async (forConcurrently)
 import Control.Exception (evaluate)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.Containers.ListUtils (nubOrd)
+import Data.IntSet qualified as IntSet
 import Data.List (partition)
 import Data.Maybe (isJust)
 import Data.Vector qualified as V

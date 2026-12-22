@@ -89,10 +89,10 @@ import Data.Bits (shiftR, xor, (.&.))
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy.Char8 qualified as BL
 import Data.ByteString.Short (toShort)
+import Data.Bytewise (decode)
 import Data.Containers.ListUtils (nubOrd)
 import Data.IORef (atomicModifyIORef', newIORef, readIORef)
 import Data.List (sort)
-import Data.Persist (decode)
 import Data.Text qualified as T
 import Data.Vector qualified as V
 import Data.Vector.Unboxed qualified as VU

@@ -1,37 +1,54 @@
 {
   "nodes": {
+    "bytewise": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797939033,
+        "narHash": "sha256-rPN5GxNbaicfuUqLwlbA4iu+jjd3pxcfS6jSvPZbyzk=",
+        "ref": "first-release",
+        "rev": "71423a918a4ed748e8fb6a92d23510375823b52b",
+        "revCount": 5,
+        "type": "git",
+        "url": "file:///home/jprupp/.cache/haskoin-work/serial"
+      },
+      "original": {
+        "ref": "first-release",
+        "type": "git",
+        "url": "file:///home/jprupp/.cache/haskoin-work/serial"
+      }
+    },
     "haskoin-client": {
       "flake": false,
       "locked": {
-        "lastModified": 1797887734,
-        "narHash": "sha256-ylTSLBq/kOWkh+SSmI0pVj9sUU90ZgRbrZoVQvoyJjU=",
-        "owner": "jprupp",
-        "repo": "haskoin-client",
-        "rev": "c0d0585a3e77e2389ebbcbf05b2bc5b099d67b50",
-        "type": "github"
+        "lastModified": 1797937720,
+        "narHash": "sha256-kMM5Jb3l6riXaI1mEYaaNttlyw/A6nkm8N9jLNuom20=",
+        "ref": "own-serial",
+        "rev": "95cf101c14a3ddd010f7b472b00d5fe5ec8a01bd",
+        "revCount": 18,
+        "type": "git",
+        "url": "file:///home/jprupp/.cache/haskoin-work/client-serial"
       },
       "original": {
-        "owner": "jprupp",
-        "repo": "haskoin-client",
-        "rev": "c0d0585a3e77e2389ebbcbf05b2bc5b099d67b50",
-        "type": "github"
+        "ref": "own-serial",
+        "type": "git",
+        "url": "file:///home/jprupp/.cache/haskoin-work/client-serial"
       }
     },
     "haskoin-core": {
       "flake": false,
       "locked": {
-        "lastModified": 1797887390,
-        "narHash": "sha256-F9uG9JpVuoW4+z6D+posCRQeabEl+kGMlwGPIQVOEI8=",
-        "owner": "jprupp",
-        "repo": "haskoin-core",
-        "rev": "cca6319703031eda79ec2de72de22089cfffae84",
-        "type": "github"
+        "lastModified": 1797937343,
+        "narHash": "sha256-GPINgbQh1otHut8fP4nsc57feo7mrixmTD7SY5cGyBg=",
+        "ref": "own-serial",
+        "rev": "821f31ab1138273a903965f4f1d565a8b307c714",
+        "revCount": 2032,
+        "type": "git",
+        "url": "file:///home/jprupp/.cache/haskoin-work/core-serial"
       },
       "original": {
-        "owner": "jprupp",
-        "repo": "haskoin-core",
-        "rev": "cca6319703031eda79ec2de72de22089cfffae84",
-        "type": "github"
+        "ref": "own-serial",
+        "type": "git",
+        "url": "file:///home/jprupp/.cache/haskoin-work/core-serial"
       }
     },
     "murmur3": {
@@ -69,6 +86,7 @@
     },
     "root": {
       "inputs": {
+        "bytewise": "bytewise",
         "haskoin-client": "haskoin-client",
         "haskoin-core": "haskoin-core",
         "murmur3": "murmur3",

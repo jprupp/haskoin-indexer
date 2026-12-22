@@ -1,5 +1,5 @@
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Build.Drive
@@ -99,8 +99,8 @@ import Control.Exception (IOException, bracket, onException, throwIO, try)
 import Control.Monad (forM_, when)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Word (Word64, Word8)
 import Data.Int (Int64)
+import Data.Word (Word64, Word8)
 import Foreign.C.Error (Errno (..), errnoToIOError, throwErrnoPathIfMinus1, throwErrnoPathIfMinus1_)
 import Foreign.C.String (CString, withCString)
 import Foreign.C.Types (CInt (..), CSize (..))

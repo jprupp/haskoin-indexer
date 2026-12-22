@@ -102,13 +102,13 @@ import Control.Monad (forM)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Short qualified as SBS
+import Data.Bytewise (encode)
 import Data.Containers.ListUtils (nubOrd)
 import Data.IntMap.Strict (IntMap)
 import Data.IntMap.Strict qualified as IntMap
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes)
-import Data.Persist (encode)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Vector.Storable qualified as VS

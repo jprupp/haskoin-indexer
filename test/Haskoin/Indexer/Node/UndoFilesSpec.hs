@@ -14,11 +14,11 @@ import Control.Monad (forM, forM_)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Unsafe (unsafeUseAsCStringLen)
+import Data.Bytewise (runGet)
 import Data.Either (isLeft)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromJust, fromMaybe)
-import Data.Persist (runGet)
 import Data.Text (Text)
 import Data.Word (Word32, Word64)
 import Foreign.Ptr (plusPtr)

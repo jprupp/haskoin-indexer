@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- | The requests of the comparison of a whole chain: every route with its
 -- errors, forms, wrong methods, more than 5,000 items, and answers asked
@@ -222,7 +222,7 @@ gridRequests facts =
     starts =
       Nothing
         : map Just (["0", "1", shown (top `div` 2), shown top, shown (top + 5), "1230768000", "1230768001", "99999999999"] <> map shown times <> map (shown . (+ 1)) times <> map (shown . subtract 1) times)
-        <> map Just ([fst (facts.blocks !! (top `div` 2)), unknown] <> facts.stale <> facts.staleTxs)
+          <> map Just ([fst (facts.blocks !! (top `div` 2)), unknown] <> facts.stale <> facts.staleTxs)
 
 -- | Text joined after a separator, or nothing when it is empty.
 prefixed :: Text -> Text -> Text

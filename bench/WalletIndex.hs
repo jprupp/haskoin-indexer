@@ -65,8 +65,8 @@ import Control.Exception (evaluate)
 import Control.Monad (foldM, forM_, when)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
+import Data.Bytewise (encode, putBE, runPut)
 import Data.Map.Strict qualified as Map
-import Data.Persist (encode, putBE, runPut)
 import Data.Text qualified as T
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word32, Word64, Word8)

@@ -51,7 +51,7 @@ spec = do
       decodeAddressesMarker (encodeAddressesMarker marker <> "\0") `shouldSatisfy` isLeft
     it "refuses a marker of another version" $
       decodeAddressesMarker ("haskoin-indexer addresses 2\n" <> BS.drop 28 (encodeAddressesMarker marker))
-        `shouldBe` Left "GenericGetException 28 \"Failed reading: not a marker of step 4 of this version\""
+        `shouldBe` Left "Failed reading: not a marker of step 4 of this version (at byte 28)"
 
   describe "readAddressesMarker" $ do
     it "gives nothing in a folder that has no marker" $

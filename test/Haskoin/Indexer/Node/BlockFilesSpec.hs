@@ -10,11 +10,11 @@ module Haskoin.Indexer.Node.BlockFilesSpec (spec) where
 import Control.Monad (forM, forM_)
 import Data.ByteString qualified as BS
 import Data.ByteString.Unsafe (unsafeUseAsCStringLen)
+import Data.Bytewise (runGet)
 import Data.Either (isLeft)
 import Data.Functor.Identity (Identity (..))
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Map.Strict qualified as Map
-import Data.Persist (runGet)
 import Foreign.Ptr (plusPtr)
 import Haskoin.Indexer.Hex (hex, key)
 import Haskoin.Indexer.Node.BlockFiles

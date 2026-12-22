@@ -43,10 +43,10 @@ import Control.Monad (replicateM)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
+import Data.Bytewise (decode, encode, put, putByteString, putLE, runPut)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
-import Data.Persist (decode, encode, put, putByteString, putLE, runPut)
 import Data.Word (Word32, Word64)
 import Haskoin.Address (Address, scriptToAddressBS)
 import Haskoin.Block.Common (BlockHash, BlockHeader (..), headerHash)

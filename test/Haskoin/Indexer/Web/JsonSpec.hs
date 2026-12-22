@@ -20,7 +20,7 @@ import Data.Aeson.Encoding (Encoding, encodingToLazyByteString, list)
 import Data.ByteString (ByteString)
 import Data.ByteString.Builder (Builder, toLazyByteString)
 import Data.ByteString.Lazy qualified as L
-import Data.Persist (decode)
+import Data.Bytewise (decode)
 import Data.Word (Word32)
 import Haskoin.Address (Address, pubKeyAddress)
 import Haskoin.Block.Common (BlockHeader (..))

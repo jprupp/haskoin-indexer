@@ -72,10 +72,10 @@ where
 
 import Data.ByteString qualified as BS
 import Data.ByteString.Short (ShortByteString, fromShort, toShort)
+import Data.Bytewise (encode)
 import Data.List (nubBy, sortOn)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe, mapMaybe)
-import Data.Persist (encode)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Haskoin.Crypto.Hash (sha256)

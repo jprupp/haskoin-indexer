@@ -90,10 +90,10 @@ import Control.Monad (when)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString.Char8 qualified as C
+import Data.Bytewise (remaining, runGet)
 import Data.Char (isSpace)
 import Data.List (nub)
 import Data.Maybe (fromMaybe, isJust)
-import Data.Persist (remaining, runGet)
 import Data.Proxy (Proxy (..))
 import Data.Text (Text)
 import Data.Text qualified as T

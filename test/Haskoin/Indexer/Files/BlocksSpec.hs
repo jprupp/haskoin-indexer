@@ -9,8 +9,8 @@ module Haskoin.Indexer.Files.BlocksSpec (spec) where
 
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
+import Data.Bytewise (decode)
 import Data.Either (isLeft)
-import Data.Persist (decode)
 import Data.Text (Text)
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word32, Word64)

@@ -37,7 +37,7 @@ where
 import Control.Monad (unless)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Persist (Get, Put, getBytes, putByteString, remaining, runGet, runPut)
+import Data.Bytewise (Get, Put, getBytes, putByteString, remaining, runGet, runPut)
 
 -- | The bytes of a marker: its first line, then its fields.
 markerBytes :: ByteString -> Put () -> ByteString

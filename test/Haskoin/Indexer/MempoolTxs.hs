@@ -63,8 +63,8 @@ where
 
 import Data.ByteString (ByteString)
 import Data.ByteString.Short (toShort)
+import Data.Bytewise (decode)
 import Data.Foldable (fold)
-import Data.Persist (decode)
 import Data.Text (Text)
 import Data.Word (Word64)
 import Haskoin.Address (Address)

@@ -43,8 +43,8 @@ through REST"; the answers and the words of the nodes are in
   `RestChain` is ambiguous in a spec: use `withoutSpent`.
 - A `ByteString` literal keeps the low byte of each character: write the
   `…` of Bitcoin Core's words with `encodeUtf8`.
-- The messages of persist in a `Left` (`unspentFrom`): `GenericGetException
-  OFFSET "Failed reading: MSG"` for `fail`.
+- The messages of bytewise in a `Left` (`unspentFrom`): `Failed reading:
+  MSG (at byte OFFSET)` for `fail`.
 
 ## The code
 

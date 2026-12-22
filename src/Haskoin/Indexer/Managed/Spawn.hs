@@ -1,7 +1,7 @@
 {-# LANGUAGE CApiFFI #-}
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Managed.Spawn
@@ -86,7 +86,6 @@ where
 import Control.Concurrent (MVar, forkOS, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (Exception (..), SomeException, throwIO, toException, try, uninterruptibleMask_)
 import Data.Foldable (for_)
-import Haskoin.Indexer.Audience (Audience (..), byAudience)
 import Foreign.C.Error (Errno (..), errnoToIOError, getErrno)
 import Foreign.C.String (CString, withCString)
 import Foreign.C.Types (CInt (..))
@@ -96,6 +95,7 @@ import Foreign.Marshal.Utils (withMany)
 import Foreign.Ptr (Ptr, nullPtr)
 import Foreign.Storable (peek)
 import GHC.IO.Exception (IOException (..))
+import Haskoin.Indexer.Audience (Audience (..), byAudience)
 import System.Posix.Process (ProcessStatus)
 import System.Posix.Process.Internals (decipherWaitStatus)
 import System.Posix.Signals (Signal, sigSYS)

@@ -4,7 +4,7 @@ module Haskoin.Indexer.Wallet.KeyTableSpec (spec) where
 
 import Data.ByteString qualified as BS
 import Data.ByteString.Short qualified as SBS
-import Data.Persist (putBE, runPut)
+import Data.Bytewise (putBE, runPut)
 import Data.Word (Word32, Word64)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..))
 import Haskoin.Indexer.Wallet.KeyTable

@@ -30,9 +30,9 @@ module Haskoin.Indexer.WebCalls
   )
 where
 
+import Control.Monad (unless)
 import Data.Aeson (Key, Value (..), decode)
 import Data.Aeson.KeyMap qualified as KeyMap
-import Control.Monad (unless)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Builder (toLazyByteString)

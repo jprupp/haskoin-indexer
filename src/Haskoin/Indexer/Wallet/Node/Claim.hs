@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Node.Claim
@@ -113,9 +113,9 @@ import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.List (isPrefixOf)
 import Data.Maybe (fromMaybe)
 import GHC.IO.Exception (IOException (..))
-import Haskoin.Indexer.Build.Drive (removeIfThere, syncFolder, writeDurably)
 -- A node of the user's, which only the program follows: its words
 import Haskoin.Indexer.Audience (Audience (ProgramUser))
+import Haskoin.Indexer.Build.Drive (removeIfThere, syncFolder, writeDurably)
 import Haskoin.Indexer.FolderLock (Guarded (..), LockRefusal (..), Locked, aloneOf, describeAlone, describeLockRefusal, lockExisting, lockFolderWith)
 import Haskoin.Indexer.Managed.IndexId (IndexId, indexIdText, parseIndexId)
 import Haskoin.Indexer.Wallet.Node.Kind (NodeKind (..))

@@ -106,12 +106,12 @@ import Control.Exception (IOException, try)
 import Control.Monad (replicateM, unless, when)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
+import Data.Bytewise (Get, Put, getByteString, getLE, putByteString, putLE, remaining, runGet, runPut)
 import Data.Int (Int64)
 import Data.IntMap.Strict (IntMap)
 import Data.IntMap.Strict qualified as IntMap
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Persist (Get, Put, getByteString, getLE, putByteString, putLE, remaining, runGet, runPut)
 import Data.Word (Word32, Word64)
 import Haskoin.Indexer.Files.Blocks (Blocks, placesDigest)
 import Haskoin.Indexer.Kernel.Sha256 (sha256)

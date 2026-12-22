@@ -200,7 +200,7 @@ import Data.ByteString.Short (fromShort, toShort)
 import Data.ByteString.Unsafe (unsafeUseAsCStringLen)
 import Data.ByteString.Unsafe qualified as BS (unsafeIndex)
 import Data.Maybe (listToMaybe)
-import Data.Persist (getBE, runGet)
+import Data.Bytewise (getBE, runGet)
 import Data.Vector.Generic qualified as VG
 import Data.Vector.Generic.Mutable qualified as VGM
 import Data.Vector.Unboxed qualified as VU

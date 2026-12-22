@@ -100,12 +100,12 @@ where
 
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Persist (getLE, putLE, runPut)
+import Data.Bytewise (getLE, putLE, runPut)
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word32)
 import Haskoin.Indexer.Node.BlockFiles (File (..))
-import Haskoin.Util.Helpers (runGetPure)
 import Haskoin.Indexer.Scan.BuildRecord (UndoGroup (..), groupCount)
+import Haskoin.Util.Helpers (runGetPure)
 
 -- | The count of undo entries of a group in the index that a first build
 -- writes: see @docs\/design\/cost-of-questions.md@ for the measures that chose it. An index

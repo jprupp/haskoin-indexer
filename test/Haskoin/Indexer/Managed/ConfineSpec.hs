@@ -12,7 +12,7 @@ import Control.Exception (displayException)
 import Haskoin.Indexer.Audience (Audience (..))
 import Haskoin.Indexer.Hex (hex)
 import Haskoin.Indexer.Managed.Confine
-import Haskoin.Indexer.Managed.Spawn (Call (..), ConfineFailure (..), describeConfineFailure, Grant (..), How (..), Probe (..), Reach (..))
+import Haskoin.Indexer.Managed.Spawn (Call (..), ConfineFailure (..), Grant (..), How (..), Probe (..), Reach (..), describeConfineFailure)
 import System.Posix.Signals (sigSYS)
 import Test.Hspec
 

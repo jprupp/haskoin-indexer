@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- | Wallet mode in the stage of @hw@ ("Trial.Hw"): the program of the
 -- run, started with @--wallet@ on the accounts that @hw@ exports, on the
@@ -123,10 +123,13 @@ startServer server more = do
 stopServer :: WalletServer -> IO ()
 stopServer server = do
   modifyIORef' server.run.servers (delete (walletPort server.run))
-  readIORef server.started >>= mapM_ (\started -> do
-    writeIORef server.started Nothing
-    code <- endStarted started
-    expect server.run "wallet mode stops with the code 0 on SIGTERM" code ExitSuccess)
+  readIORef server.started
+    >>= mapM_
+      ( \started -> do
+          writeIORef server.started Nothing
+          code <- endStarted started
+          expect server.run "wallet mode stops with the code 0 on SIGTERM" code ExitSuccess
+      )
 
 -- | Starts wallet mode again with @--new-sync@, which reads the whole
 -- chain again in its folder, and checks that it says so.

@@ -77,10 +77,10 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Short qualified as SBS
 import Data.ByteString.Unsafe (unsafeUseAsCStringLen)
+import Data.Bytewise (decode, encode, getBE, putBE, runGet, runPut)
 import Data.Int (Int64)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Persist (decode, encode, getBE, putBE, runGet, runPut)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Foreign.Ptr (castPtr)

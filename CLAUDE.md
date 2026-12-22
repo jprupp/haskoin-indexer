@@ -131,7 +131,7 @@ Read a file before any work on what its line names.
   and `../haskoin-client` are their masters, which may be ahead
   (`git -C ../haskoin-core show COMMIT:PATH`).
 - `haskoin-indexer.cabal` is not in git: hpack writes it from `package.yaml`.
-  Binary serialisation is `Data.Persist`, never cereal.
+  Binary serialisation is `Data.Bytewise` (package bytewise), never cereal or persist.
 
 ### Traps
 

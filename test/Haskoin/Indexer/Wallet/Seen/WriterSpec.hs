@@ -48,13 +48,14 @@ spec = do
   forM_ widths $ \width -> describe ("at " <> show (widthBits width) <> " bits") $ do
     modifyMaxSuccess (const 10) $
       it "sees every key that a fold added after each fold and each step of a merge, and after a restart" $
-        QC.property $ forAll ((,) <$> QC.elements [maxBound, 1, 2] <*> foldsOf 8 600) $ \(cadence, folds) -> ioProperty $ withFolderOf [] $ \folder -> do
-          writer <- openNew width folder
-          added <- newIORef []
-          let check w = readIORef added >>= \keys -> seenAll w keys >>= (`shouldBe` True)
-          _ <- foldAllWith serverAtOnce cadence writer folds ignore (\blocks -> modifyIORef' added (concatMap keysOf blocks <>)) check
-          reopened <- reopen width folder
-          seenAll reopened (concatMap (concatMap keysOf) folds)
+        QC.property $
+          forAll ((,) <$> QC.elements [maxBound, 1, 2] <*> foldsOf 8 600) $ \(cadence, folds) -> ioProperty $ withFolderOf [] $ \folder -> do
+            writer <- openNew width folder
+            added <- newIORef []
+            let check w = readIORef added >>= \keys -> seenAll w keys >>= (`shouldBe` True)
+            _ <- foldAllWith serverAtOnce cadence writer folds ignore (\blocks -> modifyIORef' added (concatMap keysOf blocks <>)) check
+            reopened <- reopen width folder
+            seenAll reopened (concatMap (concatMap keysOf) folds)
     it "sees every key of the folds committed before a crash at any point, and of all folds once it goes on" $
       crashes serverAtOnce testPolicy width maxBound (fixedFolds 8 300)
     it "sees the same after a crash at any point when each fold is followed by one step of a merge at most" $
@@ -206,55 +207,58 @@ spec = do
       seenAll eager (concatMap (concatMap keysOf) folds) `shouldReturn` True
 
   describe "writeStep" $
-    it "ends a flush of 4 parts after its 4 steps when a fold and merges of one step come between them" $ withFolderOf [] $ \folder -> do
-      -- Folds of 50 keys: each run of tier 0 is one block of 4,103 bytes,
-      -- and so is each run of a merge of one step, two blocks into one.
-      -- The 7 early folds, with every step, make a base of 2 blocks. Then
-      -- 14 folds, each followed by one step: after the 7th of them, runs of
-      -- tiers 0, 1 and 2 hold 3 blocks, 12,309 bytes, above a part of
-      -- 8,216, and the step starts a flush of the base and them: 5 blocks,
-      -- 20,515 bytes, above 2 parts (16,432), within 4 (32,864). Its other
-      -- 3 steps come after the 8th, 10th and 14th; the steps after the
-      -- 9th and 11th to 13th merge runs of tier 0 or 1 in one step.
-      let (early, beside) = splitAt 7 (fixedFolds 21 50)
-      writer <- openNew width56 folder >>= \w -> foldAll w early ignore
-      nexts <- newIORef []
-      let record w = modifyIORef' nexts (fmap (.next) (writerState w).merging :)
-      finished <- foldAllWith serverAtOnce 1 writer beside ignore (const (pure ())) record
-      -- The part that a merge of several steps writes next, after each
-      -- change that moves it
-      map NE.head . NE.group . reverse <$> readIORef nexts `shouldReturn` [Nothing, Just 1, Just 2, Just 3, Nothing]
-      [length run.files | run <- (writerState finished).runs, run.tier == Base] `shouldBe` [4]
-      seenAll finished (concatMap (concatMap keysOf) (early <> beside)) `shouldReturn` True
+    it "ends a flush of 4 parts after its 4 steps when a fold and merges of one step come between them" $
+      withFolderOf [] $ \folder -> do
+        -- Folds of 50 keys: each run of tier 0 is one block of 4,103 bytes,
+        -- and so is each run of a merge of one step, two blocks into one.
+        -- The 7 early folds, with every step, make a base of 2 blocks. Then
+        -- 14 folds, each followed by one step: after the 7th of them, runs of
+        -- tiers 0, 1 and 2 hold 3 blocks, 12,309 bytes, above a part of
+        -- 8,216, and the step starts a flush of the base and them: 5 blocks,
+        -- 20,515 bytes, above 2 parts (16,432), within 4 (32,864). Its other
+        -- 3 steps come after the 8th, 10th and 14th; the steps after the
+        -- 9th and 11th to 13th merge runs of tier 0 or 1 in one step.
+        let (early, beside) = splitAt 7 (fixedFolds 21 50)
+        writer <- openNew width56 folder >>= \w -> foldAll w early ignore
+        nexts <- newIORef []
+        let record w = modifyIORef' nexts (fmap (.next) (writerState w).merging :)
+        finished <- foldAllWith serverAtOnce 1 writer beside ignore (const (pure ())) record
+        -- The part that a merge of several steps writes next, after each
+        -- change that moves it
+        map NE.head . NE.group . reverse <$> readIORef nexts `shouldReturn` [Nothing, Just 1, Just 2, Just 3, Nothing]
+        [length run.files | run <- (writerState finished).runs, run.tier == Base] `shouldBe` [4]
+        seenAll finished (concatMap (concatMap keysOf) (early <> beside)) `shouldReturn` True
 
   describe "a step written before a fold and committed after it" $
-    it "puts the run of the step before the runs of the fold, which took the names after the step's, and every key is seen" $ withFolderOf [] $ \folder -> do
-      -- A fold of 300 keys writes runs 0 and 1 of 256 and 44 keys, at
-      -- most 256 a run, whose merge of one step the policy makes due at
-      -- once: run 2 of 300 keys in seen-0-2, which the plan takes. The
-      -- second fold writes runs 3 and 4 in seen-0-3 and seen-0-4. Each
-      -- file holds one block: 300 fingerprints of 56 bits fit one
-      let (one, two) = (fixedFolds 1 300, drop 1 (fixedFolds 2 300))
-          run number tier name count = Run {number, tier, files = [RunFile {name = fromJust (fileName name), part = wholeRange, count, blocks = 1}]}
-      planned <- openNew width56 folder >>= \w -> foldAllWith serverAtOnce 0 w one ignore (const (pure ())) (const (pure ()))
-      (step, reserved) <- maybe (fail "no step is due") pure (planStep planned)
-      written <- writePlanned planned step >>= either fail pure
-      folded <- foldAllWith serverAtOnce 0 reserved two ignore (const (pure ())) (const (pure ()))
-      afterBeside <- either fail pure (settleChange folded step written) >>= commitChange folded
-      (writerState afterBeside).runs `shouldBe` [run 2 (Fresh 1) "seen-0-2" 300, run 3 (Fresh 0) "seen-0-3" 256, run 4 (Fresh 0) "seen-0-4" 44]
-      seenAll afterBeside (concatMap (concatMap keysOf) (one <> two)) `shouldReturn` True
+    it "puts the run of the step before the runs of the fold, which took the names after the step's, and every key is seen" $
+      withFolderOf [] $ \folder -> do
+        -- A fold of 300 keys writes runs 0 and 1 of 256 and 44 keys, at
+        -- most 256 a run, whose merge of one step the policy makes due at
+        -- once: run 2 of 300 keys in seen-0-2, which the plan takes. The
+        -- second fold writes runs 3 and 4 in seen-0-3 and seen-0-4. Each
+        -- file holds one block: 300 fingerprints of 56 bits fit one
+        let (one, two) = (fixedFolds 1 300, drop 1 (fixedFolds 2 300))
+            run number tier name count = Run {number, tier, files = [RunFile {name = fromJust (fileName name), part = wholeRange, count, blocks = 1}]}
+        planned <- openNew width56 folder >>= \w -> foldAllWith serverAtOnce 0 w one ignore (const (pure ())) (const (pure ()))
+        (step, reserved) <- maybe (fail "no step is due") pure (planStep planned)
+        written <- writePlanned planned step >>= either fail pure
+        folded <- foldAllWith serverAtOnce 0 reserved two ignore (const (pure ())) (const (pure ()))
+        afterBeside <- either fail pure (settleChange folded step written) >>= commitChange folded
+        (writerState afterBeside).runs `shouldBe` [run 2 (Fresh 1) "seen-0-2" 300, run 3 (Fresh 0) "seen-0-3" 256, run 4 (Fresh 0) "seen-0-4" 44]
+        seenAll afterBeside (concatMap (concatMap keysOf) (one <> two)) `shouldReturn` True
 
   describe "a snapshot" $
-    it "finds every key of its state after the merges delete its files" $ withFolderOf [] $ \folder -> do
-      let (early, late) = splitAt 3 (fixedFolds 12 300)
-      writer <- openNew width56 folder >>= \w -> foldAll w early ignore
-      snapshot <- openSnapshot writer
-      _ <- foldAll writer late ignore
-      left <- Set.fromList <$> listDirectory folder
-      -- The merges deleted files that the snapshot holds
-      any (\name -> not (Set.member (fileNameText name) left)) (stateNames (writerState writer)) `shouldBe` True
-      seenAmong snapshot (map keyOf (concatMap (concatMap keysOf) early)) `shouldReturn` Right (map keyOf (concatMap (concatMap keysOf) early))
-      closeSnapshot snapshot
+    it "finds every key of its state after the merges delete its files" $
+      withFolderOf [] $ \folder -> do
+        let (early, late) = splitAt 3 (fixedFolds 12 300)
+        writer <- openNew width56 folder >>= \w -> foldAll w early ignore
+        snapshot <- openSnapshot writer
+        _ <- foldAll writer late ignore
+        left <- Set.fromList <$> listDirectory folder
+        -- The merges deleted files that the snapshot holds
+        any (\name -> not (Set.member (fileNameText name) left)) (stateNames (writerState writer)) `shouldBe` True
+        seenAmong snapshot (map keyOf (concatMap (concatMap keysOf) early)) `shouldReturn` Right (map keyOf (concatMap (concatMap keysOf) early))
+        closeSnapshot snapshot
 
   describe "linkInto" $ do
     it "keeps every key of the linked state in the new folder once the first one is deleted" $ withFolderOf [] $ \first -> withFolderOf [] $ \second -> do

@@ -134,8 +134,8 @@ import Data.ByteString.Builder (byteString, toLazyByteString)
 import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Short (fromShort)
 import Data.ByteString.Unsafe qualified as BU
+import Data.Bytewise (Put, put, putLE)
 import Data.Maybe (fromMaybe)
-import Data.Persist (Put, put, putLE)
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word32, Word64, Word8)
 import Haskoin.Block.Common (BlockHash (..), BlockHeader, BlockHeight, headerFromBytes)

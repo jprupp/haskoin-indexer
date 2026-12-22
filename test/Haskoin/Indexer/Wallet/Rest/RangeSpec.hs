@@ -20,10 +20,10 @@ import Control.Exception (bracket)
 import Control.Monad (replicateM, when)
 import Data.ByteString qualified as BS
 import Data.ByteString.Short (toShort)
+import Data.Bytewise (decode, encode)
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust)
-import Data.Persist (decode, encode)
 import Data.Vector qualified as V
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word16, Word32, Word64)

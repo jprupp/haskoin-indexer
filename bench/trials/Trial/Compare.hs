@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- | A stage of the comparison: both servers are asked each request, the
 -- differences are counted by kind and by cause ("Trial.Known"), and each
@@ -100,7 +100,11 @@ countKinds asked = [(kind, length (filter ((== kind) . (.kind)) asked)) | kind <
 -- | The lines that a stage prints: its counts, by kind and by cause.
 reportLines :: Report -> [Text]
 reportLines report =
-  [ report.stage <> ": " <> shown (sum (map snd report.kinds)) <> " requests, " <> shown (length report.differences)
+  [ report.stage
+      <> ": "
+      <> shown (sum (map snd report.kinds))
+      <> " requests, "
+      <> shown (length report.differences)
       <> " differences, "
       <> shown (length new)
       <> " of them new"
@@ -122,15 +126,33 @@ differencesText report = T.concat (map kindText kinds)
     kinds = nub (map (.request.kind) new)
     kindText kind =
       let found = filter ((== kind) . (.request.kind)) new
-       in "## " <> report.stage <> ", " <> kind <> ": " <> T.pack (show (length found)) <> " of " <> T.pack (show (fromMaybe 0 (lookup kind report.kinds))) <> "\n\n"
+       in "## "
+            <> report.stage
+            <> ", "
+            <> kind
+            <> ": "
+            <> T.pack (show (length found))
+            <> " of "
+            <> T.pack (show (fromMaybe 0 (lookup kind report.kinds)))
+            <> "\n\n"
             <> T.concat (map differenceText found)
     differenceText d =
       let target = T.decodeUtf8Lenient d.request.target
           cut = if "/health" `T.isPrefixOf` target then id else C.take 600
-       in T.decodeUtf8Lenient d.request.method <> " " <> target <> maybe "" (\b -> if C.null b then "" else "\n  body: " <> T.take 200 (T.decodeUtf8Lenient b)) d.request.body <> "\n"
-            <> "  haskoin-store: " <> replyText cut d.store <> "\n"
-            <> "  indexer:       " <> replyText cut d.index <> "\n"
-            <> "  " <> whereDifferent d.request.target d.store d.index <> "\n\n"
+       in T.decodeUtf8Lenient d.request.method
+            <> " "
+            <> target
+            <> maybe "" (\b -> if C.null b then "" else "\n  body: " <> T.take 200 (T.decodeUtf8Lenient b)) d.request.body
+            <> "\n"
+            <> "  haskoin-store: "
+            <> replyText cut d.store
+            <> "\n"
+            <> "  indexer:       "
+            <> replyText cut d.index
+            <> "\n"
+            <> "  "
+            <> whereDifferent d.request.target d.store d.index
+            <> "\n\n"
     replyText cut reply =
       T.unwords [T.pack (show reply.status), maybe "None" T.decodeUtf8Lenient reply.contentType, headersRepr reply.compared, bytesRepr (cut reply.body)]
 

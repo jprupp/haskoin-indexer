@@ -44,8 +44,8 @@ import Control.Monad (replicateM, unless, when)
 import Data.Bits (shiftL, testBit, (.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Persist (Get, encode, getBytes, getLE, remaining, runGet)
-import Data.Persist qualified as Persist
+import Data.Bytewise (Get, encode, getBytes, getLE, remaining, runGet)
+import Data.Bytewise qualified as Serial
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Read qualified as T
@@ -100,7 +100,7 @@ readBlock raw = decoded (whole block) raw
       (inputs, outputs) <- txFields
       end <- offset
       pure RawTx {bytes = B.take (end - start) (B.drop start raw), inputs, outputs}
-    -- the bytes read so far: persist counts those left
+    -- the bytes read so far: bytewise counts those left
     offset = (B.length raw -) <$> remaining
 
 -- | The inputs and outputs of a transaction; Bitcoin Cash has no witness.
@@ -122,8 +122,8 @@ txFields = do
       pure (txid, vout)
     output = (,) . toInteger <$> getLE @Word64 <*> sized
 
--- | A value of bytes, or why it is not one, in one line: persist names the
--- kind of the failure, its offset in the bytes and its message.
+-- | A value of bytes, or why it is not one, in one line: bytewise gives
+-- its message and its offset in the bytes.
 decoded :: Get a -> ByteString -> Either String a
 decoded get = either (Left . takeWhile (/= '\n')) Right . runGet get
 
@@ -151,7 +151,7 @@ compactSize =
 
 -- | One byte.
 word8 :: Get Word8
-word8 = Persist.get
+word8 = Serial.get
 
 -- | Bytes that a compact size counts.
 sized :: Get ByteString

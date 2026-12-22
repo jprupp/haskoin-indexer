@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Run.Caller
@@ -43,6 +43,7 @@ module Haskoin.Indexer.Run.Caller
 where
 
 import Haskoin.Indexer.Audience (Audience)
+
 -- | Where the lines of a run go, one whole line at a time. The run calls
 -- them from any of its threads: each must take a line at any time, never
 -- hold the run up for long, as the program gives a line up after a

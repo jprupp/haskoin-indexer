@@ -60,7 +60,7 @@ where
 import Control.Monad (replicateM, unless)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Persist (Get, Put, decode, get, getBE, getByteString, getLE, put, putBE, putByteString, putLE, remaining, runGet, runPut)
+import Data.Bytewise (Get, Put, decode, get, getBE, getByteString, getLE, put, putBE, putByteString, putLE, remaining, runGet, runPut)
 import Data.Word (Word32, Word64, Word8)
 import Haskoin.Indexer.Settled.Txs (txidOf)
 import Haskoin.Network.Data (KnownChain, Net (..))

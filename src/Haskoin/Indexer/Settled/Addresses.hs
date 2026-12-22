@@ -369,7 +369,7 @@ unspentsIn confirmed now script outputs = do
       if tokens
         then madeRun . concat <$> zipWithM answer facts (take (length numbers) (NE.groupWith (\output -> output.tx) (VU.toList outs)))
         else -- Checked here, on the thread of the run, and not by the
-          -- caller once every run is done
+        -- caller once every run is done
           either throwE pure ((if now then plainNow else plainRun ids) (zip [0 ..] (zip numbers facts)) outs)
     -- The outputs of a run with no tokens: checked in one strict loop,
     -- then what each one needs kept in an array (the rank of its
@@ -386,7 +386,7 @@ unspentsIn confirmed now script outputs = do
       let given = VU.unfoldrExactN count step (facts, 0)
           !rows
             | pairwiseIn (\one next -> keyOrder (keyOfRow one) (keyOfRow next) /= GT) given = given
-            | otherwise = VU.fromListN count (sortBy (\one next -> keyOrder (keyOfRow one) (keyOfRow next)) (VU.toList given) )
+            | otherwise = VU.fromListN count (sortBy (\one next -> keyOrder (keyOfRow one) (keyOfRow next)) (VU.toList given))
           !txids = V.fromListN (length facts) ids
       Right $! Run {firstKey = keyOfRow <$> rows VU.!? 0, lastKey = keyOfRow <$> rows VU.!? (count - 1), made = madeOf txids rows}
     -- The outputs of a run with no tokens, made now in one strict loop

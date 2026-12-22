@@ -79,7 +79,7 @@ import Control.Monad (replicateM, unless, when)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Persist (Get, get, getByteString, getLE, put, putByteString, putLE, remaining, runGet, runPut)
+import Data.Bytewise (Get, get, getByteString, getLE, put, putByteString, putLE, remaining, runGet, runPut)
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Indexer.Build.Drive (readDecoded)

@@ -1,7 +1,7 @@
 {-# LANGUAGE CApiFFI #-}
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.FolderLock
@@ -191,10 +191,10 @@ import Data.ByteString qualified as BS
 import Data.Either (rights)
 import Data.Text qualified as T
 import Data.Text.Encoding (decodeUtf8', encodeUtf8)
-import Haskoin.Indexer.Audience (Audience, byAudience)
 import Foreign.C.Error (Errno, eAGAIN, eBADF, eINTR, eNOLCK, eNOSYS, eOPNOTSUPP, eWOULDBLOCK, errnoToIOError, getErrno)
 import Foreign.C.Types (CInt (..))
 import GHC.IO.Exception (IOException (..))
+import Haskoin.Indexer.Audience (Audience, byAudience)
 import Numeric (readHex, showHex)
 import System.Directory (canonicalizePath, createDirectoryIfMissing, listDirectory, removeFile)
 import System.FilePath (takeDirectory, (</>))

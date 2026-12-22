@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- | What the stages of the mempool share on both chains: where the node and
 -- each server have a transaction ('Fate'), the wait until they agree, the
@@ -39,9 +39,9 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as T
 import Data.Vector qualified as V
 import Haskoin.Indexer.Node.Rpc (call)
-import Data.Text.Encoding qualified as T
 import Trial.Ask (Reply (..), Request, Source (..), ask, get)
 import Trial.Env (Env (..), rpc, say)
 import Trial.Options (Ports (..))
@@ -94,10 +94,14 @@ waitUntilAgreed env watched silent = do
   let ports = [env.ports.store, env.ports.index]
       agreeing = do
         fates <- forM (Set.toList watched) (\t -> (t,) <$> fate env t)
-        and <$> forM ports (\port -> do
-          served <- bestHash env.asker port
-          same <- and <$> forM [(t, f) | (t, f) <- fates, port == env.ports.index || not (Set.member t silent)] (\(t, f) -> (== f) <$> serverFate env port t)
-          pure (served == Just best && same))
+        and
+          <$> forM
+            ports
+            ( \port -> do
+                served <- bestHash env.asker port
+                same <- and <$> forM [(t, f) | (t, f) <- fates, port == env.ports.index || not (Set.member t silent)] (\(t, f) -> (== f) <$> serverFate env port t)
+                pure (served == Just best && same)
+            )
       wait :: Int -> IO ()
       wait left = agreeing >>= \done -> unless done $ if left == 0 then failed ports else threadDelay 200000 >> wait (left - 1)
   wait 600

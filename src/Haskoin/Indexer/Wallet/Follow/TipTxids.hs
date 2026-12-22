@@ -59,9 +59,9 @@ where
 
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
+import Data.Bytewise (encode)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Persist (encode)
 import Data.Set (Set)
 import Data.Vector.Storable qualified as VS
 import Foreign.Storable (sizeOf)

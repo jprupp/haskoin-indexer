@@ -64,9 +64,9 @@ where
 
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
+import Data.Bytewise (Serial, decode)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Persist (Persist, decode)
 import Data.Text (Text)
 import Data.Word (Word32)
 import Haskoin.Block.Common (BlockHash)
@@ -93,7 +93,7 @@ decodeHint message = case (message.topic, BS.length message.body) of
   where
     -- The bytes of a hash are the reverse of the order in which it is
     -- written
-    hash :: (Persist a) => Either String a
+    hash :: (Serial a) => Either String a
     hash = decode (BS.reverse message.body)
 
 -- | The topics that the follower subscribes to.

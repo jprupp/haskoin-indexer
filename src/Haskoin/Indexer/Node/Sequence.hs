@@ -56,7 +56,7 @@ where
 import Data.Bits (shiftL, (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Persist (Persist, decode)
+import Data.Bytewise (Serial, decode)
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash)
 import Haskoin.Transaction.Common (TxHash)
@@ -85,7 +85,7 @@ decodeChange body = case (BS.length body, BS.unpack (BS.take 1 (BS.drop 32 body)
   where
     -- The bytes of a hash are the reverse of the order in which it is
     -- written
-    hash :: (Persist a) => Either String a
+    hash :: (Serial a) => Either String a
     hash = decode (BS.reverse (BS.take 32 body))
     sequence' = BS.foldr (\byte number -> number `shiftL` 8 .|. fromIntegral byte) 0 (BS.drop 33 body)
 

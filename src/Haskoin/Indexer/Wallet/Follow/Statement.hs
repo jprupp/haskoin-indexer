@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Follow.Statement
@@ -76,8 +76,8 @@ where
 
 import Data.IntMap.Strict (IntMap)
 import Data.IntMap.Strict qualified as IntMap
-import Haskoin.Block.Common (BlockHash, blockHashToHex)
 import Data.Text qualified as T
+import Haskoin.Block.Common (BlockHash, blockHashToHex)
 
 -- | The heights of a batch of RPC hashes for the blocks that a step
 -- reads, from a height up, given the best height and the size of a

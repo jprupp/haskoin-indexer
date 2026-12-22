@@ -30,8 +30,8 @@ import Haskoin.Indexer.Build.AddressesFiles
 import Haskoin.Indexer.Build.Runs hiding (addressesWith)
 import Haskoin.Indexer.Build.Runs qualified as Runs
 import Haskoin.Indexer.Build.ScanFiles
-import Haskoin.Indexer.Build.Step (Settings)
 import Haskoin.Indexer.Build.SpendersFiles
+import Haskoin.Indexer.Build.Step (Settings)
 import Haskoin.Indexer.Build.TxidsFiles
 import Haskoin.Indexer.Files.Address.Lookup
 import Haskoin.Indexer.Files.Address.Record (Kind (..), Output (..), Start (..))

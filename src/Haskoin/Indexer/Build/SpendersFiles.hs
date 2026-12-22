@@ -75,7 +75,7 @@ import Control.Monad (replicateM)
 import Data.Bits (testBit)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Persist (get, getLE, put, putLE)
+import Data.Bytewise (get, getLE, put, putLE)
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Indexer.Build.Drive (readDecoded)

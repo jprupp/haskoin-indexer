@@ -116,35 +116,32 @@ spec = do
     it "drops a file of the base once the parts written cover it" $
       -- The part of 4 bits 7 ends where the half of 1 bit 0 ends
       afterStep (flushStep 7 False) (Just (file "seen-0-12" (Part 4 7) 500 5)) (atPart 7)
-        `shouldBe`
-          ( (atPart 7)
-              { nextFile = 13,
-                runs = [baseRun 0 [file "seen-0-1" (Part 1 1) 4000 40]] <> drop 1 (take 4 (atPart 7).runs) <> [baseRun 4 (written 7 <> [file "seen-0-12" (Part 4 7) 500 5])],
-                merging = Just Merging {output = 4, bits = 4, next = 8, inputs = [0, 1, 2, 3]}
-              },
-            [named "seen-0-0"]
-          )
+        `shouldBe` ( (atPart 7)
+                       { nextFile = 13,
+                         runs = [baseRun 0 [file "seen-0-1" (Part 1 1) 4000 40]] <> drop 1 (take 4 (atPart 7).runs) <> [baseRun 4 (written 7 <> [file "seen-0-12" (Part 4 7) 500 5])],
+                         merging = Just Merging {output = 4, bits = 4, next = 8, inputs = [0, 1, 2, 3]}
+                       },
+                     [named "seen-0-0"]
+                   )
     it "drops every input file at the last part, and ends the merge" $
       afterStep (flushStep 15 True) (Just (file "seen-0-20" (Part 4 15) 500 5)) (atPart 15)
-        `shouldBe`
-          ( (atPart 15) {nextFile = 21, runs = [baseRun 4 (written 15 <> [file "seen-0-20" (Part 4 15) 500 5])], merging = Nothing},
-            map named ["seen-0-1", "seen-0-2", "seen-0-3", "seen-0-4"]
-          )
+        `shouldBe` ( (atPart 15) {nextFile = 21, runs = [baseRun 4 (written 15 <> [file "seen-0-20" (Part 4 15) 500 5])], merging = Nothing},
+                     map named ["seen-0-1", "seen-0-2", "seen-0-3", "seen-0-4"]
+                   )
     it "ends a merge whose inputs have no file above the parts written" $
       let lowOnly = SeenState {width = width56, lineage = 0, nextRun = 2, nextFile = 3, runs = [baseRun 0 [file "seen-0-0" (Part 1 0) 4000 40], baseRun 1 [file "seen-0-1" (Part 4 0) 500 5]], merging = Just Merging {output = 1, bits = 4, next = 7, inputs = [0]}}
        in afterStep Step {output = 1, tier = Base, name = named "seen-0-2", inputs = take 1 lowOnly.runs, part = Part 4 7, starts = False, ends = False} Nothing lowOnly
             `shouldBe` (lowOnly {nextFile = 4, runs = drop 1 lowOnly.runs, merging = Nothing}, [named "seen-0-0"])
     it "leaves a flush at the same part, with the same inputs, after a merge of one step beside it" $
       afterStep oneStepBeside (Just mergedFolds) (foldedBeside (afterFirst flushDue))
-        `shouldBe`
-          ( (afterFirst flushDue)
-              { nextRun = 10,
-                nextFile = 11,
-                runs = (afterFirst flushDue).runs <> [Run {number = 9, tier = Fresh 1, files = [mergedFolds]}],
-                merging = Just Merging {output = 4, bits = 4, next = 1, inputs = [0, 1, 2, 3]}
-              },
-            map named ["seen-0-6", "seen-0-7", "seen-0-8", "seen-0-9"]
-          )
+        `shouldBe` ( (afterFirst flushDue)
+                       { nextRun = 10,
+                         nextFile = 11,
+                         runs = (afterFirst flushDue).runs <> [Run {number = 9, tier = Fresh 1, files = [mergedFolds]}],
+                         merging = Just Merging {output = 4, bits = 4, next = 1, inputs = [0, 1, 2, 3]}
+                       },
+                     map named ["seen-0-6", "seen-0-7", "seen-0-8", "seen-0-9"]
+                   )
     it "keeps the run of a flush whose first part was empty after a merge of one step beside it" $
       afterStep oneStepBeside (Just mergedFolds) (foldedBeside emptyFirst)
         `shouldBe` (emptyFirstMerged, map named ["seen-0-6", "seen-0-7", "seen-0-8", "seen-0-9"])

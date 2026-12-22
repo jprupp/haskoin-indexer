@@ -52,7 +52,7 @@ module Haskoin.Indexer.Build.AddressesFiles
 where
 
 import Data.ByteString (ByteString)
-import Data.Persist (Get, get, getLE, put, putLE)
+import Data.Bytewise (Get, get, getLE, put, putLE)
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Indexer.Build.Drive (readDecoded)

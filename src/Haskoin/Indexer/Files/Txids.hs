@@ -72,7 +72,7 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Short (fromShort, toShort)
 import Data.ByteString.Short qualified as SBS
 import Data.ByteString.Unsafe (unsafeIndex)
-import Data.Persist (putBE)
+import Data.Bytewise (putBE)
 import Data.Word (Word32)
 import Haskoin.Indexer.Files.Sorted (FirstKeys, Span (..), blockOf, fixedKeys, recordsBelow)
 import Haskoin.Indexer.Node.BlockFiles (File (..))

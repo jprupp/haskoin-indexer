@@ -51,7 +51,7 @@ differ, in `test/data/bch-regtest/README.md`.
 - A walk is evaluated when it returns, but a `Pairing` of `pairByChecksum`
   is lazy: force it (`deepseq`) before it is kept, or it keeps the blocks
   of its file as values and the bytes of the undo file.
-- persist: `getByteString` copies and `getBytes` gives a slice of its input.
+- bytewise: `getByteString` copies and `getBytes` gives a slice of its input.
   A header of a record and a script of `decodeUndo` are copies. A small
   `ByteString` is pinned: a million of them kept alive hold 4 kB each.
 - To see whether a value keeps bytes alive in a throwaway program, do not

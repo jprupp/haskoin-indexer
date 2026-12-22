@@ -15,7 +15,7 @@
 -- for transaction 1.
 module Haskoin.Indexer.Build.TwinsSpec (spec) where
 
-import Data.Persist (decode)
+import Data.Bytewise (decode)
 import Haskoin.Block.Common (Block (..))
 import Haskoin.Indexer.Build.SpendJoin (SpendRefusal (..))
 import Haskoin.Indexer.Build.Twins

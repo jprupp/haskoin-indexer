@@ -53,9 +53,9 @@ import Data.Aeson (Value (..), object, (.=))
 import Data.Bits (shiftR)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
+import Data.Bytewise (decode, encode)
 import Data.List (find, sortOn)
 import Data.Maybe (fromMaybe)
-import Data.Persist (decode, encode)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word32, Word8)

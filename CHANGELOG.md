@@ -475,8 +475,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   the answers) out of haskoin-core. Until haskoin-core 5.0.0 and
   haskoin-client 1.0.0 are on Hackage, `stack.yaml` and `flake.nix` pin
   both at commits of their masters, marked TEMPORARY. Binary serialisation
-  is the `persist` package only: `cereal` and `bytes` are gone. Every file
-  format keeps its bytes (a golden test pins 34 of them). The file
+  is the `bytewise` package only (`Data.Bytewise`, its `Serial` class):
+  `cereal`, `bytes` and `persist` are gone. Every file format keeps its
+  bytes (a golden test pins 34 of them). The file
   `haskoin-indexer.cabal` is no longer kept in git: hpack writes it from
   `package.yaml`, as Stack, Nix and `haskell-dev` do by themselves.
 - The text of the addresses in the JSON is written by haskoin-core 5, which
@@ -484,8 +485,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   more, and the bytes are the same.
 - The text of a failed binary read changed with the library. Where the
   indexer shows one, cereal's `Failed reading: MSG\nEmpty call stack\n` is
-  now persist's `GenericGetException OFFSET "Failed reading: MSG"`, with the
-  same MSG. An example is the "the unspent outputs: ..." of a node that the
+  now bytewise's `Failed reading: MSG (at byte OFFSET)`, with the same
+  MSG. An example is the "the unspent outputs: ..." of a node that the
   indexer reads.
 - For a user of the program nothing changes: no route, no output and no
   file format.

@@ -493,9 +493,10 @@ unspents layers addresses limits = runLookup $ do
       let atTip = tipAddress layers.tip key
           gone = Set.fromList [(spent.tx, spent.position) | spent <- atTip.spent]
           made =
-            VU.fromList $ sortOn
-              (\output -> (Down output.tx, output.position))
-              [output | output <- atTip.funded, (output.tx, output.position) `Set.notMember` gone, maybe True (output.tx <=) page.from]
+            VU.fromList $
+              sortOn
+                (\output -> (Down output.tx, output.position))
+                [output | output <- atTip.funded, (output.tx, output.position) `Set.notMember` gone, maybe True (output.tx <=) page.from]
           spentSettled = VU.fromList [Output {tx = spent.tx, position = spent.position, amount = spent.amount} | spent <- atTip.spent, spent.tx < below.txCount]
       newestOutputs made spentSettled (settledUnspent layers.settled records page.from) want
     -- The outputs of the chain that the mempool spends from an address,
@@ -589,4 +590,3 @@ inOrder order items
   where
     ordered (one : rest@(next : _)) = order one next /= GT && ordered rest
     ordered _ = True
-

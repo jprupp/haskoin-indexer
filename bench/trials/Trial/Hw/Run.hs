@@ -1,7 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- | What the steps of the stage of @hw@ share ("Trial.Hw"): its state, its
 -- checks, the waits until the servers have what the node has, the
@@ -65,7 +65,7 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as L
-import Data.Char (isAlphaNum, isAlpha, isLower)
+import Data.Char (isAlpha, isAlphaNum, isLower)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.List (sort)
 import Data.Maybe (fromMaybe)

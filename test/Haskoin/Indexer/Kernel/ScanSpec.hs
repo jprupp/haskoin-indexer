@@ -11,10 +11,10 @@ module Haskoin.Indexer.Kernel.ScanSpec (spec) where
 import Control.Monad (forM_)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
+import Data.Bytewise (encode)
 import Data.Either (isLeft)
 import Data.List (sortOn)
 import Data.Map.Strict qualified as Map
-import Data.Persist (encode)
 import Data.Text qualified as T
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word8)

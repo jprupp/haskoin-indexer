@@ -41,10 +41,10 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Short qualified as SBS
+import Data.Bytewise (putBE, runPut)
 import Data.List (isPrefixOf, isSuffixOf, sort)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Persist (putBE, runPut)
 import Data.Vector qualified as V
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash)

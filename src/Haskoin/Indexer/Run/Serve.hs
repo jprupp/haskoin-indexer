@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Run.Serve
@@ -45,8 +45,8 @@ import Control.Concurrent.Async (Async, withAsync)
 import Control.Exception (bracket, catch)
 import Control.Monad (forever, join, void, when)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef, writeIORef)
-import Data.String (fromString)
 import Data.Streaming.Network (bindPortGen)
+import Data.String (fromString)
 import Foreign.C.Error (Errno (..), eADDRINUSE)
 import GHC.IO.Exception (IOException (..))
 import Haskoin.Indexer.Run.Caller (Tell (..))
@@ -121,12 +121,15 @@ serveBeside tell listen onSignal work app = do
       -- Ends with the line of a failure, and closes the server: a stop of
       -- the server halts it instead
       beside =
-        work.run >>= mapM_ (\why -> do
-          writeIORef stopped (Just why)
-          -- Not `finally`: a stop cancels this thread, whose wait for the
-          -- closer would then hold the stop when the server never
-          -- listened
-          join (readMVar closer))
+        work.run
+          >>= mapM_
+            ( \why -> do
+                writeIORef stopped (Just why)
+                -- Not `finally`: a stop cancels this thread, whose wait for the
+                -- closer would then hold the stop when the server never
+                -- listened
+                join (readMVar closer)
+            )
   withAsync beside $ \running -> do
     withAsync freeReceiveBuffers $ \_ ->
       -- The backlog of Warp's own socket

@@ -70,8 +70,8 @@ import Control.Exception (IOException, try)
 import Control.Monad (forM_, replicateM, unless, when)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
+import Data.Bytewise (Get, decode, encode, getByteString, getLE, putByteString, putLE, remaining, runGet, runPut)
 import Data.List (isSuffixOf)
-import Data.Persist (Get, decode, encode, getByteString, getLE, putByteString, putLE, remaining, runGet, runPut)
 import Data.Set qualified as Set
 import Data.Text qualified as T
 import Data.Vector.Storable qualified as VS

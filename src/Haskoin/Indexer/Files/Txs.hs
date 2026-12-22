@@ -62,8 +62,8 @@ where
 
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
+import Data.Bytewise (putLE)
 import Data.Maybe (listToMaybe)
-import Data.Persist (putLE)
 import Data.Word (Word32)
 import Haskoin.Indexer.Node.BlockFiles (File (..))
 import Haskoin.Indexer.Scan.BuildRecord (TxPlace (..))

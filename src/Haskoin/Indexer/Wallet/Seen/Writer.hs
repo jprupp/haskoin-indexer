@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Seen.Writer
@@ -196,6 +196,7 @@ openWriter policy folder state = runExceptT $ do
   lift (removeUnnamed folder state)
   tables <- forM [file | run <- state.runs, file <- run.files] $ \file -> (file.name,) <$> ExceptT (loadTable folder state.width file)
   pure Writer {folder, policy, state, tables = Map.fromList tables}
+
 -- | Deletes the files of a folder that have the name of a file of a seen
 -- set and that a state does not name.
 removeUnnamed :: FilePath -> SeenState -> IO ()
@@ -422,9 +423,10 @@ data Wrote = Wrote {file :: !RunFile, table :: !ByteString}
 -- thread, and the folder once after the group.
 writeGroup :: FoldSync -> FilePath -> Width -> [(FileName, Gathered)] -> IO (Either String [Wrote])
 writeGroup sync folder width runs = do
-  files <- sequence <$> case runs of
-    [run] -> pure <$> write run
-    _ -> forConcurrently runs write
+  files <-
+    sequence <$> case runs of
+      [run] -> pure <$> write run
+      _ -> forConcurrently runs write
   when (sync == SyncedHere && isRight files) (syncFolder folder)
   pure files
   where

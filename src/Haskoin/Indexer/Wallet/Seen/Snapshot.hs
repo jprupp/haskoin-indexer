@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Wallet.Seen.Snapshot
@@ -76,12 +76,12 @@ import Haskoin.Indexer.Node.BlockFiles (File (..))
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), addressKeySize)
 import Haskoin.Indexer.Settled.Index (positionedFile)
 import Haskoin.Indexer.Wallet.Seen.Coder (Width, blockBytes, decodeBlock, fingerprint, fingerprintsOf, widthBytes)
-import Haskoin.Indexer.Wallet.Seen.State (Part, RunFile (..), Run (..), SeenState (..), bytesOf, partHigh, partLow, valueOf)
+import Haskoin.Indexer.Wallet.Seen.State (Part, Run (..), RunFile (..), SeenState (..), bytesOf, partHigh, partLow, valueOf)
 import Haskoin.Indexer.Wallet.Seen.Writer (Writer, writerFolder, writerState, writerTables)
 import System.FilePath ((</>))
 import System.Posix.Files (fileSize)
-import System.Posix.IO (OpenMode (ReadOnly), closeFd, defaultFileFlags, openFd)
 import System.Posix.Files qualified as Files (getFdStatus)
+import System.Posix.IO (OpenMode (ReadOnly), closeFd, defaultFileFlags, openFd)
 
 -- | A file of a snapshot: its part, its table of first fingerprints, and
 -- its bytes, read at a place.
@@ -114,7 +114,7 @@ openSnapshot writer = do
         size <- fromIntegral . fileSize <$> Files.getFdStatus fd
         table <- maybe (ioError (userError ("the seen set has no table of " <> path))) pure (Map.lookup runFile.name (writerTables writer))
         pure SnapshotFile {part = runFile.part, table, file = positionedFile path size fd}
-      )
+    )
       `onException` closeAll
   pure Snapshot {width = state.width, files, close = closeAll}
 

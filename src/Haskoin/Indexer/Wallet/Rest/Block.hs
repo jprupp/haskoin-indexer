@@ -140,7 +140,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Short qualified as SBS
 import Data.ByteString.Unsafe (unsafeIndex, unsafeUseAsCStringLen)
-import Data.Persist (decode, encode)
+import Data.Bytewise (decode, encode)
 import Data.Text qualified as T
 import Data.Vector.Storable qualified as VS
 import Data.Vector.Storable.Mutable qualified as VSM
@@ -537,7 +537,7 @@ refusalWords = \case
 -- | A compact size of Bitcoin at a place of the bytes, and the place after
 -- it, if it ends before the end given. As
 -- 'Haskoin.Indexer.Node.BlockFiles.compactSize', which reads it with
--- @persist@, it refuses a count that is not in its shortest form or is above
+-- @bytewise@, it refuses a count that is not in its shortest form or is above
 -- 33,554,432.
 compactAt :: ByteString -> Int -> Int -> Maybe (Int, Int)
 compactAt bytes end place

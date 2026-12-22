@@ -106,7 +106,7 @@ dependencies:
   - optparse-applicative ^>= 0.19.0.0
   # The decoder of the records of the node's files and the coder of the
   # files of the index
-  - persist ^>= 1.0.0.0
+  - bytewise >= 0.1 && < 0.2
   # The node that the indexer runs: its start, and the wait for its end
   - process ^>= 1.6.26.1
   # The square root that gives a public key of the undo files back its y

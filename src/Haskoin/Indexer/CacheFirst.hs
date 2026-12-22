@@ -136,7 +136,6 @@ instance Exception NotInMemory
 -- An attempt holds for the thread that runs it, not for the threads that
 -- its action starts: their reads wait for the drive, unless they run
 -- attempts of their own.
-
 fromMemory :: IO a -> IO (Maybe a)
 fromMemory action = do
   thread <- threadNumber

@@ -21,7 +21,7 @@ where
 import Data.Bits (xor, (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Persist (encode)
+import Data.Bytewise (encode)
 import Data.Word (Word8)
 import Haskoin.Network.Common (VarInt (..))
 import Haskoin.Network.Data (Net (..))

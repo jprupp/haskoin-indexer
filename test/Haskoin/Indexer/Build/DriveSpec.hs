@@ -161,23 +161,28 @@ spec = do
   -- and not a multiple of it, and its byte N is N mod 251
   describe "readPart" $ do
     it "reads the first bytes of a file" $
-      withPattern $ \path -> partsOf path 8 [(0, 4)] `shouldReturn` Right [[0, 1, 2, 3]]
+      withPattern $
+        \path -> partsOf path 8 [(0, 4)] `shouldReturn` Right [[0, 1, 2, 3]]
     it "reads the bytes at a place that is not a multiple of 4,096" $
       -- 4,100 = 16 × 251 + 84
-      withPattern $ \path -> partsOf path 8 [(4100, 4)] `shouldReturn` Right [[84, 85, 86, 87]]
+      withPattern $
+        \path -> partsOf path 8 [(4100, 4)] `shouldReturn` Right [[84, 85, 86, 87]]
     it "reads bytes on both sides of byte 4,096" $
       -- 4,094 = 16 × 251 + 78
-      withPattern $ \path -> partsOf path 8 [(4094, 4)] `shouldReturn` Right [[78, 79, 80, 81]]
+      withPattern $
+        \path -> partsOf path 8 [(4094, 4)] `shouldReturn` Right [[78, 79, 80, 81]]
     it "reads the last bytes of a file whose size is not a multiple of 4,096" $
       -- 4,996 = 19 × 251 + 227, and the file ends at 4,996 + 4 = 5,000
-      withPattern $ \path -> partsOf path 8 [(4996, 4)] `shouldReturn` Right [[227, 228, 229, 230]]
+      withPattern $
+        \path -> partsOf path 8 [(4996, 4)] `shouldReturn` Right [[227, 228, 229, 230]]
     it "reads the whole of a file of 5,000 bytes" $
       withPattern $ \path -> do
         parts <- partsOf path 5000 [(0, 5000)]
         -- byte 4,999 = 19 × 251 + 230
         fmap (map (\part -> (length part, take 2 part, drop 4998 part))) parts `shouldBe` Right [(5000, [0, 1], [229, 230])]
     it "reads parts one after the other with one reader" $
-      withPattern $ \path -> partsOf path 4 [(4996, 4), (0, 4), (4100, 4)] `shouldReturn` Right [[227, 228, 229, 230], [0, 1, 2, 3], [84, 85, 86, 87]]
+      withPattern $
+        \path -> partsOf path 4 [(4996, 4), (0, 4), (4100, 4)] `shouldReturn` Right [[227, 228, 229, 230], [0, 1, 2, 3], [84, 85, 86, 87]]
     it "says where the file ends when a part runs past its end" $
       withPattern $ \path ->
         partsOf path 8 [(4996, 8)] `shouldReturn` Left (path <> ": the file ends at byte 5000, before the 8 bytes that were to be read at byte 4996")

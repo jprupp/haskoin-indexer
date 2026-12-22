@@ -1,6 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Indexer.Follow.Chain
@@ -69,18 +69,18 @@ module Haskoin.Indexer.Follow.Chain
   )
 where
 
-import Data.List (sortOn)
 import Control.Monad (join)
+import Data.List (sortOn)
 import Data.Map.Lazy qualified as Lazy
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Ord (Down (..))
+import Data.Text qualified as T
 import Haskoin.Block.Common (BlockHash, BlockHeader (..), BlockHeight, blockHashToHex)
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..), Blocks, blockAt, blockCount, heightOfHash)
 import Haskoin.Indexer.Follow.Watch (Seen (..), Watch (..))
 import Haskoin.Indexer.Node.BlockFiles (Place (..))
 import Haskoin.Indexer.Work (headerWork)
-import Data.Text qualified as T
 import Text.Printf (printf)
 
 -- | A block of the chain above the last settled block.

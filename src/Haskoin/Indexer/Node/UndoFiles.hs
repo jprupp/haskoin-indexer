@@ -139,7 +139,7 @@ import Data.Bits (shiftL, shiftR, (.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Unsafe qualified as BS (unsafeIndex)
-import Data.Persist (Get, encode, get, getByteString, remaining)
+import Data.Bytewise (Get, encode, get, getByteString, remaining)
 import Data.Vector.Generic qualified as VG
 import Data.Vector.Generic.Mutable qualified as VGM
 import Data.Vector.Unboxed qualified as VU
