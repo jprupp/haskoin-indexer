@@ -67,6 +67,8 @@ module Haskoin.Indexer.Settled.Addresses
     newestOutputs,
     wholeGroups,
     unspentsOf,
+    unspentsIn,
+    unspentOrder,
   )
 where
 
@@ -76,16 +78,18 @@ import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (except, throwE)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
-import Data.List (zipWith4)
+import Data.List (sortBy, zipWith4)
 import Data.List.NonEmpty qualified as NE
-import Data.Maybe (fromMaybe, isJust)
+import Data.Maybe (fromMaybe, isJust, listToMaybe)
+import Data.Ord (Down (..), comparing)
 import Data.Set qualified as Set
+import Data.Vector qualified as V
 import Data.Vector.Unboxed qualified as VU
-import Data.Word (Word32)
+import Data.Word (Word32, byteSwap32)
 import Haskoin.Address (scriptToAddressBS)
 import Haskoin.Block.Common (BlockHeight)
 import Haskoin.Indexer.Files.Address.Join (Totals (..), joinTotals, newestOfBoth)
-import Haskoin.Indexer.Files.Address.Lookup (Found (..), Page (..), findAddress, historyArray, spentOutputs, unspentOutputs)
+import Haskoin.Indexer.Files.Address.Lookup (Found (..), Page (..), findAddress, historyArray, spentArray, unspentArray)
 import Haskoin.Indexer.Files.Address.Record (Kind (..), Output (..), Start (..))
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..), holdsTx)
 import Haskoin.Indexer.Files.Txs (outputIndex)
@@ -96,7 +100,7 @@ import Haskoin.Indexer.Scan.BuildRecord (TxPlace (..))
 import Haskoin.Indexer.Scan.Tokens (holdsTokens, withoutMark)
 import Haskoin.Indexer.Settled.Confirmed (Confirmed (..))
 import Haskoin.Indexer.Settled.Index
-import Haskoin.Indexer.Settled.Txs (SettledTx (..), inChain, nearRuns, nearSlices, placesOf, readTx)
+import Haskoin.Indexer.Settled.Txs (SettledTx (..), inChain, nearSlices, placesOf, readTx)
 import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Script.CashToken (splitTokenData)
 import Haskoin.Store.Data (BlockRef (..), TxRef (..), Unspent (..))
@@ -146,7 +150,7 @@ settledHistory index records = newestOfBoth (pageIn index.addresses.recent recor
 -- files and hashed before the table of ids: 1.16 s for the 200,000
 -- newest transactions of the largest record of mainnet.
 --
--- The numbers are cut into runs of near numbers ('nearRuns'), and each
+-- The numbers are cut into runs of near numbers ('nearSlices'), and each
 -- run reads its ids with one read and works out its places and its
 -- items, on the threads of 'inParallel': from memory on as many threads
 -- as the cores, and the runs whose reads wait for the drive @readsAtOnce@
@@ -206,18 +210,18 @@ withBlocks make confirmed = go Nothing []
 -- last one. Those of the recent record come first, all of them, then
 -- those of the base record that the recent record does not spend: see
 -- 'newestOutputs'.
-settledUnspent :: Index n -> Records -> Maybe Word32 -> Int -> Lookup [Output]
+settledUnspent :: Index n -> Records -> Maybe Word32 -> Int -> Lookup (VU.Vector Output)
 settledUnspent index records from atLeast = do
   (newer, spent) <- case (,) <$> index.addresses.recent <*> records.recent of
-    Nothing -> pure ([], [])
+    Nothing -> pure (VU.empty, VU.empty)
     Just (sorted, found) -> do
       newer <- newestIn sorted.file found from found.start.unspentCount
-      spent <- orDefect AddressFile =<< lift (spentOutputs sorted.file found)
+      spent <- orDefect AddressFile =<< lift (spentArray sorted.file found)
       pure (newer, spent)
   newestOutputs newer spent older atLeast
   where
     older = case records.base of
-      Nothing -> \_ -> pure []
+      Nothing -> \_ -> pure VU.empty
       Just found -> newestIn index.addresses.base.file found from
 
 -- | The newest outputs of two lists of an address, the newer list first:
@@ -231,21 +235,22 @@ settledUnspent index records from atLeast = do
 newestOutputs ::
   (Monad m) =>
   -- | the outputs of the newer list, all of them, newest first
-  [Output] ->
+  (VU.Vector Output) ->
   -- | the outputs of the older list that the newer one spends
-  [Output] ->
+  (VU.Vector Output) ->
   -- | the newest outputs of the older list, so many at least, with
   -- every other output of the transaction of the last one
-  (Int -> m [Output]) ->
+  (Int -> m (VU.Vector Output)) ->
   -- | how many outputs at least
   Int ->
-  m [Output]
+  m (VU.Vector Output)
 newestOutputs newer spent older atLeast = do
-  rest <- older (atLeast `plus` length spent)
-  let gone = Set.fromList [(output.tx, output.position) | output <- spent]
-      both = newer <> filter (\output -> (output.tx, output.position) `Set.notMember` gone) rest
+  rest <- older (atLeast `plus` VU.length spent)
+  let gone = Set.fromList [(output.tx, output.position) | output <- VU.toList spent]
+      kept = if VU.null spent then rest else VU.filter (\output -> (output.tx, output.position) `Set.notMember` gone) rest
+      both = if VU.null newer then kept else newer VU.++ kept
   -- Every transaction of both lists is whole: the cut keeps it so
-  pure (fromMaybe both (wholeGroups atLeast True both))
+  pure (fromMaybe both (wholeArray atLeast True both))
   where
     -- A sum that stops at the largest number, for a list asked whole
     plus a b = if a > maxBound - b then maxBound else a + b
@@ -264,16 +269,16 @@ newestOutputs newer spent older atLeast = do
 -- transaction, twice as many are read again, from a search again when
 -- there is a start: a transaction rarely pays one address hundreds of
 -- times.
-newestIn :: File IO -> Found -> Maybe Word32 -> Int -> Lookup [Output]
+newestIn :: File IO -> Found -> Maybe Word32 -> Int -> Lookup (VU.Vector Output)
 newestIn file found from atLeast =
   -- One more than asked, which shows whether the last one ends its
   -- transaction
   grow (if atLeast >= count then count else atLeast + 1)
   where
     count = found.start.unspentCount
-    outputs size = orDefect AddressFile =<< lift (unspentOutputs file found Page {from, skip = 0, limit = size})
+    outputs size = orDefect AddressFile =<< lift (unspentArray file found Page {from, skip = 0, limit = size})
     -- Fewer outputs than asked are all those from the start
-    wanted size got = maybe (grow (min count (2 * size))) pure (wholeGroups atLeast (size >= count || length got < size) got)
+    wanted size got = maybe (grow (min count (2 * size))) pure (wholeArray atLeast (size >= count || VU.length got < size) got)
     grow size = wanted size =<< outputs size
 
 -- | The first outputs of a list, so many of them, with every other output
@@ -296,6 +301,16 @@ wholeGroups atLeast whole outputs
         let (same, others) = span (\output -> output.tx == boundary.tx) after
          in if null others && not whole then Nothing else Just (take atLeast outputs <> same)
 
+-- | 'wholeGroups' on an array: a slice of it.
+wholeArray :: Int -> Bool -> VU.Vector Output -> Maybe (VU.Vector Output)
+wholeArray atLeast whole outputs
+  | atLeast <= 0 = Just VU.empty
+  | VU.length outputs < atLeast = if whole then Just outputs else Nothing
+  | otherwise =
+      let boundary = VU.unsafeIndex outputs (atLeast - 1)
+          same = VU.length (VU.takeWhile (\output -> output.tx == boundary.tx) (VU.unsafeDrop atLeast outputs))
+       in if atLeast + same == VU.length outputs && not whole then Nothing else Just (VU.unsafeTake (atLeast + same) outputs)
+
 -- | Unspent outputs of an address as haskoin-store answers them, in the
 -- order given, from the index alone: no transaction is read, and none is
 -- decoded or hashed. The record of each output gives its amount, its
@@ -303,7 +318,7 @@ wholeGroups atLeast whole outputs
 -- of ids gives the id of the transaction, the table of blocks its place
 -- in the chain, and the file of transactions where its outputs start,
 -- which gives the index of the output ('placesOf'). The transactions are
--- taken by runs of numbers near each other ('nearRuns'), with one read of
+-- taken by runs of numbers near each other ('nearSlices'), with one read of
 -- each file for a run, several runs at once; the tip layer gives its own
 -- from memory. A run is answered whole before the next one is taken, so
 -- that a page of 200,000 outputs keeps the facts of a few runs at a
@@ -319,7 +334,23 @@ wholeGroups atLeast whole outputs
 -- transaction is a defect of the address file. Nothing else of the record
 -- is checked, as for the totals and the history.
 unspentsOf :: (KnownNetwork n) => Confirmed n -> ByteString -> [Output] -> Lookup [Unspent n]
-unspentsOf confirmed script outputs = concat <$> inParallel confirmed.index ofRun (outputRuns outputs)
+unspentsOf confirmed script = unspentsIn confirmed True script . VU.fromList
+
+-- | 'unspentsOf' for outputs in an array, as the records give them: made
+-- now, on the threads of the runs, or as the answer is written. The
+-- outputs of one address are made as the answer is written; those of
+-- several now, as the order of them all is made of them.
+unspentsIn :: (KnownNetwork n) => Confirmed n -> Bool -> ByteString -> VU.Vector Output -> Lookup [Unspent n]
+unspentsIn confirmed now script outputs = do
+  runs <- inParallel confirmed.index ofRun (outputRuns outputs)
+  -- Each run is in the order of haskoin-store, and the runs follow each
+  -- other in it, newest first, as the records give them: the outputs are
+  -- made as the answer is written. Otherwise they are made here and
+  -- sorted, as a stable sort of the whole list would give them.
+  pure $
+    if and (zipWith (\one next -> keyBefore one.lastKey next.firstKey) runs (drop 1 runs))
+      then concatMap (\run -> run.made) runs
+      else sortBy unspentOrder (concatMap (\run -> run.made) runs)
   where
     address = eitherToMaybe (scriptToAddressBS script)
     -- A run: the numbers of its transactions, and the outputs from its
@@ -327,7 +358,8 @@ unspentsOf confirmed script outputs = concat <$> inParallel confirmed.index ofRu
     -- of groups is made, nor a list of outputs for each run: a page of
     -- 200,000 outputs of one address made a group and a key for each
     -- transaction, and a copy of the groups cut into runs.
-    ofRun (numbers, outs) = do
+    ofRun (run, outs) = do
+      let numbers = VU.toList run
       -- The blocks first: they refuse a number past the chain, which the
       -- table of ids must not be given
       blocks <- except (withBlocks ends confirmed numbers)
@@ -335,23 +367,80 @@ unspentsOf confirmed script outputs = concat <$> inParallel confirmed.index ofRu
       places <- placesOf confirmed AddressFile numbers
       facts <- sequence (zipWith4 factsOf numbers ids places blocks)
       if tokens
-        then concat <$> zipWithM answer facts (take (length numbers) (NE.groupWith (\output -> output.tx) outs))
-        else -- Evaluated here, on the thread of the run, and not by the
+        then madeRun . concat <$> zipWithM answer facts (take (length numbers) (NE.groupWith (\output -> output.tx) (VU.toList outs)))
+        else -- Checked here, on the thread of the run, and not by the
           -- caller once every run is done
-          either throwE pure (plain (zip numbers facts) outs [])
-    -- The outputs of a run with no tokens, in one strict loop: an output
-    -- of the number at hand, or of one of the next numbers
-    plain facts outs done = case (facts, outs) of
-      ((number, fact) : more, output : rest)
-        | output.tx == number -> case unspentIn fact output of
-            Right unspent -> plain facts rest (unspent : done)
-            Left failure -> Left failure
-        | otherwise -> plain more outs done
-      _ -> Right $! reverse done
-    unspentIn (block, txid, place, end) output = case outputIndex place output.position of
-      Just index
-        | output.position < end -> Right $! Unspent {block, outpoint = OutPoint {hash = txid, index}, value = Satoshi (withoutMark output.amount), script, address}
-      _ -> Left (IndexDefect AddressFile (printf "it gives output %d of the block to transaction %d, which does not have it" output.position output.tx))
+          either throwE pure ((if now then plainNow else plainRun ids) (zip [0 ..] (zip numbers facts)) outs)
+    -- The outputs of a run with no tokens: checked in one strict loop,
+    -- then what each one needs kept in an array (the rank of its
+    -- transaction in the run, its block, its index and its amount), in
+    -- the order of haskoin-store, from which the outputs are made as the
+    -- answer is written. A page of 200,000 outputs kept them all on the
+    -- heap until then, and the collector copied them. The records give
+    -- the outputs of one transaction in the order of their positions,
+    -- which is not always that of the bytes of their index.
+    plainRun ids facts outs = do
+      let checked = checkedIn outs
+          step = stepIn outs
+      count <- checked facts 0 0
+      let given = VU.unfoldrExactN count step (facts, 0)
+          !rows
+            | pairwiseIn (\one next -> keyOrder (keyOfRow one) (keyOfRow next) /= GT) given = given
+            | otherwise = VU.fromListN count (sortBy (\one next -> keyOrder (keyOfRow one) (keyOfRow next)) (VU.toList given) )
+          !txids = V.fromListN (length facts) ids
+      Right $! Run {firstKey = keyOfRow <$> rows VU.!? 0, lastKey = keyOfRow <$> rows VU.!? (count - 1), made = madeOf txids rows}
+    -- The outputs of a run with no tokens, made now in one strict loop
+    plainNow facts outs = go facts 0 []
+      where
+        go remaining !at done = case remaining of
+          (_, (number, (block, txid, place, end))) : more
+            | at < VU.length outs,
+              output <- VU.unsafeIndex outs at ->
+                if output.tx == number
+                  then case outputIndex place output.position of
+                    Just index
+                      | output.position < end ->
+                          let !unspent = Unspent {block, outpoint = OutPoint {hash = txid, index}, value = Satoshi (withoutMark output.amount), script, address}
+                           in go remaining (at + 1) (unspent : done)
+                    _ -> Left (notHeld output)
+                  else go more at done
+          _ -> Right $! madeRun (reverse done)
+    notHeld output = IndexDefect AddressFile (printf "it gives output %d of the block to transaction %d, which does not have it" output.position output.tx)
+    checkedIn outs facts !at !count = case facts of
+      (_, (number, (_, _, place, end))) : more
+        | at < VU.length outs,
+          output <- VU.unsafeIndex outs at ->
+            if output.tx == number
+              then case outputIndex place output.position of
+                Just _ | output.position < end -> checkedIn outs facts (at + 1) (count + 1)
+                _ -> Left (notHeld output)
+              else checkedIn outs more at count
+      _ -> Right count
+    -- The outputs that 'checkedIn' counted, in its order
+    stepIn outs (facts, at) = case facts of
+      (rank, (number, (block, _, place, _))) : more
+        | at < VU.length outs,
+          output <- VU.unsafeIndex outs at ->
+            if output.tx == number
+              then ((rank :: Int, block.height, block.position, output.position - place.firstOutput, withoutMark output.amount), (facts, at + 1))
+              else stepIn outs (more, at)
+      _ -> error "Haskoin.Indexer.Settled.Addresses.unspentsOf: fewer outputs than were checked"
+    madeOf txids rows = go 0
+      where
+        go !at
+          | at >= VU.length rows = []
+          | otherwise = case VU.unsafeIndex rows at of
+              (rank, height, position, index, amount) ->
+                let !unspent = Unspent {block = BlockRef {height, position}, outpoint = OutPoint {hash = txids V.! rank, index}, value = Satoshi amount, script, address}
+                 in unspent : go (at + 1)
+    keyOfRow (_, height, position, index, _) = (height, position, index)
+    -- A run of the path with tokens, whose outputs are made already
+    madeRun given =
+      let made = if and (zipWith (\one next -> keyOrder (keyOf one) (keyOf next) /= GT) given (drop 1 given)) then given else sortBy (\one next -> keyOrder (keyOf one) (keyOf next)) given
+       in Run {firstKey = keyOf <$> listToMaybe made, lastKey = keyOf <$> listToMaybe (reverse made), made}
+    keyOf unspent = case unspent.block of
+      BlockRef {height, position} -> (height, position, unspent.outpoint.index)
+      MemRef {} -> error "Haskoin.Indexer.Settled.Addresses.unspentsOf: an output of the chain in the mempool"
     numberOf group = (NE.head group).tx
     -- Of the block of a transaction: its place in the chain, and the end
     -- of the outputs of the block when the transaction is its last one
@@ -391,20 +480,54 @@ unspentsOf confirmed script outputs = concat <$> inParallel confirmed.index ofRu
           _ -> Nothing
       | otherwise = Just script
 
--- | The runs of the transactions of outputs ('nearRuns'), each with the
--- outputs from its first transaction on. The outputs of one transaction
+-- | The outputs of a run, made or to be made as the answer is written,
+-- with the keys of the first and the last ('keyBefore') and whether they
+-- are in the order of haskoin-store.
+data Run n = Run {firstKey :: !(Maybe Key), lastKey :: !(Maybe Key), made :: [Unspent n]}
+
+-- | Of an output of the chain: the height and the position of its
+-- transaction, and its index.
+type Key = (BlockHeight, Word32, Word32)
+
+-- | Whether an output may come before another in the order of
+-- haskoin-store ('unspentOrder'). Two outputs of one block and position
+-- are of one transaction, so of one id; with no key there is nothing to
+-- order.
+keyBefore :: Maybe Key -> Maybe Key -> Bool
+keyBefore (Just one) (Just next) = keyOrder one next /= GT
+keyBefore _ _ = True
+
+-- | 'unspentOrder' for the keys of outputs of the chain.
+keyOrder :: Key -> Key -> Ordering
+keyOrder = comparing (\(height, position, index) -> (Down (height, position), byteSwap32 index))
+
+-- | The order of haskoin-store for unspent outputs: newest block first,
+-- then by the id of the transaction and the bytes of the index.
+unspentOrder :: Unspent n -> Unspent n -> Ordering
+unspentOrder = comparing (\unspent -> Down (unspent.block, Down (unspent.outpoint.hash, byteSwap32 unspent.outpoint.index)))
+
+-- | Whether each entry of an array and the one after it are in an order,
+-- by a loop over the ranks.
+pairwiseIn :: (VU.Unbox a) => (a -> a -> Bool) -> VU.Vector a -> Bool
+pairwiseIn ordered list = go 1
+  where
+    go !rank = rank >= VU.length list || (ordered (VU.unsafeIndex list (rank - 1)) (VU.unsafeIndex list rank) && go (rank + 1))
+
+-- | The runs of the transactions of outputs ('nearSlices'), each with
+-- the outputs of its transactions, slices of the array. The outputs of one transaction
 -- are together; a transaction whose outputs are apart is two
 -- transactions of the runs.
-outputRuns :: [Output] -> [([Word32], [Output])]
-outputRuns outputs = go (nearRuns (txsOf outputs)) outputs
+outputRuns :: VU.Vector Output -> [(VU.Vector Word32, VU.Vector Output)]
+outputRuns outputs = go (nearSlices (VU.uniq (VU.map (\output -> output.tx) outputs))) outputs
   where
-    txsOf = \case
-      output : rest -> output.tx : txsOf (dropWhile (\other -> other.tx == output.tx) rest)
-      [] -> []
     go runs outs = case runs of
-      run : more -> let !later = dropTxs (length run) outs in (run, outs) : go more later
+      run : more -> let !size = sizeOf (VU.length run) outs in (run, VU.unsafeTake size outs) : go more (VU.unsafeDrop size outs)
       [] -> []
-    dropTxs :: Int -> [Output] -> [Output]
-    dropTxs count outs = case outs of
-      output : rest | count > 0 -> dropTxs (count - 1) (dropWhile (\other -> other.tx == output.tx) rest)
-      _ -> outs
+    -- How many outputs the first transactions, so many, have
+    sizeOf count outs = walk 0 0
+      where
+        walk !at !seen
+          | at >= VU.length outs = at
+          | at > 0 && (VU.unsafeIndex outs at).tx == (VU.unsafeIndex outs (at - 1)).tx = walk (at + 1) seen
+          | seen < count = walk (at + 1) (seen + 1)
+          | otherwise = at

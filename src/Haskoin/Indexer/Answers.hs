@@ -108,10 +108,10 @@ import Data.IntMap.Strict qualified as IntMap
 import Data.List (sortBy, sortOn)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes)
-import Data.Ord (Down (..), comparing)
+import Data.Ord (Down (..))
 import Data.Set qualified as Set
 import Data.Vector.Unboxed qualified as VU
-import Data.Word (Word32, Word64, byteSwap32)
+import Data.Word (Word32, Word64)
 import Haskoin.Address (Address)
 import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Indexer.Files.Address.Join (Totals (..), newestOfBoth)
@@ -456,10 +456,21 @@ unspents layers addresses limits = runLookup $ do
           chainOffset = offset - min offset (length pooled)
           chainLimit = limitOf limits - length shown
           (inside, page) = pageOutputs chainOffset chainLimit (map snd parts)
-      ofChain <- if chainLimit == 0 then pure [] else concat <$> inParallel layers.settled (uncurry (unspentsOf chain)) [(script, outputs) | ((_, script), outputs@(_ : _)) <- zip keyed page]
-      pure (shown <> take chainLimit (drop inside (inOrder unspentOrder ofChain)))
+      let ofAddresses = [(script, outputs) | ((_, script), outputs) <- zip keyed page, not (VU.null outputs)]
+          -- The outputs of one address are made as the answer is written;
+          -- those of several now, on the threads of their runs, and not by
+          -- the sort of them all ('chainOrder')
+          now = length ofAddresses > 1
+      ofChain <- if chainLimit == 0 then pure [] else inParallel layers.settled (\(script, outputs) -> unspentsIn chain now script outputs) ofAddresses
+      pure (shown <> take chainLimit (drop inside (chainOrder ofChain)))
   where
     chain = confirmed layers
+    -- The outputs of each address come in their order ('unspentsOf'): those
+    -- of one address are taken as they come, unsorted, as the answer is
+    -- written
+    chainOrder = \case
+      [one] -> one
+      lists -> inOrder unspentOrder (concat lists)
     below = tipBelow layers.tip
     -- So many outputs of each address, saturated at the largest Int
     wanted extra = fromIntegral (min (toInteger (maxBound :: Int)) (toInteger limits.offset + toInteger (limitOf limits) + toInteger extra))
@@ -474,7 +485,7 @@ unspents layers addresses limits = runLookup $ do
             pooled = pooledUnspents layers.mempool from.mempool pool
         gone <- spentOfChain pool
         ofChain <- chainOutputs from.page (wanted spentHere) key
-        pure (pooled, [output | output <- ofChain, (output.tx, output.position) `Set.notMember` gone])
+        pure (pooled, if Set.null gone then ofChain else VU.filter (\output -> (output.tx, output.position) `Set.notMember` gone) ofChain)
     -- The newest outputs of the chain of an address, as 'newestOutputs'
     -- gives them
     chainOutputs page want key = do
@@ -482,10 +493,10 @@ unspents layers addresses limits = runLookup $ do
       let atTip = tipAddress layers.tip key
           gone = Set.fromList [(spent.tx, spent.position) | spent <- atTip.spent]
           made =
-            sortOn
+            VU.fromList $ sortOn
               (\output -> (Down output.tx, output.position))
               [output | output <- atTip.funded, (output.tx, output.position) `Set.notMember` gone, maybe True (output.tx <=) page.from]
-          spentSettled = [Output {tx = spent.tx, position = spent.position, amount = spent.amount} | spent <- atTip.spent, spent.tx < below.txCount]
+          spentSettled = VU.fromList [Output {tx = spent.tx, position = spent.position, amount = spent.amount} | spent <- atTip.spent, spent.tx < below.txCount]
       newestOutputs made spentSettled (settledUnspent layers.settled records page.from) want
     -- The outputs of the chain that the mempool spends from an address,
     -- by the number of their transaction and their position in their
@@ -513,10 +524,10 @@ unspents layers addresses limits = runLookup $ do
 -- it is. A sort and a grouping of all the outputs, with the key of each,
 -- allocated 217 MB more for a page of 200,000 outputs of one address,
 -- which took 10% longer than before the offset was passed over.
-pageOutputs :: Int -> Int -> [[Output]] -> (Int, [[Output]])
-pageOutputs offset limit lists = (inside, map (maybe (const []) cut range) lists)
+pageOutputs :: Int -> Int -> [VU.Vector Output] -> (Int, [VU.Vector Output])
+pageOutputs offset limit lists = (inside, map (maybe (const VU.empty) cut range) lists)
   where
-    (inside, rest) = passOver offset (newestFirst lists)
+    (inside, rest) = passOver offset (newestFirst (map VU.toList lists))
     passOver left outputs@(first : _)
       | size <= left = passOver (left - size) after
       where
@@ -531,7 +542,7 @@ pageOutputs offset limit lists = (inside, map (maybe (const []) cut range) lists
     oldest taken count outputs = case outputs of
       first : _ | count - inside < limit -> let (size, after) = sameTx first.tx outputs in oldest first.tx (count + size) after
       _ -> taken
-    cut (newest, oldestTx) = takeWhile (\output -> output.tx >= oldestTx) . dropWhile (\output -> output.tx > newest)
+    cut (newest, oldestTx) = VU.takeWhile (\output -> output.tx >= oldestTx) . VU.dropWhile (\output -> output.tx > newest)
 
 -- | The outputs at the head of a list that belong to a transaction: how
 -- many, and the rest of the list.
@@ -579,5 +590,3 @@ inOrder order items
     ordered (one : rest@(next : _)) = order one next /= GT && ordered rest
     ordered _ = True
 
-unspentOrder :: Unspent n -> Unspent n -> Ordering
-unspentOrder = comparing (\unspent -> Down (unspent.block, Down (unspent.outpoint.hash, byteSwap32 unspent.outpoint.index)))

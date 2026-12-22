@@ -89,8 +89,10 @@ module Haskoin.Indexer.Files.Address.Lookup
     historyNumbers,
     historyArray,
     unspentOutputs,
+    unspentArray,
     unspentRank,
     spentOutputs,
+    spentArray,
   )
 where
 
@@ -186,11 +188,15 @@ part file found from size
 -- and no other. With a start, 'unspentRank' first finds where the
 -- outputs at or below it begin.
 unspentOutputs :: (Monad m) => File m -> Found -> Page -> m (Either String [Output])
-unspentOutputs file found page = runExceptT $ do
+unspentOutputs file found page = fmap VU.toList <$> unspentArray file found page
+
+-- | 'unspentOutputs' in an array, as the record holds them.
+unspentArray :: (Monad m) => File m -> Found -> Page -> m (Either String (VU.Vector Output))
+unspentArray file found page = runExceptT $ do
   newer <- maybe (pure 0) (ExceptT . unspentRank file found) page.from
   let first = newer + min (count - newer) (max 0 page.skip)
       wanted = min (count - first) (max 0 page.limit)
-  outputsAt file found first wanted
+  outputsArray file found first wanted
   where
     count = found.start.unspentCount
 
@@ -231,17 +237,24 @@ unspentRank file found top = runExceptT $ do
 -- | Unspent outputs of a record, from a rank, this many: with one read
 -- at most, and none when there are none.
 outputsAt :: (Monad m) => File m -> Found -> Int -> Int -> ExceptT String m [Output]
-outputsAt _ _ _ 0 = pure []
-outputsAt file found rank size =
-  VU.toList <$> (except . decodeOutputs =<< part file found (found.start.unspentAt + outputSize * rank) (outputSize * size))
+outputsAt file found rank size = VU.toList <$> outputsArray file found rank size
+
+outputsArray :: (Monad m) => File m -> Found -> Int -> Int -> ExceptT String m (VU.Vector Output)
+outputsArray _ _ _ 0 = pure VU.empty
+outputsArray file found rank size =
+  except . decodeOutputs =<< part file found (found.start.unspentAt + outputSize * rank) (outputSize * size)
 
 -- | The outputs of the base record that a record of the recent file says
 -- are now spent, in the order of the unspent outputs. None in a record
 -- of the base.
 spentOutputs :: (Monad m) => File m -> Found -> m (Either String [Output])
-spentOutputs file found =
+spentOutputs file found = fmap VU.toList <$> spentArray file found
+
+-- | 'spentOutputs' in an array, as the record holds them.
+spentArray :: (Monad m) => File m -> Found -> m (Either String (VU.Vector Output))
+spentArray file found =
   runExceptT $
-    VU.toList <$> (except . decodeOutputs =<< part file found found.start.spentAt (outputSize * found.start.spentCount))
+    except . decodeOutputs =<< part file found found.start.spentAt (outputSize * found.start.spentCount)
 
 -- | The transaction numbers of the history of a record that a page
 -- wants, newest first.
