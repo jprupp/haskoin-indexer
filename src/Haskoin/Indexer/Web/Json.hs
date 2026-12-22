@@ -371,16 +371,9 @@ unspentJson :: (KnownNetwork n) => Network n -> Builder -> Unspent n -> Builder
 unspentJson network address u =
   lit "{\"address\":"
     <> address
-    <> lit ",\"block\":"
-    <> blockRefJson u.block
-    <> lit ",\"txid\":"
-    <> txHashJson u.outpoint.hash
-    <> lit ",\"index\":"
-    <> word32Dec u.outpoint.index
-    <> lit ",\"pkscript\":"
-    <> hexJson u.script
-    <> lit ",\"value\":"
-    <> word64Dec u.value.get
+    <> pokes 192 (pokeLit ",\"block\":" >=> pokeBlockRef u.block >=> pokeLit ",\"txid\":" >=> pokeHash u.outpoint.hash.get.get >=> pokeLit ",\"index\":" >=> pokeW32 u.outpoint.index >=> pokeLit ",\"pkscript\":\"")
+    <> byteStringHex u.script
+    <> pokes 48 (pokeLit "\",\"value\":" >=> pokeW64 u.value.get)
     <> tokenJson network u.script
     <> lit "}"
 {-# INLINEABLE unspentJson #-}
