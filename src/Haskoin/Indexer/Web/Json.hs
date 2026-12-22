@@ -101,6 +101,7 @@ import Data.Aeson (ToJSON, toEncoding)
 import Data.Aeson.Encoding (fromEncoding)
 import Data.Aeson.Encoding qualified as E (text)
 import Data.ByteString (ByteString)
+import Control.Monad ((>=>))
 import Data.ByteString.Builder (Builder, byteString, byteStringHex, char7, int64Dec, intDec, integerDec, word32Dec, word64Dec)
 import Data.ByteString.Builder.Prim qualified as P
 import Data.ByteString.Builder.Prim.Internal qualified as PI
@@ -110,7 +111,7 @@ import Data.ByteString.Short (ShortByteString)
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Time.Calendar (Day (ModifiedJulianDay), toGregorian)
-import Data.Word (Word64, Word8)
+import Data.Word (Word32, Word64, Word8)
 import Foreign.Marshal.Utils (copyBytes)
 import Foreign.Ptr (Ptr, plusPtr)
 import Foreign.Storable (pokeByteOff)
@@ -177,34 +178,15 @@ transactionsJson :: (KnownNetwork n) => Network n -> [Transaction n] -> Builder
 transactionsJson network = listJson (transactionJson network)
 {-# INLINEABLE transactionsJson #-}
 
--- | A transaction with what the indexer knows of it.
+-- | A transaction with what the indexer knows of it. The fixed fields
+-- around the lists are written each run in one step ('pokes').
 transactionJson :: (KnownNetwork n) => Network n -> Transaction n -> Builder
 transactionJson network t =
-  lit "{\"txid\":"
-    <> txHashJson t.txid
-    <> lit ",\"size\":"
-    <> word32Dec t.size
-    <> lit ",\"version\":"
-    <> word32Dec t.version
-    <> lit ",\"locktime\":"
-    <> word32Dec t.locktime.get
-    <> lit ",\"fee\":"
-    <> word64Dec t.fee.get
-    <> lit ",\"inputs\":"
+  pokes 192 (pokeLit "{\"txid\":" >=> pokeHash t.txid.get.get >=> pokeLit ",\"size\":" >=> pokeW32 t.size >=> pokeLit ",\"version\":" >=> pokeW32 t.version >=> pokeLit ",\"locktime\":" >=> pokeW32 t.locktime.get >=> pokeLit ",\"fee\":" >=> pokeW64 t.fee.get >=> pokeLit ",\"inputs\":")
     <> listJson (inputJson network) t.inputs
     <> lit ",\"outputs\":"
     <> listJson (outputJson network) t.outputs
-    <> lit ",\"block\":"
-    <> blockRefJson t.block
-    <> lit ",\"deleted\":"
-    <> boolJson t.deleted
-    <> lit ",\"time\":"
-    <> word64Dec t.timestamp
-    <> lit ",\"rbf\":"
-    <> boolJson t.rbf
-    <> lit ",\"weight\":"
-    <> word32Dec t.weight
-    <> lit "}"
+    <> pokes 160 (pokeLit ",\"block\":" >=> pokeBlockRef t.block >=> pokeLit ",\"deleted\":" >=> pokeBool t.deleted >=> pokeLit ",\"time\":" >=> pokeW64 t.timestamp >=> pokeLit ",\"rbf\":" >=> pokeBool t.rbf >=> pokeLit ",\"weight\":" >=> pokeW32 t.weight >=> pokeLit "}")
 {-# INLINEABLE transactionJson #-}
 
 -- | An input, with the output that it spends; a coinbase has none, and
@@ -212,34 +194,20 @@ transactionJson network t =
 inputJson :: (KnownNetwork n) => Network n -> StoreInput n -> Builder
 inputJson network = \case
   i@StoreInput {} ->
-    lit "{\"coinbase\":false,\"txid\":"
-      <> txHashJson i.outpoint.hash
-      <> lit ",\"output\":"
-      <> word32Dec i.outpoint.index
-      <> lit ",\"sigscript\":"
-      <> hexJson i.script
-      <> lit ",\"sequence\":"
-      <> word32Dec i.sequence.get
-      <> lit ",\"pkscript\":"
-      <> hexJson i.pkscript
-      <> lit ",\"value\":"
-      <> word64Dec i.value.get
-      <> lit ",\"address\":"
+    pokes 160 (pokeLit "{\"coinbase\":false,\"txid\":" >=> pokeHash i.outpoint.hash.get.get >=> pokeLit ",\"output\":" >=> pokeW32 i.outpoint.index >=> pokeLit ",\"sigscript\":\"")
+      <> byteStringHex i.script
+      <> pokes 64 (pokeLit "\",\"sequence\":" >=> pokeW32 i.sequence.get >=> pokeLit ",\"pkscript\":\"")
+      <> byteStringHex i.pkscript
+      <> pokes 64 (pokeLit "\",\"value\":" >=> pokeW64 i.value.get >=> pokeLit ",\"address\":")
       <> maybeAddressJson i.address
       <> lit ",\"witness\":"
       <> listJson hexJson i.witness
       <> tokenJson network i.pkscript
       <> lit "}"
   i@StoreCoinbase {} ->
-    lit "{\"coinbase\":true,\"txid\":"
-      <> txHashJson i.outpoint.hash
-      <> lit ",\"output\":"
-      <> word32Dec i.outpoint.index
-      <> lit ",\"sigscript\":"
-      <> hexJson i.script
-      <> lit ",\"sequence\":"
-      <> word32Dec i.sequence.get
-      <> lit ",\"pkscript\":null,\"value\":null,\"address\":null,\"witness\":"
+    pokes 160 (pokeLit "{\"coinbase\":true,\"txid\":" >=> pokeHash i.outpoint.hash.get.get >=> pokeLit ",\"output\":" >=> pokeW32 i.outpoint.index >=> pokeLit ",\"sigscript\":\"")
+      <> byteStringHex i.script
+      <> pokes 96 (pokeLit "\",\"sequence\":" >=> pokeW32 i.sequence.get >=> pokeLit ",\"pkscript\":null,\"value\":null,\"address\":null,\"witness\":")
       <> listJson hexJson i.witness
       <> tokenJson network mempty
       <> lit "}"
@@ -250,16 +218,15 @@ outputJson :: (KnownNetwork n) => Network n -> StoreOutput n -> Builder
 outputJson network o =
   lit "{\"address\":"
     <> maybeAddressJson o.address
-    <> lit ",\"pkscript\":"
-    <> hexJson o.script
-    <> lit ",\"value\":"
-    <> word64Dec o.value.get
-    <> lit ",\"spent\":"
-    <> boolJson (isJust o.spender)
-    <> lit ",\"spender\":"
-    <> maybeJson spenderJson o.spender
+    <> lit ",\"pkscript\":\""
+    <> byteStringHex o.script
+    <> pokes 192 (pokeLit "\",\"value\":" >=> pokeW64 o.value.get >=> pokeLit ",\"spent\":" >=> pokeBool (isJust o.spender) >=> pokeLit ",\"spender\":" >=> pokeSpender o.spender)
     <> tokenJson network o.script
     <> lit "}"
+  where
+    pokeSpender = \case
+      Nothing -> pokeLit "null"
+      Just sp -> pokeLit "{\"txid\":" >=> pokeHash sp.txid.get.get >=> pokeLit ",\"input\":" >=> pokeW32 sp.index >=> pokeLit "}"
 {-# INLINEABLE outputJson #-}
 
 -- | The input that spends an output.
@@ -302,11 +269,32 @@ txRefsJson = primListJson txRefPrim
 txRefPrim :: PI.BoundedPrim TxRef
 txRefPrim = PI.boundedPrim 128 $ \r place ->
   pokeLit "{\"txid\":" place >>= pokeHash r.txid.get.get >>= pokeLit ",\"block\":" >>= pokeBlockRef r.block >>= pokeLit "}"
-  where
-    pokeBlockRef = \case
-      BlockRef {height, position} -> \at ->
-        pokeLit "{\"height\":" at >>= PI.runB P.word32Dec height >>= pokeLit ",\"position\":" >>= PI.runB P.word32Dec position >>= pokeLit "}"
-      MemRef {timestamp} -> \at -> pokeLit "{\"mempool\":" at >>= PI.runB P.word64Dec timestamp >>= pokeLit "}"
+
+-- | Where a transaction is, as 'blockRefJson' writes it: at most 43 bytes.
+pokeBlockRef :: BlockRef -> Ptr Word8 -> IO (Ptr Word8)
+pokeBlockRef = \case
+  BlockRef {height, position} -> pokeLit "{\"height\":" >=> pokeW32 height >=> pokeLit ",\"position\":" >=> pokeW32 position >=> pokeLit "}"
+  MemRef {timestamp} -> pokeLit "{\"mempool\":" >=> pokeW64 timestamp >=> pokeLit "}"
+
+-- | Bytes that a function writes at a place, at most so many, in one
+-- step of a 'Builder': one check of the room, and no closure for each
+-- field.
+pokes :: Int -> (Ptr Word8 -> IO (Ptr Word8)) -> Builder
+pokes most write = P.primBounded (PI.boundedPrim most (const write)) ()
+{-# INLINE pokes #-}
+
+-- | Numbers in decimal, and booleans, at a place.
+pokeW32 :: Word32 -> Ptr Word8 -> IO (Ptr Word8)
+pokeW32 = PI.runB P.word32Dec
+{-# INLINE pokeW32 #-}
+
+pokeW64 :: Word64 -> Ptr Word8 -> IO (Ptr Word8)
+pokeW64 = PI.runB P.word64Dec
+{-# INLINE pokeW64 #-}
+
+pokeBool :: Bool -> Ptr Word8 -> IO (Ptr Word8)
+pokeBool b = pokeLit (if b then "true" else "false")
+{-# INLINE pokeBool #-}
 
 -- | Ids of transactions in a list, each written in one step.
 txidsJson :: [TxHash] -> Builder
