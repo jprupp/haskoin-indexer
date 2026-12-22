@@ -206,10 +206,10 @@ routeTable = foldr seqRoute (RouteTable table) table
 -- | The question of a request, or the error that Haskoin Store answers
 -- it with: see the head of the module.
 question :: RouteTable n -> Network n -> WebLimits -> Asked -> Either ApiError (Question n)
-question (RouteTable routes) network limits asked =
-  case [(r, captures) | r <- routes, r.method == method, Just captures <- [match r.pattern asked.path]] of
+question (RouteTable table) network limits asked =
+  case [(r, captures) | r <- table, r.method == method, Just captures <- [match r.pattern asked.path]] of
     (r, captures) : _ -> first ApiExcept (ask r (parsing captures))
-    [] -> Left (wrongMethod [r | r <- routes, Just captures <- [match r.pattern asked.path], isJust (r.parse (parsing captures))])
+    [] -> Left (wrongMethod [r | r <- table, Just captures <- [match r.pattern asked.path], isJust (r.parse (parsing captures))])
   where
     method = if asked.method == methodHead then methodGet else asked.method
     parsing captures = Parsing network limits captures asked.params asked.body

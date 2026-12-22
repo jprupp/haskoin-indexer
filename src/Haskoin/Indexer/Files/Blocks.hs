@@ -274,8 +274,8 @@ decodeEntry bytes
   | otherwise = maybe (Left "a record of the table of blocks does not decode") Right $ do
       -- 80 bytes always decode: every field of a header has a fixed size
       header <- headerFromBytes (BS.take headerSize bytes)
-      block <- placeAt headerSize
-      undo <- placeAt (headerSize + 12)
+      block <- placeFrom headerSize
+      undo <- placeFrom (headerSize + 12)
       firstTx <- word32LEAt firstTxAt bytes
       txCount <- word32LEAt txCountAt bytes
       outputCount <- word32LEAt (txCountAt + 4) bytes
@@ -300,7 +300,7 @@ decodeEntry bytes
             work = workOf (BS.take workSize (BS.drop (entrySize - workSize) bytes))
           }
   where
-    placeAt at = Place <$> number at <*> number (at + 4) <*> number (at + 8)
+    placeFrom at = Place <$> number at <*> number (at + 4) <*> number (at + 8)
     number at = fromIntegral <$> word32LEAt at bytes
 
 -- | The table of blocks in memory: see the head of the module.

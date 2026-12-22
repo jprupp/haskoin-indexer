@@ -229,17 +229,6 @@ outputJson network o =
       Just sp -> pokeLit "{\"txid\":" >=> pokeHash sp.txid.get.get >=> pokeLit ",\"input\":" >=> pokeW32 sp.index >=> pokeLit "}"
 {-# INLINEABLE outputJson #-}
 
--- | The input that spends an output.
-spenderJson :: Spender -> Builder
-spenderJson s = lit "{\"txid\":" <> txHashJson s.txid <> lit ",\"input\":" <> word32Dec s.index <> lit "}"
-
--- | Where a transaction is: a place in a block, or the second it entered
--- the mempool.
-blockRefJson :: BlockRef -> Builder
-blockRefJson = \case
-  BlockRef {height, position} -> lit "{\"height\":" <> word32Dec height <> lit ",\"position\":" <> word32Dec position <> lit "}"
-  MemRef {timestamp} -> lit "{\"mempool\":" <> word64Dec timestamp <> lit "}"
-
 -- | Balances, as @\/address\/balances@ gives them.
 balancesJson :: (KnownNetwork n) => [Balance n] -> Builder
 balancesJson = listJson $ \b ->
@@ -270,7 +259,8 @@ txRefPrim :: PI.BoundedPrim TxRef
 txRefPrim = PI.boundedPrim 128 $ \r place ->
   pokeLit "{\"txid\":" place >>= pokeHash r.txid.get.get >>= pokeLit ",\"block\":" >>= pokeBlockRef r.block >>= pokeLit "}"
 
--- | Where a transaction is, as 'blockRefJson' writes it: at most 43 bytes.
+-- | Where a transaction is (a place in a block, or the second it entered
+-- the mempool) as JSON: at most 43 bytes.
 pokeBlockRef :: BlockRef -> Ptr Word8 -> IO (Ptr Word8)
 pokeBlockRef = \case
   BlockRef {height, position} -> pokeLit "{\"height\":" >=> pokeW32 height >=> pokeLit ",\"position\":" >=> pokeW32 position >=> pokeLit "}"
@@ -610,10 +600,6 @@ boolJson b = if b then lit "true" else lit "false"
 -- | Bytes in hex, between quotes.
 hexJson :: ByteString -> Builder
 hexJson bytes = lit "\"" <> byteStringHex bytes <> lit "\""
-
--- | The id of a transaction, as it is shown.
-txHashJson :: TxHash -> Builder
-txHashJson (TxHash h) = hashJson h.get
 
 -- | The hash of a block, as it is shown.
 blockHashJson :: BlockHash -> Builder

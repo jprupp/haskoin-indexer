@@ -217,10 +217,10 @@ reply network answers = \case
       let body = rendered json
       _ <- evaluate (L.length body)
       pure (jsonResponse status200 [] body, Nothing)
-    withLimits paging answer =
+    withLimits paging answerFrom =
       maybe (pure (Right Nothing)) answers.startOf paging.start >>= \case
         Left failure -> pure (Left failure)
-        Right start -> answer Limits {limit = paging.limit, offset = paging.offset, start}
+        Right start -> answerFrom Limits {limit = paging.limit, offset = paging.offset, start}
 
 -- | An error of the API of Haskoin Store 3: the status and the body of
 -- its encoder in haskoin-core, and the headers that the server of the

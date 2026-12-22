@@ -60,7 +60,6 @@ module Haskoin.Indexer.Scan.AddressKey
 where
 
 import Data.ByteString (ByteString)
-import Data.ByteString qualified as BS
 import Data.ByteString.Short (ShortByteString, fromShort, toShort)
 import Data.ByteString.Short qualified as SBS
 import Data.Maybe (fromMaybe)
