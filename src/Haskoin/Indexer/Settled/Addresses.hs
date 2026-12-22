@@ -1,3 +1,4 @@
+{-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE NoFieldSelectors #-}
@@ -74,9 +75,10 @@ import Control.DeepSeq (force)
 import Control.Exception (evaluate)
 import Control.Monad (forM, zipWithM)
 import Control.Monad.Trans.Class (lift)
+import Control.Monad.Trans.Except (except)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
-import Data.List (mapAccumL, zipWith4)
+import Data.List (zipWith4)
 import Data.List.NonEmpty qualified as NE
 import Data.Maybe (fromMaybe, isJust)
 import Data.Set qualified as Set
@@ -164,14 +166,14 @@ txRefs confirmed numbers = do
   where
     refsOf run = do
       ids <- confirmed.ids run
-      places <- sequence (blockRefs confirmed run)
+      places <- except (blockRefs confirmed run)
       -- Evaluated by the thread of the run, and not by the one that
       -- encodes the answer
       lift (evaluate (force (zipWith (\block txid -> TxRef {block, txid}) places ids)))
 
 -- | The place in the chain of transactions by their numbers, in the order
 -- of the numbers: the height of the block and the index in it.
-blockRefs :: Confirmed n -> [Word32] -> [Lookup BlockRef]
+blockRefs :: Confirmed n -> [Word32] -> Either Failure [BlockRef]
 blockRefs = withBlocks refAt
 
 -- | The place in the chain of a transaction, from its number and its block.
@@ -185,16 +187,20 @@ refAt number (height, entry) = BlockRef {height, position = number - entry.first
 -- transactions of the largest record of mainnet lie in 41,253 blocks:
 -- their places took 39 to 51 ms so, and 110 to 137 ms with a search of
 -- the table and a decoded entry for each.
-withBlocks :: (Word32 -> (BlockHeight, BlockEntry) -> a) -> Confirmed n -> [Word32] -> [Lookup a]
-withBlocks make confirmed = snd . mapAccumL blockOf Nothing
+withBlocks :: (Word32 -> (BlockHeight, BlockEntry) -> a) -> Confirmed n -> [Word32] -> Either Failure [a]
+withBlocks make confirmed = go Nothing []
   where
-    blockOf before number = case before of
-      Just block@(_, entry) | holdsTx entry number -> (before, pure (make number block))
-      _ -> case confirmed.heightOfTx number of
-        Nothing -> (before, defect AddressFile (printf "it names transaction %d, and the chain has %d" number confirmed.txCount))
-        Just height -> case confirmed.entryAt height of
-          Nothing -> (before, defect TableOfBlocks (printf "it has no block at height %d" height))
-          Just entry -> (Just (height, entry), pure (make number (height, entry)))
+    -- one strict loop, the first defect in the order of the numbers: a
+    -- list of lookups, each sequenced, allocated 270 bytes a number
+    go before done = \case
+      [] -> Right (reverse done)
+      number : rest -> case before of
+        Just block@(_, entry) | holdsTx entry number -> let !a = make number block in go before (a : done) rest
+        _ -> case confirmed.heightOfTx number of
+          Nothing -> Left (IndexDefect AddressFile (printf "it names transaction %d, and the chain has %d" number confirmed.txCount))
+          Just height -> case confirmed.entryAt height of
+            Nothing -> Left (IndexDefect TableOfBlocks (printf "it has no block at height %d" height))
+            Just entry -> let block = (height, entry); !a = make number block in go (Just block) (a : done) rest
 {-# INLINE withBlocks #-}
 
 -- | The newest unspent outputs of an address in the settled blocks, at or
@@ -332,7 +338,7 @@ unspentsOf confirmed script outputs = concat <$> inParallel confirmed.index ofRu
       let numbers = map numberOf groups
       -- The blocks first: they refuse a number past the chain, which the
       -- table of ids must not be given
-      blocks <- sequence (withBlocks ends confirmed numbers)
+      blocks <- except (withBlocks ends confirmed numbers)
       ids <- confirmed.ids numbers
       places <- placesOf confirmed AddressFile numbers
       facts <- sequence (zipWith4 factsOf numbers ids places blocks)
