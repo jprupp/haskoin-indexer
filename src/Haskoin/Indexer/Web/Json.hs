@@ -97,17 +97,17 @@ module Haskoin.Indexer.Web.Json
   )
 where
 
+import Control.Monad ((>=>))
 import Data.Aeson (ToJSON, toEncoding)
 import Data.Aeson.Encoding (fromEncoding)
 import Data.Aeson.Encoding qualified as E (text)
 import Data.ByteString (ByteString)
-import Control.Monad ((>=>))
 import Data.ByteString.Builder (Builder, byteString, byteStringHex, char7, int64Dec, intDec, integerDec, word32Dec, word64Dec)
 import Data.ByteString.Builder.Prim qualified as P
 import Data.ByteString.Builder.Prim.Internal qualified as PI
 import Data.ByteString.Internal qualified as BI
-import Data.ByteString.Short qualified as SBS
 import Data.ByteString.Short (ShortByteString)
+import Data.ByteString.Short qualified as SBS
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Time.Calendar (Day (ModifiedJulianDay), toGregorian)
