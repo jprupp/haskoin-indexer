@@ -30,13 +30,13 @@
     };
     # TEMPORARY: bytewise, from its branch first-release until it is on Hackage.
     bytewise = {
-      url = "github:jprupp/bytewise/f8c5e6a2c3bc0f2a058a7d766c8dcfc50fa56ff9";
+      url = "github:jprupp/bytewise/23be95351e6ea19a3ef651266c88c7c7e7a04fe8";
       flake = false;
     };
     # TEMPORARY: sediment, the store of the settled files, from its branch
     # first-release until it is on Hackage; stack.yaml names the same commit.
     sediment = {
-      url = "github:jprupp/sediment/dbf83a1dc840fffff5434b82c2e6fc87ab1ea938";
+      url = "github:jprupp/sediment/ab93edd47d7f57068d34135509ecf69cf2eb8896";
       flake = false;
     };
     secp256k1-haskell = {

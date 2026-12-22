@@ -103,10 +103,10 @@ module Haskoin.Indexer.Follow.Remembered
 where
 
 import Control.Exception (IOException, try)
-import Control.Monad (replicateM, unless, when)
+import Control.Monad (unless, when)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Bytewise (Get, Put, getByteString, getLE, putByteString, putLE, remaining, runGet, runPut)
+import Data.Bytewise (Get, Put, getByteString, getLE, getListOf, putByteString, putLE, putListOf, remaining, runGet, runPut)
 import Data.Int (Int64)
 import Data.IntMap.Strict (IntMap)
 import Data.IntMap.Strict qualified as IntMap
@@ -346,11 +346,11 @@ getPlace = Place <$> (fromIntegral <$> getLE @Word32) <*> getNumber <*> getNumbe
 
 -- | A count of 4 bytes, then each item.
 putList' :: (a -> Put ()) -> [a] -> Put ()
-putList' putItem items = putLE @Word32 (fromIntegral (length items)) >> mapM_ putItem items
+putList' putItem items = putLE @Word32 (fromIntegral (length items)) >> putListOf putItem items
 
 -- | Reads a count of 4 bytes, then so many items.
 getList :: Get a -> Get [a]
-getList getItem = getLE @Word32 >>= \count -> replicateM (fromIntegral count) getItem
+getList getItem = getLE @Word32 >>= \count -> getListOf (fromIntegral count) getItem
 
 -- | Bytes after their count of 4 bytes.
 putBytes :: ByteString -> Put ()
