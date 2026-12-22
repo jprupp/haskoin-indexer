@@ -447,7 +447,7 @@ unspents layers addresses limits = runLookup $ do
       -- each of its outputs of the chain ('unspentsOf')
       let keyed = nubOrdOn fst [(scriptKey script, script) | address <- addresses, Just script <- [addressScript address]]
       parts <- inParallel layers.settled (partOf from . fst) keyed
-      let pooled = sortBy unspentOrder (concatMap fst parts)
+      let pooled = inOrder unspentOrder (concatMap fst parts)
           offset = fromIntegral limits.offset
           shown = take (limitOf limits) (drop offset pooled)
           -- What the outputs of the mempool leave of the offset and of
@@ -456,7 +456,7 @@ unspents layers addresses limits = runLookup $ do
           chainLimit = limitOf limits - length shown
           (inside, page) = pageOutputs chainOffset chainLimit (map snd parts)
       ofChain <- if chainLimit == 0 then pure [] else concat <$> inParallel layers.settled (uncurry (unspentsOf chain)) [(script, outputs) | ((_, script), outputs@(_ : _)) <- zip keyed page]
-      pure (shown <> take chainLimit (drop inside (sortBy unspentOrder ofChain)))
+      pure (shown <> take chainLimit (drop inside (inOrder unspentOrder ofChain)))
   where
     chain = confirmed layers
     below = tipBelow layers.tip
@@ -567,5 +567,16 @@ newestFirst = \case
 -- of an index compare as the index with its bytes swapped. An encoding
 -- for each comparison made 30 million strings of bytes to sort the 1.5
 -- million unspent outputs of the largest record of mainnet.
+-- | 'sortBy', with no work for a list that is in order already, as the
+-- outputs of one address read from its records most often are. The sort is
+-- stable, so it gives such a list unchanged.
+inOrder :: (a -> a -> Ordering) -> [a] -> [a]
+inOrder order items
+  | ordered items = items
+  | otherwise = sortBy order items
+  where
+    ordered (one : rest@(next : _)) = order one next /= GT && ordered rest
+    ordered _ = True
+
 unspentOrder :: Unspent n -> Unspent n -> Ordering
 unspentOrder = comparing (\unspent -> Down (unspent.block, Down (unspent.outpoint.hash, byteSwap32 unspent.outpoint.index)))
