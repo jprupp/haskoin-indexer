@@ -354,14 +354,14 @@ library
     , directory >=1.3.10.1 && <1.4
     , filepath >=1.5.5.0 && <1.6
     , haskoin-client >=1.0.0 && <1.1
-    , haskoin-core >=4.0.0 && <5.1
+    , haskoin-core >=5.0.0 && <5.1
     , http-client >=0.7.19 && <0.8
     , http-client-tls >=0.4.0 && <0.5
     , http-types >=0.12.6 && <0.13
     , network >=3.2.9.0 && <3.3
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
-    , secp256k1-haskell >=3.2.0 && <3.3
+    , secp256k1-haskell >=3.3.0 && <3.4
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
@@ -372,7 +372,7 @@ library
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
     , warp >=3.4.17 && <3.5
-    , warpy-server >=0.1.0 && <0.2
+    , warpy-server >=0.2.0 && <0.3
     , zlib >=0.7.1.1 && <0.8
   default-language: GHC2024
 
@@ -395,7 +395,7 @@ executable haskoin-indexer
     , directory >=1.3.10.1 && <1.4
     , filepath >=1.5.5.0 && <1.6
     , haskoin-client >=1.0.0 && <1.1
-    , haskoin-core >=4.0.0 && <5.1
+    , haskoin-core >=5.0.0 && <5.1
     , haskoin-indexer
     , http-client >=0.7.19 && <0.8
     , http-client-tls >=0.4.0 && <0.5
@@ -403,7 +403,7 @@ executable haskoin-indexer
     , network >=3.2.9.0 && <3.3
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
-    , secp256k1-haskell >=3.2.0 && <3.3
+    , secp256k1-haskell >=3.3.0 && <3.4
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
@@ -414,7 +414,7 @@ executable haskoin-indexer
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
     , warp >=3.4.17 && <3.5
-    , warpy-server >=0.1.0 && <0.2
+    , warpy-server >=0.2.0 && <0.3
     , zlib >=0.7.1.1 && <0.8
   default-language: GHC2024
 
@@ -643,7 +643,7 @@ test-suite spec
     , directory >=1.3.10.1 && <1.4
     , filepath >=1.5.5.0 && <1.6
     , haskoin-client >=1.0.0 && <1.1
-    , haskoin-core >=4.0.0 && <5.1
+    , haskoin-core >=5.0.0 && <5.1
     , haskoin-indexer
     , hspec >=2.11.17 && <2.12
     , http-client >=0.7.19 && <0.8
@@ -652,7 +652,7 @@ test-suite spec
     , network >=3.2.9.0 && <3.3
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
-    , secp256k1-haskell >=3.2.0 && <3.3
+    , secp256k1-haskell >=3.3.0 && <3.4
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
@@ -663,7 +663,7 @@ test-suite spec
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
     , warp >=3.4.17 && <3.5
-    , warpy-server >=0.1.0 && <0.2
+    , warpy-server >=0.2.0 && <0.3
     , zlib >=0.7.1.1 && <0.8
     , zstd >=0.1.4.0 && <0.2
   default-language: GHC2024
@@ -688,7 +688,7 @@ benchmark answers
     , directory >=1.3.10.1 && <1.4
     , filepath >=1.5.5.0 && <1.6
     , haskoin-client >=1.0.0 && <1.1
-    , haskoin-core >=4.0.0 && <5.1
+    , haskoin-core >=5.0.0 && <5.1
     , haskoin-indexer
     , http-client >=0.7.19 && <0.8
     , http-client-tls >=0.4.0 && <0.5
@@ -696,7 +696,7 @@ benchmark answers
     , network >=3.2.9.0 && <3.3
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
-    , secp256k1-haskell >=3.2.0 && <3.3
+    , secp256k1-haskell >=3.3.0 && <3.4
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
@@ -707,7 +707,7 @@ benchmark answers
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
     , warp >=3.4.17 && <3.5
-    , warpy-server >=0.1.0 && <0.2
+    , warpy-server >=0.2.0 && <0.3
     , zlib >=0.7.1.1 && <0.8
   default-language: GHC2024
 
@@ -746,7 +746,7 @@ benchmark cash-test-data
     , directory >=1.3.10.1 && <1.4
     , filepath >=1.5.5.0 && <1.6
     , haskoin-client >=1.0.0 && <1.1
-    , haskoin-core >=4.0.0 && <5.1
+    , haskoin-core >=5.0.0 && <5.1
     , haskoin-indexer
     , http-client >=0.7.19 && <0.8
     , http-client-tls >=0.4.0 && <0.5
@@ -755,7 +755,7 @@ benchmark cash-test-data
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
     , scientific
-    , secp256k1-haskell >=3.2.0 && <3.3
+    , secp256k1-haskell >=3.3.0 && <3.4
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , testbed
@@ -767,7 +767,7 @@ benchmark cash-test-data
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
     , warp >=3.4.17 && <3.5
-    , warpy-server >=0.1.0 && <0.2
+    , warpy-server >=0.2.0 && <0.3
     , zlib >=0.7.1.1 && <0.8
   default-language: GHC2024
 
@@ -790,7 +790,7 @@ benchmark first-build
     , directory >=1.3.10.1 && <1.4
     , filepath >=1.5.5.0 && <1.6
     , haskoin-client >=1.0.0 && <1.1
-    , haskoin-core >=4.0.0 && <5.1
+    , haskoin-core >=5.0.0 && <5.1
     , haskoin-indexer
     , http-client >=0.7.19 && <0.8
     , http-client-tls >=0.4.0 && <0.5
@@ -798,7 +798,7 @@ benchmark first-build
     , network >=3.2.9.0 && <3.3
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
-    , secp256k1-haskell >=3.2.0 && <3.3
+    , secp256k1-haskell >=3.3.0 && <3.4
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
@@ -809,7 +809,7 @@ benchmark first-build
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
     , warp >=3.4.17 && <3.5
-    , warpy-server >=0.1.0 && <0.2
+    , warpy-server >=0.2.0 && <0.3
     , zlib >=0.7.1.1 && <0.8
   default-language: GHC2024
 
@@ -832,7 +832,7 @@ benchmark follow
     , directory >=1.3.10.1 && <1.4
     , filepath >=1.5.5.0 && <1.6
     , haskoin-client >=1.0.0 && <1.1
-    , haskoin-core >=4.0.0 && <5.1
+    , haskoin-core >=5.0.0 && <5.1
     , haskoin-indexer
     , http-client >=0.7.19 && <0.8
     , http-client-tls >=0.4.0 && <0.5
@@ -840,7 +840,7 @@ benchmark follow
     , network >=3.2.9.0 && <3.3
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
-    , secp256k1-haskell >=3.2.0 && <3.3
+    , secp256k1-haskell >=3.3.0 && <3.4
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
@@ -851,7 +851,7 @@ benchmark follow
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
     , warp >=3.4.17 && <3.5
-    , warpy-server >=0.1.0 && <0.2
+    , warpy-server >=0.2.0 && <0.3
     , zlib >=0.7.1.1 && <0.8
   default-language: GHC2024
 
@@ -874,7 +874,7 @@ benchmark scan-chain
     , directory >=1.3.10.1 && <1.4
     , filepath >=1.5.5.0 && <1.6
     , haskoin-client >=1.0.0 && <1.1
-    , haskoin-core >=4.0.0 && <5.1
+    , haskoin-core >=5.0.0 && <5.1
     , haskoin-indexer
     , http-client >=0.7.19 && <0.8
     , http-client-tls >=0.4.0 && <0.5
@@ -882,7 +882,7 @@ benchmark scan-chain
     , network >=3.2.9.0 && <3.3
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
-    , secp256k1-haskell >=3.2.0 && <3.3
+    , secp256k1-haskell >=3.3.0 && <3.4
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
@@ -893,7 +893,7 @@ benchmark scan-chain
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
     , warp >=3.4.17 && <3.5
-    , warpy-server >=0.1.0 && <0.2
+    , warpy-server >=0.2.0 && <0.3
     , zlib >=0.7.1.1 && <0.8
   default-language: GHC2024
 
@@ -916,7 +916,7 @@ benchmark seen-set
     , directory >=1.3.10.1 && <1.4
     , filepath >=1.5.5.0 && <1.6
     , haskoin-client >=1.0.0 && <1.1
-    , haskoin-core >=4.0.0 && <5.1
+    , haskoin-core >=5.0.0 && <5.1
     , haskoin-indexer
     , http-client >=0.7.19 && <0.8
     , http-client-tls >=0.4.0 && <0.5
@@ -924,7 +924,7 @@ benchmark seen-set
     , network >=3.2.9.0 && <3.3
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
-    , secp256k1-haskell >=3.2.0 && <3.3
+    , secp256k1-haskell >=3.3.0 && <3.4
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
@@ -935,7 +935,7 @@ benchmark seen-set
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
     , warp >=3.4.17 && <3.5
-    , warpy-server >=0.1.0 && <0.2
+    , warpy-server >=0.2.0 && <0.3
     , zlib >=0.7.1.1 && <0.8
   default-language: GHC2024
 
@@ -989,7 +989,7 @@ benchmark store-compare
     , directory >=1.3.10.1 && <1.4
     , filepath >=1.5.5.0 && <1.6
     , haskoin-client >=1.0.0 && <1.1
-    , haskoin-core >=4.0.0 && <5.1
+    , haskoin-core >=5.0.0 && <5.1
     , haskoin-indexer
     , http-client >=0.7.19 && <0.8
     , http-client-tls >=0.4.0 && <0.5
@@ -998,7 +998,7 @@ benchmark store-compare
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
     , scientific
-    , secp256k1-haskell >=3.2.0 && <3.3
+    , secp256k1-haskell >=3.3.0 && <3.4
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , testbed
@@ -1010,7 +1010,7 @@ benchmark store-compare
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
     , warp >=3.4.17 && <3.5
-    , warpy-server >=0.1.0 && <0.2
+    , warpy-server >=0.2.0 && <0.3
     , zlib >=0.7.1.1 && <0.8
     , zstd >=0.1.4.0 && <0.2
   default-language: GHC2024
@@ -1037,7 +1037,7 @@ benchmark wallet-index
     , directory >=1.3.10.1 && <1.4
     , filepath >=1.5.5.0 && <1.6
     , haskoin-client >=1.0.0 && <1.1
-    , haskoin-core >=4.0.0 && <5.1
+    , haskoin-core >=5.0.0 && <5.1
     , haskoin-indexer
     , http-client >=0.7.19 && <0.8
     , http-client-tls >=0.4.0 && <0.5
@@ -1045,7 +1045,7 @@ benchmark wallet-index
     , network >=3.2.9.0 && <3.3
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
-    , secp256k1-haskell >=3.2.0 && <3.3
+    , secp256k1-haskell >=3.3.0 && <3.4
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
@@ -1056,6 +1056,6 @@ benchmark wallet-index
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
     , warp >=3.4.17 && <3.5
-    , warpy-server >=0.1.0 && <0.2
+    , warpy-server >=0.2.0 && <0.3
     , zlib >=0.7.1.1 && <0.8
   default-language: GHC2024
