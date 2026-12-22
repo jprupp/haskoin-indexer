@@ -75,7 +75,7 @@ import Control.DeepSeq (force)
 import Control.Exception (evaluate)
 import Control.Monad (forM, zipWithM)
 import Control.Monad.Trans.Class (lift)
-import Control.Monad.Trans.Except (except)
+import Control.Monad.Trans.Except (except, throwE)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.List (zipWith4)
@@ -322,27 +322,40 @@ wholeGroups atLeast whole outputs
 -- transaction is a defect of the address file. Nothing else of the record
 -- is checked, as for the totals and the history.
 unspentsOf :: (KnownNetwork n) => Confirmed n -> ByteString -> [Output] -> Lookup [Unspent n]
-unspentsOf confirmed script outputs = concat <$> inParallel confirmed.index ofRun (inRuns (NE.groupWith (\output -> output.tx) outputs))
+unspentsOf confirmed script outputs = concat <$> inParallel confirmed.index ofRun (outputRuns outputs)
   where
-    -- The outputs of one transaction are together in the lists of an
-    -- address. A transaction whose outputs were apart would only have its
-    -- facts read twice.
-    numberOf group = (NE.head group).tx
-    -- The groups of the transactions of each run
-    inRuns groups = cut (map length (nearRuns (map numberOf groups))) groups
-    cut lengths groups = case lengths of
-      [] -> []
-      count : rest -> let (now, later) = splitAt count groups in now : cut rest later
     address = eitherToMaybe (scriptToAddressBS script)
-    ofRun groups = do
-      let numbers = map numberOf groups
+    -- A run: the numbers of its transactions, and the outputs from its
+    -- first one on, which it takes while they are of its numbers. No list
+    -- of groups is made, nor a list of outputs for each run: a page of
+    -- 200,000 outputs of one address made a group and a key for each
+    -- transaction, and a copy of the groups cut into runs.
+    ofRun (numbers, outs) = do
       -- The blocks first: they refuse a number past the chain, which the
       -- table of ids must not be given
       blocks <- except (withBlocks ends confirmed numbers)
       ids <- confirmed.ids numbers
       places <- placesOf confirmed AddressFile numbers
       facts <- sequence (zipWith4 factsOf numbers ids places blocks)
-      concat <$> zipWithM answer facts groups
+      if tokens
+        then concat <$> zipWithM answer facts (take (length numbers) (NE.groupWith (\output -> output.tx) outs))
+        else -- Evaluated here, on the thread of the run, and not by the
+          -- caller once every run is done
+          either throwE pure (plain (zip numbers facts) outs [])
+    -- The outputs of a run with no tokens, in one strict loop: an output
+    -- of the number at hand, or of one of the next numbers
+    plain facts outs done = case (facts, outs) of
+      ((number, fact) : more, output : rest)
+        | output.tx == number -> case unspentIn fact output of
+            Right unspent -> plain facts rest (unspent : done)
+            Left failure -> Left failure
+        | otherwise -> plain more outs done
+      _ -> Right $! reverse done
+    unspentIn (block, txid, place, end) output = case outputIndex place output.position of
+      Just index
+        | output.position < end -> Right $! Unspent {block, outpoint = OutPoint {hash = txid, index}, value = Satoshi (withoutMark output.amount), script, address}
+      _ -> Left (IndexDefect AddressFile (printf "it gives output %d of the block to transaction %d, which does not have it" output.position output.tx))
+    numberOf group = (NE.head group).tx
     -- Of the block of a transaction: its place in the chain, and the end
     -- of the outputs of the block when the transaction is its last one
     ends number (height, entry) = (refAt number (height, entry), if number + 1 == entry.firstTx + entry.txCount then Just entry.outputCount else Nothing)
@@ -380,3 +393,21 @@ unspentsOf confirmed script outputs = concat <$> inParallel confirmed.index ofRu
           held : _ | either (const False) (== (True, script)) (first isJust <$> splitTokenData held.script) -> Just held.script
           _ -> Nothing
       | otherwise = Just script
+
+-- | The runs of the transactions of outputs ('nearRuns'), each with the
+-- outputs from its first transaction on. The outputs of one transaction
+-- are together; a transaction whose outputs are apart is two
+-- transactions of the runs.
+outputRuns :: [Output] -> [([Word32], [Output])]
+outputRuns outputs = go (nearRuns (txsOf outputs)) outputs
+  where
+    txsOf = \case
+      output : rest -> output.tx : txsOf (dropWhile (\other -> other.tx == output.tx) rest)
+      [] -> []
+    go runs outs = case runs of
+      run : more -> let !later = dropTxs (length run) outs in (run, outs) : go more later
+      [] -> []
+    dropTxs :: Int -> [Output] -> [Output]
+    dropTxs count outs = case outs of
+      output : rest | count > 0 -> dropTxs (count - 1) (dropWhile (\other -> other.tx == output.tx) rest)
+      _ -> outs
