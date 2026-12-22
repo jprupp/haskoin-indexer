@@ -459,6 +459,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   it twice. It replaces the field `newSync` of `RunOptions`.
 
 ### Changed
+- `/health` makes a report once and gives it again until the second, the
+  state of the node or the best block changes: its text and JSON were half
+  of the time of an answer.
+- The search of an address in its block compares keys eight bytes at a time
+  (`Sediment.Key`) and makes no value for each record that it passes.
 - The build of `stack.yaml` uses the resolver of haskoin-core
   (`nightly-2026-12-18`, with GHC 9.12.5), so that haskoin-wallet can link
   the indexer in a build of its own, which has one resolver. It links the

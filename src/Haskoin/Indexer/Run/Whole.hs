@@ -262,13 +262,12 @@ serveFollower ::
   IO (Maybe Failure)
 serveFollower settings tell cores linking node follower serving = do
   gate <- newGate (turnsOn cores)
+  source <- followedSource settings.network (nodeAnswers limits (showVersion version) node) follower
   best <- withLayers follower (\layers -> pure (confirmed layers).best)
   let ready = do
         tell.said ("Serving blocks 0 to " <> show best <> " on " <> settings.host <> ":" <> show settings.port <> " with " <> show cores <> " cores.")
         tell.said ("It follows the node through its RPC at " <> linking.described <> " and its ZeroMQ notifications.")
-      limits = HealthLimits {blockTimeout = settings.blockTimeout, txTimeout = settings.txTimeout}
-      answers = nodeAnswers limits (showVersion version) node
-      app = compressed (application tell.logged defaultLimits gate (followedSource settings.network answers follower))
+      app = compressed (application tell.logged defaultLimits gate source)
       -- Ends with the line of a failure, which closes the server: a stop
       -- of the server cancels it instead
       following = do
@@ -280,6 +279,8 @@ serveFollower settings tell cores linking node follower serving = do
         _ <- trySync (tell.logged why)
         pure (Just (ChainNotFollowed why))
   serveBeside tell Listen {socket = serving.socket, host = settings.host, port = settings.port, ready} serving.onSignal Work {run = following, halt = \_ -> pure ()} app
+  where
+    limits = HealthLimits {blockTimeout = settings.blockTimeout, txTimeout = settings.txTimeout}
 
 -- | The line of a failure of the follower, from its sentence.
 followFailure :: String -> String

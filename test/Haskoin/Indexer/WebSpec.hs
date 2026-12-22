@@ -33,7 +33,7 @@ import Haskoin.Indexer.Layers (confirmed)
 import Haskoin.Indexer.Node.Rpc (NodeFacts (..))
 import Haskoin.Indexer.RegtestIndex
 import Haskoin.Indexer.Settled.Index (Failure (..), IndexFile (..))
-import Haskoin.Indexer.Web.Answers (Answers (..), NodeAnswers (..), Publication (..), lastBlockAtOrBefore, layerAnswers)
+import Haskoin.Indexer.Web.Answers (Answers (..), NodeAnswers (..), Publication (..), Report (..), keptReport, lastBlockAtOrBefore, layerAnswers)
 import Haskoin.Indexer.Web.Health (BlockLimit (..), Course (..), HealthLimits (..), Moment (..), Tips (..), blockTimeoutOf, defaultHealthLimits, followChecks, healthOf, onCourse, reportOf, serviceCheckOf)
 import Haskoin.Indexer.Web.Json (healthJson)
 import Haskoin.Indexer.Web.Limits (WebLimits (..), defaultLimits)
@@ -501,6 +501,23 @@ healthSpec = describe "health" $ do
   describe "the bytes of the answer, against the encoder of haskoin-core" $ do
     it "writes the bytes of haskoin-core for the report of every stage of the whole index, at 2,011 times" $ \_ ->
       [(stage, now) | stage <- everyStage, now <- manyTimes, differs (healthOf (seen following {stage}) {now} tips)] `shouldBe` []
+    it "keeps the last report only while the second, the state of the node and the tips stay as they were" $ \_ -> do
+      reportFrom <- keptReport
+      let moments =
+            [ (seen following, tips),
+              (seen following, tips),
+              ((seen following) {now = 1750150001}, tips),
+              (seen following {held = 1}, tips),
+              (seen following {stage = Starting}, tips),
+              (seen following, tips {height = 241}),
+              (seen following, tips {blockTime = 1750149401}),
+              (seen following, tips {faster = True}),
+              (seen following, tips {txTime = Just 1750149901}),
+              (seen following, tips {txTime = Nothing}),
+              (seen following, tips)
+            ]
+      reports <- mapM (uncurry reportFrom) moments
+      [(report.ok, report.json) | report <- reports] `shouldBe` [(fresh.ok, encode fresh) | (moment, at) <- moments, let fresh = healthOf moment at]
     it "writes the bytes of haskoin-core for the checks that wallet mode adds, in every stage, at 2,011 times" $ \_ ->
       [ (stage, now)
       | stage <- everyStage,

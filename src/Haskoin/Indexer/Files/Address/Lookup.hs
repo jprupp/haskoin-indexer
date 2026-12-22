@@ -106,7 +106,8 @@ import Data.Vector.Unboxed qualified as VU
 import Data.Word (Word32)
 import Haskoin.Indexer.Files.Address.Record
 import Haskoin.Indexer.Node.BlockFiles (File (..))
-import Haskoin.Indexer.Scan.AddressKey (AddressKey (..))
+import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), addressKeySize)
+import Sediment.Key (compareAt, soughtKey)
 import Sediment.Run (FirstKeys, Span (..), blockOf, blockSize)
 
 -- | The record of an address, as a lookup found it in a file.
@@ -137,18 +138,22 @@ findAddress kind keys file (AddressKey short) = case blockOf keys key of
         else search bytes block.offset 0
   where
     key = fromShort short
-    -- Steps from record to record of a block, from an offset in it
-    search bytes offset at
+    sought = soughtKey key
+    -- Steps from record to record of a block, from an offset in it, on
+    -- numbers of the machine: a block has some 60 records, and a value
+    -- made for each was a fifth of the time of a balance
+    search bytes offset !at
       | at >= BS.length bytes = Right Nothing
-      | otherwise = do
-          let record = BS.drop at bytes
-          (found, size) <- recordFrame record
-          case compare found key of
-            LT -> search bytes offset (at + size)
-            GT -> Right Nothing
-            EQ -> do
-              start <- decodeStart kind record
-              pure (Just Found {start, place = offset + at, loaded = BS.take size record})
+      | size == 0 = Left (either id (const "a count of an address record is not a count") (recordFrame record))
+      | otherwise = case compareAt addressKeySize bytes at sought of
+          LT -> search bytes offset (at + size)
+          GT -> Right Nothing
+          EQ -> do
+            start <- decodeStart kind record
+            pure (Just Found {start, place = offset + at, loaded = BS.take size record})
+      where
+        size = recordSizeAt bytes at
+        record = BS.drop at bytes
 
 -- | Which entries of a list a question wants. A list is newest first.
 data Page = Page

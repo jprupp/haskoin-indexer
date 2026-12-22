@@ -85,7 +85,7 @@ serveLayersOn network limits layers = fst <$> serveSource limits (fixedSource ne
 -- | The routes of the layers of a follower, with bounds, without a node:
 -- each request takes the layers of now.
 serveFollower :: WebLimits -> Follower 'BtcRegTest -> IO Application
-serveFollower limits follower = fst <$> serveSource limits (followedSource btcRegTest withoutNode follower)
+serveFollower limits follower = fmap fst . serveSource limits =<< followedSource btcRegTest withoutNode follower
 
 -- | The routes, with bounds and answers, and what reads the lines of
 -- their log so far.

@@ -35,6 +35,12 @@
 -- reads no file: it takes the layers of now and holds nothing
 -- ('sourceHealth').
 --
+-- That report is a function of the second of the clock, of what the
+-- indexer knows of its node, and of the tips of the layers. While the
+-- three stay as they were, 'followedSource' gives the report that it made
+-- last, with its JSON, and makes no other: half the time of an answer of
+-- @\/health@ went to the sentences and the JSON of the same report.
+--
 -- == What the layers give
 --
 -- 'layerAnswers' gives the questions of "Haskoin.Indexer.Answers" one
@@ -63,6 +69,9 @@ module Haskoin.Indexer.Web.Answers
 
     -- * Where a question takes them
     Source (..),
+    Report (..),
+    reported,
+    keptReport,
     withAnswers,
     sourceHealth,
     followedSource,
@@ -71,7 +80,10 @@ module Haskoin.Indexer.Web.Answers
 where
 
 import Data.ByteString (ByteString)
+import Data.ByteString.Builder (toLazyByteString)
+import Data.ByteString.Lazy qualified as L
 import Data.Functor.Identity (Identity (..))
+import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -90,9 +102,10 @@ import Haskoin.Indexer.Settled.Confirmed (Confirmed (..))
 import Haskoin.Indexer.Settled.Index (Failure, runLookup)
 import Haskoin.Indexer.Settled.Txs (findTx)
 import Haskoin.Indexer.Web.Health (HealthLimits, Moment (..), Tips (..), healthOf)
+import Haskoin.Indexer.Web.Json (healthJson)
 import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Network.Data (KnownChain, Net, Network)
-import Haskoin.Store.Data (Balance, BlockData, Health, Transaction, TxRef, Unspent)
+import Haskoin.Store.Data (Balance, BlockData, Health (..), Transaction, TxRef, Unspent)
 import Haskoin.Store.WebCommon (StartParam (..))
 import Haskoin.Transaction.Common (Tx, TxHash (..), txHash)
 import System.Posix.Time (epochTime)
@@ -227,9 +240,13 @@ layerAnswers node layers =
 -- the layers know: the report reads no block but the best one.
 layerTips :: Layers n -> Tips
 layerTips layers =
-  Tips {height = chain.best, blockTime = timestamp, faster = isJust layers.switched, txTime = newestTime layers.mempool}
+  Tips {height = chain.best, blockTime = timestamp, faster = isJust layers.switched, txTime}
   where
     chain = confirmed layers
+    -- In full, so that tips which are kept keep no mempool
+    !txTime = case newestTime layers.mempool of
+      Just !time -> Just time
+      Nothing -> Nothing
     timestamp = maybe 0 (\entry -> entry.header.timestamp) (chain.entryAt chain.best)
 
 -- | Where a list starts, as haskoin-store reads the parameter @height@
@@ -307,8 +324,20 @@ data Source (n :: Net) = Source
     -- stays whole until the question ends ('withAnswers').
     answering :: forall a. (Answers n -> IO a) -> IO a,
     -- | the report of @\/health@ of now ('sourceHealth')
-    healthNow :: IO Health
+    healthNow :: IO Report
   }
+
+-- | A report of @\/health@ as the server sends it.
+data Report = Report
+  { -- | no check of it fails
+    ok :: Bool,
+    -- | its JSON, made when it is first sent
+    json :: L.ByteString
+  }
+
+-- | A report with its JSON.
+reported :: Health -> Report
+reported health = Report {ok = health.ok, json = toLazyByteString (healthJson health)}
 
 -- | Runs a question on the answers of one state of the chain: see the
 -- head of the module.
@@ -317,21 +346,42 @@ withAnswers Source {answering} = answering
 
 -- | The report of @\/health@ of now. It reads no file, so it does not
 -- hold the layers that it takes ('Haskoin.Indexer.Follow.readLayers').
-sourceHealth :: Source n -> IO Health
+sourceHealth :: Source n -> IO Report
 sourceHealth Source {healthNow} = healthNow
 
 -- | The answers of the layers that a follower keeps up to date, for a
 -- network, with what they ask of the node: each question takes the
 -- layers of now, and holds them until it ends.
-followedSource :: (KnownNetwork n) => Network n -> NodeAnswers n -> Follower n -> Source n
-followedSource network node follower =
-  Source
-    { network,
-      answering = \question -> withLayers follower (question . layerAnswers node),
-      healthNow = readLayers follower >>= \layers -> (layerAnswers node layers).health
-    }
+followedSource :: (KnownNetwork n) => Network n -> NodeAnswers n -> Follower n -> IO (Source n)
+followedSource network node follower = do
+  reportFrom <- keptReport
+  let healthNow = do
+        tips <- layerTips <$> readLayers follower
+        moment <- node.moment
+        reportFrom moment tips
+  pure Source {network, answering = \question -> withLayers follower (question . layerAnswers node), healthNow}
+
+-- | The report of a moment and of the tips of the layers ('healthOf'),
+-- which is the one given last while the second, the state of the node and
+-- the tips are those of the last. The rest of a moment, the network, the
+-- version and the limits, must be the same in every call, as it is while
+-- an indexer runs.
+--
+-- Two requests that find the last report old at once both make the next
+-- one, which is the same.
+keptReport :: IO (Moment n -> Tips -> IO Report)
+keptReport = do
+  lastReport <- newIORef Nothing
+  pure $ \moment tips -> do
+    let facts = (moment.now, moment.node, tips)
+    readIORef lastReport >>= \case
+      Just (known, report) | known == facts -> pure report
+      _ -> do
+        let report = reported (healthOf moment tips)
+        writeIORef lastReport (Just (facts, report))
+        pure report
 
 -- | The same answers for every question, of a network: for a test, or
 -- for layers that never change.
 fixedSource :: Network n -> Answers n -> Source n
-fixedSource network answers = Source {network, answering = \question -> question answers, healthNow = answers.health}
+fixedSource network answers = Source {network, answering = \question -> question answers, healthNow = reported <$> answers.health}

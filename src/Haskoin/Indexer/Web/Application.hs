@@ -100,16 +100,15 @@ import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
 import Haskoin.Indexer.Answers (Limits (..))
 import Haskoin.Indexer.Settled.Index (Failure (..), describeFailure)
-import Haskoin.Indexer.Web.Answers (Answers (..), Publication (..), Source (..), sourceHealth, withAnswers)
+import Haskoin.Indexer.Web.Answers (Answers (..), Publication (..), Report (..), Source (..), reported, sourceHealth, withAnswers)
 import Haskoin.Indexer.Web.Gate (Gate, inTurn, weightOf)
-import Haskoin.Indexer.Web.Json (balancesJson, blockJson, blocksJson, healthJson, rawTxsJson, transactionsJson, txRefsJson, unspentsJson)
+import Haskoin.Indexer.Web.Json (balancesJson, blockJson, blocksJson, rawTxsJson, transactionsJson, txRefsJson, unspentsJson)
 import Haskoin.Indexer.Web.Limits (WebLimits (..), formBytes)
 import Haskoin.Indexer.Web.Routes (Paging (..), Question (..), RouteTable, askedOf, isForm, isPublish, question, routeTable)
 import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Network.Data (Net (..), Network)
 import Haskoin.Store.Api.Errors (ApiError (..), encodeError)
 import Haskoin.Store.Data (Except (..), TxId (..))
-import Haskoin.Store.Data qualified as Store (Health)
 import Haskoin.Transaction.Builder (maxTxSize)
 import Haskoin.Transaction.Common (txHash, txHashToHex)
 import Network.HTTP.Types (ResponseHeaders, Status, hContentLength, hContentType, status200, status202, status503)
@@ -199,7 +198,7 @@ reply network answers = \case
   AddressTxs address paging -> withLimits paging (traverse (ok . txRefsJson) <=< answers.addressTxs address)
   Unspents addresses paging -> withLimits paging (traverse (ok . unspentsJson network) <=< answers.unspents addresses)
   Publish tx -> traverse (published tx) =<< answers.publish tx
-  Health -> Right . (,Nothing) . healthResponse <$> answers.health
+  Health -> Right . (,Nothing) . healthResponse . reported <$> answers.health
   where
     -- The answers of haskoin-store with a node to hand transactions to
     published tx = \case
@@ -247,16 +246,16 @@ busyResponse = errorResponse (ServerBusy (Just 1))
 
 -- | The answer of @\/health@, as Haskoin Store 3 (@getHealth@ of
 -- @Haskoin.Store.Api.Health@): the report in the JSON of haskoin-core,
--- written by 'healthJson', with 200 when no check fails and 503 when one does, so that a load
--- balancer reads the status and a person the body; with a 503, the time
--- to ask again; and on every answer @Cache-Control: no-store@, since a
--- report that a cache kept would tell of the indexer as it was.
-healthResponse :: Store.Health -> Response
+-- written by 'Haskoin.Indexer.Web.Json.healthJson', with 200 when no
+-- check fails and 503 when one does, so that a load balancer reads the
+-- status and a person the body; with a 503, the time to ask again; and on
+-- every answer @Cache-Control: no-store@, since a report that a cache
+-- kept would tell of the indexer as it was.
+healthResponse :: Report -> Response
 healthResponse report
-  | report.ok = jsonResponse status200 [noStore] body
-  | otherwise = jsonResponse status503 [noStore, ("Retry-After", "5")] body
+  | report.ok = jsonResponse status200 [noStore] report.json
+  | otherwise = jsonResponse status503 [noStore, ("Retry-After", "5")] report.json
   where
-    body = rendered (healthJson report)
     noStore = ("Cache-Control", "no-store")
 
 -- | The bytes of an answer. The first buffer is of 2 kB, under the size

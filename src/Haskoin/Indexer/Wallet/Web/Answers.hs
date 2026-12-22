@@ -140,7 +140,7 @@ import Haskoin.Indexer.Wallet.View
 import Haskoin.Indexer.Wallet.Web.Published (Published (..), Serving (..), walletHealth)
 import Haskoin.Indexer.Wallet.Web.Refusals
 import Haskoin.Indexer.Wallet.Window (isWatchedScript)
-import Haskoin.Indexer.Web.Answers (Answers (..), NodeAnswers (..), Publication (..), Source (..), searchLastAtOrBefore)
+import Haskoin.Indexer.Web.Answers (Answers (..), NodeAnswers (..), Publication (..), Source (..), reported, searchLastAtOrBefore)
 import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Network.Data (Network)
 import Haskoin.Store.Data (Balance, BlockData, Spender (..), Transaction, TxRef, Unspent (..), toTransactionWithId)
@@ -183,7 +183,7 @@ walletSource serving readers publishedOf =
     Source
       { network = serving.network,
         answering = \question -> withReader readers (question . walletAnswers serving . publishedOf),
-        healthNow = walletHealth serving . publishedOf =<< peekReaders readers
+        healthNow = fmap reported . walletHealth serving . publishedOf =<< peekReaders readers
       }
 
 -- | The same moment for every question, through readers of its own: for
