@@ -111,7 +111,7 @@ import Haskoin.Store.Data (Except (..), TxId (..))
 import Haskoin.Store.Data qualified as Store (Health)
 import Haskoin.Transaction.Builder (maxTxSize)
 import Haskoin.Transaction.Common (txHash, txHashToHex)
-import Network.HTTP.Types (ResponseHeaders, Status, hContentType, status200, status202, status503)
+import Network.HTTP.Types (ResponseHeaders, Status, hContentLength, hContentType, status200, status202, status503)
 import Network.Wai (Application, RequestBodyLength (..), Response, getRequestBodyChunk, rawPathInfo, rawQueryString, requestBodyLength, requestMethod, responseLBS)
 import Network.Wai qualified as Wai
 
@@ -260,4 +260,4 @@ healthResponse report
 
 -- | A response in JSON.
 jsonResponse :: Status -> ResponseHeaders -> L.ByteString -> Response
-jsonResponse status headers = responseLBS status ((hContentType, "application/json") : headers)
+jsonResponse status headers body = responseLBS status ((hContentType, "application/json") : (hContentLength, C.pack (show (L.length body))) : headers) body
