@@ -21,16 +21,16 @@
     # release on Hackage). When a library is released, take it from its tag
     # (github:jprupp/NAME/vX.Y.Z) and update stack.yaml likewise.
     haskoin-core = {
-      url = "git+file:///home/jprupp/.cache/haskoin-work/core-serial?ref=own-serial";
+      url = "github:jprupp/haskoin-core/42b2468973f603b77ddf2ccfb99663933c7d470f";
       flake = false;
     };
     haskoin-client = {
-      url = "git+file:///home/jprupp/.cache/haskoin-work/client-serial?ref=own-serial";
+      url = "github:jprupp/haskoin-client/4f33394ce1879cc15ea9f83dc42e32de0e7dbb39";
       flake = false;
     };
-    # LOCAL until pushed
+    # TEMPORARY: bytewise, from its branch first-release until it is on Hackage.
     bytewise = {
-      url = "git+file:///home/jprupp/.cache/haskoin-work/serial?ref=first-release";
+      url = "github:jprupp/bytewise/24d32c4d9c6ea5b01bea4259b2478687bc2e41a7";
       flake = false;
     };
     secp256k1-haskell = {

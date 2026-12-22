@@ -25,12 +25,16 @@ extra-deps:
   # haskoin-core 5.0.0: persist instead of cereal, typed networks, JSON
   # written once, no Haskoin.Store.* (jprupp/haskoin-core#515), one address
   # encoder (#519) and one reader of address text (#522).
-  # LOCAL: the own-serial branches and bytewise, until they are pushed.
-  - /home/jprupp/.cache/haskoin-work/core-serial
-  - /home/jprupp/.cache/haskoin-work/serial
+  # Now on its branch own-serial (jprupp/haskoin-core#529): bytewise in place
+  # of persist; bytewise from its branch first-release until it is on Hackage.
+  - git: https://github.com/jprupp/haskoin-core
+    commit: 42b2468973f603b77ddf2ccfb99663933c7d470f
+  - git: https://github.com/jprupp/bytewise
+    commit: 24d32c4d9c6ea5b01bea4259b2478687bc2e41a7
   # haskoin-client 1.0.0: Haskoin.Store.*, the types and the JSON of the
   # answers of Haskoin Store, which were part of haskoin-core 4.
-  - /home/jprupp/.cache/haskoin-work/client-serial
+  - git: https://github.com/jprupp/haskoin-client
+    commit: 4f33394ce1879cc15ea9f83dc42e32de0e7dbb39
   # What haskoin-core and haskoin-client link; master is 3.2.0 with plain IO.
   - git: https://github.com/jprupp/secp256k1-haskell
     commit: e632ee17d0ceb82433a4470dacd0f8abf6ebb46d

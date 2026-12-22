@@ -3,52 +3,52 @@
     "bytewise": {
       "flake": false,
       "locked": {
-        "lastModified": 1797939033,
-        "narHash": "sha256-rPN5GxNbaicfuUqLwlbA4iu+jjd3pxcfS6jSvPZbyzk=",
-        "ref": "first-release",
-        "rev": "71423a918a4ed748e8fb6a92d23510375823b52b",
-        "revCount": 5,
-        "type": "git",
-        "url": "file:///home/jprupp/.cache/haskoin-work/serial"
+        "lastModified": 1797946105,
+        "narHash": "sha256-GtZwowjavft31Y+llIf30312iuTAXU/dfrU0g+EuOqg=",
+        "owner": "jprupp",
+        "repo": "bytewise",
+        "rev": "24d32c4d9c6ea5b01bea4259b2478687bc2e41a7",
+        "type": "github"
       },
       "original": {
-        "ref": "first-release",
-        "type": "git",
-        "url": "file:///home/jprupp/.cache/haskoin-work/serial"
+        "owner": "jprupp",
+        "repo": "bytewise",
+        "rev": "24d32c4d9c6ea5b01bea4259b2478687bc2e41a7",
+        "type": "github"
       }
     },
     "haskoin-client": {
       "flake": false,
       "locked": {
-        "lastModified": 1797937720,
-        "narHash": "sha256-kMM5Jb3l6riXaI1mEYaaNttlyw/A6nkm8N9jLNuom20=",
-        "ref": "own-serial",
-        "rev": "95cf101c14a3ddd010f7b472b00d5fe5ec8a01bd",
-        "revCount": 18,
-        "type": "git",
-        "url": "file:///home/jprupp/.cache/haskoin-work/client-serial"
+        "lastModified": 1797947812,
+        "narHash": "sha256-FijOHNoyO3LTRjRLEe1NginqCEPTm331Og0kyDkSl+k=",
+        "owner": "jprupp",
+        "repo": "haskoin-client",
+        "rev": "4f33394ce1879cc15ea9f83dc42e32de0e7dbb39",
+        "type": "github"
       },
       "original": {
-        "ref": "own-serial",
-        "type": "git",
-        "url": "file:///home/jprupp/.cache/haskoin-work/client-serial"
+        "owner": "jprupp",
+        "repo": "haskoin-client",
+        "rev": "4f33394ce1879cc15ea9f83dc42e32de0e7dbb39",
+        "type": "github"
       }
     },
     "haskoin-core": {
       "flake": false,
       "locked": {
-        "lastModified": 1797937343,
-        "narHash": "sha256-GPINgbQh1otHut8fP4nsc57feo7mrixmTD7SY5cGyBg=",
-        "ref": "own-serial",
-        "rev": "821f31ab1138273a903965f4f1d565a8b307c714",
-        "revCount": 2032,
-        "type": "git",
-        "url": "file:///home/jprupp/.cache/haskoin-work/core-serial"
+        "lastModified": 1797947486,
+        "narHash": "sha256-ugEaQYCkYGsSLxjWJA2UiUOBYItNAlLzg1zr4A7GSLQ=",
+        "owner": "jprupp",
+        "repo": "haskoin-core",
+        "rev": "42b2468973f603b77ddf2ccfb99663933c7d470f",
+        "type": "github"
       },
       "original": {
-        "ref": "own-serial",
-        "type": "git",
-        "url": "file:///home/jprupp/.cache/haskoin-work/core-serial"
+        "owner": "jprupp",
+        "repo": "haskoin-core",
+        "rev": "42b2468973f603b77ddf2ccfb99663933c7d470f",
+        "type": "github"
       }
     },
     "murmur3": {
