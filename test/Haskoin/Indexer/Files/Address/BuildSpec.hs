@@ -13,8 +13,8 @@ import Data.Word (Word32)
 import Haskoin.Indexer.Files.Address.Build
 import Haskoin.Indexer.Files.Address.Cases
 import Haskoin.Indexer.Files.Address.Record (AddressData (..), Output (..))
-import Haskoin.Indexer.Files.Sorted (collect, keysEnd, storedKeys)
 import Haskoin.Indexer.Hex (hex)
+import Sediment.Run (collect, keysEnd, storedKeys)
 import Test.Hspec
 
 spec :: Spec

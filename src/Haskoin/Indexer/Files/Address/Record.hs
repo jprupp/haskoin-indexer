@@ -29,7 +29,7 @@
 -- == The record
 --
 -- A record is its /start/, then three lists. The start is the key and a
--- few numbers of variable length ("Haskoin.Indexer.Files.Vlq"). It
+-- few numbers of variable length ("Sediment.Vlq"). It
 -- answers the question of the balance alone, and says where each list
 -- is, so that a list is read without the others.
 --
@@ -209,9 +209,9 @@ import Data.Word (Word16, Word32, Word64, Word8)
 import Foreign.Marshal.Utils (copyBytes)
 import Foreign.Ptr (Ptr, castPtr, minusPtr, plusPtr)
 import Foreign.Storable (pokeByteOff)
-import Haskoin.Indexer.Files.Vlq (pokeVlq, vlqAt, vlqSize)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), addressKeySize)
 import Haskoin.Indexer.Scan.Tokens (withoutMark)
+import Sediment.Vlq (pokeVlq, vlqAt, vlqSize)
 
 -- $unboxed
 -- An t'Output' can be an element of a vector of "Data.Vector.Unboxed":
@@ -704,7 +704,7 @@ recordFrame bytes = do
 -- bytes: the size that 'recordFrame' gives, with no value made on the
 -- way. The table of first keys of the address file is cut by a walk of
 -- every record of the file, 1.57 billion of them
--- ('Haskoin.Indexer.Files.Sorted.partKeys').
+-- ('Sediment.Run.partKeys').
 --
 -- 0 when the bytes end inside the key or inside the count that follows
 -- it, and when that count is not a count. The size can pass the end of

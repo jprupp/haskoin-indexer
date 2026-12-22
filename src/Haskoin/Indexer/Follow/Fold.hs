@@ -72,51 +72,46 @@ module Haskoin.Indexer.Follow.Fold
     undoStoppedFold,
     removeUnnamed,
     journalPath,
-    writeRecent,
   )
 where
 
-import Control.Concurrent (getNumCapabilities)
-import Control.Concurrent.Async (forConcurrently_)
-import Control.Exception (IOException, evaluate, try)
-import Control.Monad (forM, forM_, unless, when)
+import Control.Exception (IOException, try)
+import Control.Monad (unless, when)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT, throwE)
 import Data.Bits (shiftL, (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.ByteString.Builder (byteString, toLazyByteString, word32BE, word64BE)
+import Data.ByteString.Builder (toLazyByteString, word32BE)
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Short (fromShort, toShort)
-import Data.ByteString.Unsafe (unsafeUseAsCStringLen)
-import Data.Bytewise (encode, getBE, getBytes, remaining, runGet)
+import Data.Bytewise (encode, getBE, runGet)
 import Data.List (isPrefixOf, partition)
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word32, Word64)
-import Foreign.Ptr (castPtr)
 import Haskoin.Block.Common (BlockHash)
-import Haskoin.Indexer.Build.Drive (readAhead, readDecoded, removeDurably, removeIfThere, syncFolder, withFd, writeAt, writeDurably, writeDurablyWith)
 import Haskoin.Indexer.Files.Address.Fold (Changes (..), foldPart)
 import Haskoin.Indexer.Files.Address.Record (Output (..), recordSizeAt)
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..), encodeEntry, entrySize)
 import Haskoin.Indexer.Files.IdTable (idRecordSize)
 import Haskoin.Indexer.Files.Manifest (FileName, GroupsFile (..), Manifest (..), SortedFile (..), SortedFiles (..), decodeManifest, encodeManifest, fileName, fileNameText, manifestPath)
-import Haskoin.Indexer.Files.Sorted (FirstKeys, concatKeys, cutFixed, cutKeyed, cutsOf, fileStart, keysEnd, loadKeys, mergeFixed, partKeys, seamEnd, storedKeys)
 import Haskoin.Indexer.Files.Spenders (SpendingInput, encodeSpender, spenderSize)
 import Haskoin.Indexer.Files.Txids (txidKeySize, txidKeys, txidSize)
 import Haskoin.Indexer.Files.Txs (encodeTxPlace, txPlaceSize)
 import Haskoin.Indexer.Files.UndoGroups (encodeUndoGroup, undoGroupSize)
-import Haskoin.Indexer.Layers.Packed (Packed, packedBytes, recordSize, records)
 import Haskoin.Indexer.Layers.Tip (Taken (..), TipBlock (..), tipFacts)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), addressKeySize)
 import Haskoin.Indexer.Scan.Summary (Spent (..), decodeSpenderRecord, decodeSpent, storedBytes)
-import System.Directory (listDirectory)
+import Sediment.Array (replaceEnd)
+import Sediment.Drive (readDecoded, removeDurably, removeIfThere, writeDurably, writeDurablyWith)
+import Sediment.Fold (writeRecent)
+import Sediment.Fold qualified
+import Sediment.Packed (Packed, packedBytes, recordSize, records)
+import Sediment.Run (FirstKeys, cutFixed, cutKeyed, fileStart, keysEnd, loadKeys, mergeFixed, partKeys, seamEnd, storedKeys)
+import Sediment.Slots (decodeUndoList, encodeUndoList, writeInPlace)
 import System.FilePath ((</>))
 import System.IO (IOMode (ReadMode), withBinaryFile)
-import System.Posix.Files (setFdSize)
-import System.Posix.IO (OpenMode (ReadOnly, WriteOnly))
-import System.Posix.Unistd (fileSynchronise)
 
 -- | The steps of a fold, in their order: the fold tells each when it is
 -- done. A test stops a fold after each.
@@ -167,7 +162,7 @@ foldBlocks folder before partBytes taken tell = runExceptT $ do
     replaceEnd (path before.blocks) (entrySize * (fromIntegral before.height + 1)) (BS.concat entries)
     tell Appended
   -- 3
-  lift (writeInPlace (path before.spenders) [(output, Just spender) | (output, spender) <- older] >> tell SpentInPlace)
+  lift (writeSpenders (path before.spenders) [(output, Just spender) | (output, spender) <- older] >> tell SpentInPlace)
   -- 4
   when (recordSize txidRecords /= txidSize) (throwE "the transaction ids of the tip layer are not records of the file of ids")
   txidFiles <- writeSorted "txids" height txidKeySize before.txids $ \bounds ->
@@ -271,103 +266,31 @@ changesOf fundings spent = do
 numberAt :: (Num a) => Int -> Int -> ByteString -> a
 numberAt at width = fromIntegral . BS.foldl' (\n byte -> n `shiftL` 8 .|. fromIntegral byte) (0 :: Word64) . BS.take width . BS.drop at
 
--- | Writes a recent sorted file from the one before it, if there was
--- one, and gives its table, or why it cannot. The file before is read by
--- parts of at least so many bytes that start at its blocks
--- ('Haskoin.Indexer.Files.Sorted.cutsOf'), one after the other. The
--- function is given the first key of each part but the first, and gives
--- for each part what the part becomes: its bytes, and their table. The
--- records of a key are all in one part, so the table of the file is the
--- tables of the parts, one after the other ('concatKeys'), and a block
--- starts at each part.
---
--- A fold went through the records one by one before, in lists: 2.2 s
--- and 33 GB of the heap for the 44 million records of the 531 MB recent
--- file of ids of mainnet after 69 days, with nothing to change.
-writeRecent ::
-  -- | writes the next bytes of the new file
-  (ByteString -> IO ()) ->
-  -- | the size of a key
-  Int ->
-  -- | the least bytes of a part
-  Int ->
-  -- | the table of the file before, and what reads its next bytes, as
-  -- many as it is asked or as are left
-  Maybe (FirstKeys, Int -> IO ByteString) ->
-  -- | what each part becomes, from the first key of each part but the
-  -- first
-  ([ByteString] -> [ByteString -> Either String (ByteString, FirstKeys)]) ->
-  IO (Either String FirstKeys)
-writeRecent write keySize partBytes before rewrite = runExceptT $ do
-  tables <- forM (zip sizes (rewrite (map snd cuts))) $ \(size, part) -> do
-    old <- lift (maybe (pure BS.empty) (\(_, readBytes) -> readBytes size) before)
-    unless (BS.length old == size) (throwE "the file before the fold ends before its table says")
-    (bytes, table) <- except (part old)
-    lift (write bytes)
-    -- Evaluated now: a table that is not holds the bytes of its part
-    lift (evaluate table)
-  except (concatKeys keySize tables)
-  where
-    cuts = maybe [] (\(table, _) -> cutsOf table partBytes) before
-    ends = map fst cuts <> [maybe 0 (keysEnd . fst) before]
-    sizes = zipWith (-) ends (0 : ends)
-
--- | Writes bytes into a file at an offset, cuts the file where they end,
--- and has the system write it to the drive.
-replaceEnd :: FilePath -> Int -> ByteString -> IO ()
-replaceEnd path at bytes =
-  withFd path WriteOnly $ \descriptor -> do
-    unsafeUseAsCStringLen bytes $ \(pointer, size) -> writeAt path descriptor at (castPtr pointer) size
-    setFdSize descriptor (fromIntegral (at + BS.length bytes))
-    fileSynchronise descriptor
-
--- | Writes the spender of each output in place, or no spender, several
--- parts of the file at once, and has the system write the file to the
--- drive. The outputs are in their order, so that each part writes near
--- places. The system is asked first to read the pages of the writes
--- ('readAhead'): most are pages of old blocks that are not in its cache,
--- and a fold of 144 blocks writes the spenders of 330,000 to 437,000
--- outputs in place.
-writeInPlace :: FilePath -> [(Word64, Maybe SpendingInput)] -> IO ()
-writeInPlace path spent = do
-  withFd path ReadOnly $ \descriptor ->
-    readAhead descriptor spenderSize [spenderSize * fromIntegral output | (output, _) <- spent]
-  parts <- getNumCapabilities
-  let size = max 1 ((length spent + parts - 1) `div` max 1 parts)
-  forConcurrently_ (chunks size spent) $ \part ->
-    withFd path WriteOnly $ \descriptor ->
-      forM_ part $ \(output, spender) ->
-        unsafeUseAsCStringLen (encodeSpender spender) $ \(pointer, count) ->
-          writeAt path descriptor (spenderSize * fromIntegral output) (castPtr pointer) count
-  withFd path WriteOnly fileSynchronise
-  where
-    chunks size items = case splitAt size items of
-      ([], _) -> []
-      (part, rest) -> part : chunks size rest
-
 -- | The first line of a journal: the name of the format and its version.
 journalLine :: ByteString
 journalLine = BC.pack "haskoin-indexer-fold-journal 1\n"
 
 -- | The bytes of a journal: its first line, the height and the hash of
 -- the block that the fold ends at, then each output whose spender it
--- writes in place, as 8 bytes, most significant first.
+-- writes in place, as 8 bytes, most significant first: an undo list of
+-- "Sediment.Slots".
 encodeJournal :: Word32 -> BlockHash -> [Word64] -> ByteString
-encodeJournal height hash outputs =
-  journalLine <> BL.toStrict (toLazyByteString (word32BE height <> byteString (encode hash) <> foldMap word64BE outputs))
+encodeJournal height hash = encodeUndoList journalLine (BL.toStrict (toLazyByteString (word32BE height)) <> encode hash)
 
 -- | A journal from its bytes: the height of the fold, and the outputs.
 decodeJournal :: ByteString -> Either String (Word32, [Word64])
 decodeJournal bytes
   | not (journalLine `BS.isPrefixOf` bytes) = Left "the file is not a journal of a fold"
-  | otherwise = runGet journal (BS.drop (BS.length journalLine) bytes)
-  where
-    journal = do
-      height <- getBE @Word32
-      _ <- getBytes 32
-      count <- (`div` 8) <$> remaining
-      outputs <- mapM (const (getBE @Word64)) [1 .. count]
+  | otherwise = do
+      (header, outputs) <- decodeUndoList journalLine 36 bytes
+      height <- runGet (getBE @Word32) (BS.take 4 header)
       pure (height, outputs)
+
+-- | Writes the spender of each output in place, or no spender: see
+-- 'Sediment.Slots.writeInPlace'. A fold of 144 blocks writes the spenders
+-- of 330,000 to 437,000 outputs in place.
+writeSpenders :: FilePath -> [(Word64, Maybe SpendingInput)] -> IO ()
+writeSpenders path spent = writeInPlace path spenderSize [(output, encodeSpender spender) | (output, spender) <- spent]
 
 -- | Deletes the sorted files that a manifest does not name, and that the
 -- manifest of the folder does not name either: the recent files of the
@@ -379,14 +302,7 @@ decodeJournal bytes
 -- fold names the files that it keeps.
 removeUnnamed :: FilePath -> Manifest -> IO ()
 removeUnnamed folder manifest =
-  readDecoded decodeManifest (manifestPath folder)
-    >>= mapM_
-      ( \onDrive -> do
-          names <- listDirectory folder
-          let named = concatMap namesOf [manifest, onDrive]
-          forM_ [name | name <- names, sortedFile name, name `notElem` named] (removeIfThere . (folder </>))
-          syncFolder folder
-      )
+  Sediment.Fold.removeUnnamed folder sortedFile (fmap namesOf <$> readDecoded decodeManifest (manifestPath folder)) (namesOf manifest)
   where
     namesOf named = [fileNameText name | files <- [named.txids, named.addresses], file <- files.base : maybe [] pure files.recent, name <- [file.records, file.keys]]
     -- The names that a manifest gives a sorted file, and the temporary
@@ -406,7 +322,7 @@ undoStoppedFold folder manifest = runExceptT $ do
     Right bytes -> do
       (height, outputs) <- except (decodeJournal bytes)
       unless (height <= manifest.height) . lift $ do
-        writeInPlace (path manifest.spenders) [(output, Nothing) | output <- outputs]
+        writeSpenders (path manifest.spenders) [(output, Nothing) | output <- outputs]
         replaceEnd (path manifest.txs) (txPlaceSize * fromIntegral manifest.txCount) BS.empty
         replaceEnd (path manifest.ids) (idRecordSize * fromIntegral manifest.txCount) BS.empty
         replaceEnd (path manifest.spenders) (spenderSize * fromIntegral manifest.outputCount) BS.empty

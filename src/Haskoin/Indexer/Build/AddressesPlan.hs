@@ -28,7 +28,7 @@
 -- ('sharedMemory'). The task of a bucket takes the bytes of its two
 -- files, which the marker of step 2 gives exactly, in the memory of
 -- their readers past the cache of the system
--- ('Haskoin.Indexer.Build.Drive.partReaderMemory', a few kB more), and
+-- ('Sediment.Drive.partReaderMemory', a few kB more), and
 -- room for its address records ('bucketNeed'). So as many buckets run at once as fit
 -- by their true sizes, up to the processors. A bucket that needs more
 -- than an even share of the memory runs with fewer others beside it,
@@ -40,7 +40,7 @@
 -- read, 48.8 GB from 161.9 GB, and those of no bucket are more than
 -- half. A bucket whose records need more gets a larger array
 -- ('grownRoom'), and its task borrows the bytes
--- ("Haskoin.Indexer.Build.Tasks"): the estimate costs time when it is
+-- ("Sediment.Tasks"): the estimate costs time when it is
 -- wrong, and nothing else.
 --
 -- == The limit
@@ -89,10 +89,10 @@ module Haskoin.Indexer.Build.AddressesPlan
 where
 
 import Data.Vector.Unboxed qualified as VU
-import Haskoin.Indexer.Build.Drive (partReaderMemory)
 import Haskoin.Indexer.Build.ScanPlan (Machine (..))
 import Haskoin.Indexer.Build.SpendersFiles (unspentBytes)
 import Haskoin.Indexer.Files.Address.Build (fundingSize, historySize)
+import Sediment.Drive (partReaderMemory)
 
 -- | The memory, in bytes, that the step holds for all its time: the
 -- bits of the unspent outputs of the chain, in the memory of their

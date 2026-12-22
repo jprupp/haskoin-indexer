@@ -29,7 +29,7 @@
 -- first keys, and the first undo group of each block, about 0.5 GB on
 -- mainnet. The six large files are open, and each read is a read at a
 -- place ('positionedFile'), from the page cache first
--- ("Haskoin.Indexer.CacheFirst"): no descriptor has a place of its own
+-- ("Sediment.CacheFirst"): no descriptor has a place of its own
 -- that a read moves, so any count of threads reads the same descriptor
 -- at once. The node's files are opened for each read, as
 -- "Haskoin.Indexer.Node.BlocksFolder" reads them: a node has thousands of
@@ -121,44 +121,38 @@ module Haskoin.Indexer.Settled.Index
   )
 where
 
-import Control.Concurrent (getNumCapabilities)
-import Control.Concurrent.Async (concurrently, replicateConcurrently_, wait, withAsync)
 import Control.Exception (IOException, bracket, try)
-import Control.Monad (unless, void, when)
+import Control.Monad (unless)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT, throwE, withExceptT)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.ByteString.Internal (createAndTrim)
 import Data.Bytewise (encode)
-import Data.IORef (atomicModifyIORef', newIORef, readIORef, writeIORef)
-import Data.List (sort)
-import Data.Maybe (isNothing)
-import Data.Vector qualified as V
-import Data.Vector.Mutable qualified as MV
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word32)
-import Foreign.Ptr (plusPtr)
 import Haskoin.Block.Common (BlockHeader (..))
-import Haskoin.Indexer.CacheFirst (fromDrive, fromMemory, readAt)
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..), Blocks, blockAt, blockCount, blocksTable, heightOfHash, settledOutputCount, settledTxCount, txCounts)
 import Haskoin.Indexer.Files.IdTable (idRecordSize)
 import Haskoin.Indexer.Files.Manifest (FileName, GroupsFile (..), Manifest (..), SortedFile (..), SortedFiles (..), decodeManifest, fileNameText, manifestPath)
-import Haskoin.Indexer.Files.Sorted (FirstKeys, loadKeys)
 import Haskoin.Indexer.Files.Spenders (spenderSize)
 import Haskoin.Indexer.Files.Txids (txidKeySize)
 import Haskoin.Indexer.Files.Txs (txPlaceSize)
 import Haskoin.Indexer.Files.UndoGroups (firstGroups, undoGroupSize)
 import Haskoin.Indexer.Node.BlockFiles (File (..), Place (..), headerSize)
-import Haskoin.Indexer.Node.BlocksFolder (BlocksFolder (..), newCounter, pooled, readBlock, readUndo, readUndoPart, takeNext)
+import Haskoin.Indexer.Node.BlocksFolder (BlocksFolder (..), readBlock, readUndo, readUndoPart)
 import Haskoin.Indexer.Node.UndoFiles (checkUndo)
 import Haskoin.Indexer.Scan.AddressKey (addressKeySize)
 import Haskoin.Network.Data (Net, Network)
+import Sediment.File (Expected (..), positionedFile)
+import Sediment.File qualified
+import Sediment.Join (Sorted (..), SortedPair (..))
+import Sediment.Parallel (atOnce)
+import Sediment.Parallel qualified
+import Sediment.Run (loadKeys)
 import System.FilePath ((</>))
 import System.IO.Error (ioeGetErrorString, isUserError)
-import System.Posix.Files (fileSize, getFdStatus)
-import System.Posix.IO (OpenMode (ReadOnly), closeFd, defaultFileFlags, openFd)
+import System.Posix.IO (closeFd)
 import System.Posix.Types (Fd (..))
 
 -- | How to open an index.
@@ -206,23 +200,6 @@ data Index (n :: Net) = Index
     node :: !NodeReads,
     -- | as in t'Settings'
     readsAtOnce :: !Int
-  }
-
--- | A sorted file of the index: its table of first keys, in memory, and
--- its records, on disk.
-data Sorted = Sorted
-  { keys :: !FirstKeys,
-    file :: !(File IO)
-  }
-
--- | The sorted files of one kind: the base file, which the first build
--- writes, and the recent file, which each fold writes again with the
--- blocks of the folds since the first build. A lookup reads both, the
--- recent file first: its blocks are the newer ones.
-data SortedPair = SortedPair
-  { base :: !Sorted,
-    -- | 'Nothing' before the first fold
-    recent :: !(Maybe Sorted)
   }
 
 -- | The reads of the node's files. A test can count them.
@@ -434,71 +411,11 @@ reasonOf problem
   | isUserError problem = ioeGetErrorString problem
   | otherwise = show problem
 
--- | How large a file of the index must be.
-data Expected
-  = -- | A flat file: the counts of the manifest give its records, and a
-    -- fold that did not complete can have added more.
-    AtLeast !Int
-  | -- | a sorted file, which is written whole
-    Exactly !Int
-
 -- | Opens files of the index for reads at a place, and checks their
--- sizes: each file with its descriptor, or none, and the reason. A
--- failure closes the files that are open.
+-- sizes ('Sediment.File.openParts'): each file with its descriptor, or
+-- none, and the reason.
 openParts :: [(FilePath, Expected)] -> IO (Either OpenFailure [(Fd, File IO)])
-openParts = go []
-  where
-    go opened [] = pure (Right (reverse opened))
-    go opened (part : rest) =
-      openPart part >>= \case
-        Left failure -> mapM_ (closeFd . fst) opened >> pure (Left failure)
-        Right file -> go (file : opened) rest
-
--- | Opens a file of the index for reads at a place, and checks its size.
-openPart :: (FilePath, Expected) -> IO (Either OpenFailure (Fd, File IO))
-openPart (name, expected) =
-  tryIO (openFd name ReadOnly defaultFileFlags) >>= \case
-    Left problem -> pure (Left (IndexDiffers name (show problem)))
-    Right fd -> do
-      size <- fromIntegral . fileSize <$> getFdStatus fd
-      case sizeProblem size of
-        Just why -> closeFd fd >> pure (Left (IndexDiffers name why))
-        Nothing -> pure (Right (fd, positionedFile name size fd))
-  where
-    sizeProblem :: Int -> Maybe String
-    sizeProblem size = case expected of
-      AtLeast least | size < least -> Just ("it has " <> show size <> " bytes, fewer than the " <> show least <> " of the counts of the manifest")
-      Exactly bytes | size /= bytes -> Just ("it has " <> show size <> " bytes, and the manifest says " <> show bytes)
-      _ -> Nothing
-
--- | A file that is read at a place, by any count of threads at once,
--- from the page cache first ('readAt').
---
--- The size of the file is the one that it had when it was opened. A read
--- gives no byte past it: a file of the index does not change while it is
--- open, but for the bytes that a fold adds past the counts of the
--- manifest. So a read that a damaged record makes too long takes no more
--- memory than the file has. A read that the system refuses throws an
--- 'IOError' that names the file.
-positionedFile ::
-  -- | the name of the file, for the errors
-  FilePath ->
-  -- | its size in bytes
-  Int ->
-  Fd ->
-  File IO
-positionedFile name size descriptor = File {size = pure size, range}
-  where
-    range offset count
-      | offset < 0 || wanted <= 0 = pure BS.empty
-      | otherwise = createAndTrim wanted (fill 0)
-      where
-        wanted = min count (size - offset)
-        fill got buffer
-          | got >= wanted = pure got
-          | otherwise = do
-              more <- readAt name descriptor (buffer `plusPtr` got) (wanted - got) (offset + got)
-              if more == 0 then pure got else fill (got + more) buffer
+openParts parts = first (uncurry IndexDiffers) <$> Sediment.File.openParts parts
 
 -- | A lookup in an index: reads that can end with a t'Failure'.
 type Lookup = ExceptT Failure IO
@@ -590,101 +507,17 @@ nodeUndoPart :: Index n -> Place -> Lookup ByteString
 nodeUndoPart index place = ExceptT (first (NodeDefect place . show) <$> tryIO (index.node.undoPart place))
 
 -- | A lookup of each item, in the order of the items, or the failure of
--- the first item that has one. The lookup of an item may run its own
--- reads several at once too: see the head of the module.
---
--- The items first run with their bytes in memory only
--- ('Haskoin.Indexer.CacheFirst.fromMemory'): in the thread of the
--- caller, or, for more than @inThread@ items, on as many threads as the
--- runtime has cores (@fromMemoryFirst@). The items whose reads would wait
--- for the drive then run again, @readsAtOnce@ at a time. In an attempt of
--- the caller, such an item ends that attempt instead, so that the caller
--- runs its own parts at once.
---
--- Once an item would wait, the items not tried yet skip their attempt
--- and run with the others that wait: when one read is cold, the next
--- ones mostly are too, and each attempt that ends costs a call of the
--- system and runs its item twice. A single item runs once, in the
--- thread of the caller: it has no other to wait with.
+-- the first item that has one, @readsAtOnce@ at a time when they wait
+-- for the drive: see 'Sediment.Parallel.inParallel'. The lookup of an
+-- item may run its own reads several at once too: see the head of the
+-- module.
 inParallel :: Index n -> (a -> Lookup b) -> [a] -> Lookup [b]
-inParallel _ action [one] = (: []) <$> action one
-inParallel index action items = ExceptT $ do
-  cores <- getNumCapabilities
-  let work = V.fromList items
-      count = V.length work
-  -- Each item writes its result at its rank, in the first pass or in the
-  -- second: no pass over the results joins the two
-  results <- MV.new count
-  let item rank = MV.write results rank =<< runLookup (action (work V.! rank))
-  waiting <- fromMemoryFirst (if count > inThread then cores else 1) count item
-  unless (null waiting) $ void (fromDrive (pooled (min index.readsAtOnce (length waiting)) waiting item))
-  sequence . V.toList <$> V.unsafeFreeze results
+inParallel index action items = ExceptT (Sediment.Parallel.inParallel index.readsAtOnce (runLookup . action) items)
 
--- | The first pass of 'inParallel': the items of ranks 0 to the count,
--- less 1, with their bytes in memory only, on a count of threads; it
--- gives the ranks of the items that did not run, in order. One thread
--- is the thread of the caller.
---
--- Each thread runs all its items in one attempt ('fromMemory'): an
--- attempt costs a few hundred nanoseconds, as much as an item that reads
--- the ids of a few transactions, and a page of 200,000 transactions has
--- tens of thousands of such items. Once an item would wait for the
--- drive, its thread stops, and the others stop before their next item.
---
--- The ranks left are those of the items that stopped their thread and
--- those that no thread took: no mark for each item, and no pass over
--- them. With such marks, a result of @Maybe@ for each item and a pass
--- that joined the two passes, the fan-out of 200,000 items that do
--- almost nothing took 36 to 38 ms on 4 cores, against 29 to 30 ms
--- without them, and 34 ms on 32 threads with no attempt, as before
--- the attempts (2026-12-05).
-fromMemoryFirst :: Int -> Int -> (Int -> IO ()) -> IO [Int]
-fromMemoryFirst threads count item = do
-  next <- newCounter
-  cold <- newIORef False
-  stopped <- newIORef []
-  let walk current = do
-        stop <- readIORef cold
-        unless stop $ do
-          rank <- takeNext next
-          when (rank < count) $ writeIORef current rank >> item rank >> walk current
-      worker = do
-        current <- newIORef 0
-        done <- fromMemory (walk current)
-        when (isNothing done) $ do
-          writeIORef cold True
-          rank <- readIORef current
-          atomicModifyIORef' stopped (\ranks -> (rank : ranks, ()))
-  if workers <= 1 then worker else replicateConcurrently_ workers worker
-  -- The first rank that no thread took
-  untaken <- takeNext next
-  ranks <- readIORef stopped
-  pure (sort ranks ++ [untaken .. count - 1])
-  where
-    workers = min threads count
-
--- | The most items of 'inParallel' that run their attempts in the
--- thread of the caller. A thread costs a few microseconds, and an item
--- some tens: the spenders of a transaction run in its thread, and the
--- 100 transactions of a question share the cores.
-inThread :: Int
-inThread = 8
-
--- | Two lookups at once, or the failure of the first that has one.
---
--- The first runs with its bytes in memory only, in the thread of the
--- caller, as in 'inParallel'. When it would wait for the drive, the two
--- run at once, the second in a thread of its own, with no attempt: when
--- one read is cold, the other mostly is too. Else the second runs in an
--- attempt too, and again alone when it would wait.
+-- | Two lookups at once, or the failure of the first that has one: see
+-- 'Sediment.Parallel.together'.
 together :: Lookup a -> Lookup b -> Lookup (a, b)
-together one other = ExceptT $ do
-  first' <- fromMemory (runLookup one)
-  both <$> case first' of
-    Nothing -> withAsync (runLookup other) (\later -> (,) <$> runLookup one <*> wait later)
-    Just a -> (a,) <$> (maybe (runLookup other) pure =<< fromMemory (runLookup other))
-  where
-    both (a, b) = (,) <$> a <*> b
+together one other = ExceptT (Sediment.Parallel.together (runLookup one) (runLookup other))
 
 -- | Two lookups about a count of transactions: 'together' for a few, and
 -- for many, two at once, each on a thread of its own. The parts of a
@@ -705,10 +538,8 @@ together one other = ExceptT $ do
 -- ('Haskoin.Indexer.Settled.Addresses.txRefs').
 togetherFor :: Int -> Lookup a -> Lookup b -> Lookup (a, b)
 togetherFor count one other
-  | count > manyTransactions = ExceptT (both <$> concurrently (runLookup one) (runLookup other))
+  | count > manyTransactions = ExceptT (atOnce (runLookup one) (runLookup other))
   | otherwise = together one other
-  where
-    both (a, b) = (,) <$> a <*> b
 
 -- | The count of transactions past which 'togetherFor' runs its two
 -- lookups at once. On testnet4, a page of 1,000 transactions took 0.24

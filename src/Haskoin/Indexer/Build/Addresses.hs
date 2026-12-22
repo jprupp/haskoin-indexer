@@ -18,7 +18,7 @@
 -- 'addressesToFiles' writes @addresses@ of the index, one record for
 -- each address key of the chain, sorted by key, in the format of
 -- "Haskoin.Indexer.Files.Address.Record", and its table of first keys
--- @addresses.keys@ ("Haskoin.Indexer.Files.Sorted"). The record of an
+-- @addresses.keys@ ("Sediment.Run"). The record of an
 -- address holds what it received, its balance, its unspent outputs and
 -- the numbers of its transactions.
 --
@@ -33,7 +33,7 @@
 -- == The work of a bucket
 --
 -- The task of a bucket reads its two files into memory, whole, past the
--- cache of the system ('Haskoin.Indexer.Build.Drive.readPart'): nothing
+-- cache of the system ('Sediment.Drive.readPart'): nothing
 -- reads them again. Inside 4 cores this took the step from 175 and 179
 -- seconds to 160 and 161 on mainnet. On 24 cores the drive limits the
 -- step, which took as long either way, with half the system time of the
@@ -51,7 +51,7 @@
 --    place of half a gigabyte that the processor cannot guess.
 -- 2. The sort kernel sorts the funding records by key, transaction and
 --    position, and the history records by key and transaction
---    ("Haskoin.Indexer.Kernel.Sort"). The mark is in the amount, which
+--    ("Sediment.Sort"). The mark is in the amount, which
 --    is not in the key: it moves with its record.
 -- 3. "Haskoin.Indexer.Files.Address.Pack" writes the address records
 --    into memory, in Haskell: a kernel knows no format of the index.
@@ -70,7 +70,7 @@
 -- The table of first keys is made in the turn. Where a block of the
 -- table starts depends on the records before it, so the task walks its
 -- records from the state that the bucket before left
--- ('Haskoin.Indexer.Files.Sorted.partKeys') and appends its entries to
+-- ('Sediment.Run.partKeys') and appends its entries to
 -- the file of the table. This is the one part of the step that a single
 -- thread does at a time: 0.04 seconds for a bucket of mainnet, 17
 -- seconds in all, which is 1% to 2% of the time of the threads.
@@ -92,7 +92,7 @@
 -- "Haskoin.Indexer.Build.AddressesPlan" says what the step holds once,
 -- what the task of a bucket takes, and what is refused. The buckets
 -- are admitted in their order, one at a time
--- ("Haskoin.Indexer.Build.Tasks"): a bucket has its memory before any
+-- ("Sediment.Tasks"): a bucket has its memory before any
 -- bucket after it. So the task that holds the turn, or waits for it,
 -- never waits for the memory of a later bucket, and a bucket that
 -- waits for memory waits for tasks that run. A task gives the memory
@@ -194,25 +194,25 @@ import Foreign.Storable (peekByteOff, pokeByteOff)
 import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Indexer.Build.AddressesFiles
 import Haskoin.Indexer.Build.AddressesPlan (bucketNeed, grownRoom, recordsRoom, sharedMemory, taskCount, tooLarge)
-import Haskoin.Indexer.Build.Drive (PartReader (..), createFlat, readPart, sizesDiffer, syncFile, syncFolder, timed, withFd, withPartReader, writeAt, writeDurably, writeDurablyWith)
 import Haskoin.Indexer.Build.Replaced (ChainTx (..), nodeTx, replacedTxs)
 import Haskoin.Indexer.Build.ScanFiles (Marker (..), RecordKind (..), ScanFolders (..), bucketFile, bucketFileSizes, readMarker)
 import Haskoin.Indexer.Build.SpendersFiles (SpendersMarker (..), blocksFile, readSpendersMarker, unspentBytes, unspentFile)
 import Haskoin.Indexer.Build.Step (Settings (..), Step (AddressesStep), startOver)
-import Haskoin.Indexer.Build.Tasks (Room, borrowRoom, giveRoom, inThreads, newRoom, takeRoom)
 import Haskoin.Indexer.Build.TxidsFiles (TxidsMarker (..), readSameStarts, readTxidsMarker)
 import Haskoin.Indexer.Build.UnspentMark (ChainBlocks (..), MarkRefusal (..), wellFormed)
 import Haskoin.Indexer.Files.Address.Build (fundingSize, historySize)
 import Haskoin.Indexer.Files.Address.Pack (Bucket (..), Packed (..), packWhole)
 import Haskoin.Indexer.Files.Address.Record (recordSizeAt)
 import Haskoin.Indexer.Files.Blocks (Blocks, blocksTable, entrySize, firstOutputs, firstTxs, heightOfHash, settledOutputCount, settledTxCount)
-import Haskoin.Indexer.Files.Sorted (Seam, fileStart, partKeys, seamEnd)
 import Haskoin.Indexer.Kernel.Mark (markUnspent)
-import Haskoin.Indexer.Kernel.Sort (Layout (..), sortBuffer)
 import Haskoin.Indexer.Node.BlocksFolder (BlocksFolder)
 import Haskoin.Indexer.Scan.AddressKey (addressKeySize)
 import Haskoin.Network.Data (KnownChain)
 import Haskoin.Transaction.Common (TxHash)
+import Sediment.Drive (PartReader (..), createFlat, readPart, sizesDiffer, syncFile, syncFolder, timed, withFd, withPartReader, writeAt, writeDurably, writeDurablyWith)
+import Sediment.Run (Seam, fileStart, partKeys, seamEnd)
+import Sediment.Sort (Layout (..), sortBuffer)
+import Sediment.Tasks (Room, borrowRoom, giveRoom, inThreads, newRoom, takeRoom)
 import System.IO (Handle)
 import System.Posix.Files (fileSize, getFdStatus)
 import System.Posix.IO (OpenMode (WriteOnly))

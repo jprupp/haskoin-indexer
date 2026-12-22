@@ -182,7 +182,7 @@ time with them and 43.5 µs without. Each read was also a `safe` call of
 the system, which hands the core of the runtime over to another system
 thread. Now each read asks the system first for its bytes from the page
 cache only (`preadv2` with `RWF_NOWAIT`, Linux 4.14), in an `unsafe`
-call, which never waits (`Haskoin.Indexer.CacheFirst`). Each part of a
+call, which never waits (`Sediment.CacheFirst`). Each part of a
 question first runs in an attempt, in the thread of its caller: a read
 whose bytes are not in memory ends the attempt instead of waiting. The
 part that ended, and those after it, which skip their attempt since the

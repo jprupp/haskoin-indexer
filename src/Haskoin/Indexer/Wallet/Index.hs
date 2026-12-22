@@ -312,7 +312,6 @@ import Data.Sequence qualified as Seq
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Haskoin.Block.Common (BlockHash, BlockHeader (..), headerHash)
-import Haskoin.Indexer.Build.Drive (removeIfThere)
 import Haskoin.Indexer.Files.Address.Record (AddressData (..))
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..))
 import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds, addressKinds)
@@ -330,6 +329,7 @@ import Haskoin.Indexer.Wallet.Tip.KeySets (KeySets, mappedKeySets, sortedKeySets
 import Haskoin.Indexer.Wallet.Window
 import Haskoin.Network.Data (KnownChain, Net, Network)
 import Haskoin.Transaction.Common (TxHash)
+import Sediment.Drive (removeIfThere)
 import System.Directory (doesFileExist)
 import System.FilePath ((</>))
 

@@ -19,7 +19,7 @@
 -- names, whatever a stop left around it. A fold syncs the manifest
 -- together with its files ("Haskoin.Indexer.Wallet.Store", "A fold on
 -- the drive"); the others write it by
--- 'Haskoin.Indexer.Build.Drive.writeDurably'.
+-- 'Sediment.Drive.writeDurably'.
 --
 -- == The bytes
 --

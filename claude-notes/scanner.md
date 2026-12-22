@@ -77,7 +77,7 @@ kernel does and what it refuses.
 - The smallest machine, simulated: `systemd-run --user --scope -p
   MemoryMax=8G -p MemorySwapMax=0 taskset -c 0-3 PROGRAM ... +RTS -N4`.
 - `scan-chain` and step 2 read the node's files past the page cache
-  (`Build.Drive.readFileStart`): cached pages do not make a run warm.
+  (`Sediment.Drive.readFileStart`): cached pages do not make a run warm.
 - A change of the reads or the scan of step 2, timed without writing 257
   GB: `scan-chain --records --files 5000-5499` (77 GB), about 25 s inside
   4 cores and 13.5 s on 24, with the pages of these files dropped first.

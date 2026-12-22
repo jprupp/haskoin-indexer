@@ -79,13 +79,13 @@ import Data.Vector.Unboxed qualified as VU
 import Foreign.Marshal.Alloc (free)
 import Foreign.Ptr (castPtr)
 import GHC.Clock (getMonotonicTime)
-import Haskoin.Indexer.Build.Drive (mallocForReads, readFileStart)
 import Haskoin.Indexer.Files.UndoGroups (buildGroupSize)
 import Haskoin.Indexer.Kernel.Scan (unmaskInPlace, withBlockScans)
 import Haskoin.Indexer.Kernel.ScanRecords (Batch (..), addressKinds, withRecordScans)
 import Haskoin.Indexer.Node.BlocksFolder (BlocksFolder (..), Kind (..), fileName)
 import Haskoin.Indexer.Scan.Plan
 import Haskoin.Indexer.Scan.Totals
+import Sediment.Drive (mallocForReads, readFileStart)
 import System.FilePath ((</>))
 import System.Posix.Files (fileSize, getFileStatus)
 

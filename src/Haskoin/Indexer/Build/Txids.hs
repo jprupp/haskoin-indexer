@@ -40,14 +40,14 @@
 --    read, with no copy between. The threads spread chunks at once into
 --    the same array, each at places of its own.
 -- 3. The threads then sort the buckets of the group, each bucket alone
---    by its 12 bytes ("Haskoin.Indexer.Kernel.Sort"), give each its
+--    by its 12 bytes ("Sediment.Sort"), give each its
 --    table of first keys ('Haskoin.Indexer.Files.Txids.txidKeys'), and
 --    write it at its place in the file, which the counts give.
 --
 -- So the file comes out in the order of the keys although several
 -- buckets sort at once: the place of a bucket is known before it is
 -- sorted. The tables of the buckets join, in the order of the buckets,
--- into the table of the file ('Haskoin.Indexer.Files.Sorted.concatKeys').
+-- into the table of the file ('Sediment.Run.concatKeys').
 -- The key of the sort is the whole record, so the file is the same
 -- whatever the threads, the chunks and the groups: two transactions
 -- whose ids start with the same 8 bytes are both in it, side by side,
@@ -63,7 +63,7 @@
 -- look at each record of a bucket, while its table is made.
 --
 -- Every pass reads @txids.dat@ past the cache of the system
--- ('Haskoin.Indexer.Build.Drive.readPart'). With 8 GB, the cache holds
+-- ('Sediment.Drive.readPart'). With 8 GB, the cache holds
 -- no pass for the next one, and the copies into it cost the threads:
 -- inside 4 cores, the step took 29.1 and 27.4 seconds on mainnet, where
 -- the reads through the cache took 39.9 and 38.2. On 24 cores, with one
@@ -79,7 +79,7 @@
 -- == A build that stops
 --
 -- The marker is written last, after both files are on the drive, as
--- step 2 writes its own ("Haskoin.Indexer.Build.Drive.writeDurably"). A
+-- step 2 writes its own ("Sediment.Drive.writeDurably"). A
 -- run that finds the marker of the chain of the marker of step 2 does
 -- nothing. Any other run first looks at @txids.dat@: the marker of step
 -- 2 must not say that the build deleted it, and it must have 8 bytes
@@ -117,16 +117,16 @@ import Data.Vector.Unboxed qualified as VU
 import Data.Word (Word32, Word64, Word8)
 import Foreign.Marshal.Alloc (free, mallocBytes)
 import Foreign.Ptr (Ptr, castPtr, plusPtr)
-import Haskoin.Indexer.Build.Drive
 import Haskoin.Indexer.Build.ScanFiles (Marker (..), ScanFolders (..), ScanPart, readMarker, txIdsFile)
 import Haskoin.Indexer.Build.Step (Settings (..), Step (TxidsStep), deletedInput, describeDeleted, startOver)
-import Haskoin.Indexer.Build.Tasks (inThreads)
 import Haskoin.Indexer.Build.TxidsFiles
 import Haskoin.Indexer.Build.TxidsPlan
-import Haskoin.Indexer.Files.Sorted (FirstKeys, concatKeys, keysEnd, storedKeys)
 import Haskoin.Indexer.Files.Txids (sameStarts, txidKeySize, txidKeys, txidSize)
 import Haskoin.Indexer.Kernel.Ids (Window (..), countStarts, spreadStarts)
-import Haskoin.Indexer.Kernel.Sort (Layout (..), sortBuffer)
+import Sediment.Drive
+import Sediment.Run (FirstKeys, concatKeys, keysEnd, storedKeys)
+import Sediment.Sort (Layout (..), sortBuffer)
+import Sediment.Tasks (inThreads)
 import System.Directory (doesFileExist, getFileSize)
 import System.Posix.IO (OpenMode (WriteOnly), closeFd, defaultFileFlags, openFd)
 import Text.Printf (printf)
@@ -450,7 +450,7 @@ sortGroup run memory output (first, end) = do
     withWriter = bracket (openFd output WriteOnly defaultFileFlags) closeFd
 
 -- | The admission of a job that waits for nothing: the chunks and the
--- buckets of this step need no order ("Haskoin.Indexer.Build.Tasks").
+-- buckets of this step need no order ("Sediment.Tasks").
 unordered :: job -> IO ()
 unordered = const (pure ())
 

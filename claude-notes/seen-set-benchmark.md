@@ -18,7 +18,7 @@ seen set that they give. The modules and their specs: `wallet-seen.md`.
   from. Three kills on mainnet came from this (writer, check, batch).
 - `check` walks the address file of the index: a record is its key, a
   variable-length count of the bytes after it, then those bytes, so a walk
-  needs no decoder of records (`Files.Vlq.vlqAt`).
+  needs no decoder of records (`Sediment.Vlq.vlqAt`).
 - Run `build` with `+RTS -N4`: with all 24 cores the runtime alone takes
   some 40 MB more. Its resident memory is 3 to 7 times its live heap
   (40 MB on Bitcoin, 279 MB resident): `+RTS -s` shows the fragmentation.

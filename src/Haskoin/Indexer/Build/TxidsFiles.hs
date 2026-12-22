@@ -20,7 +20,7 @@
 -- build folder:
 --
 -- > INDEX/txids                the records, sorted ("Haskoin.Indexer.Files.Txids")
--- > INDEX/txids.keys           its table of first keys ("Haskoin.Indexer.Files.Sorted")
+-- > INDEX/txids.keys           its table of first keys ("Sediment.Run")
 -- > BUILD/id-file/same-starts  the transactions that share the start of their id
 -- > BUILD/id-file/complete     the marker
 --
@@ -82,9 +82,9 @@ import Data.ByteString qualified as BS
 import Data.Bytewise (Get, get, getByteString, getLE, put, putByteString, putLE, remaining, runGet, runPut)
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash, BlockHeight)
-import Haskoin.Indexer.Build.Drive (readDecoded)
 import Haskoin.Indexer.Build.Marker (markerBytes, markerFields)
 import Haskoin.Indexer.Build.ScanFiles (ScanFolders (..))
+import Sediment.Drive (readDecoded)
 import System.FilePath ((</>))
 
 -- | The folder of step 5 in the build folder: @id-file@. Nothing else

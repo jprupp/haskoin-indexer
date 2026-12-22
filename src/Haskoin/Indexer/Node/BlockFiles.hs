@@ -132,6 +132,7 @@ import Data.Vector.Unboxed qualified as VU
 import Data.Word (Word16, Word32, Word64, Word8)
 import Haskoin.Indexer.Networks (NetworkFacts (..), factsOf)
 import Haskoin.Network.Data (Network)
+import Sediment.File (File (..), bytesFile)
 
 -- $unboxed
 -- A t'Place' can be an element of a vector of "Data.Vector.Unboxed". The
@@ -186,26 +187,6 @@ unmask (XorKey key masks) offset bytes
     -- The key, turned so that it starts with the byte of this offset
     turned = let (end, start) = BS.splitAt (offset `mod` keySize) key in start <> end
     mask = BS.take (BS.length bytes) (stimes (BS.length bytes `div` keySize + 1) turned)
-
--- | A block or undo file, as a walk reads it, in any monad. The bytes are
--- those of the disk, still masked.
-data File m = File
-  { -- | the size of the file now, in bytes. A walk asks for it only to
-    -- tell a file that ends at a record from one that ends inside it.
-    size :: m Int,
-    -- | at most this count of bytes from this offset: fewer at the end of
-    -- the file, and none past it
-    range :: Int -> Int -> m ByteString
-  }
-
--- | A file whose bytes are in memory, for a file that was read whole, and
--- for tests.
-bytesFile :: (Applicative m) => ByteString -> File m
-bytesFile bytes =
-  File
-    { size = pure (BS.length bytes),
-      range = \offset count -> pure (BS.take count (BS.drop offset bytes))
-    }
 
 -- | Where a block, or the undo data of a block, is in the files of the
 -- node. The 8 bytes before the offset are the magic bytes and the length.

@@ -84,8 +84,8 @@ import Data.ByteString.Short (toShort)
 import Data.Vector.Unboxed qualified as VU
 import Data.Word (Word32, Word64)
 import Haskoin.Indexer.Files.Address.Record (AddressData (..), Kind (..), Output (..), encodeRecord, sumOf)
-import Haskoin.Indexer.Files.Sorted (Stream, sortedStream)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), addressKeySize)
+import Sediment.Run (Stream, sortedStream)
 
 -- | Bytes of a funding record of a bucket.
 fundingSize :: Int
@@ -218,6 +218,6 @@ bucketRecords isUnspent = go
 -- | The base address file, or a part of it, from the records of its
 -- addresses in the order of their keys: the bytes to write, record by
 -- record, then the table of first keys
--- ("Haskoin.Indexer.Files.Sorted").
+-- ("Sediment.Run").
 addressStream :: [ByteString] -> Stream
 addressStream = sortedStream addressKeySize

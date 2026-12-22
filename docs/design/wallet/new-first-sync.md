@@ -24,7 +24,7 @@ ends), then, before the node starts:
    (linked), the ids that a client may hold (carried), and the lines of
    the blocks that the old one read (frozen).
 2. The file of the accounts goes into it, of mode 0600 from its
-   temporary file on (`Build.Drive.writePrivately`).
+   temporary file on (`Sediment.Drive.writePrivately`).
 3. A rewrite of the mode file names it live, with `reindex wanted` on
    the node that the indexer runs, and with the id of the request that
    the start takes, if any: that write is the commit.

@@ -42,7 +42,7 @@
 --
 -- The step reads the spend records and the starts of the ids once, and
 -- reads them past the cache of the system
--- ('Haskoin.Indexer.Build.Drive.readPart'), so that the system copies
+-- ('Sediment.Drive.readPart'), so that the system copies
 -- nothing. On mainnet the step took 50.6 and 50.7 seconds inside 4
 -- cores, where the reads through the cache took 65.1 and 62.4, and 39.0
 -- and 40.7 seconds on 24 cores, against 44.3 and 47.2. The starts of
@@ -145,14 +145,12 @@ import Foreign.Ptr (Ptr, plusPtr)
 import Foreign.Storable (peekByteOff, sizeOf)
 import Haskoin.Block.Common (Block (..), BlockHash, BlockHeight, blockHashToHex)
 import Haskoin.Indexer.Build.BlocksFile (blockEntries, runningCounts)
-import Haskoin.Indexer.Build.Drive (createFlat, readAt, readPart, sizesDiffer, syncFile, syncFolder, timed, withFd, withMemory, withPartReader, writeAt, writeDurably, writeDurablyWith)
 import Haskoin.Indexer.Build.ScanFiles (Marker (..), RecordKind (Spends), ScanFolders (..), ScanPart (..), bucketFile, partFiles, readMarker, readSettled, storedRecords, totalsFile, txIdsFile, txsFile)
 import Haskoin.Indexer.Build.ScanPlan (Machine (..))
 import Haskoin.Indexer.Build.SpendJoin (IndexError, RangeBlocks (..), SpendRefusal (..), Stop (..))
 import Haskoin.Indexer.Build.SpendersFiles
 import Haskoin.Indexer.Build.SpendersPlan (RangeWork (..), blocksOfRange, pieceRecords, rangeMemory, rangeWorks, sharedMemory, taskShare)
 import Haskoin.Indexer.Build.Step (Settings (..), Step (SpendersStep), deletedInput, describeDeleted, startOver)
-import Haskoin.Indexer.Build.Tasks (Room, inThreads, newRoom, withRoom)
 import Haskoin.Indexer.Build.Tip (ChainGone (..), markedChain)
 import Haskoin.Indexer.Build.Twins (Twin (..), hasOutput, spentTwin, twinsNamed)
 import Haskoin.Indexer.Build.UnspentBits (markUnspent, packUnspent)
@@ -164,6 +162,8 @@ import Haskoin.Indexer.Node.ChainMap (BlockTree, ChainBlock (..), ChainMap, Link
 import Haskoin.Indexer.Scan.BuildRecord (BlockResult (..), IdPrefix (..), SpendRecord (..), TxPlace)
 import Haskoin.Network.Data (KnownChain, Net)
 import Haskoin.Util (encodeHex)
+import Sediment.Drive (createFlat, readAt, readPart, sizesDiffer, syncFile, syncFolder, timed, withFd, withMemory, withPartReader, writeAt, writeDurably, writeDurablyWith)
+import Sediment.Tasks (Room, inThreads, newRoom, withRoom)
 import System.Posix.IO (OpenFileFlags (..), OpenMode (ReadOnly, WriteOnly), closeFd, defaultFileFlags, openFd)
 import System.Posix.Unistd (fileSynchronise)
 import Text.Printf (printf)

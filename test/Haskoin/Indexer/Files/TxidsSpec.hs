@@ -14,10 +14,10 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Word (Word32, Word64)
 import Haskoin.Indexer.CountedFile (countedFile)
-import Haskoin.Indexer.Files.Sorted (FirstKeys)
 import Haskoin.Indexer.Files.Txids
 import Haskoin.Indexer.Hex (hex, txHash)
 import Haskoin.Indexer.Scan.BuildRecord (IdPrefix (..))
+import Sediment.Run (FirstKeys)
 import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
 import Test.QuickCheck (arbitrary, choose, forAll, ioProperty, listOf, vectorOf, (===))

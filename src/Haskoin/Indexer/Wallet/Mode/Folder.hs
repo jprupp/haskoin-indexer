@@ -28,7 +28,7 @@
 -- while it waited.
 --
 -- __Durable.__ The file is written under another name, synced, then
--- renamed ("Haskoin.Indexer.Build.Drive.writeDurably"): a loss of power
+-- renamed ("Sediment.Drive.writeDurably"): a loss of power
 -- leaves the file before the change or after it, whole. So is the file
 -- of a request of a new first sync ("Haskoin.Indexer.Wallet.Mode.Request"),
 -- which a caller writes with no lock, and a start reads once.
@@ -69,12 +69,12 @@ import Control.Monad (forM_, when)
 import Data.ByteString.Char8 qualified as C
 import Data.List (sort)
 import GHC.IO.Exception (IOException (..))
-import Haskoin.Indexer.Build.Drive (removeIfThere, writeDurably, writePrivately)
 import Haskoin.Indexer.Files.Manifest (manifestPath)
 import Haskoin.Indexer.Managed.IndexId (randomHex)
 import Haskoin.Indexer.Wallet.Mode.File (ModeFile (..), ModeFileError (..), generationNamed, modeFilePath, parseModeFile, renderModeFile)
 import Haskoin.Indexer.Wallet.Mode.Request (RequestId (..), parseRequest, renderRequest, requestPath)
 import Haskoin.Indexer.Wallet.Mode.Start (Holds (..))
+import Sediment.Drive (removeIfThere, writeDurably, writePrivately)
 import System.Directory (doesFileExist, doesPathExist, listDirectory, removeDirectoryRecursive)
 import System.FilePath ((</>))
 import System.Posix.Files (createLink, deviceID, fileID, getFileStatus)

@@ -228,7 +228,7 @@ In this order:
    its transactions, which the scanner gave it.
 3. It writes the spenders of the old outputs in `spenders.dat`, in place.
    It first asks the system to read the pages of these writes, all at
-   once (`Build.Drive.readAhead`): a write of 6 bytes into a page that is
+   once (`Sediment.Drive.readAhead`): a write of 6 bytes into a page that is
    not in the cache reads the page first, and ext4 does one write into a
    file at a time, so the writes would read their pages one after the
    other.
@@ -615,7 +615,7 @@ still allocates is mostly the buffers of the bytes that it reads and
 writes. With 1 thread, the join reads a part, joins it, then writes it:
 it does not read the next part while it joins one. Since the fold puts its
 changes into the recent address file with the same walk of a part
-(`Files.Sorted.editPart`), a join allocates 284 GB, for the same time. The
+(`Sediment.Run.editPart`), a join allocates 284 GB, for the same time. The
 most room on the drive for this join was 67.39 GB on 24 cores: the address
 file is created at the size of base and recent, 0.42 GB more than it ends
 with, and the check asked 68.5 GB.

@@ -25,7 +25,7 @@
 --
 -- 'findAddress' reads one block of the file: 4,096 bytes at most, at the
 -- place that the table of first keys gives
--- ("Haskoin.Indexer.Files.Sorted"). It answers with the start of the
+-- ("Sediment.Run"). It answers with the start of the
 -- record and with the bytes of the record that the block held: all of a
 -- small record, and the first 4,096 bytes of a large one, which is a
 -- block alone. An address that the file does not have costs the same
@@ -105,9 +105,9 @@ import Data.ByteString.Short (fromShort)
 import Data.Vector.Unboxed qualified as VU
 import Data.Word (Word32)
 import Haskoin.Indexer.Files.Address.Record
-import Haskoin.Indexer.Files.Sorted (FirstKeys, Span (..), blockOf, blockSize)
 import Haskoin.Indexer.Node.BlockFiles (File (..))
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..))
+import Sediment.Run (FirstKeys, Span (..), blockOf, blockSize)
 
 -- | The record of an address, as a lookup found it in a file.
 data Found = Found

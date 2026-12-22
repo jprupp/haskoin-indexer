@@ -118,7 +118,6 @@ import Haskoin.Block.Common (BlockHash)
 import Haskoin.Indexer.Files.Address.Fold (Changes (..))
 import Haskoin.Indexer.Files.Address.Record (Output (..))
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..))
-import Haskoin.Indexer.Files.Sorted (recordsBelow)
 import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds)
 import Haskoin.Indexer.Node.BlockFiles (Place (..))
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), addressKeySize)
@@ -133,6 +132,7 @@ import Haskoin.Indexer.Work (headerWork)
 import Haskoin.Network.Data (KnownChain, Network)
 import Haskoin.Store.Data (Prev (..))
 import Haskoin.Transaction.Common (OutPoint (..), Satoshi (..), Tx (..), TxHash, TxIn (..), TxOut (..))
+import Sediment.Run (recordsBelow)
 
 -- | A block of the tip layer.
 data TipBlock = TipBlock

@@ -80,7 +80,6 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as L
 import Data.Text qualified as T
 import Haskoin.Indexer.Audience (Audience, byAudience)
-import Haskoin.Indexer.Build.Drive (removeIfThere)
 import Haskoin.Indexer.Kernel.Sha256 (sha256Pieces)
 import Haskoin.Indexer.Managed.Archive (tarFile)
 import Haskoin.Indexer.Managed.Program (Bitcoind (..), Identity (..), Place (..), identityOf)
@@ -88,6 +87,7 @@ import Haskoin.Indexer.Managed.Release (Archive (..), Download (..), megabytes)
 import Haskoin.Util (encodeHex)
 import Network.HTTP.Client (HttpException (..), HttpExceptionContent (..), Manager, brRead, parseRequest, responseBody, responseStatus, withResponse)
 import Network.HTTP.Types.Status (statusCode)
+import Sediment.Drive (removeIfThere)
 import System.Directory (createDirectoryIfMissing, doesFileExist, executable, findExecutable, getPermissions, removeDirectoryRecursive, renameFile)
 import System.FilePath (takeDirectory, (</>))
 import System.IO (IOMode (..), withBinaryFile)

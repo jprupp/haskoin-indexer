@@ -21,10 +21,10 @@ import Haskoin.Indexer.Files.Address.Build (addressStream)
 import Haskoin.Indexer.Files.Address.Cases
 import Haskoin.Indexer.Files.Address.Lookup
 import Haskoin.Indexer.Files.Address.Record
-import Haskoin.Indexer.Files.Sorted (FirstKeys, collect)
 import Haskoin.Indexer.Hex (hex)
 import Haskoin.Indexer.Node.BlockFiles (File, bytesFile)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..))
+import Sediment.Run (FirstKeys, collect)
 import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
 import Test.QuickCheck (Gen, choose, chooseInt, counterexample, forAll, oneof, (===))

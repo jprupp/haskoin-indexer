@@ -32,7 +32,7 @@
 -- hold it, its hash, and the place and the whole id of each of its
 -- transactions. The other
 -- facts of all its blocks are in four arrays of sorted records
--- ("Haskoin.Indexer.Layers.Packed"), whose formats are those of
+-- ("Sediment.Packed"), whose formats are those of
 -- "Haskoin.Indexer.Scan.Summary": one search finds the facts of a key in
 -- all the blocks of the layer. Each fact carries the number of a
 -- transaction of the layer, so the facts of the blocks above a height are
@@ -89,10 +89,10 @@ import Haskoin.Indexer.Files.Address.Record (Output (..))
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..), holdsTx)
 import Haskoin.Indexer.Files.Spenders (SpendingInput (..))
 import Haskoin.Indexer.Files.Txids (txidSize)
-import Haskoin.Indexer.Layers.Packed
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..))
 import Haskoin.Indexer.Scan.BuildRecord (IdPrefix (..), TxPlace, UndoGroup, WholeId)
 import Haskoin.Indexer.Scan.Summary (Spent, Summary (..), decodeSpent, spenderSize, spentSize)
+import Sediment.Packed
 
 -- | The last settled block, which the first block of the layer extends.
 data Below = Below

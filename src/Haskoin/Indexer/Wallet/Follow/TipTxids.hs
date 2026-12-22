@@ -66,9 +66,9 @@ import Data.Set (Set)
 import Data.Vector.Storable qualified as VS
 import Foreign.Storable (sizeOf)
 import Haskoin.Block.Common (BlockHash)
-import Haskoin.Indexer.Kernel.Sort (sortedFields)
 import Haskoin.Indexer.Scan.Record (TxRecord)
 import Haskoin.Transaction.Common (TxHash)
+import Sediment.Sort (sortedFields)
 
 -- | The ids of the transactions of each block of the tip layer, by the
 -- hash of the block: see the head of the module.

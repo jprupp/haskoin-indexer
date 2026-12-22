@@ -30,7 +30,6 @@ src/Haskoin/Indexer/
     Sha256       the hashes that Haskell makes
     Scan         the scan of many blocks of a file in one call, the unmasking
     ScanRecords  the scan that fills the arrays of the records of step 2
-    Sort         the sort of an array of fixed-size records by a key
     Route        the copy of each record of an array to the buffer of its bucket
     Spend        the index of the transactions of a range and the join of step 3
     Ids          the count of the ids of each bucket and the records of step 5
@@ -48,11 +47,9 @@ src/Haskoin/Indexer/
   Build/       the first build
     ScanPlan     pure: tasks, buckets and ranges from the machine and the map
     ScanFiles    the files of step 2, their records and the marker
-    BucketFiles  input/output: the open bucket files of one kind
     Doubt        pure: which undo record of a doubt the chain holds
     Scan         input/output: step 2, from the map to its files
     Tip          pure: the chain of the build, and the digest of its places
-    Drive        input/output: a file written safely, a read and a write at a place, the room on the drive
     Marker       pure: the first line and the end of every marker
     Step         what the steps share: their folders, their markers, a start over
     Machine      input/output: the processors, the memory and the open files
@@ -66,7 +63,6 @@ src/Haskoin/Indexer/
     TxidsPlan    pure: the buckets and the groups of step 5 from the machine, the first id of a bucket
     TxidsFiles   the files of step 5 and the marker
     Txids        input/output: step 5, from txids.dat to the file of ids
-    Tasks        tasks in threads that share a budget of memory
     Replaced     the outputs of a transaction that a later one replaced
     UnspentMark  the mark of the unspent funding records of a bucket
     AddressesPlan pure: the memory of each bucket of step 4
@@ -75,8 +71,6 @@ src/Haskoin/Indexer/
     FirstBuild   input/output: the whole build, its states and its events
   Files/       pure: one module for each settled file, its format, read and write
     Blocks, Txs, IdTable, Spenders, Txids, UndoGroups, Manifest
-    Sorted       the blocks of a sorted file and the table of first keys
-    Vlq          numbers of variable length
     Address/     the record of an address: Record, Build, Pack, Lookup, Join, Fold
   Settled/     the answers of the settled files: what the tip and the mempool join
     Index        input/output: the open index, its checks, its reads at a place, its failures
@@ -84,7 +78,6 @@ src/Haskoin/Indexer/
     Txs          a transaction by number or by id, the outputs it spends, its spenders
     Blocks       a block as haskoin-store gives it, and its transactions
     Addresses    the record of an address, its history, its unspent outputs
-  CacheFirst   input/output: reads from the page cache first, and the parts of a question tried with their bytes in memory only
   Answers      the questions of the wallet, as values of Haskoin.Store.Data
   Networks     pure: the facts of each network, its files, its node and the blocks that prove its chain
   Options      the command line of the program
@@ -107,7 +100,6 @@ src/Haskoin/Indexer/
   Layers/      pure: the tip layer, the mempool layer, and the sorted records they keep
     Tip          the summaries of the blocks above the last settled block
     Mempool      the unconfirmed transactions, by id, spent output and address
-    Packed       records of one size, sorted, in one string of bytes
   Follow       input/output: the layers kept up to date with the node's files
   Follow/
     Watch        input/output: the blocks and undo records that the files hold beside the settled ones
@@ -155,10 +147,18 @@ src/Haskoin/Indexer/
 app/           the program: its options, its terminal, its exit code
   Main           the settings of a run from the options and the home folder, the run, its exit code
   Lines          the lines that it says, warns, logs and asks, each written within a second or given up
-cbits/         the kernels in C: SHA-256, CRC-32C, scanner, router, sort, join, ids, mark; the room on a drive, reads past the cache and from it only, the start of the node
+cbits/         the kernels in C: SHA-256, CRC-32C, scanner, router, join, ids, mark; the start of the node
 bench/         tools of the developers: the scans, the steps of the build and the answers, measured
 vendor/        packages with a fix that no release has yet, linked by stack.yaml: recv
 ```
+
+The machinery of the files that knows nothing of Bitcoin is in the library
+sediment (github.com/jprupp/sediment): the sort of records by a key and
+its kernel in C, the sorted files and their table of first keys, records
+of one size in one string of bytes, numbers of variable length, a file
+written safely, reads from the page cache first, the bucket files, the
+tasks that share a budget of memory, the fold and the join of sorted
+files. Its modules are named `Sediment.*`.
 
 Pure code and input/output are apart. The formats, the block summary, the
 tip layer, the mempool layer and the join of the layers are pure functions.
@@ -208,7 +208,7 @@ haskoin-store does for its own.
   the same width, or by a table from the height to its range. It stops when
   a buffer is full, and its caller writes that buffer and calls again. It
   was added when the scan showed 11 billion records to route.
-- **The sort of steps 4 and 5.** It sorts an array of fixed-size records in
+- **The sort of steps 4 and 5** (in sediment). It sorts an array of fixed-size records in
   place, by a key that is a range of bytes of each record, compared as
   unsigned bytes. So a number in a key is written with its most significant
   byte first. It is a radix sort from the first byte of the key, and needs
@@ -269,9 +269,9 @@ four rules; the reference of the match is the pass of the tip layer in
 Haskell, which a property compares with it on the blocks of both regtest
 fixtures and on blocks made in the test.
 
-One more C file is no kernel: `haskoin_indexer_room.c` asks the system the
-room on a drive (`statvfs`), which no Haskell library of the package gives:
-the `unix` package has no binding for it. The join of base and recent asks
+One more C file is no kernel: `sediment_room.c`, in the library sediment,
+asks the system the room on a drive (`statvfs`), which the `unix` package
+has no binding for. The join of base and recent asks
 it before it writes a second copy of the base files ("Following the
 chain", "A join of base and recent"). Nor is `haskoin_indexer_spawn.c`,
 the start of the node, which must run between a fork and an exec, and

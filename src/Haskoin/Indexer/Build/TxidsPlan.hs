@@ -37,7 +37,7 @@
 -- kernel sorts a bucket of 8 MB as fast as one of 64 MB, so the size of a
 -- bucket costs nothing, and a count that does not depend on the machine
 -- makes a table of first keys that does not depend on it either
--- ("Haskoin.Indexer.Files.Sorted": each bucket starts a block).
+-- ("Sediment.Run": each bucket starts a block).
 --
 -- A group holds two such buckets at least, whatever the memory: 128 MiB.
 -- A machine whose budget is smaller than that and the chunks still runs
@@ -89,8 +89,8 @@ where
 
 import Data.Vector.Unboxed qualified as VU
 import Data.Word (Word64)
-import Haskoin.Indexer.Build.Drive (partReaderMemory)
 import Haskoin.Indexer.Build.ScanPlan (Machine (..))
+import Sediment.Drive (partReaderMemory)
 
 -- | The plan of step 5.
 data Plan = Plan
@@ -125,7 +125,7 @@ chunkTarget = 4 * 1024 * 1024
 -- Each processor gets a thread, with a chunk of 'chunkTarget' starts,
 -- unless the chunks would take more than a quarter of the memory. A
 -- thread reads its chunks past the cache of the system, into the memory
--- of its reader ('Haskoin.Indexer.Build.Drive.partReaderMemory'). A
+-- of its reader ('Sediment.Drive.partReaderMemory'). A
 -- group gets the memory that is left after the readers, the table of
 -- first keys (twice: the tables of the buckets, and the table that joins
 -- them) and the counts of each chunk, less one part in 8, which is left

@@ -35,7 +35,6 @@ import Haskoin.Indexer.Build.Step (Settings)
 import Haskoin.Indexer.Build.TxidsFiles
 import Haskoin.Indexer.Files.Address.Lookup
 import Haskoin.Indexer.Files.Address.Record (Kind (..), Output (..), Start (..))
-import Haskoin.Indexer.Files.Sorted (FirstKeys, loadKeys)
 import Haskoin.Indexer.Hex (hex, txHash)
 import Haskoin.Indexer.Node.BlockFiles (File, bytesFile)
 import Haskoin.Indexer.Node.BlocksFolder (openBlocksFolder)
@@ -43,6 +42,7 @@ import Haskoin.Indexer.RegtestAddresses
 import Haskoin.Indexer.RegtestData
 import Haskoin.Indexer.Scan.AddressKey (AddressKey, addressKeySize)
 import Haskoin.Network.Constants (btcRegTest)
+import Sediment.Run (FirstKeys, loadKeys)
 import System.Directory (createDirectoryIfMissing, doesDirectoryExist, doesFileExist, removeFile, removePathForcibly)
 import System.FilePath ((</>))
 import Test.Hspec

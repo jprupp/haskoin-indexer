@@ -31,12 +31,12 @@ import Haskoin.Indexer.Build.Step (Settings)
 import Haskoin.Indexer.Build.Txids
 import Haskoin.Indexer.Build.TxidsFiles
 import Haskoin.Indexer.Build.TxidsPlan (Plan (..))
-import Haskoin.Indexer.Files.Sorted (FirstKeys, loadKeys)
 import Haskoin.Indexer.Files.Txids (candidates, idPrefix, txidKeySize)
 import Haskoin.Indexer.Hex (blockHash, hex, txHash)
 import Haskoin.Indexer.Node.BlockFiles (File, bytesFile)
 import Haskoin.Indexer.RegtestData
 import Haskoin.Indexer.Scan.BuildRecord (IdPrefix (..))
+import Sediment.Run (FirstKeys, loadKeys)
 import System.Directory (createDirectoryIfMissing, doesFileExist, removeFile)
 import System.FilePath ((</>))
 import Test.Hspec

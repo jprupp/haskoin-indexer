@@ -58,7 +58,7 @@
 --
 -- A sorted file has three values: the name of the file of its records,
 -- the name of the file of its table of first keys
--- ("Haskoin.Indexer.Files.Sorted"), and the size of its records in bytes.
+-- ("Sediment.Run"), and the size of its records in bytes.
 -- A flat file has its name only: what counts in it is the first
 -- @height + 1@ blocks, the transactions and the outputs of the lines
 -- above. The file of spenders has one more value, the bytes of its
@@ -91,18 +91,14 @@ module Haskoin.Indexer.Files.Manifest
   )
 where
 
-import Control.Monad (unless, when)
 import Data.ByteString (ByteString)
 import Data.ByteString.Char8 qualified as BC
-import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
-import Data.List (sort)
-import Data.Maybe (isJust)
 import Data.Text.Encoding (decodeLatin1, encodeUtf8)
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash, BlockHeight, blockHashToHex, hexToBlockHash)
 import Haskoin.Indexer.Files.Spenders (spenderSize)
+import Sediment.Manifest (FileName, LinesFailure (..), checkLabels, decodeLines, encodeLines, fileName, fileNameBytes, fileNameText, lineOf, number, oneValue, versionOf)
 import System.FilePath ((</>))
-import Text.Read (readMaybe)
 
 -- | What the manifest says: the last settled block, the counts of the
 -- flat files, and the name of each file of the index.
@@ -170,27 +166,6 @@ data SortedFile = SortedFile
   }
   deriving (Eq, Show)
 
--- | The name of a file in the folder of the index: letters and digits of
--- ASCII, @.@, @-@ and @_@, and neither @.@ nor @..@.
-newtype FileName = FileName ByteString
-  deriving (Eq, Ord, Show)
-
--- | A name, if it is one that a manifest can hold.
-fileName :: String -> Maybe FileName
-fileName name
-  | null name || name `elem` [".", ".."] || not (all allowed name) = Nothing
-  | otherwise = Just (FileName (BC.pack name))
-  where
-    allowed c = isAsciiLower c || isAsciiUpper c || isDigit c || c `elem` ("._-" :: String)
-
--- | The name, to open the file with.
-fileNameText :: FileName -> String
-fileNameText (FileName name) = BC.unpack name
-
--- | The first line: the name of the format, and its version.
-firstLine :: ByteString
-firstLine = formatName <> " " <> BC.pack (show version)
-
 -- | The name of the format, the first word of the first line.
 formatName :: ByteString
 formatName = "haskoin-indexer-manifest"
@@ -205,42 +180,34 @@ version = 1
 -- refused, or 'Nothing' for bytes that are not such a manifest. The
 -- first build leaves such an index as it is: it does not build over it.
 otherVersion :: ByteString -> Maybe String
-otherVersion bytes = case BC.words (BC.takeWhile (/= '\n') bytes) of
-  [name, digits] | name == formatName, Just other <- number digits, other /= version -> Just (refusal other)
+otherVersion bytes = case versionOf formatName bytes of
+  Just other | other /= version -> Just (refusal other)
   _ -> Nothing
-  where
-    refusal :: Int -> String
-    refusal other = "the index is in version " <> show other <> " of the format of its files, and this indexer reads version " <> show version <> " only. Build the index again."
 
--- | The last line.
-lastLine :: ByteString
-lastLine = "end"
+-- | Why a manifest of another version of the format is refused.
+refusal :: Int -> String
+refusal other = "the index is in version " <> show other <> " of the format of its files, and this indexer reads version " <> show version <> " only. Build the index again."
 
 -- | The bytes of a manifest.
 encodeManifest :: Manifest -> ByteString
 encodeManifest manifest =
-  BC.unlines $
-    [firstLine]
-      <> map
-        BC.unwords
-        ( [ ["height", decimal manifest.height],
-            ["block", encodeUtf8 (blockHashToHex manifest.hash)],
-            ["transactions", decimal manifest.txCount],
-            ["outputs", decimal manifest.outputCount],
-            ["blocks", name manifest.blocks],
-            ["txs", name manifest.txs],
-            ["ids", name manifest.ids],
-            ["spenders", name manifest.spenders, decimal spenderSize],
-            ["undo-groups", name manifest.undoGroups.name, decimal manifest.undoGroups.groupSize, decimal manifest.undoGroups.groups]
-          ]
-            <> sorted "txids" manifest.txids
-            <> sorted "addresses" manifest.addresses
-        )
-      <> [lastLine]
+  encodeLines formatName version $
+    [ ["height", decimal manifest.height],
+      ["block", encodeUtf8 (blockHashToHex manifest.hash)],
+      ["transactions", decimal manifest.txCount],
+      ["outputs", decimal manifest.outputCount],
+      ["blocks", name manifest.blocks],
+      ["txs", name manifest.txs],
+      ["ids", name manifest.ids],
+      ["spenders", name manifest.spenders, decimal spenderSize],
+      ["undo-groups", name manifest.undoGroups.name, decimal manifest.undoGroups.groupSize, decimal manifest.undoGroups.groups]
+    ]
+      <> sorted "txids" manifest.txids
+      <> sorted "addresses" manifest.addresses
   where
     decimal :: (Show a) => a -> ByteString
     decimal = BC.pack . show
-    name (FileName bytes) = bytes
+    name = fileNameBytes
     sorted label files = (label <> "-base") `line` Just files.base <> (label <> "-recent") `line` files.recent
     line label = maybe [] (\file -> [[label, name file.records, name file.keys, decimal file.size]])
 
@@ -251,22 +218,15 @@ encodeManifest manifest =
 -- refused with the reason of 'otherVersion'.
 decodeManifest :: ByteString -> Either String Manifest
 decodeManifest bytes = do
-  mapM_ Left (otherVersion bytes)
-  body <- case BC.lines bytes of
-    first : rest | first == firstLine -> Right rest
-    _ -> Left "not a manifest of this version"
-  values <- case reverse body of
-    final : before | final == lastLine && BC.last bytes == '\n' -> Right (map BC.words (reverse before))
-    _ -> Left "the manifest is cut short"
+  values <- case decodeLines formatName version bytes of
+    Left (OtherVersion other) -> Left (refusal other)
+    Left (Malformed why) -> Left why
+    Right values -> Right values
   let labels = [label | label : _ <- values]
       known = ["height", "block", "transactions", "outputs", "blocks", "txs", "ids", "spenders", "undo-groups", "txids-base", "txids-recent", "addresses-base", "addresses-recent"]
-      duplicates = [a | (a, b) <- zip (sort labels) (drop 1 (sort labels)), a == b]
-      the :: ByteString -> Either String [ByteString]
-      the label = maybe (Left ("the manifest has no line " <> BC.unpack label)) Right (lookup label [(l, v) | l : v <- values])
-      one parse label =
-        the label >>= \case
-          [value] | Just parsed <- parse value -> Right parsed
-          _ -> Left ("the manifest has a wrong line " <> BC.unpack label)
+      the = lineOf values
+      one :: (ByteString -> Maybe a) -> ByteString -> Either String a
+      one parse = oneValue parse values
       sorted label = do
         base <- sortedFile (label <> "-base") =<< the (label <> "-base")
         recent <-
@@ -274,9 +234,7 @@ decodeManifest bytes = do
             then fmap Just (sortedFile (label <> "-recent") =<< the (label <> "-recent"))
             else pure Nothing
         pure SortedFiles {base, recent}
-  unless (length labels == length values) (Left "the manifest has an empty line")
-  unless (all (`elem` known) labels) (Left "the manifest has a line that this version does not know")
-  mapM_ (\label -> Left ("the manifest has two lines " <> BC.unpack label)) (take 1 duplicates)
+  checkLabels known values
   height <- one number "height"
   hash <- one (hexToBlockHash . decodeLatin1) "block"
   txCount <- one number "transactions"
@@ -311,13 +269,3 @@ decodeManifest bytes = do
           Just bytesCount <- number size ->
             Right SortedFile {records = recordsName, keys = keysName, size = bytesCount}
       _ -> Left ("the manifest has a wrong line " <> BC.unpack label)
-
--- | A number from its decimal digits, and nothing else: no sign, no
--- space, and no number that its type does not hold.
-number :: forall a. (Integral a, Bounded a) => ByteString -> Maybe a
-number digits = do
-  when (BC.null digits || BC.length digits > 20 || not (BC.all isDigit digits)) Nothing
-  value <- readMaybe (BC.unpack digits) :: Maybe Integer
-  when (value > toInteger (maxBound :: a)) Nothing
-  when (isJust (BC.stripPrefix "0" digits) && BC.length digits > 1) Nothing
-  pure (fromInteger value)

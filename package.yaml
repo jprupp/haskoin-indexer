@@ -104,6 +104,9 @@ dependencies:
   # The decoder of the records of the node's files and the coder of the
   # files of the index
   - bytewise >= 0.1 && < 0.2
+  # The settled files: sorted runs, the recent layer, reads from the page
+  # cache first, the fold and the join
+  - sediment >= 0.1 && < 0.2
   # The node that the indexer runs: its start, and the wait for its end
   - process ^>= 1.6.26.1
   # The square root that gives a public key of the undo files back its y
@@ -149,20 +152,16 @@ library:
   # always optimised, also when the Haskell is built without optimisation,
   # as haskell-dev does.
   c-sources:
-    - cbits/haskoin_indexer_cached.c
     - cbits/haskoin_indexer_crc32c.c
     - cbits/haskoin_indexer_ids.c
     - cbits/haskoin_indexer_mark.c
     - cbits/haskoin_indexer_match.c
     - cbits/haskoin_indexer_memory.c
-    - cbits/haskoin_indexer_read.c
-    - cbits/haskoin_indexer_room.c
     - cbits/haskoin_indexer_route.c
     - cbits/haskoin_indexer_scan.c
     - cbits/haskoin_indexer_seen.c
     - cbits/haskoin_indexer_signal.c
     - cbits/haskoin_indexer_sha256.c
-    - cbits/haskoin_indexer_sort.c
     - cbits/haskoin_indexer_spawn.c
     - cbits/haskoin_indexer_spend.c
     - cbits/haskoin_indexer_walk.c

@@ -8,7 +8,7 @@
 -- The frame that the markers of the steps of the first build share.
 --
 -- A step writes its marker last, when its files are complete
--- ("Haskoin.Indexer.Build.Drive.writeDurably"). The marker starts with
+-- ("Sediment.Drive.writeDurably"). The marker starts with
 -- a line of text that names the step and the version of the layout of
 -- the marker, such as @haskoin-indexer scan 2@, and ends with its last
 -- field: no byte follows it.

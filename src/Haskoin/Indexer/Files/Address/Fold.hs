@@ -53,9 +53,9 @@ import Data.Set qualified as Set
 import Data.Vector.Unboxed qualified as VU
 import Data.Word (Word32)
 import Haskoin.Indexer.Files.Address.Record (AddressData (..), Kind (..), Output (..), decodeRecord, encodeRecord, recordSizeAt)
-import Haskoin.Indexer.Files.Sorted (Edit (..), editPart)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), addressKeySize)
 import Haskoin.Indexer.Scan.Tokens (withoutMark)
+import Sediment.Run (Edit (..), editPart)
 
 -- | What the blocks of a fold change for one address.
 data Changes = Changes

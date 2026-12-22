@@ -71,8 +71,8 @@ import Data.ByteString.Char8 qualified as C
 import Data.ByteString.Lazy.Char8 qualified as LC
 import Data.Char (isDigit)
 import Data.Maybe (isJust)
-import Haskoin.Indexer.Build.Drive (writeDurably)
 import Haskoin.Indexer.FolderLock (folderIdentity, identityName, readIdentityName)
+import Sediment.Drive (writeDurably)
 import System.FilePath ((</>))
 import System.IO (IOMode (..), readFile', withBinaryFile)
 import System.IO.Error (isDoesNotExistError)

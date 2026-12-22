@@ -13,7 +13,7 @@
 -- the window of each chain, the unknown addresses, the recent ids and
 -- the left ids. Each is written before any answer shows what it holds,
 -- whole, under another name and renamed
--- ('Haskoin.Indexer.Build.Drive.writeDurably'), but the keys of the
+-- ('Sediment.Drive.writeDurably'), but the keys of the
 -- window, which only grow.
 --
 -- == The files
@@ -84,9 +84,9 @@ import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Foreign.Ptr (castPtr)
-import Haskoin.Indexer.Build.Drive (syncFile, writeAt, writeDurably)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), addressKeySize)
 import Haskoin.Transaction.Common (TxHash)
+import Sediment.Drive (syncFile, writeAt, writeDurably)
 import System.Directory (doesFileExist)
 import System.FilePath ((</>))
 import System.Posix.Files (fileSize, getFileStatus, setFileSize)

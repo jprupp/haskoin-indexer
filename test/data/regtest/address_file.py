@@ -3,7 +3,7 @@
 
 This program shares no code with the indexer. It writes the address file and
 its table of first keys by the documented layouts
-(`Haskoin.Indexer.Files.Address.Record` and `Haskoin.Indexer.Files.Sorted`),
+(`Haskoin.Indexer.Files.Address.Record` and `Sediment.Run`),
 and prints the numbers that the tests of step 4 of the first build write out
 as literals (`test/Haskoin/Indexer/Build/AddressesSpec.hs`).
 

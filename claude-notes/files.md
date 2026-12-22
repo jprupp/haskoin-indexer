@@ -48,7 +48,7 @@ What to know before work on a file of the index or on the modules of
   the spend kernel in C with `Kernel.Spend`, `Build.UnspentBits`,
   `Follow.Fold`, `FirstBuild.indexSizes`, `SpendersPlan`, `ScanPlan` and
   `bench/check/totals_check.c`.
-- `loadKeys` in `Files.Sorted` checked the table through lists that two
+- `loadKeys` in `Sediment.Run` checked the table through lists that two
   checks shared: 0.5 GB held while the index opened. Walk numbers.
 
 ## Speed of the address records

@@ -59,12 +59,12 @@ import Control.Monad (unless)
 import Data.Vector.Storable qualified as VS
 import Data.Vector.Unboxed qualified as VU
 import Haskoin.Block.Common (BlockHeight)
-import Haskoin.Indexer.Build.Drive (partReaderMemory)
 import Haskoin.Indexer.Build.ScanPlan (Machine (..))
 import Haskoin.Indexer.Build.SpendJoin (RangeBlocks (..))
 import Haskoin.Indexer.Build.SpendersFiles (unspentBytes)
 import Haskoin.Indexer.Files.Spenders (spenderSize)
 import Haskoin.Indexer.Kernel.Spend (slotCount, slotSize, spendSize)
+import Sediment.Drive (partReaderMemory)
 
 -- | A range of heights of step 2, with what step 3 does for it.
 data RangeWork = RangeWork
@@ -151,7 +151,7 @@ blocksOfRange firstTxs firstOutputs work =
 -- in memory whole: the join takes the records in the order of the file,
 -- so a piece is all that it needs. A piece of this size is a read that
 -- the drive serves in one go, past the cache of the system
--- ('Haskoin.Indexer.Build.Drive.readPart'), and stays in the cache of
+-- ('Sediment.Drive.readPart'), and stays in the cache of
 -- the processor while it is joined. It is 704 units of 4,096 bytes, so
 -- each read starts at a multiple of 4,096 bytes of the file.
 pieceRecords :: Int

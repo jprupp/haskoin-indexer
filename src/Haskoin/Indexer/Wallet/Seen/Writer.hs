@@ -138,15 +138,15 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, maybeToList)
 import Data.Set qualified as Set
-import Haskoin.Indexer.Build.Drive (readDecoded, removeIfThere, syncFile, syncFolder, writeDurably)
 import Haskoin.Indexer.Exceptions (trySync)
 import Haskoin.Indexer.Files.Manifest (FileName, fileNameText)
-import Haskoin.Indexer.Files.Sorted (recordsBelow)
 import Haskoin.Indexer.Node.BlockFiles (File (..))
 import Haskoin.Indexer.Settled.Index (positionedFile)
 import Haskoin.Indexer.Wallet.Seen.Coder (Coded (..), Width, blockBytes, decodeBlock, encodeEnd, encodeMore, mergeFingerprints, newEncoder, widthBits, widthBytes)
 import Haskoin.Indexer.Wallet.Seen.Gather (Gathered, gatherKeys, gatheredCount, gatheredFull, gathering, sortGathered)
 import Haskoin.Indexer.Wallet.Seen.State
+import Sediment.Drive (readDecoded, removeIfThere, syncFile, syncFolder, writeDurably)
+import Sediment.Run (recordsBelow)
 import System.Directory (doesFileExist, listDirectory)
 import System.FilePath ((</>))
 import System.IO (IOMode (ReadMode, WriteMode), SeekMode (AbsoluteSeek), hSeek, withBinaryFile)

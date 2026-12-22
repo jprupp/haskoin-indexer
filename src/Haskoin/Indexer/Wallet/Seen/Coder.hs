@@ -72,7 +72,7 @@
 --
 -- The calls that decode one block are @unsafe@: a few microseconds. The
 -- calls that code, merge and copy the keys of a fold are @safe@, as those
--- of the sort kernel ("Haskoin.Indexer.Kernel.Sort"), since they take a
+-- of the sort kernel ("Sediment.Sort"), since they take a
 -- millisecond or more; so their memory is pinned: the bytes of strict
 -- 'ByteString's and memory of 'mallocForeignPtrBytes'.
 module Haskoin.Indexer.Wallet.Seen.Coder
@@ -120,8 +120,8 @@ import Foreign.ForeignPtr (ForeignPtr, mallocForeignPtrBytes, withForeignPtr)
 import Foreign.Marshal.Alloc (alloca)
 import Foreign.Ptr (Ptr, castPtr)
 import Foreign.Storable (peek)
-import Haskoin.Indexer.Kernel.Sort (Layout (..), sortBuffer)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), addressKeySize)
+import Sediment.Sort (Layout (..), sortBuffer)
 import System.IO.Unsafe (unsafeDupablePerformIO)
 
 -- | The width of the fingerprints of a seen set: 6 to 12 bytes, 48 to 96
@@ -196,7 +196,7 @@ fingerprint (Width bytes) (AddressKey key) = BS.take bytes (fromShort key)
 -- ("Haskoin.Indexer.Wallet.Seen.Gather"). Copied out of the keys by
 -- one call of the C, in place of one call from Haskell for each key (a
 -- million in a fold), then sorted by the sort kernel
--- ("Haskoin.Indexer.Kernel.Sort"). Bytes that are not whole keys are
+-- ("Sediment.Sort"). Bytes that are not whole keys are
 -- refused.
 fingerprintsOf :: Width -> ByteString -> Either String ByteString
 fingerprintsOf width@(Width bytes) keys = unsafeDupablePerformIO $ do
@@ -224,7 +224,7 @@ copyFingerprints (Width bytes) keys out
       pure (if copied /= 0 then Left (refusal (fromIntegral copied)) else Right ())
 
 -- | Sorts so many fingerprints in pinned memory, in place, with the sort
--- kernel ("Haskoin.Indexer.Kernel.Sort"). A fingerprint is its whole
+-- kernel ("Sediment.Sort"). A fingerprint is its whole
 -- record, so the order of equal ones does not show.
 sortFingerprints :: Width -> Ptr Word8 -> Int -> IO (Either String ())
 sortFingerprints (Width bytes) memory count =

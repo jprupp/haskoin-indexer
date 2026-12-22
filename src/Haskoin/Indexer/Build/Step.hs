@@ -16,7 +16,7 @@
 -- == The problem
 --
 -- Each step writes its files, then a marker that says that they are
--- complete ("Haskoin.Indexer.Build.Drive"). A run of a step that finds
+-- complete ("Sediment.Drive"). A run of a step that finds
 -- its marker for the chain of the build does nothing, and any other run
 -- deletes what the step wrote and starts it again. The files of a step
 -- are made from the files of the steps before it. So a step that starts
@@ -35,7 +35,7 @@
 --   step after it run again, and the index is complete again only when
 --   the last one is.
 -- * A step looks at each file that it reads before it deletes anything
---   of its own ('Haskoin.Indexer.Build.Drive.sizesDiffer'): a step that
+--   of its own ('Sediment.Drive.sizesDiffer'): a step that
 --   cannot run leaves the folders as they are.
 --
 -- The order of the steps is 2, then 3 and 5 in any order, then 4. Step
@@ -65,12 +65,12 @@ where
 import Control.Monad (forM_)
 import Data.List (find)
 import Haskoin.Indexer.Build.AddressesFiles (addressKeysFile, addressesFile, addressesFolder, addressesMarkerFile)
-import Haskoin.Indexer.Build.Drive (removeDurably, removeIfThere)
 import Haskoin.Indexer.Build.ScanFiles (Marker (..), ScanFolders (..), ScanPart (..), idTableFile, markerFile, partName, scanFolder, txsFile, undoGroupsFile)
 import Haskoin.Indexer.Build.ScanPlan (Machine)
 import Haskoin.Indexer.Build.SpendersFiles (blocksFile, spendersFile, spendersFolder, spendersMarkerFile)
 import Haskoin.Indexer.Build.TxidsFiles (txidKeysFile, txidsFile, txidsFolder, txidsMarkerFile)
 import Haskoin.Indexer.Files.Manifest (manifestPath)
+import Sediment.Drive (removeDurably, removeIfThere)
 import System.Directory (createDirectoryIfMissing, removePathForcibly)
 
 -- | What each step of the first build is given besides the node's

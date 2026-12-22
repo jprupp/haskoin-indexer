@@ -78,9 +78,9 @@ import Data.ByteString qualified as BS
 import Data.Bytewise (get, getLE, put, putLE)
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash, BlockHeight)
-import Haskoin.Indexer.Build.Drive (readDecoded)
 import Haskoin.Indexer.Build.Marker (markerBytes, markerFields)
 import Haskoin.Indexer.Build.ScanFiles (ScanFolders (..))
+import Sediment.Drive (readDecoded)
 import System.FilePath ((</>))
 
 -- | The table of blocks of the index.

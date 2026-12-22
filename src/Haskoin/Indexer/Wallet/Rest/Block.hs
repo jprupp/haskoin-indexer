@@ -473,7 +473,7 @@ walkBlock kinds bytes spentBytes txs outputCount inputCount = unsafePerformIO $ 
 -- A record smaller than an output is a defect of this program, not of
 -- the bytes of the node: the walk refuses it before it writes, and this
 -- raises an error, as the sort raises one for fields outside its records
--- ("Haskoin.Indexer.Kernel.Sort"). A t'BlockFailure' would blame the
+-- ("Sediment.Sort"). A t'BlockFailure' would blame the
 -- node.
 fillSpent :: forall record. (Storable record) => AddressKinds -> ByteString -> Ptr record -> Int -> IO Word32
 fillSpent kinds bytes records room = do

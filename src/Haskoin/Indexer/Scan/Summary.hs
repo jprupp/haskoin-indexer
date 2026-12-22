@@ -43,7 +43,7 @@
 --
 -- The facts of a summary are records of a few bytes, numbers most
 -- significant byte first, which the tip layer keeps sorted
--- ("Haskoin.Indexer.Layers.Packed"):
+-- ("Sediment.Packed"):
 --
 -- * a transaction id: the record of the file of ids
 --   ("Haskoin.Indexer.Files.Txids"), 12 bytes;

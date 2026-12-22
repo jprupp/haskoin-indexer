@@ -20,20 +20,16 @@ build-type:     Simple
 tested-with:
     GHC == 9.12.5
 extra-source-files:
-    cbits/haskoin_indexer_cached.h
     cbits/haskoin_indexer_crc32c.h
     cbits/haskoin_indexer_ids.h
     cbits/haskoin_indexer_mark.h
     cbits/haskoin_indexer_match.h
     cbits/haskoin_indexer_memory.h
-    cbits/haskoin_indexer_read.h
-    cbits/haskoin_indexer_room.h
     cbits/haskoin_indexer_route.h
     cbits/haskoin_indexer_scan.h
     cbits/haskoin_indexer_seen.h
     cbits/haskoin_indexer_sha256.h
     cbits/haskoin_indexer_signal.h
-    cbits/haskoin_indexer_sort.h
     cbits/haskoin_indexer_spawn.h
     cbits/haskoin_indexer_spend.h
     cbits/haskoin_indexer_walk.h
@@ -133,9 +129,7 @@ library
       Haskoin.Indexer.Build.AddressesFiles
       Haskoin.Indexer.Build.AddressesPlan
       Haskoin.Indexer.Build.BlocksFile
-      Haskoin.Indexer.Build.BucketFiles
       Haskoin.Indexer.Build.Doubt
-      Haskoin.Indexer.Build.Drive
       Haskoin.Indexer.Build.FirstBuild
       Haskoin.Indexer.Build.Machine
       Haskoin.Indexer.Build.Marker
@@ -148,7 +142,6 @@ library
       Haskoin.Indexer.Build.SpendersPlan
       Haskoin.Indexer.Build.SpendJoin
       Haskoin.Indexer.Build.Step
-      Haskoin.Indexer.Build.Tasks
       Haskoin.Indexer.Build.Tip
       Haskoin.Indexer.Build.Twins
       Haskoin.Indexer.Build.Txids
@@ -156,7 +149,6 @@ library
       Haskoin.Indexer.Build.TxidsPlan
       Haskoin.Indexer.Build.UnspentBits
       Haskoin.Indexer.Build.UnspentMark
-      Haskoin.Indexer.CacheFirst
       Haskoin.Indexer.Embedded
       Haskoin.Indexer.Exceptions
       Haskoin.Indexer.FasterBlocks
@@ -169,12 +161,10 @@ library
       Haskoin.Indexer.Files.Blocks
       Haskoin.Indexer.Files.IdTable
       Haskoin.Indexer.Files.Manifest
-      Haskoin.Indexer.Files.Sorted
       Haskoin.Indexer.Files.Spenders
       Haskoin.Indexer.Files.Txids
       Haskoin.Indexer.Files.Txs
       Haskoin.Indexer.Files.UndoGroups
-      Haskoin.Indexer.Files.Vlq
       Haskoin.Indexer.FolderLock
       Haskoin.Indexer.Follow
       Haskoin.Indexer.Follow.Chain
@@ -192,12 +182,10 @@ library
       Haskoin.Indexer.Kernel.Scan
       Haskoin.Indexer.Kernel.ScanRecords
       Haskoin.Indexer.Kernel.Sha256
-      Haskoin.Indexer.Kernel.Sort
       Haskoin.Indexer.Kernel.Spend
       Haskoin.Indexer.Layers
       Haskoin.Indexer.Layers.Mempool
       Haskoin.Indexer.Layers.Outputs
-      Haskoin.Indexer.Layers.Packed
       Haskoin.Indexer.Layers.Tip
       Haskoin.Indexer.Managed.Answer
       Haskoin.Indexer.Managed.Archive
@@ -326,20 +314,16 @@ library
   include-dirs:
       cbits
   c-sources:
-      cbits/haskoin_indexer_cached.c
       cbits/haskoin_indexer_crc32c.c
       cbits/haskoin_indexer_ids.c
       cbits/haskoin_indexer_mark.c
       cbits/haskoin_indexer_match.c
       cbits/haskoin_indexer_memory.c
-      cbits/haskoin_indexer_read.c
-      cbits/haskoin_indexer_room.c
       cbits/haskoin_indexer_route.c
       cbits/haskoin_indexer_scan.c
       cbits/haskoin_indexer_seen.c
       cbits/haskoin_indexer_signal.c
       cbits/haskoin_indexer_sha256.c
-      cbits/haskoin_indexer_sort.c
       cbits/haskoin_indexer_spawn.c
       cbits/haskoin_indexer_spend.c
       cbits/haskoin_indexer_walk.c
@@ -362,6 +346,7 @@ library
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
     , secp256k1-haskell >=3.3.0 && <3.4
+    , sediment ==0.1.*
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
@@ -404,6 +389,7 @@ executable haskoin-indexer
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
     , secp256k1-haskell >=3.3.0 && <3.4
+    , sediment ==0.1.*
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
@@ -429,9 +415,7 @@ test-suite spec
       Haskoin.Indexer.Build.AddressesPlanSpec
       Haskoin.Indexer.Build.AddressesSpec
       Haskoin.Indexer.Build.BlocksFileSpec
-      Haskoin.Indexer.Build.BucketFilesSpec
       Haskoin.Indexer.Build.DoubtSpec
-      Haskoin.Indexer.Build.DriveSpec
       Haskoin.Indexer.Build.FirstBuildSpec
       Haskoin.Indexer.Build.MachineSpec
       Haskoin.Indexer.Build.MarkCases
@@ -445,7 +429,6 @@ test-suite spec
       Haskoin.Indexer.Build.SpendersSpec
       Haskoin.Indexer.Build.SpendJoinSpec
       Haskoin.Indexer.Build.StepSpec
-      Haskoin.Indexer.Build.TasksSpec
       Haskoin.Indexer.Build.TipSpec
       Haskoin.Indexer.Build.TwinsSpec
       Haskoin.Indexer.Build.TxidsFilesSpec
@@ -453,7 +436,6 @@ test-suite spec
       Haskoin.Indexer.Build.TxidsSpec
       Haskoin.Indexer.Build.UnspentBitsSpec
       Haskoin.Indexer.Build.UnspentMarkSpec
-      Haskoin.Indexer.CacheFirstSpec
       Haskoin.Indexer.CommandLine
       Haskoin.Indexer.CountedFile
       Haskoin.Indexer.EmbeddedSpec
@@ -469,14 +451,11 @@ test-suite spec
       Haskoin.Indexer.Files.BlocksSpec
       Haskoin.Indexer.Files.IdTableSpec
       Haskoin.Indexer.Files.ManifestSpec
-      Haskoin.Indexer.Files.SortedSpec
       Haskoin.Indexer.Files.SpendersSpec
       Haskoin.Indexer.Files.TxidsSpec
       Haskoin.Indexer.Files.TxsSpec
       Haskoin.Indexer.Files.UndoGroupsSpec
-      Haskoin.Indexer.Files.VlqSpec
       Haskoin.Indexer.FolderLockSpec
-      Haskoin.Indexer.Follow.FoldSpec
       Haskoin.Indexer.Follow.JoinSpec
       Haskoin.Indexer.Follow.LoopSpec
       Haskoin.Indexer.Follow.NodeSpec
@@ -492,7 +471,6 @@ test-suite spec
       Haskoin.Indexer.Kernel.ScanRecordsSpec
       Haskoin.Indexer.Kernel.ScanSpec
       Haskoin.Indexer.Kernel.Sha256Spec
-      Haskoin.Indexer.Kernel.SortSpec
       Haskoin.Indexer.Kernel.SpendSpec
       Haskoin.Indexer.Layers.MempoolSpec
       Haskoin.Indexer.Layers.OutputsSpec
@@ -653,6 +631,7 @@ test-suite spec
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
     , secp256k1-haskell >=3.3.0 && <3.4
+    , sediment ==0.1.*
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
@@ -697,6 +676,7 @@ benchmark answers
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
     , secp256k1-haskell >=3.3.0 && <3.4
+    , sediment ==0.1.*
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
@@ -756,6 +736,7 @@ benchmark cash-test-data
     , process >=1.6.26.1 && <1.7
     , scientific
     , secp256k1-haskell >=3.3.0 && <3.4
+    , sediment ==0.1.*
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , testbed
@@ -799,6 +780,7 @@ benchmark first-build
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
     , secp256k1-haskell >=3.3.0 && <3.4
+    , sediment ==0.1.*
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
@@ -841,6 +823,7 @@ benchmark follow
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
     , secp256k1-haskell >=3.3.0 && <3.4
+    , sediment ==0.1.*
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
@@ -883,6 +866,7 @@ benchmark scan-chain
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
     , secp256k1-haskell >=3.3.0 && <3.4
+    , sediment ==0.1.*
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
@@ -925,6 +909,7 @@ benchmark seen-set
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
     , secp256k1-haskell >=3.3.0 && <3.4
+    , sediment ==0.1.*
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
@@ -999,6 +984,7 @@ benchmark store-compare
     , process >=1.6.26.1 && <1.7
     , scientific
     , secp256k1-haskell >=3.3.0 && <3.4
+    , sediment ==0.1.*
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , testbed
@@ -1046,6 +1032,7 @@ benchmark wallet-index
     , optparse-applicative >=0.19.0.0 && <0.20
     , process >=1.6.26.1 && <1.7
     , secp256k1-haskell >=3.3.0 && <3.4
+    , sediment ==0.1.*
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2

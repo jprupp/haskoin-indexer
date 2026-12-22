@@ -94,36 +94,32 @@ where
 
 import Control.Concurrent (getNumCapabilities)
 import Control.Concurrent.STM (atomically, check, newTVarIO, readTVar, readTVarIO, writeTVar)
-import Control.Exception (Exception, IOException, evaluate, throwIO, try)
+import Control.Exception (IOException, evaluate, throwIO, try)
 import Control.Monad (unless)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (runExceptT, throwE)
-import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Builder (toLazyByteString, word32BE)
 import Data.ByteString.Lazy qualified as BL
-import Data.ByteString.Unsafe (unsafeUseAsCStringLen)
 import Data.Foldable (toList)
 import Data.List (sortOn)
 import Data.Set qualified as Set
-import Foreign.Ptr (castPtr)
-import Haskoin.Indexer.Build.Drive (createFlat, freeBytes, syncFile, withFd, writeAt, writeDurably, writeDurablyWith)
-import Haskoin.Indexer.Build.Tasks (inThreads)
 import Haskoin.Indexer.Build.TxidsPlan (bucketStart, txidBuckets)
 import Haskoin.Indexer.Files.Address.Join (joinPart)
 import Haskoin.Indexer.Files.Address.Record (recordSizeAt)
 import Haskoin.Indexer.Files.Manifest (FileName, Manifest (..), SortedFile (..), SortedFiles (..), encodeManifest, fileName, fileNameText, manifestPath)
-import Haskoin.Indexer.Files.Sorted (FirstKeys, Span (..), blockOf, bytesBelow, concatKeys, cutsOf, fileStart, keysEnd, mergeFixed, partKeys, seamEnd, storedKeys)
 import Haskoin.Indexer.Files.Txids (txidKeySize, txidKeys, txidSize)
 import Haskoin.Indexer.Follow.Fold (removeUnnamed)
-import Haskoin.Indexer.Node.BlockFiles (File (..))
 import Haskoin.Indexer.Scan.AddressKey (addressKeySize)
-import Haskoin.Indexer.Settled.Index (Index (..), Sorted (..), SortedPair (..))
+import Haskoin.Indexer.Settled.Index (Index (..))
+import Sediment.Drive (createFlat, freeBytes, syncFile, withFd, writeDurably, writeDurablyWith)
+import Sediment.Join (Defect (..), Sorted (..), SortedPair (..), orDefect, placesOf, readSpan, spans, writeBytes)
+import Sediment.Run (FirstKeys, Span (..), blockOf, concatKeys, cutsOf, fileStart, keysEnd, mergeFixed, partKeys, seamEnd, storedKeys)
+import Sediment.Tasks (inThreads)
 import System.FilePath ((</>))
 import System.IO (Handle)
 import System.Posix.Files (fileSize, getFileStatus, setFileSize)
 import System.Posix.IO (OpenMode (WriteOnly))
-import System.Posix.Types (Fd)
 
 -- | The steps of a join, in their order: the join tells each when it is
 -- done, and the follower tells the last. A test stops a join after each.
@@ -253,13 +249,6 @@ joinFiles folder index partSize margin tell = do
 joinThreads :: Int -> Int
 joinThreads cores = max 1 (min 4 (cores `div` 4))
 
--- | A file of the index that does not hold what a join reads: the
--- reason. Thrown in the threads of a join, and given as its failure.
-newtype Defect = Defect String
-  deriving (Show)
-
-instance Exception Defect
-
 -- | Writes the joined file of ids, by the buckets of step 5 of the first
 -- build, and gives its table: see the head of the module.
 joinTxids :: Int -> FilePath -> Int -> SortedPair -> IO FirstKeys
@@ -310,41 +299,3 @@ joinAddresses threads partSize output pair keys = do
   setFileSize output (fromIntegral end)
   syncFile output
   pure end
-
--- | Where the records of keys start in a sorted file of the index, or
--- would start, after 0 and before the end of the file: the bounds of the
--- parts that the keys cut. A kind without a recent file has none.
-placesOf :: Int -> (ByteString -> Int -> Int) -> Maybe Sorted -> [ByteString] -> IO [Int]
-placesOf keySize sizeAt sorted keys = case sorted of
-  Nothing -> pure (replicate (length keys + 2) 0)
-  Just file -> do
-    places <- mapM (placeOf file) keys
-    pure (0 : places <> [keysEnd file.keys])
-  where
-    placeOf file key = case blockOf file.keys key of
-      Nothing -> pure 0
-      Just block -> do
-        bytes <- readSpan (Just file) block
-        (block.offset +) <$> orDefect "a block of a sorted file" (bytesBelow keySize sizeAt key bytes)
-
--- | The parts between bounds.
-spans :: [Int] -> [Span]
-spans places = zipWith (\from to -> Span {offset = from, size = to - from}) places (drop 1 places)
-
--- | The bytes of a part of a sorted file of the index: none for a kind
--- without a recent file.
-readSpan :: Maybe Sorted -> Span -> IO ByteString
-readSpan Nothing _ = pure BS.empty
-readSpan (Just sorted) part = do
-  bytes <- sorted.file.range part.offset part.size
-  unless (BS.length bytes == part.size) $
-    throwIO (Defect ("a sorted file ends before byte " <> show (part.offset + part.size)))
-  pure bytes
-
--- | Writes bytes at a place of a file.
-writeBytes :: FilePath -> Fd -> Int -> ByteString -> IO ()
-writeBytes output descriptor at bytes = unsafeUseAsCStringLen bytes (\(pointer, size) -> writeAt output descriptor at (castPtr pointer) size)
-
--- | A value, or its failure as a t'Defect' of what is named.
-orDefect :: String -> Either String a -> IO a
-orDefect what = either (\why -> throwIO (Defect (what <> ": " <> why))) pure

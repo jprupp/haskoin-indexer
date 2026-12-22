@@ -37,7 +37,7 @@
 --
 -- * the router kernel copies each spend, funding and history record to
 --   the buffer of its bucket, and a buffer that is full is written at the
---   end of its bucket file ("Haskoin.Indexer.Build.BucketFiles");
+--   end of its bucket file ("Sediment.Buckets");
 -- * the places, the starts of the ids and the whole ids are written as
 --   they are, at 8, 8 and 32 times the number of their first
 --   transaction, and the groups of undo entries at 8 times the number of
@@ -132,9 +132,7 @@ import Foreign.Marshal.Alloc (free)
 import Foreign.Ptr (Ptr, castPtr, plusPtr)
 import Foreign.Storable (Storable, sizeOf)
 import Haskoin.Block.Common (Block, BlockHash, BlockHeight, blockHashToHex)
-import Haskoin.Indexer.Build.BucketFiles
 import Haskoin.Indexer.Build.Doubt (Claim (..), Settled (..), claims, holdsClaims, settleUndo)
-import Haskoin.Indexer.Build.Drive (createFlat, mallocForReads, readFileStart, syncFile, syncFolder, timed, writeAt, writeDurably)
 import Haskoin.Indexer.Build.ScanFiles
 import Haskoin.Indexer.Build.ScanPlan
 import Haskoin.Indexer.Build.Step (Settings (..), Step (ScanStep), startOver)
@@ -152,6 +150,8 @@ import Haskoin.Indexer.Scan.BuildRecord (BlockResult (..), groupCount)
 import Haskoin.Indexer.Scan.Plan (FileBlocks (..), fileBlocks, fileJobs, filesOfChain, firstGroupNumbers, firstTxNumbers, recordCapacity, recordsEnd, undoEnd)
 import Haskoin.Indexer.Scan.Totals (FailedBlock (..), Failure (..))
 import Haskoin.Network.Data (KnownChain, Net)
+import Sediment.Buckets
+import Sediment.Drive (createFlat, mallocForReads, readFileStart, syncFile, syncFolder, timed, writeAt, writeDurably)
 import System.Directory (removePathForcibly)
 import System.FilePath ((</>))
 import System.Posix.Files (fileSize, getFileStatus)

@@ -39,7 +39,7 @@
 -- The number has its most significant byte first because the kernel
 -- compares bytes.
 --
--- The file is a sorted file of "Haskoin.Indexer.Files.Sorted", with the 8
+-- The file is a sorted file of "Sediment.Run", with the 8
 -- bytes of the id as the key: its table of first keys finds the block of
 -- an id, and records with the same 8 bytes are in one block.
 --
@@ -74,11 +74,11 @@ import Data.ByteString.Short qualified as SBS
 import Data.ByteString.Unsafe (unsafeIndex)
 import Data.Bytewise (putBE)
 import Data.Word (Word32)
-import Haskoin.Indexer.Files.Sorted (FirstKeys, Span (..), blockOf, fixedKeys, recordsBelow)
 import Haskoin.Indexer.Node.BlockFiles (File (..))
 import Haskoin.Indexer.Scan.BuildRecord (IdPrefix (..), idPrefixSize)
 import Haskoin.Transaction.Common (TxHash (..))
 import Haskoin.Util.Helpers (runPutSized, word32BEAt)
+import Sediment.Run (FirstKeys, Span (..), blockOf, fixedKeys, recordsBelow)
 
 -- | Bytes of a record.
 txidSize :: Int
@@ -106,7 +106,7 @@ decodeTxid bytes
 
 -- | The table of first keys of sorted records that are in one string:
 -- the whole file, or a part of it, whose tables
--- 'Haskoin.Indexer.Files.Sorted.concatKeys' joins. The order of the
+-- 'Sediment.Run.concatKeys' joins. The order of the
 -- records is not checked.
 txidKeys :: ByteString -> Either String FirstKeys
 txidKeys = fixedKeys txidKeySize txidSize

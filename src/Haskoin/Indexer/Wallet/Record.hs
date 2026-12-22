@@ -36,7 +36,7 @@
 --
 -- In the file of records each record starts with its number, 4 bytes
 -- most significant first, so that the file is sorted by number and
--- "Haskoin.Indexer.Files.Sorted" finds a record with one read; then the
+-- "Sediment.Run" finds a record with one read; then the
 -- count of the bytes that follow, 4 bytes least significant first, then:
 -- its kind (1 byte: 0 a wallet transaction, 1 a spender record), its
 -- index in its block, the position of its first output (4 bytes each),
@@ -154,7 +154,7 @@ decodeRecord bytes = do
       pure (number, kind, position, firstOutput, raw, prevs)
 
 -- | The size of the record that starts at an offset of the bytes of the
--- file of records, for "Haskoin.Indexer.Files.Sorted": 0 when its head
+-- file of records, for "Sediment.Run": 0 when its head
 -- is cut.
 recordSizeAt :: ByteString -> Int -> Int
 recordSizeAt bytes at

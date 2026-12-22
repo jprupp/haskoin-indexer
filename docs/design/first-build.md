@@ -107,7 +107,7 @@ machine, the map included.
 
 **Reads past the cache of the system.** Step 2 reads each file of the node
 with `O_DIRECT`, in calls of 8 MiB into memory aligned to 4 kB
-(`Build.Drive.readFileStart`, `cbits/haskoin_indexer_read.h`). It reads
+(`Sediment.Drive.readFileStart`, `cbits/sediment_read.h` of sediment). It reads
 each file once, so the cache gains nothing, and the system no longer copies
 each byte into it and out of it. A file system that refuses these reads is
 read through the cache, with the same bytes. Measured on the blocks and
@@ -281,7 +281,7 @@ holds its block file, its undo file and its arrays: 170 MB with records.
 
 **Steps 3, 4 and 5 past the cache.** Steps 3, 4 and 5 read the large files
 that step 2 wrote past the cache of the system too, by parts
-(`Build.Drive.withPartReader` and `readPart`): step 3 the spend records of
+(`Sediment.Drive.withPartReader` and `readPart`): step 3 the spend records of
 a range, in pieces of 2.6 MB, and the starts of its ids; step 5 the chunks
 of 32 MiB of `txids.dat`, in each pass; step 4 the two files of a bucket,
 whole, and the bits of the unspent outputs. A read starts at the place

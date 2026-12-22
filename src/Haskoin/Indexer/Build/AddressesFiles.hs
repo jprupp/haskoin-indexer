@@ -15,7 +15,7 @@
 -- == The files
 --
 -- > INDEX/addresses              the address records, sorted ("Haskoin.Indexer.Files.Address.Record")
--- > INDEX/addresses.keys         its table of first keys ("Haskoin.Indexer.Files.Sorted")
+-- > INDEX/addresses.keys         its table of first keys ("Sediment.Run")
 -- > BUILD/address-file/complete  the marker
 --
 -- The folder is not named @addresses@, as the file of the index is: the
@@ -55,9 +55,9 @@ import Data.ByteString (ByteString)
 import Data.Bytewise (Get, get, getLE, put, putLE)
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash, BlockHeight)
-import Haskoin.Indexer.Build.Drive (readDecoded)
 import Haskoin.Indexer.Build.Marker (markerBytes, markerFields)
 import Haskoin.Indexer.Build.ScanFiles (ScanFolders (..))
+import Sediment.Drive (readDecoded)
 import System.FilePath ((</>))
 
 -- | The folder of step 4 in the build folder: @address-file@. Nothing

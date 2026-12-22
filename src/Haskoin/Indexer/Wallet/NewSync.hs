@@ -104,7 +104,6 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.Set (Set)
 import Data.Set qualified as Set
-import Haskoin.Indexer.Build.Drive (freeBytes, writeDurably)
 import Haskoin.Indexer.Files.Blocks qualified as Blocks
 import Haskoin.Indexer.Scan.AddressKey (AddressKey, addressKeySize)
 import Haskoin.Indexer.Wallet.Index (ChainSetting (..), WalletSettings (..))
@@ -116,6 +115,7 @@ import Haskoin.Indexer.Wallet.Store (closeStore, createStore, frozenName, openSt
 import Haskoin.Indexer.Wallet.Store.Manifest (StoreManifest (..))
 import Haskoin.Indexer.Wallet.Store.Small
 import Haskoin.Indexer.Wallet.Window (KeySource, WindowSettings (..), deriveKeys)
+import Sediment.Drive (freeBytes, writeDurably)
 import System.Directory (createDirectory, doesFileExist)
 import System.FilePath (takeDirectory, (</>))
 import System.IO.Error (isFullError)

@@ -37,7 +37,7 @@
 --   ('Haskoin.Indexer.Wallet.Tip.blockEntryOf'). A fold appends its lines.
 -- * @records.dat@: each transaction that the wallet keeps, whole
 --   ("Haskoin.Indexer.Wallet.Record"), by its number; and its table of
---   first keys, @records-keys.dat@ ("Haskoin.Indexer.Files.Sorted"). A
+--   first keys, @records-keys.dat@ ("Sediment.Run"). A
 --   fold appends to both: its numbers are above all others.
 -- * @txids-N.dat@: for each record, by its id: the id (32 bytes, as a
 --   block holds it), its number (4, most significant first), the
@@ -96,7 +96,7 @@
 -- 2. It syncs together each file that grows and whose count rises,
 --    each file that the new manifest names and the manifest on the drive
 --    does not, @manifest.new@, and the folder
---    ('filesToSync', 'Haskoin.Indexer.Build.Drive.syncTogether').
+--    ('filesToSync', 'Sediment.Drive.syncTogether').
 -- 3. It renames @manifest.new@ to @manifest@, the commit, and syncs the
 --    folder.
 -- 4. It deletes the files of the commit before that the new manifest
@@ -109,7 +109,7 @@
 -- deletes them, and no reader, undo or new first sync opens a file of a
 -- commit number that no manifest names. An undo, a step of a merge and a
 -- new store write fewer files, each synced as it is written, and their
--- manifest by 'Haskoin.Indexer.Build.Drive.writeDurably'.
+-- manifest by 'Sediment.Drive.writeDurably'.
 --
 -- == Refusals
 --
@@ -244,7 +244,6 @@ import Data.Vector.Unboxed qualified as VU
 import Data.Word (Word32)
 import Foreign.Ptr (castPtr)
 import Haskoin.Block.Common (BlockHeader)
-import Haskoin.Indexer.Build.Drive (removeIfThere, syncFile, syncFolder, syncTogether, writeAt, writeDurably)
 import Haskoin.Indexer.Exceptions (closeEach)
 import Haskoin.Indexer.Files.Address.Fold (Changes (..), changedData)
 import Haskoin.Indexer.Files.Address.Lookup (Found (..), findAddress)
@@ -253,7 +252,6 @@ import Haskoin.Indexer.Files.Address.Record qualified as Address
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..), decodeEntry, encodeEntry)
 import Haskoin.Indexer.Files.Blocks qualified as Blocks
 import Haskoin.Indexer.Files.Manifest (FileName, fileNameText)
-import Haskoin.Indexer.Files.Sorted (Edit (..), FirstKeys, Seam (..), Span (..), blockOf, editPart, fileStart, fixedKeys, loadKeys, mergeFixed, partKeys, recordsBelow)
 import Haskoin.Indexer.Node.BlockFiles (File (..))
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), addressKeySize)
 import Haskoin.Indexer.Settled.Index (positionedFile)
@@ -268,6 +266,8 @@ import Haskoin.Indexer.Wallet.Seen.Writer (Change (..), Planned (..), SeenPoint 
 import Haskoin.Indexer.Wallet.Store.Manifest
 import Haskoin.Indexer.Wallet.Tip (Funding (..), Spending (..))
 import Haskoin.Transaction.Common (TxHash)
+import Sediment.Drive (removeIfThere, syncFile, syncFolder, syncTogether, writeAt, writeDurably)
+import Sediment.Run (Edit (..), FirstKeys, Seam (..), Span (..), blockOf, editPart, fileStart, fixedKeys, loadKeys, mergeFixed, partKeys, recordsBelow)
 import System.Directory (doesFileExist, listDirectory, renameFile)
 import System.FilePath ((</>))
 import System.IO (IOMode (ReadMode), SeekMode (AbsoluteSeek), hSeek, withBinaryFile)
@@ -1011,7 +1011,7 @@ commitFold store m' hook = do
 
 -- | The name of the manifest of a fold before the rename that commits
 -- it: the name that 'writeManifest' writes under too
--- ('Haskoin.Indexer.Build.Drive.writeDurably'), and which a start deletes.
+-- ('Sediment.Drive.writeDurably'), and which a start deletes.
 newManifestName :: FilePath
 newManifestName = "manifest.new"
 

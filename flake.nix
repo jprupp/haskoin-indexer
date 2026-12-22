@@ -30,7 +30,13 @@
     };
     # TEMPORARY: bytewise, from its branch first-release until it is on Hackage.
     bytewise = {
-      url = "github:jprupp/bytewise/24d32c4d9c6ea5b01bea4259b2478687bc2e41a7";
+      url = "github:jprupp/bytewise/f8c5e6a2c3bc0f2a058a7d766c8dcfc50fa56ff9";
+      flake = false;
+    };
+    # TEMPORARY: sediment, the store of the settled files, from its branch
+    # first-release until it is on Hackage; stack.yaml names the same commit.
+    sediment = {
+      url = "github:jprupp/sediment/952378283f8e9e72069c19a78f593abc65c0d0f2";
       flake = false;
     };
     secp256k1-haskell = {
@@ -56,7 +62,7 @@
     };
   };
 
-  outputs = { self, nixpkgs, tools, bytewise, haskoin-core, haskoin-client, secp256k1-haskell, murmur3, warpy, warpy-server, testbed }:
+  outputs = { self, nixpkgs, tools, bytewise, sediment, haskoin-core, haskoin-client, secp256k1-haskell, murmur3, warpy, warpy-server, testbed }:
     tools.lib.haskellFlake {
       inherit nixpkgs;
       name = "haskoin-indexer";
@@ -77,6 +83,7 @@
           overlay = final: prev: {
             # tests off: these packages run their own in their CI
             bytewise = final.callCabal2nix "bytewise" bytewise { };
+            sediment = hl.dontCheck (final.callCabal2nix "sediment" sediment { });
             haskoin-core = hl.dontCheck (final.callCabal2nix "haskoin-core" haskoin-core { });
             haskoin-client = hl.dontCheck (final.callCabal2nix "haskoin-client" haskoin-client { });
             # cabal2nix takes the C library libsecp256k1 for the old Haskell

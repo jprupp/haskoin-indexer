@@ -251,7 +251,7 @@ The folder of a generation holds, besides the files of the window:
 | `manifest` | which files hold the store and how much of each; written last, its rename commits a fold |
 | `blocks.dat` | a line of 180 bytes for each block up to the folded height, the format of the whole index |
 | `records.dat` | each transaction that the wallet keeps, whole, by its number |
-| `records-keys.dat` | the table of first keys of `records.dat` (`Haskoin.Indexer.Files.Sorted`) |
+| `records-keys.dat` | the table of first keys of `records.dat` (`Sediment.Run`) |
 | `txids-N.dat` | for each record by its id: the id (32), its number (4, most significant first), the position of its first output in its block (4) and its kind (1) |
 | `spenders-N.dat` | for each output of a wallet transaction that a folded block spends: the number of the transaction, the index of the output, the number of the spender and the index of its input, 4 bytes each, most significant first, sorted |
 | `addresses-N.dat` | the record of each watched key that a folded block paid, the format of the base address file of the whole index |

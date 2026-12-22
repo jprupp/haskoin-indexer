@@ -473,7 +473,7 @@ varInt = go 0
 
 -- | A 'varInt' at an offset of bytes: the number and the offset after it,
 -- to the last function, or why it cannot be read, to the other. It is
--- inlined where it is called, as 'Haskoin.Indexer.Files.Vlq.vlqAt' is,
+-- inlined where it is called, as 'Sediment.Vlq.vlqAt' is,
 -- so that a loop that reads numbers makes no value of the heap for one.
 --
 -- 'varInt' reads the same numbers, and refuses the same bytes, in the

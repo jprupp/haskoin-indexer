@@ -87,7 +87,6 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Haskoin.Indexer.Audience (Audience, byAudience)
-import Haskoin.Indexer.Build.Drive (writePrivately)
 import Haskoin.Indexer.Wallet.Account (accountId, chainLabel)
 import Haskoin.Indexer.Wallet.Derive (addressKeys, chainScript)
 import Haskoin.Indexer.Wallet.Descriptor (Chain, Descriptor (..), descriptorText)
@@ -96,6 +95,7 @@ import Haskoin.Indexer.Wallet.Index (ChainSetting (..))
 import Haskoin.Indexer.Wallet.Input (Source (..), inputAccounts, readSource)
 import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Network.Data (Network)
+import Sediment.Drive (writePrivately)
 import System.FilePath ((</>))
 
 -- | The file of the accounts of the index in its folder.

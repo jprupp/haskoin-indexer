@@ -69,8 +69,8 @@ import Data.Vector.Unboxed qualified as VU
 import Data.Word (Word64)
 import Haskoin.Indexer.Files.Address.Lookup (Page (..))
 import Haskoin.Indexer.Files.Address.Record (AddressData (..), Kind (..), Output (..), Parts (..), Start (..), decodeRecord, encodeParts, outputAt, outputSize, recentAsBase, recordSizeAt, splitBase, sumOf)
-import Haskoin.Indexer.Files.Sorted (Edit (..), editPart)
 import Haskoin.Indexer.Scan.AddressKey (addressKeySize)
+import Sediment.Run (Edit (..), editPart)
 
 -- | What the settled blocks say of an address, for the question of its
 -- balance. The mempool layer adds its part to this.

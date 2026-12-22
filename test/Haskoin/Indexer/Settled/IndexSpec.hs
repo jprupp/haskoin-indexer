@@ -10,24 +10,21 @@ module Haskoin.Indexer.Settled.IndexSpec (spec) where
 
 import Control.Concurrent (myThreadId)
 import Control.Concurrent.STM (atomically, check, modifyTVar', newTVarIO, readTVar)
-import Control.Exception (IOException, bracket, try)
 import Control.Monad.Trans.Class (lift)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.IORef (atomicModifyIORef', newIORef, readIORef)
-import Data.List (isInfixOf, isSuffixOf)
+import Data.List (isSuffixOf)
 import Haskoin.Indexer.Backoff (backstopSeconds)
-import Haskoin.Indexer.CacheFirst (fromDrive, fromMemory)
 import Haskoin.Indexer.Files.Manifest (Manifest (..))
-import Haskoin.Indexer.Node.BlockFiles (File (..))
 import Haskoin.Indexer.Node.BlocksFolder (openBlocksFolder)
-import Haskoin.Indexer.RegtestData (blocksFolder, changeByte, cutFile, withFolderOf)
+import Haskoin.Indexer.RegtestData (blocksFolder, changeByte, cutFile)
 import Haskoin.Indexer.RegtestIndex
 import Haskoin.Indexer.Settled.Index
 import Haskoin.Network.Constants (btcRegTest)
+import Sediment.CacheFirst (fromDrive, fromMemory)
 import System.Directory (removeFile)
 import System.FilePath ((</>))
-import System.Posix.IO (OpenMode (ReadOnly), closeFd, defaultFileFlags, openFd)
 import System.Timeout (timeout)
 import Test.Hspec
 
@@ -35,7 +32,6 @@ spec :: Spec
 spec = do
   openSpec
   otherNetworkSpec
-  positionedSpec
   failureSpec
   severalSpec
 
@@ -118,32 +114,6 @@ otherNetworkSpec = aroundAll withCashRegtestIndex . describe "withIndex on the f
     -- Core with the same number.
     either describeOpenFailure (const "opened") opened
       `shouldBe` "The node's files do not hold the last settled block at its place, in file 0 at byte 65459: test/data/regtest/blocks/blk00000.dat ends before byte 65539. The index was built from the files of another node or of another network, or the node was reindexed after the build. Give the folder of this node's index with --dir, or a new folder, where the indexer builds one."
-
-positionedSpec :: Spec
-positionedSpec = describe "positionedFile" $ do
-  it "reads the bytes at a place of a file" $
-    withTenBytes $ \file ->
-      file.range 3 4 `shouldReturn` "3456"
-  it "gives the bytes up to the end of the file, and none past it" $
-    withTenBytes $ \file ->
-      file.range 8 5 `shouldReturn` "89"
-  it "gives no byte for a read at the end of the file" $
-    withTenBytes $ \file ->
-      file.range 10 1 `shouldReturn` ""
-  it "throws an error that names the file when the system refuses the read" $
-    withFolderOf [] $ \folder -> do
-      BS.writeFile (folder </> "ten") "0123456789"
-      fd <- openFd (folder </> "ten") ReadOnly defaultFileFlags
-      closeFd fd
-      -- A descriptor that is closed: the system refuses the read
-      result <- try ((positionedFile (folder </> "ten") 10 fd).range 0 4)
-      either (\problem -> "ten" `isInfixOf` show (problem :: IOException)) (const False) result `shouldBe` True
-  where
-    withTenBytes action =
-      withFolderOf [] $ \folder -> do
-        BS.writeFile (folder </> "ten") "0123456789"
-        bracket (openFd (folder </> "ten") ReadOnly defaultFileFlags) closeFd $ \fd ->
-          action (positionedFile (folder </> "ten") 10 fd)
 
 failureSpec :: Spec
 failureSpec = describe "runLookup" $ do

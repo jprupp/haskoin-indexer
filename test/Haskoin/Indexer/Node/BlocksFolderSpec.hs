@@ -8,15 +8,12 @@
 -- node of Bitcoin Cash Node.
 module Haskoin.Indexer.Node.BlocksFolderSpec (spec) where
 
-import Control.Concurrent (myThreadId)
 import Control.Monad (forM, forM_)
 import Data.ByteString qualified as BS
-import Data.IORef (atomicModifyIORef', newIORef, readIORef)
 import Data.List (sort)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromJust, fromMaybe)
 import Haskoin.Block.Common (BlockHeader (..), blockHashToHex)
-import Haskoin.Indexer.Backoff (stagger)
 import Haskoin.Indexer.Hex (hex)
 import Haskoin.Indexer.Node.BlockFiles
 import Haskoin.Indexer.Node.BlocksFolder
@@ -297,30 +294,6 @@ spec = do
         `shouldReturn` Just (OtherNetworks (SomeNetwork btcTest4) [SomeNetwork btcRegTest, SomeNetwork bchRegTest])
     it "passes the regtest files of Bitcoin Core given as the regtest of Bitcoin" $
       (otherNetworks =<< openBlocksFolder btcRegTest blocksFolder) `shouldReturn` Nothing
-
-  describe "pooled" $ do
-    it "gives the results in the order of the items, though the later items end first" $
-      -- Item i waits (41 - i) × 100 µs, and gives i × 10
-      pooled 4 [1 .. 40 :: Int] (\item -> stagger ((41 - item) * 100) >> pure (item * 10)) `shouldReturn` [10, 20 .. 400]
-    it "runs the action once for each item" $ do
-      runs <- newIORef (0 :: Int)
-      _ <- pooled 8 [1 .. 1000 :: Int] (\_ -> atomicModifyIORef' runs (\count -> (count + 1, ())))
-      readIORef runs `shouldReturn` 1000
-    it "runs so many items at once at most" $ do
-      -- The items running, and the most of them seen at once
-      running <- newIORef (0 :: Int, 0 :: Int)
-      let enter = atomicModifyIORef' running (\(now, most) -> ((now + 1, max most (now + 1)), ()))
-          leave = atomicModifyIORef' running (\(now, most) -> ((now - 1, most), ()))
-      _ <- pooled 3 [1 .. 30 :: Int] (\_ -> enter >> stagger 200 >> leave)
-      snd <$> readIORef running >>= (`shouldSatisfy` (<= 3))
-    it "gives no result for no item" $
-      pooled 4 ([] :: [Int]) pure `shouldReturn` []
-    it "runs the items in the thread of the caller when one is run at once" $ do
-      caller <- myThreadId
-      pooled 1 [1 .. 3 :: Int] (const myThreadId) `shouldReturn` [caller, caller, caller]
-    it "runs a single item in the thread of the caller" $ do
-      caller <- myThreadId
-      pooled 4 [1 :: Int] (const myThreadId) `shouldReturn` [caller]
 
   describe "pairAgain" $ do
     it "gives by the checksums the pairing that the order gave for file 2" $ do
