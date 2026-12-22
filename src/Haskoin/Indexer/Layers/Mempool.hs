@@ -310,11 +310,15 @@ spenderOf mempool outpoint = Map.lookup outpoint mempool.spenders
 -- index of the output. The transaction may be in the mempool or in a
 -- block.
 spendersOfTx :: Mempool n -> TxHash -> IntMap Spender
-spendersOfTx mempool txid =
-  IntMap.fromList
-    [ (fromIntegral outpoint.index, spender)
-    | (outpoint, spender) <- Map.toAscList (Map.takeWhileAntitone (\outpoint -> outpoint.hash == txid) (Map.dropWhileAntitone (\outpoint -> outpoint.hash < txid) mempool.spenders))
-    ]
+spendersOfTx mempool txid = from IntMap.empty (Map.lookupGE OutPoint {hash = txid, index = 0} mempool.spenders)
+  where
+    -- one lookup for each output spent and one more, with no map built:
+    -- most transactions asked for have none
+    from known = \case
+      Just (outpoint, spender)
+        | outpoint.hash == txid ->
+            from (IntMap.insert (fromIntegral outpoint.index) spender known) (Map.lookupGT outpoint mempool.spenders)
+      _ -> known
 
 -- | What haskoin-store keeps of a transaction of its mempool: in the
 -- mempool since the second it came, which is also its time, not deleted,
