@@ -167,6 +167,7 @@ blocksJson network = listJson (blockJson network)
 -- give them.
 transactionsJson :: (KnownNetwork n) => Network n -> [Transaction n] -> Builder
 transactionsJson network = listJson (transactionJson network)
+{-# INLINEABLE transactionsJson #-}
 
 -- | A transaction with what the indexer knows of it.
 transactionJson :: (KnownNetwork n) => Network n -> Transaction n -> Builder
@@ -196,6 +197,7 @@ transactionJson network t =
     <> lit ",\"weight\":"
     <> word32Dec t.weight
     <> lit "}"
+{-# INLINEABLE transactionJson #-}
 
 -- | An input, with the output that it spends; a coinbase has none, and
 -- @null@ in its place.
@@ -233,6 +235,7 @@ inputJson network = \case
       <> listJson hexJson i.witness
       <> tokenJson network mempty
       <> lit "}"
+{-# INLINEABLE inputJson #-}
 
 -- | An output, with the input that spends it, or @null@.
 outputJson :: (KnownNetwork n) => Network n -> StoreOutput n -> Builder
@@ -249,6 +252,7 @@ outputJson network o =
     <> maybeJson spenderJson o.spender
     <> tokenJson network o.script
     <> lit "}"
+{-# INLINEABLE outputJson #-}
 
 -- | The input that spends an output.
 spenderJson :: Spender -> Builder
@@ -277,6 +281,7 @@ balancesJson = listJson $ \b ->
     <> lit ",\"received\":"
     <> word64Dec b.received.get
     <> lit "}"
+{-# INLINEABLE balancesJson #-}
 
 -- | The transactions of an address, as
 -- @\/address\/ADDRESS\/transactions@ lists them.
@@ -314,6 +319,7 @@ unspentsJson network = listJson id . outputs
       u : rest | u.address == address -> unspentJson network made u : row made address rest
       others -> outputs others
     madeOnce = maybeJson (\a -> let bytes = addrJsonBytes a in byteString bytes)
+{-# INLINEABLE unspentsJson #-}
 
 -- | An unspent output, with the JSON of its address.
 unspentJson :: (KnownNetwork n) => Network n -> Builder -> Unspent n -> Builder
@@ -332,6 +338,7 @@ unspentJson network address u =
     <> word64Dec u.value.get
     <> tokenJson network u.script
     <> lit "}"
+{-# INLINEABLE unspentJson #-}
 
 -- | The report of @\/health@ ("Haskoin.Indexer.Web.Health"): the bytes
 -- of @toEncoding@ of haskoin-core, written straight into the buffer.
@@ -534,6 +541,7 @@ maybeJson = maybe (lit "null")
 -- | The address of a script, or @null@ for a script without one.
 maybeAddressJson :: (KnownNetwork n) => Maybe (Address n) -> Builder
 maybeAddressJson = maybeJson addrJson
+{-# INLINEABLE maybeAddressJson #-}
 
 -- | The CashTokens of an output script, on the networks of Bitcoin Cash
 -- only, as haskoin-core writes them: rare, and left to aeson.
@@ -541,6 +549,7 @@ tokenJson :: (KnownNetwork n) => Network n -> ByteString -> Builder
 tokenJson network script
   | isJust network.cashAddrPrefix = lit ",\"token\":" <> aesonJson (scriptTokens network script)
   | otherwise = mempty
+{-# INLINEABLE tokenJson #-}
 
 -- | A list in JSON, of items each written by a function.
 listJson :: (a -> Builder) -> [a] -> Builder

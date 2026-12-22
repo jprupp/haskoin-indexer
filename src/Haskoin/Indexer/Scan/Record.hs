@@ -43,22 +43,24 @@ module Haskoin.Indexer.Scan.Record
     blockWeight,
 
     -- * For the bindings of the kernel
+    HashBytes (..),
     peekHash,
     pokeHash,
   )
 where
 
 import Control.DeepSeq (NFData (..), rwhnf)
-import Data.ByteString qualified as BS
+import Data.ByteString.Short (fromShort)
+import Data.ByteString.Short qualified as SBS
 import Data.ByteString.Unsafe (unsafeUseAsCStringLen)
-import Data.Persist (Persist, decode, encode)
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word32, Word64, Word8)
 import Foreign.Marshal.Utils (copyBytes)
 import Foreign.Ptr (Ptr, castPtr)
 import Foreign.Storable (Storable (..))
-import Haskoin.Crypto.Hash (Hash256)
-import Haskoin.Transaction.Common (TxHash)
+import Haskoin.Block.Common (BlockHash (..))
+import Haskoin.Crypto.Hash (Hash256, hash256FromShort)
+import Haskoin.Transaction.Common (TxHash (..))
 
 -- | One transaction of a block, as a scan gives it.
 data TxRecord = TxRecord
@@ -119,15 +121,32 @@ pokeCount p at count = pokeByteOff p at (fromIntegral count :: Word32)
 hashSize :: Int
 hashSize = 32
 
+-- | A hash of 32 bytes that the kernel reads and writes: its bytes are
+-- those of a 'Hash256', in the byte order of the hash.
+class HashBytes hash where
+  fromHash256 :: Hash256 -> hash
+  toHash256 :: hash -> Hash256
+
+instance HashBytes Hash256 where
+  fromHash256 = id
+  toHash256 = id
+
+instance HashBytes TxHash where
+  fromHash256 = TxHash
+  toHash256 = (.get)
+
+instance HashBytes BlockHash where
+  fromHash256 = BlockHash
+  toHash256 = (.get)
+
 -- | The hash of 32 bytes at a place of a record of the kernel, in the
--- byte order of the hash. haskoin-core builds a hash only through its
--- decoder, which accepts any 32 bytes: the error cannot happen.
-peekHash :: (Persist hash) => Ptr Word8 -> IO hash
-peekHash p = either (ioError . userError . ("a hash of 32 bytes: " <>)) pure . decode =<< BS.packCStringLen (castPtr p, hashSize)
+-- byte order of the hash: the bytes copied, with no decoder.
+peekHash :: (HashBytes hash) => Ptr Word8 -> IO hash
+peekHash p = maybe (ioError (userError "a hash of 32 bytes")) (pure . fromHash256) . hash256FromShort =<< SBS.packCStringLen (castPtr p, hashSize)
 
 -- | Writes the 32 bytes of a hash, and never more.
-pokeHash :: (Persist hash) => Ptr Word8 -> hash -> IO ()
-pokeHash p hash = unsafeUseAsCStringLen (encode hash) $ \(bytes, size) -> copyBytes p (castPtr bytes) (min size hashSize)
+pokeHash :: (HashBytes hash) => Ptr Word8 -> hash -> IO ()
+pokeHash p hash = unsafeUseAsCStringLen (fromShort (toHash256 hash).get) $ \(bytes, size) -> copyBytes p (castPtr bytes) (min size hashSize)
 
 -- | What the scan of one block gives.
 --

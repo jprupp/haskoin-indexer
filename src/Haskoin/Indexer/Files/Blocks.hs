@@ -132,15 +132,18 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Builder (byteString, toLazyByteString)
 import Data.ByteString.Lazy qualified as BL
+import Data.ByteString.Short (fromShort)
 import Data.ByteString.Unsafe qualified as BU
-import Data.Persist (Get, Put, decode, encode, getBytes, getLE, put, putByteString, putLE, runGet, runPut)
+import Data.Maybe (fromMaybe)
+import Data.Persist (Put, put, putLE)
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word32, Word64, Word8)
-import Haskoin.Block.Common (BlockHash, BlockHeader, BlockHeight)
+import Haskoin.Block.Common (BlockHash (..), BlockHeader, BlockHeight, headerFromBytes)
 import Haskoin.Indexer.Kernel.Sha256 (doubleSha256, sha256Pieces)
 import Haskoin.Indexer.Node.BlockFiles (Place (..), headerSize)
 import Haskoin.Indexer.Node.HashIndex (HashIndex, firstRow, hashAt, indexHashes)
 import Haskoin.Indexer.Scan.BuildRecord (BlockResult (..))
+import Haskoin.Util.Helpers (runPutSized, word32LEAt, word64LEAt)
 
 -- | A settled block of the main chain: what the table of blocks keeps of
 -- it. Its height is its rank in the table, and is not in the record.
@@ -243,8 +246,8 @@ encodeEntry entry = do
   unless (all fits places) (Left "a place of a block does not fit in 4 bytes")
   unless (maybe True (\place -> place.size > 0) entry.undo) (Left "the undo data of a block has no byte")
   unless (entry.work >= 0 && entry.work < 1 `shiftL` (8 * workSize)) (Left "the work of a chain does not fit in 32 bytes")
-  pure . runPut $ do
-    putByteString (encode entry.header)
+  pure . runPutSized entrySize $ do
+    put entry.header
     mapM_ (putLE @Word32 . fromIntegral) places
     mapM_ (putLE @Word32) [entry.firstTx, entry.txCount, entry.outputCount, entry.inputCount]
     mapM_ (putLE @Word64) [entry.firstOutput, entry.fees, entry.outputValue]
@@ -261,48 +264,44 @@ putWork work = mapM_ (\byte -> put @Word8 (fromIntegral (work `shiftR` (8 * byte
 
 -- | The work of a chain from its 32 bytes.
 workOf :: ByteString -> Integer
-workOf = BS.foldr' (\byte work -> work `shiftL` 8 .|. fromIntegral byte) 0
+workOf bytes = foldr (\at work -> work `shiftL` 64 .|. toInteger (fromMaybe 0 (word64LEAt at bytes))) 0 [0, 8 .. BS.length bytes - 8]
 
--- | A record from its 180 bytes. Bytes that are fewer are refused.
+-- | A record from its 180 bytes. Bytes that are fewer are refused. The
+-- fields are read at their offsets in the record, with no parser.
 decodeEntry :: ByteString -> Either String BlockEntry
 decodeEntry bytes
   | BS.length bytes < entrySize = Left "a record of the table of blocks is cut short"
-  | otherwise = runGet getEntry bytes
-
--- | Reads a record.
-getEntry :: Get BlockEntry
-getEntry = do
-  headerBytes <- getBytes headerSize
-  block <- getPlace
-  undo <- getPlace
-  firstTx <- getLE @Word32
-  txCount <- getLE @Word32
-  outputCount <- getLE @Word32
-  inputCount <- getLE @Word32
-  firstOutput <- getLE @Word64
-  fees <- getLE @Word64
-  outputValue <- getLE @Word64
-  weight <- getLE @Word32
-  work <- workOf <$> getBytes workSize
-  pure
-    BlockEntry
-      { -- 80 bytes always decode: every field of a header has a fixed size
-        header = either (\problem -> error ("Blocks: a header does not decode: " <> problem)) id (decode headerBytes),
-        block,
-        undo = if undo.size == 0 then Nothing else Just undo,
-        firstTx,
-        txCount,
-        outputCount,
-        inputCount,
-        firstOutput,
-        fees,
-        outputValue,
-        weight,
-        work
-      }
+  | otherwise = maybe (Left "a record of the table of blocks does not decode") Right $ do
+      -- 80 bytes always decode: every field of a header has a fixed size
+      header <- headerFromBytes (BS.take headerSize bytes)
+      block <- placeAt headerSize
+      undo <- placeAt (headerSize + 12)
+      firstTx <- word32LEAt firstTxAt bytes
+      txCount <- word32LEAt txCountAt bytes
+      outputCount <- word32LEAt (txCountAt + 4) bytes
+      inputCount <- word32LEAt (txCountAt + 8) bytes
+      firstOutput <- word64LEAt firstOutputAt bytes
+      fees <- word64LEAt (firstOutputAt + 8) bytes
+      outputValue <- word64LEAt (firstOutputAt + 16) bytes
+      weight <- word32LEAt (firstOutputAt + 24) bytes
+      pure
+        BlockEntry
+          { header,
+            block,
+            undo = if undo.size == 0 then Nothing else Just undo,
+            firstTx,
+            txCount,
+            outputCount,
+            inputCount,
+            firstOutput,
+            fees,
+            outputValue,
+            weight,
+            work = workOf (BS.take workSize (BS.drop (entrySize - workSize) bytes))
+          }
   where
-    getPlace = Place <$> number <*> number <*> number
-    number = fromIntegral <$> getLE @Word32
+    placeAt at = Place <$> number at <*> number (at + 4) <*> number (at + 8)
+    number at = fromIntegral <$> word32LEAt at bytes
 
 -- | The table of blocks in memory: see the head of the module.
 data Blocks = Blocks
@@ -400,7 +399,7 @@ placesDigest blocks count
 -- | The height of the settled block of the main chain with this hash, if
 -- there is one. A block that left the main chain is not in the table.
 heightOfHash :: Blocks -> BlockHash -> Maybe BlockHeight
-heightOfHash blocks hash = fromIntegral <$> firstRow blocks.hashes (encode hash)
+heightOfHash blocks hash = fromIntegral <$> firstRow blocks.hashes (fromShort hash.get.get)
 
 -- | The number of the first transaction of a height that the table has,
 -- read from the bytes of its record with no allocation: 'heightOfTx'
@@ -478,5 +477,5 @@ txCounts blocks = VS.generate blocks.count (\height -> fromIntegral (numberAt bl
 firstOutputs :: Blocks -> VS.Vector Word64
 firstOutputs blocks = VS.generate (blocks.count + 1) $ \height ->
   if height < blocks.count
-    then either (const 0) id (runGet (getLE @Word64) (BS.drop firstOutputAt (entryBytes blocks height)))
+    then fromMaybe 0 (word64LEAt firstOutputAt (entryBytes blocks height))
     else settledOutputCount blocks

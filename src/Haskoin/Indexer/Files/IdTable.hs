@@ -1,3 +1,4 @@
+{-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 
 -- |
@@ -63,10 +64,10 @@ module Haskoin.Indexer.Files.IdTable
 where
 
 import Data.ByteString qualified as BS
-import Data.Persist (decode)
 import Data.Word (Word32)
+import Haskoin.Crypto.Hash (hash256FromBytes)
 import Haskoin.Indexer.Node.BlockFiles (File (..))
-import Haskoin.Transaction.Common (TxHash)
+import Haskoin.Transaction.Common (TxHash (..))
 import Text.Printf (printf)
 
 -- | Bytes of a record.
@@ -82,7 +83,7 @@ idRecordOffset number = idRecordSize * fromIntegral number
 decodeIdRecord :: BS.ByteString -> Either String TxHash
 decodeIdRecord bytes
   | BS.length bytes < idRecordSize = Left "a record of the table of ids is cut short"
-  | otherwise = decode (BS.take idRecordSize bytes)
+  | otherwise = maybe (Left "a record of the table of ids does not decode") (Right . TxHash) (hash256FromBytes (BS.take idRecordSize bytes))
 
 -- | The ids of transactions whose numbers lie near each other, in the
 -- order of the numbers, with one read of the records from the lowest
@@ -109,4 +110,12 @@ readIds file count numbers = case numbers of
     records = fromIntegral (highest - lowest) + 1
     decodeEach bytes
       | BS.length bytes < idRecordSize * records = Left "the table of ids ends before the record of a settled transaction"
-      | otherwise = traverse (\number -> decodeIdRecord (BS.drop (idRecordOffset (number - lowest)) bytes)) numbers
+      | otherwise = idsIn bytes
+    -- every record is in the bytes now, so each id decodes: a strict
+    -- loop, with no 'Either' for each record
+    idsIn bytes = go [] numbers
+      where
+        go done [] = Right (reverse done)
+        go done (number : rest) = case hash256FromBytes (BS.take idRecordSize (BS.drop (idRecordOffset (number - lowest)) bytes)) of
+          Nothing -> Left "a record of the table of ids does not decode"
+          Just hash -> let !txid = TxHash hash in go (txid : done) rest

@@ -75,6 +75,8 @@ module Haskoin.Indexer.Web.Routes
     -- * Requests
     Asked (..),
     askedOf,
+    RouteTable,
+    routeTable,
     question,
     isPublish,
     isForm,
@@ -186,10 +188,25 @@ isForm request = lookup "Content-Type" (Wai.requestHeaders request) == Just "app
 isPublish :: Wai.Request -> Bool
 isPublish request = Wai.requestMethod request == methodPost && filter (not . T.null) (Wai.pathInfo request) == ["transactions"]
 
+-- | The routes of a network, their paths split into segments: built once
+-- for a server ('routeTable'), not for each request.
+newtype RouteTable (n :: Net) = RouteTable [Route n]
+
+-- | The routes of the network of the instance, built and split now. The
+-- table is evaluated whole before it is returned, so that the server that
+-- keeps it shares one table between its requests.
+routeTable :: forall n. (KnownNetwork n) => RouteTable n
+routeTable = foldr seqRoute (RouteTable table) table
+  where
+    table = routes :: [Route n]
+    seqRoute r rest = foldr seqSegment () r.pattern `seq` rest
+    seqSegment (Word w) done = w `seq` done
+    seqSegment (Capture c) done = c `seq` done
+
 -- | The question of a request, or the error that Haskoin Store answers
 -- it with: see the head of the module.
-question :: (KnownNetwork n) => Network n -> WebLimits -> Asked -> Either ApiError (Question n)
-question network limits asked =
+question :: RouteTable n -> Network n -> WebLimits -> Asked -> Either ApiError (Question n)
+question (RouteTable routes) network limits asked =
   case [(r, captures) | r <- routes, r.method == method, Just captures <- [match r.pattern asked.path]] of
     (r, captures) : _ -> first ApiExcept (ask r (parsing captures))
     [] -> Left (wrongMethod [r | r <- routes, Just captures <- [match r.pattern asked.path], isJust (r.parse (parsing captures))])

@@ -25,8 +25,7 @@ extra-deps:
   # haskoin-core 5.0.0: persist instead of cereal, typed networks, JSON
   # written once, no Haskoin.Store.* (jprupp/haskoin-core#515), one address
   # encoder (#519) and one reader of address text (#522).
-  - git: https://github.com/jprupp/haskoin-core
-    commit: cca6319703031eda79ec2de72de22089cfffae84
+  - /home/jprupp/.cache/haskoin-work/fix-core
   # haskoin-client 1.0.0: Haskoin.Store.*, the types and the JSON of the
   # answers of Haskoin Store, which were part of haskoin-core 4.
   - git: https://github.com/jprupp/haskoin-client

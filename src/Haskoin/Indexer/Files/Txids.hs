@@ -70,13 +70,15 @@ import Data.Bits (shiftL, (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Short (fromShort, toShort)
+import Data.ByteString.Short qualified as SBS
 import Data.ByteString.Unsafe (unsafeIndex)
-import Data.Persist (encode, getBE, putBE, runGet, runPut)
+import Data.Persist (putBE)
 import Data.Word (Word32)
 import Haskoin.Indexer.Files.Sorted (FirstKeys, Span (..), blockOf, fixedKeys, recordsBelow)
 import Haskoin.Indexer.Node.BlockFiles (File (..))
 import Haskoin.Indexer.Scan.BuildRecord (IdPrefix (..), idPrefixSize)
-import Haskoin.Transaction.Common (TxHash)
+import Haskoin.Transaction.Common (TxHash (..))
+import Haskoin.Util.Helpers (runPutSized, word32BEAt)
 
 -- | Bytes of a record.
 txidSize :: Int
@@ -88,19 +90,19 @@ txidKeySize = idPrefixSize
 
 -- | The first 8 bytes of an id, which the file keeps of it.
 idPrefix :: TxHash -> IdPrefix
-idPrefix = IdPrefix . toShort . BS.take idPrefixSize . encode
+idPrefix txid = IdPrefix (SBS.take idPrefixSize txid.get.get)
 
 -- | The 12 bytes of a record: the start of an id, and the number of its
 -- transaction.
 encodeTxid :: IdPrefix -> Word32 -> ByteString
-encodeTxid (IdPrefix prefix) number = fromShort prefix <> runPut (putBE @Word32 number)
+encodeTxid (IdPrefix prefix) number = fromShort prefix <> runPutSized 4 (putBE @Word32 number)
 
 -- | A record from its 12 bytes. Bytes that are fewer are refused.
 decodeTxid :: ByteString -> Either String (IdPrefix, Word32)
 decodeTxid bytes
   | BS.length bytes < txidSize = Left "a record of the file of transaction ids is cut short"
   | otherwise =
-      (,) (IdPrefix (toShort (BS.take idPrefixSize bytes))) <$> runGet (getBE @Word32) (BS.drop idPrefixSize bytes)
+      maybe (Left "a record of the file of transaction ids is cut short") (Right . (,) (IdPrefix (toShort (BS.take idPrefixSize bytes)))) (word32BEAt idPrefixSize bytes)
 
 -- | The table of first keys of sorted records that are in one string:
 -- the whole file, or a part of it, whose tables

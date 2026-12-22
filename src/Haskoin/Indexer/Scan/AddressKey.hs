@@ -1,3 +1,5 @@
+{-# LANGUAGE OverloadedRecordDot #-}
+
 -- |
 -- Module      : Haskoin.Indexer.Scan.AddressKey
 -- Copyright   : (c) Haskoin Developers
@@ -60,8 +62,8 @@ where
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Short (ShortByteString, fromShort, toShort)
+import Data.ByteString.Short qualified as SBS
 import Data.Maybe (fromMaybe)
-import Data.Persist (encode)
 import Data.String (IsString (..))
 import Haskoin.Address (Address, addressToScriptBS, isCashAddress, scriptToAddressBS)
 import Haskoin.Crypto.Hash (sha256)
@@ -121,4 +123,4 @@ addressScript address
 -- | The first 12 bytes of the SHA-256 of a script: its address key, when
 -- the script has an address. This does not look at the script.
 scriptKey :: ByteString -> AddressKey
-scriptKey = AddressKey . toShort . BS.take addressKeySize . encode . sha256
+scriptKey = AddressKey . SBS.take addressKeySize . (.get) . sha256

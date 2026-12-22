@@ -103,9 +103,9 @@ import Haskoin.Indexer.Web.Answers (Answers (..), Publication (..), Source (..),
 import Haskoin.Indexer.Web.Gate (Gate, inTurn, weightOf)
 import Haskoin.Indexer.Web.Json (balancesJson, blockJson, blocksJson, healthJson, rawTxsJson, transactionsJson, txRefsJson, unspentsJson)
 import Haskoin.Indexer.Web.Limits (WebLimits (..), formBytes)
-import Haskoin.Indexer.Web.Routes (Paging (..), Question (..), askedOf, isForm, isPublish, question)
+import Haskoin.Indexer.Web.Routes (Paging (..), Question (..), RouteTable, askedOf, isForm, isPublish, question, routeTable)
 import Haskoin.Network.Constants (KnownNetwork)
-import Haskoin.Network.Data (Network)
+import Haskoin.Network.Data (Net (..), Network)
 import Haskoin.Store.Api.Errors (ApiError (..), encodeError)
 import Haskoin.Store.Data (Except (..), TxId (..))
 import Haskoin.Store.Data qualified as Store (Health)
@@ -118,11 +118,24 @@ import Network.Wai qualified as Wai
 -- | The routes, given a log, the bounds and where the answers come from:
 -- see the head of the module. The log takes one line for each request
 -- that went wrong on the side of the server.
+--
+-- The table of the routes is built once, when the application is made
+-- with its source, and every request of the server reads that one table.
 application :: (KnownNetwork n) => (String -> IO ()) -> WebLimits -> Gate -> Source n -> Application
-application logLine limits gate source request respond =
+application logLine limits gate source = table `seq` answer table logLine limits gate source
+  where
+    table = routeTable
+
+-- | 'application' with its table of routes. It is specialised to the two
+-- main networks, so that the encoders of their answers ("Haskoin.Indexer.Web.Json")
+-- run with no dictionary of the network; the others take the general code.
+answer :: (KnownNetwork n) => RouteTable n -> (String -> IO ()) -> WebLimits -> Gate -> Source n -> Application
+{-# SPECIALIZE answer :: RouteTable 'Btc -> (String -> IO ()) -> WebLimits -> Gate -> Source 'Btc -> Application #-}
+{-# SPECIALIZE answer :: RouteTable 'Bch -> (String -> IO ()) -> WebLimits -> Gate -> Source 'Bch -> Application #-}
+answer table logLine limits gate source request respond =
   received >>= \case
     Nothing -> respond (refusal RequestTooLarge)
-    Just body -> case question source.network limits (askedOf request body) of
+    Just body -> case question table source.network limits (askedOf request body) of
       Left wrong -> respond (errorResponse wrong)
       Right Health -> sourceHealth source >>= respond . healthResponse
       Right asked ->

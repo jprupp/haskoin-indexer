@@ -131,11 +131,11 @@ import Data.ByteString qualified as BS
 import Data.IntMap.Strict (IntMap)
 import Data.IntMap.Strict qualified as IntMap
 import Data.Maybe (fromMaybe, isNothing)
-import Data.Persist (decode)
 import Data.Vector qualified as V
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word32)
 import Haskoin.Block.Common (BlockHeader (..), BlockHeight)
+import Haskoin.Crypto.Hash (hash256FromBytes)
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..))
 import Haskoin.Indexer.Files.Manifest (GroupsFile (..), Manifest (..))
 import Haskoin.Indexer.Files.Spenders (SpendingInput (..))
@@ -253,7 +253,7 @@ decodeCounted outputs raw = do
 -- kernel of SHA-256 in C: haskoin-core hashes without the instructions of
 -- the processor.
 txidOf :: ByteString -> Tx n -> Either String TxHash
-txidOf raw tx = decode (doubleSha256 (if hasMarker then encodeTx withoutWitness else raw))
+txidOf raw tx = maybe (Left "the hash of a transaction is not 32 bytes") (Right . TxHash) (hash256FromBytes (doubleSha256 (if hasMarker then encodeTx withoutWitness else raw)))
   where
     -- The marker of BIP 144, a zero where the count of inputs would be
     hasMarker = BS.length raw > 4 && BS.index raw 4 == 0

@@ -230,6 +230,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Builder (byteString, toLazyByteString)
 import Data.ByteString.Lazy qualified as BL
+import Data.ByteString.Short (fromShort)
 import Data.Either (isRight)
 import Data.IntMap.Strict (IntMap)
 import Data.IntMap.Strict qualified as IntMap
@@ -239,11 +240,12 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, isNothing, mapMaybe)
 import Data.Ord (Down (..))
-import Data.Persist (Persist, decode, encode)
+import Data.Persist (encode)
 import Data.Set qualified as Set
 import Data.Text qualified as T
 import Data.Vector.Unboxed qualified as VU
-import Haskoin.Block.Common (BlockHash, BlockHeader (..), BlockHeight, blockHashToHex, headerHash)
+import Haskoin.Block.Common (BlockHash (..), BlockHeader (..), BlockHeight, blockHashToHex, headerFromBytes, headerHash)
+import Haskoin.Crypto.Hash (hash256FromBytes)
 import Haskoin.Indexer.Kernel.Sha256 (doubleSha256)
 import Haskoin.Indexer.Node.BlockFiles (BlockRecord (..), Place (..))
 import Haskoin.Indexer.Node.BlockTable
@@ -424,12 +426,12 @@ isLinked tree row = tree.heights VU.! row /= none
 
 -- | The header of a row, decoded.
 rowHeader :: BlockTree -> Int -> BlockHeader
-rowHeader tree = decoded "block header" . headerAt tree.table
+rowHeader tree = decoded "block header" headerFromBytes . headerAt tree.table
 
 -- | A value from bytes that always decode: the 80 bytes of a header of
 -- the table, and the 32 bytes of a hash.
-decoded :: (Persist a) => String -> ByteString -> a
-decoded what = either (\problem -> error ("ChainMap: a " <> what <> " does not decode: " <> problem)) id . decode
+decoded :: String -> (ByteString -> Maybe a) -> ByteString -> a
+decoded what decoder = fromMaybe (error ("ChainMap: a " <> what <> " does not decode")) . decoder
 
 -- | The block of a linked row.
 blockAt :: BlockTree -> Int -> LinkedBlock
@@ -437,7 +439,7 @@ blockAt tree row =
   LinkedBlock
     { number = row,
       height = fromIntegral (tree.heights VU.! row),
-      hash = decoded "block hash" (hashAt tree.hashes row),
+      hash = decoded "block hash" (fmap BlockHash . hash256FromBytes) (hashAt tree.hashes row),
       header = rowHeader tree row,
       place = placeAt tree.table row,
       txCount = txCountAt tree.table row
@@ -451,7 +453,7 @@ firstBlock tree = blockAt tree tree.first
 -- first block.
 findBlock :: BlockHash -> BlockTree -> Maybe LinkedBlock
 findBlock hash tree = do
-  row <- firstRow tree.hashes (encode hash)
+  row <- firstRow tree.hashes (fromShort hash.get.get)
   guard (isLinked tree row)
   pure (blockAt tree row)
 

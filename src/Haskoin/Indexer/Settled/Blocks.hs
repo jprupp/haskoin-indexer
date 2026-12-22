@@ -74,11 +74,10 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.IntMap.Strict qualified as IntMap
 import Data.List (mapAccumL)
-import Data.Persist (encode)
 import Data.Vector qualified as V
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word32, Word64)
-import Haskoin.Block.Common (BlockHeader (..), BlockHeight)
+import Haskoin.Block.Common (BlockHeader (..), BlockHeight, headerFromBytes)
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..))
 import Haskoin.Indexer.Kernel.Scan (ScanError (..), scanBlock)
 import Haskoin.Indexer.Node.BlockFiles (Place (..), headerSize)
@@ -193,7 +192,7 @@ readCoinbase confirmed entry = do
 -- header that the table of blocks has for it.
 checkHeader :: Place -> BlockEntry -> ByteString -> Lookup ()
 checkHeader place entry bytes =
-  unless (BS.take headerSize bytes == encode entry.header) $
+  unless (headerFromBytes (BS.take headerSize bytes) == Just entry.header) $
     nodeDefect place "the block at this place is not the block that the table of blocks names"
 
 -- | A whole block, read and cut into transactions by the kernel of the

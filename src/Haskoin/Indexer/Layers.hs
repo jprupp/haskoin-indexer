@@ -82,7 +82,6 @@ import Data.Containers.ListUtils (nubOrd)
 import Data.List (partition, sort)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Persist (encode)
 import Data.Text qualified as T
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word32)
@@ -105,7 +104,7 @@ import Haskoin.Indexer.Settled.Confirmed (Confirmed (..), settledIds, settledTxi
 import Haskoin.Indexer.Settled.Index
 import Haskoin.Indexer.Settled.Txs (Located (..), SettledTx (..), decodeSettledTx, findTx, idsOf, locateTx, txidOf)
 import Haskoin.Network.Data (KnownChain, Net)
-import Haskoin.Transaction.Common (OutPoint (..), Satoshi (..), Tx (..), TxHash, TxIn (..), TxOut (..), decodeTx)
+import Haskoin.Transaction.Common (OutPoint (..), Satoshi (..), Tx (..), TxHash (..), TxIn (..), TxOut (..), decodeTx)
 import Haskoin.Util (encodeHex)
 import Text.Printf (printf)
 
@@ -190,10 +189,14 @@ confirmed layers =
       ids = \numbers -> do
         -- Those of settled transactions from the table, those of the tip
         -- layer from memory, then each in its place
-        let (low, high) = partition (< below.txCount) numbers
-        settled <- if null low then pure [] else settledIds index low
-        atTip <- zipWithM tipId high (tipIds tip high)
-        pure (inTurn (< below.txCount) numbers settled atTip),
+        -- (all settled, as for any block below the tip: no split)
+        if all (< below.txCount) numbers
+          then settledIds index numbers
+          else do
+            let (low, high) = partition (< below.txCount) numbers
+            settled <- if null low then pure [] else settledIds index low
+            atTip <- zipWithM tipId high (tipIds tip high)
+            pure (inTurn (< below.txCount) numbers settled atTip),
       spenders = \first count -> do
         settled <-
           if first < below.outputCount
@@ -438,7 +441,7 @@ coinsOf layers given txs = do
 -- the tip layer holds is not asked of the node
 -- ("Haskoin.Indexer.Follow.Node").
 tipHoldsTx :: Tip -> TxHash -> Bool
-tipHoldsTx tip txid = Just (WholeId (toShort (encode txid))) `elem` tipIds tip (tipTxids tip (idPrefix txid))
+tipHoldsTx tip txid = Just (WholeId txid.get.get) `elem` tipIds tip (tipTxids tip (idPrefix txid))
 
 -- | The items of a list at some indexes, with their indexes, in the order
 -- of the list: one walk of the list, which stops at the last index.
