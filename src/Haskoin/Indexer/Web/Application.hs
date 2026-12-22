@@ -262,7 +262,7 @@ healthResponse report
 -- | The bytes of an answer. The first buffer is of 2 kB, under the size
 -- (some 3.2 kB) from which the garbage collector takes a buffer of pinned
 -- memory under the lock of its storage manager, as the 4 kB of
--- 'toLazyByteString' are; the next ones are of 32 kB. The buffers are not
+-- 'Data.ByteString.Builder.toLazyByteString' are; the next ones are of 32 kB. The buffers are not
 -- trimmed: the body lives only until it is sent.
 rendered :: Builder -> L.ByteString
 rendered = toLazyByteStringWith (untrimmedStrategy 2048 defaultChunkSize) L.empty
