@@ -139,7 +139,7 @@ import Data.Bits (shiftL, shiftR, (.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Unsafe qualified as BS (unsafeIndex)
-import Data.Persist (Get, encode, get, getByteString, remaining, runGet)
+import Data.Persist (Get, encode, get, getByteString, remaining)
 import Data.Vector.Generic qualified as VG
 import Data.Vector.Generic.Mutable qualified as VGM
 import Data.Vector.Unboxed qualified as VU
@@ -148,6 +148,7 @@ import Haskoin.Block.Common (BlockHash)
 import Haskoin.Indexer.Kernel.Sha256 (doubleSha256Pieces)
 import Haskoin.Indexer.Node.BlockFiles
 import Haskoin.Network.Data (Network)
+import Haskoin.Util.Helpers (runGetPure)
 
 -- $unboxed
 -- An t'UndoRecord' can be an element of a vector of "Data.Vector.Unboxed".
@@ -219,7 +220,7 @@ undoRecordsFrom ::
   m (Either FileError (Walk records))
 undoRecordsFrom pack = walkRecords pack maxCompactSize checksumSize undoStart
   where
-    undoStart place = either (const Nothing) (Just . UndoRecord place) . runGet compactSize
+    undoStart place = either (const Nothing) (Just . UndoRecord place) . runGetPure compactSize
 
 -- | Bytes of the checksum that follows the undo data.
 checksumSize :: Int
@@ -331,7 +332,7 @@ data StoredScript
 -- but a public key of form 4 or 5 that is not a point of the curve, which
 -- only 'restoreScript' can see.
 decodeStored :: ByteString -> Either String [[StoredOutput]]
-decodeStored = runGet (listOf (listOf storedOutput) <* end)
+decodeStored = runGetPure (listOf (listOf storedOutput) <* end)
   where
     end = do
       left <- remaining
@@ -384,7 +385,7 @@ groupOutputsOf rank group
 
 -- | The outputs of the entry at an offset of undo data.
 entryFrom :: Int -> ByteString -> Either String [StoredOutput]
-entryFrom at = runGet (listOf storedOutput) . BS.drop at
+entryFrom at = runGetPure (listOf storedOutput) . BS.drop at
 
 -- | The offset of the entry at an index of undo data, from the offset of
 -- the first entry, after their count. Each entry before it is read as
@@ -430,7 +431,7 @@ countAt :: ByteString -> Int -> (String -> r) -> (Int -> Int -> r) -> r
 countAt bytes at refused found
   | at >= BS.length bytes = refused "the undo data ends before a count"
   | first < 0xfd = found (fromIntegral first) (at + 1)
-  | otherwise = case runGet ((,) <$> compactSize <*> remaining) (BS.drop at bytes) of
+  | otherwise = case runGetPure ((,) <$> compactSize <*> remaining) (BS.drop at bytes) of
       Left why -> refused why
       Right (count, left) -> found count (BS.length bytes - left)
   where

@@ -100,10 +100,11 @@ where
 
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Persist (getLE, putLE, runGet, runPut)
+import Data.Persist (getLE, putLE, runPut)
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word32)
 import Haskoin.Indexer.Node.BlockFiles (File (..))
+import Haskoin.Util.Helpers (runGetPure)
 import Haskoin.Indexer.Scan.BuildRecord (UndoGroup (..), groupCount)
 
 -- | The count of undo entries of a group in the index that a first build
@@ -128,7 +129,7 @@ encodeUndoGroup group = runPut (putLE @Word32 group.offset >> putLE @Word32 grou
 decodeUndoGroup :: ByteString -> Either String UndoGroup
 decodeUndoGroup bytes
   | BS.length bytes < undoGroupSize = Left "a record of the file of undo groups is cut short"
-  | otherwise = runGet (UndoGroup <$> getLE @Word32 <*> getLE @Word32) bytes
+  | otherwise = runGetPure (UndoGroup <$> getLE @Word32 <*> getLE @Word32) bytes
 
 -- | The records of groups that follow each other, with one read: those
 -- of so many numbers from a first one, and none at or above the count of
