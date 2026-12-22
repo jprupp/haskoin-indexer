@@ -28,13 +28,13 @@ extra-deps:
   # Now on its branch own-serial (jprupp/haskoin-core#529): bytewise in place
   # of persist; bytewise from its branch first-release until it is on Hackage.
   - git: https://github.com/jprupp/haskoin-core
-    commit: 42b2468973f603b77ddf2ccfb99663933c7d470f
+    commit: 89051633c7f6103a739a8d25a3dcea67d41722cd
   - git: https://github.com/jprupp/bytewise
     commit: 24d32c4d9c6ea5b01bea4259b2478687bc2e41a7
   # haskoin-client 1.0.0: Haskoin.Store.*, the types and the JSON of the
   # answers of Haskoin Store, which were part of haskoin-core 4.
   - git: https://github.com/jprupp/haskoin-client
-    commit: 4f33394ce1879cc15ea9f83dc42e32de0e7dbb39
+    commit: aa23abdf06d42a633bd9a73ad97f893c161a33ad
   # What haskoin-core and haskoin-client link; master is 3.2.0 with plain IO.
   - git: https://github.com/jprupp/secp256k1-haskell
     commit: d6d745585d3fd6656b06782eefde4122a318f812
