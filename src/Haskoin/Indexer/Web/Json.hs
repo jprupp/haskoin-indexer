@@ -102,11 +102,19 @@ import Data.Aeson.Encoding (fromEncoding)
 import Data.Aeson.Encoding qualified as E (text)
 import Data.ByteString (ByteString)
 import Data.ByteString.Builder (Builder, byteString, byteStringHex, char7, int64Dec, intDec, integerDec, word32Dec, word64Dec)
+import Data.ByteString.Builder.Prim qualified as P
+import Data.ByteString.Builder.Prim.Internal qualified as PI
+import Data.ByteString.Internal qualified as BI
+import Data.ByteString.Short qualified as SBS
 import Data.ByteString.Short (ShortByteString)
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Time.Calendar (Day (ModifiedJulianDay), toGregorian)
-import Data.Word (Word64)
+import Data.Word (Word64, Word8)
+import Foreign.Marshal.Utils (copyBytes)
+import Foreign.Ptr (Ptr, plusPtr)
+import Foreign.Storable (pokeByteOff)
+import GHC.ForeignPtr (unsafeWithForeignPtr)
 import Haskoin.Address (Address, addrJson, addrJsonBytes)
 import Haskoin.Block.Common (BlockHash (..), BlockHeader (..), headerHash)
 import Haskoin.Network.Constants (KnownNetwork)
@@ -138,7 +146,7 @@ blockJson network b =
     <> lit ",\"size\":"
     <> word32Dec b.size
     <> lit ",\"tx\":"
-    <> listJson txHashJson b.txs
+    <> txidsJson b.txs
     <> lit ",\"merkle\":"
     <> hashJson b.header.merkle.get
     <> lit ",\"subsidy\":"
@@ -286,7 +294,56 @@ balancesJson = listJson $ \b ->
 -- | The transactions of an address, as
 -- @\/address\/ADDRESS\/transactions@ lists them.
 txRefsJson :: [TxRef] -> Builder
-txRefsJson = listJson $ \r -> lit "{\"txid\":" <> txHashJson r.txid <> lit ",\"block\":" <> blockRefJson r.block <> lit "}"
+txRefsJson = primListJson txRefPrim
+
+-- | A reference to a transaction, written in one step after one check of
+-- the room: at most 128 bytes. A 'Builder' of a step for each field
+-- allocated 450 bytes a reference, for pages of 200,000 of them.
+txRefPrim :: PI.BoundedPrim TxRef
+txRefPrim = PI.boundedPrim 128 $ \r place ->
+  pokeLit "{\"txid\":" place >>= pokeHash r.txid.get.get >>= pokeLit ",\"block\":" >>= pokeBlockRef r.block >>= pokeLit "}"
+  where
+    pokeBlockRef = \case
+      BlockRef {height, position} -> \at ->
+        pokeLit "{\"height\":" at >>= PI.runB P.word32Dec height >>= pokeLit ",\"position\":" >>= PI.runB P.word32Dec position >>= pokeLit "}"
+      MemRef {timestamp} -> \at -> pokeLit "{\"mempool\":" at >>= PI.runB P.word64Dec timestamp >>= pokeLit "}"
+
+-- | Ids of transactions in a list, each written in one step.
+txidsJson :: [TxHash] -> Builder
+txidsJson = primListJson (PI.boundedPrim 66 (\txid -> pokeHash txid.get.get))
+
+-- | A list of items that a primitive writes, each after one check of the
+-- room.
+primListJson :: PI.BoundedPrim a -> [a] -> Builder
+primListJson prim = \case
+  [] -> lit "[]"
+  first : rest -> lit "[" <> P.primBounded prim first <> P.primMapListBounded afterComma rest <> lit "]"
+  where
+    afterComma = PI.boundedPrim (1 + PI.sizeBound prim) $ \a place ->
+      pokeByteOff place 0 (0x2c :: Word8) >> PI.runB prim a (place `plusPtr` 1)
+{-# INLINE primListJson #-}
+
+-- | The bytes of a literal at a place, and the place after them.
+pokeLit :: ByteString -> Ptr Word8 -> IO (Ptr Word8)
+pokeLit (BI.BS bytes count) place = do
+  unsafeWithForeignPtr bytes (\from -> copyBytes place from count)
+  pure (place `plusPtr` count)
+{-# INLINE pokeLit #-}
+
+-- | A hash between quotes, in hex, last byte first, as 'hashJson' writes
+-- it: at most 66 bytes (a hash has at most 32).
+pokeHash :: ShortByteString -> Ptr Word8 -> IO (Ptr Word8)
+pokeHash hash place = do
+  pokeByteOff place 0 quote
+  go 0
+  pokeByteOff place (1 + 2 * count) quote
+  pure (place `plusPtr` (2 + 2 * count))
+  where
+    quote = 0x22 :: Word8
+    count = min 32 (SBS.length hash)
+    go i
+      | i >= count = pure ()
+      | otherwise = PI.runF P.word8HexFixed (SBS.index hash (count - 1 - i)) (place `plusPtr` (1 + 2 * i)) >> go (i + 1)
 
 -- | Unspent outputs, as @\/address\/unspent@ gives them.
 --
