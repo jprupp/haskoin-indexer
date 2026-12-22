@@ -55,6 +55,7 @@ module Haskoin.Indexer.Files.Address.Join
     joinTotals,
     withoutSpent,
     newestOfBoth,
+    Pageable (..),
     joinRecords,
     joinPart,
   )
@@ -158,25 +159,43 @@ withoutSpent spent unspent = go 0 (VU.toList spent)
 -- out before it. When that fills the page, the base part is not read.
 -- Else the base part is asked for the rest.
 newestOfBoth ::
-  (Monad m) =>
+  (Monad m, Pageable c) =>
   -- | a page of the recent part
-  (Page -> m [a]) ->
+  (Page -> m c) ->
   -- | a page of the base part
-  (Page -> m [a]) ->
+  (Page -> m c) ->
   Page ->
-  m [a]
+  m c
 newestOfBoth recent base page = do
   first <- recent page {skip = 0, limit = needed}
-  let found = length first
-      fromRecent = take limit (drop skip first)
+  let found = sizeOf first
+      fromRecent = takeOf limit (dropOf skip first)
   if found >= needed
     then pure fromRecent
-    else (fromRecent <>) <$> base page {skip = skip - min skip found, limit = limit - length fromRecent}
+    else (fromRecent <>) <$> base page {skip = skip - min skip found, limit = limit - sizeOf fromRecent}
   where
     skip = max 0 page.skip
     limit = max 0 page.limit
     -- The sum, or the largest number when the sum passes it
     needed = if limit > maxBound - skip then maxBound else skip + limit
+
+-- | What 'newestOfBoth' pages: a list, or an array of numbers, which a
+-- history of 200,000 transactions gives with no value of the heap for
+-- each number.
+class (Semigroup c) => Pageable c where
+  sizeOf :: c -> Int
+  takeOf :: Int -> c -> c
+  dropOf :: Int -> c -> c
+
+instance Pageable [a] where
+  sizeOf = length
+  takeOf = take
+  dropOf = drop
+
+instance (VU.Unbox a) => Pageable (VU.Vector a) where
+  sizeOf = VU.length
+  takeOf = VU.take
+  dropOf = VU.drop
 
 -- | The base record that says what a base record and a recent record of
 -- the same address say together, from their bytes.

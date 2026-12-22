@@ -64,6 +64,7 @@ module Haskoin.Indexer.Files.IdTable
 where
 
 import Data.ByteString qualified as BS
+import Data.Vector.Unboxed qualified as VU
 import Data.Word (Word32)
 import Haskoin.Crypto.Hash (hash256FromBytes)
 import Haskoin.Indexer.Node.BlockFiles (File (..))
@@ -111,11 +112,12 @@ readIds file count numbers = case numbers of
     decodeEach bytes
       | BS.length bytes < idRecordSize * records = Left "the table of ids ends before the record of a settled transaction"
       | otherwise = idsIn bytes
-    -- every record is in the bytes now, so each id decodes: a strict
-    -- loop, with no 'Either' for each record
-    idsIn bytes = go [] numbers
-      where
-        go done [] = Right (reverse done)
-        go done (number : rest) = case hash256FromBytes (BS.take idRecordSize (BS.drop (idRecordOffset (number - lowest)) bytes)) of
-          Nothing -> Left "a record of the table of ids does not decode"
-          Just hash -> let !txid = TxHash hash in go (txid : done) rest
+    -- Every record is in the bytes now, so each id decodes, and the ids
+    -- decode as they are used: a page of 200,000 transactions so holds
+    -- the bytes of its runs and an array of its numbers until its answer
+    -- is written, and not a list of ids that each collection of the
+    -- young heap copied
+    idsIn bytes = let !kept = VU.fromList numbers in Right (map (idAt bytes) (VU.toList kept))
+    idAt bytes number = case hash256FromBytes (BS.take idRecordSize (BS.drop (idRecordOffset (number - lowest)) bytes)) of
+      Just hash -> TxHash hash
+      Nothing -> error "Haskoin.Indexer.Files.IdTable.readIds: a record of 32 bytes is not an id"

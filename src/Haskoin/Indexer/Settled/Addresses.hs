@@ -71,8 +71,6 @@ module Haskoin.Indexer.Settled.Addresses
 where
 
 import Control.Applicative ((<|>))
-import Control.DeepSeq (force)
-import Control.Exception (evaluate)
 import Control.Monad (forM, zipWithM)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (except, throwE)
@@ -82,11 +80,12 @@ import Data.List (zipWith4)
 import Data.List.NonEmpty qualified as NE
 import Data.Maybe (fromMaybe, isJust)
 import Data.Set qualified as Set
+import Data.Vector.Unboxed qualified as VU
 import Data.Word (Word32)
 import Haskoin.Address (scriptToAddressBS)
 import Haskoin.Block.Common (BlockHeight)
 import Haskoin.Indexer.Files.Address.Join (Totals (..), joinTotals, newestOfBoth)
-import Haskoin.Indexer.Files.Address.Lookup (Found (..), Page (..), findAddress, historyNumbers, spentOutputs, unspentOutputs)
+import Haskoin.Indexer.Files.Address.Lookup (Found (..), Page (..), findAddress, historyArray, spentOutputs, unspentOutputs)
 import Haskoin.Indexer.Files.Address.Record (Kind (..), Output (..), Start (..))
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..), holdsTx)
 import Haskoin.Indexer.Files.Txs (outputIndex)
@@ -97,7 +96,7 @@ import Haskoin.Indexer.Scan.BuildRecord (TxPlace (..))
 import Haskoin.Indexer.Scan.Tokens (holdsTokens, withoutMark)
 import Haskoin.Indexer.Settled.Confirmed (Confirmed (..))
 import Haskoin.Indexer.Settled.Index
-import Haskoin.Indexer.Settled.Txs (SettledTx (..), inChain, nearRuns, placesOf, readTx)
+import Haskoin.Indexer.Settled.Txs (SettledTx (..), inChain, nearRuns, nearSlices, placesOf, readTx)
 import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Script.CashToken (splitTokenData)
 import Haskoin.Store.Data (BlockRef (..), TxRef (..), Unspent (..))
@@ -133,12 +132,12 @@ settledTotals records = fromMaybe zero <$> joinTotals (startOf records.base) (st
 -- | The numbers of the transactions of the history of an address that a
 -- page wants, newest first: those of the recent record, then those of the
 -- base record.
-settledHistory :: Index n -> Records -> Page -> Lookup [Word32]
+settledHistory :: Index n -> Records -> Page -> Lookup (VU.Vector Word32)
 settledHistory index records = newestOfBoth (pageIn index.addresses.recent records.recent) (pageIn (Just index.addresses.base) records.base)
   where
     pageIn file found page = case (,) <$> file <*> found of
-      Nothing -> pure []
-      Just (sorted, record) -> orDefect AddressFile =<< lift (historyNumbers sorted.file record page)
+      Nothing -> pure VU.empty
+      Just (sorted, record) -> orDefect AddressFile =<< lift (historyArray sorted.file record page)
 
 -- | Transactions by their numbers, each by its id and its place in the
 -- chain, in the order of the numbers. The place comes from the table of
@@ -159,22 +158,20 @@ settledHistory index records = newestOfBoth (pageIn index.addresses.recent recor
 -- against 48 to 49 (testnet4, 4 cores, warm, 2026-12-05). Runs taken 4
 -- at a time gave the same page, and light requests that waited 1.2 to
 -- 1.7 ms, against 0.8 to 1.3 run by run in the same screen.
-txRefs :: Confirmed n -> [Word32] -> Lookup [TxRef]
+txRefs :: Confirmed n -> VU.Vector Word32 -> Lookup [TxRef]
 txRefs confirmed numbers = do
-  inChain confirmed AddressFile numbers
-  concat <$> inParallel confirmed.index refsOf (nearRuns numbers)
+  inChain confirmed AddressFile (VU.toList numbers)
+  concat <$> inParallel confirmed.index (refsOf . VU.toList) (nearSlices numbers)
   where
+    -- The places are worked out on the thread of the run, into an array,
+    -- and the references are made as the answer is written: a list of
+    -- them, made here, lived until the answer was written, and each
+    -- collection of the young heap copied it
     refsOf run = do
       ids <- confirmed.ids run
-      places <- except (blockRefs confirmed run)
-      -- Evaluated by the thread of the run, and not by the one that
-      -- encodes the answer
-      lift (evaluate (force (zipWith (\block txid -> TxRef {block, txid}) places ids)))
-
--- | The place in the chain of transactions by their numbers, in the order
--- of the numbers: the height of the block and the index in it.
-blockRefs :: Confirmed n -> [Word32] -> Either Failure [BlockRef]
-blockRefs = withBlocks refAt
+      places <- except (withBlocks (\number (height, entry) -> (height, number - entry.firstTx)) confirmed run)
+      let !packed = VU.fromListN (length run) places
+      pure (zipWith (\(height, position) txid -> TxRef {block = BlockRef {height, position}, txid}) (VU.toList packed) ids)
 
 -- | The place in the chain of a transaction, from its number and its block.
 refAt :: Word32 -> (BlockHeight, BlockEntry) -> BlockRef

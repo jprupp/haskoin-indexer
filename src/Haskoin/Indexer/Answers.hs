@@ -110,6 +110,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes)
 import Data.Ord (Down (..), comparing)
 import Data.Set qualified as Set
+import Data.Vector.Unboxed qualified as VU
 import Data.Word (Word32, Word64, byteSwap32)
 import Haskoin.Address (Address)
 import Haskoin.Block.Common (BlockHash, BlockHeight)
@@ -405,7 +406,7 @@ addressTxs layers address limits = runLookup $ do
           ofChain part = do
             records <- findRecords layers.settled key
             let atTip = tipHistory (tipAddress layers.tip key)
-            txRefs chain =<< newestOfBoth (\tipPart -> pure (pageOf tipPart id atTip)) (settledHistory layers.settled records) part
+            txRefs chain =<< newestOfBoth (\tipPart -> pure (VU.fromList (pageOf tipPart id atTip))) (settledHistory layers.settled records) part
       newestOfBoth (\part -> pure (take part.limit (drop part.skip pooled))) ofChain from.page
   where
     chain = confirmed layers

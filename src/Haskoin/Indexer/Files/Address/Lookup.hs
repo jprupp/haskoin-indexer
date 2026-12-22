@@ -87,6 +87,7 @@ module Haskoin.Indexer.Files.Address.Lookup
     newest,
     pageOf,
     historyNumbers,
+    historyArray,
     unspentOutputs,
     unspentRank,
     spentOutputs,
@@ -250,16 +251,22 @@ spentOutputs file found =
 -- start, and comes from the table of the blocks for a page with one. See
 -- the head of the module for the count of reads.
 historyNumbers :: (Monad m) => File m -> Found -> Page -> m (Either String [Word32])
-historyNumbers file found page = runExceptT $ case page.from of
-  _ | wanted < 1 -> pure []
+historyNumbers file found page = fmap VU.toList <$> historyArray file found page
+
+-- | 'historyNumbers' in one array, as a page of a history reads them: no
+-- value of the heap for each number, which the collections of the young
+-- heap would copy while the page is worked out.
+historyArray :: (Monad m) => File m -> Found -> Page -> m (Either String (VU.Vector Word32))
+historyArray file found page = runExceptT $ case page.from of
+  _ | wanted < 1 -> pure VU.empty
   Nothing
-    | firstBlock == 0 -> take wanted . drop skip <$> blocks 0 lastBlock 0 (most (lastBlock + 1))
+    | firstBlock == 0 -> VU.take wanted . VU.drop skip <$> blocks 0 lastBlock 0 (most (lastBlock + 1))
     | otherwise -> do
         sizes <- map snd <$> directory (lastBlock + 1)
         let (before, held) = splitAt firstBlock sizes
-        take wanted . drop (skip - numbersBefore firstBlock) <$> blocks firstBlock lastBlock (sum before) (sum held)
+        VU.take wanted . VU.drop (skip - numbersBefore firstBlock) <$> blocks firstBlock lastBlock (sum before) (sum held)
   Just top
-    | blockCount == 1 -> pageOf page id <$> blocks 0 0 0 (most 1)
+    | blockCount == 1 -> pageArray <$> blocks 0 0 0 (most 1)
     | otherwise -> do
         entries <- directory blockCount
         -- The numbers at or below the start begin in the last block
@@ -269,9 +276,11 @@ historyNumbers file found page = runExceptT $ case page.from of
         let startBlock = max 0 (length (takeWhile ((> top) . fst) entries) - 1)
             endBlock = min (blockCount - 1) (startBlock + (skip + wanted + historyBlockLength - 1) `div` historyBlockLength)
             (before, held) = splitAt startBlock (map snd entries)
-        pageOf page id <$> blocks startBlock endBlock (sum before) (sum (take (endBlock - startBlock + 1) held))
+        pageArray <$> blocks startBlock endBlock (sum before) (sum (take (endBlock - startBlock + 1) held))
   where
     start = found.start
+    -- 'pageOf' on the array
+    pageArray = VU.take page.limit . VU.drop page.skip . maybe id (\top -> VU.dropWhile (> top)) page.from
     lengths = historyBlockLengths start.txCount
     blockCount = length lengths
     -- The page without a start, as ranks in the history, newest first
@@ -295,7 +304,7 @@ historyNumbers file found page = runExceptT $ case page.from of
     -- block, though not the most bytes that it could take.
     blocks from to offset size =
       let counts = take (to - from + 1) (drop from lengths)
-          decode = fmap (concatMap (VU.toList . snd)) . decodeHistoryBlocks counts
+          decode = fmap (VU.concat . map snd) . decodeHistoryBlocks counts
           at = start.historyAt + offset
        in case decode (BS.take size (BS.drop at found.loaded)) of
             Right numbers | at < BS.length found.loaded -> pure numbers

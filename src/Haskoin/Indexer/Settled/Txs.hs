@@ -110,6 +110,7 @@ module Haskoin.Indexer.Settled.Txs
     inChain,
     placesOf,
     nearRuns,
+    nearSlices,
 
     -- * What an answer adds to it
     fullTx,
@@ -133,6 +134,7 @@ import Data.IntMap.Strict qualified as IntMap
 import Data.Maybe (fromMaybe, isNothing)
 import Data.Vector qualified as V
 import Data.Vector.Storable qualified as VS
+import Data.Vector.Unboxed qualified as VU
 import Data.Word (Word32)
 import Haskoin.Block.Common (BlockHeader (..), BlockHeight)
 import Haskoin.Crypto.Hash (hash256FromBytes)
@@ -359,18 +361,41 @@ nearRuns = \case
   [] -> []
   first : rest -> grow first first [first] rest
   where
-    gap = 128 :: Int
-    widest = 1024 :: Int
     grow low high taken = \case
       number : rest
-        | near high number && near number low && records (min low number) (max high number) <= widest ->
-            grow (min low number) (max high number) (number : taken) rest
+        | joinsRun low high number -> grow (min low number) (max high number) (number : taken) rest
       rest -> reverse taken : nearRuns rest
+
+-- | 'nearRuns' of an array of numbers, each run a slice of the array: no
+-- list of each run, which lived until the run was read.
+nearSlices :: VU.Vector Word32 -> [VU.Vector Word32]
+nearSlices numbers
+  | VU.null numbers = []
+  | otherwise =
+      let first = VU.unsafeHead numbers
+          !count = grow first first 1
+       in VU.unsafeTake count numbers : nearSlices (VU.unsafeDrop count numbers)
+  where
+    grow !low !high !count
+      | count < VU.length numbers,
+        number <- VU.unsafeIndex numbers count,
+        joinsRun low high number =
+          grow (min low number) (max high number) (count + 1)
+      | otherwise = count
+
+-- | Whether a number joins a run of numbers from the lowest to the
+-- highest ('nearRuns').
+joinsRun :: Word32 -> Word32 -> Word32 -> Bool
+joinsRun low high number = near high number && near number low && records (min low number) (max high number) <= widest
+  where
+    gap = 128 :: Int
+    widest = 1024 :: Int
     -- Whether the second number is before the first one, or after it by
     -- the gap at most
     near a b = fromIntegral b - fromIntegral a <= gap + 1
     records :: Word32 -> Word32 -> Int
     records a b = fromIntegral b - fromIntegral a + 1
+{-# INLINE joinsRun #-}
 
 -- | The records of the file of transactions of a run of transaction
 -- numbers ('nearRuns'), in the order of the numbers, each with the record
