@@ -7,10 +7,15 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 ## [Unreleased]
 
 ### Added
-- `--check-database`: checks the files of the index that never change against
-  the checksums of the manifest, prints each damaged file, and ends with 0
-  when all are sound; it starts no node and is safe beside a running
-  indexer. Files changed in place have no checksum and are not covered.
+- Checksums (XXH64) of the sorted files of the index and of their tables of
+  first keys, in the manifest. A fold and a join compare the files that they
+  read with them first, and write nothing from a damaged file. An index of
+  before has none, and is built again.
+- `--check-database`: compares these files with their checksums, prints each
+  damaged file, and ends with 0 when all are sound; it starts no node and is
+  safe beside a running indexer. The flat files, which each fold changes,
+  have no checksum and are not covered, and a wallet index is not checked
+  yet.
 - Readers of the block files, the undo files and `xor.dat` of a Bitcoin Core
   node, and the map of the chain that they give: the main chain, the place
   of each block and of its undo record.

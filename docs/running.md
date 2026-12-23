@@ -139,34 +139,47 @@ memory, and 1.5 to 1.7 ms when it read them from the drive.
 ## Check the database
 
 `haskoin-indexer --check-database` (with `--dir`, or `--net`, to name the
-index) checks that the files of the index are as they were written. Each
-file that is never changed once written (the sorted files and their
-tables of first keys, the hash index files and their directories) has a
-checksum in the manifest; the command reads each of them and compares.
+index) checks that the sorted files of the index are as they were written:
+the files of ids and of addresses, base and recent, and the table of first
+keys of each. These files never change once written, and the manifest holds
+the checksum of each (XXH64). The command reads each of them and compares:
 
 ```console
 $ haskoin-indexer --net btc --check-database
-All 31 files checked (151873224704 bytes) are sound.
+All 8 files checked (70423187456 bytes) are sound.
 ```
+
+An index with no recent files, just built or just joined, has 4 such files.
 
 When a file is damaged, one line names it, and the last line says that the
 index must be built again; the indexer does not repair a file:
 
 ```console
 $ haskoin-indexer --net btc --check-database
-Damaged: addresses.397.run (the manifest says 7af3082c5de1946b, the file has 7af3082c5de1946c)
+Damaged: /home/u/.haskoin-indexer/btc/addresses-recent-978132 (the manifest says 7af3082c5de1946b, the file has 05c1e97a3b2d468f)
 1 damaged file in /home/u/.haskoin-indexer/btc. The index must be built again.
 ```
 
+To build it again, stop the indexer, delete the folder of the index, and
+start the indexer.
+
 The command ends with 0 when every file is sound and with 1 otherwise. It
 starts no node and no server, and it only reads, so it is safe beside a
-running indexer. A check of a large index reads every one of these files,
-which takes as long as the drive needs to read them.
+running indexer. It reads every one of these files, about 70 GB on mainnet,
+which takes as long as the drive needs to read them. When it cannot read
+them all, such as in a folder with no index, it says why, on a line that
+starts with `The files of FOLDER cannot be checked:`.
 
-It does not cover the files that a fold changes in place: the flat arrays,
-the slots and the list of undo entries have no checksum, so damage in them
-goes unseen. It finds damage that is there when it runs, not damage that
-comes later.
+It does not cover the flat files (`blocks.dat`, `txs.dat`, `ids.dat`,
+`spenders.dat`, `undo-groups.dat`): each fold changes them, so they have no
+checksum, and damage in them goes unseen. The command only says when one is
+shorter than the manifest needs. It finds damage that is there when it runs,
+not damage that comes later. It does not check a wallet index yet, and says
+so.
+
+The indexer makes the same comparison by itself, before a fold or a join
+reads these files to write new ones, so that it never makes a new file of a
+damaged one: [Messages](messages.md) has what it says then.
 
 ## One indexer on a folder
 
