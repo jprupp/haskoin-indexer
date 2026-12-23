@@ -17,6 +17,7 @@ module Haskoin.Indexer.Build.FirstBuildSpec (spec) where
 import Control.Monad (forM_)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
+import Data.ByteString.Char8 qualified as BC
 import Data.List (sort)
 import Haskoin.Indexer.Build.FirstBuild
 import Haskoin.Indexer.Build.Runs
@@ -30,7 +31,7 @@ import Haskoin.Indexer.Node.BlocksFolder (SurveyError (..))
 import Haskoin.Indexer.Node.ChainMap (MapError (..))
 import Haskoin.Indexer.RegtestData
 import Haskoin.Indexer.RegtestIndex (fileDigests, sameBytes, soundSums)
-import System.Directory (createDirectory, doesDirectoryExist, doesFileExist, listDirectory, removeFile)
+import System.Directory (createDirectory, createDirectoryIfMissing, doesDirectoryExist, doesFileExist, listDirectory, removeFile)
 import System.FilePath ((</>))
 import Test.Hspec
 
@@ -106,6 +107,23 @@ indexSpec = describe "firstBuild" $ do
       (result, events) <- wholeBuild (buildSettings out) blocksFolder
       (either describeBuildFailure (const "built") result, milestones events)
         `shouldBe` ("The manifest of the index is refused: the index is in version 2 of the format of its files, and this indexer reads version 1 only. Build the index again.", [])
+  it "deletes the files of an index from before the checksums before its scan, keeps the folder of the node and the files that it does not know, and builds the index again" $
+    builtIndex id blocksFolder $ \out _ -> do
+      let index = out </> "index"
+          path = manifestPath index
+          others = ["lock", "node/blocks/blk00000.dat", "notes"]
+          -- A line of a sorted file: its two names and its size
+          withoutChecksums line = if "-base " `BS.isInfixOf` line then BC.unwords (take 4 (BC.words line)) else line
+      createDirectoryIfMissing True (index </> "node" </> "blocks")
+      forM_ (["addresses-base-212", "addresses-base-212.keys", "txids-recent-224", "txids-recent-224.keys"] <> others) $ \name ->
+        BS.writeFile (index </> name) "x"
+      BS.writeFile path . BC.unlines . map withoutChecksums . BC.lines =<< BS.readFile path
+      stoppedAt (firstPartOf ScanStep) (buildSettings out) blocksFolder
+      atScan <- map fst <$> writtenFiles index
+      (result, _) <- wholeBuild (buildSettings out) blocksFolder
+      -- The files of step 2 are those of the new scan
+      (filter (`notElem` ["ids.dat", "txs.dat", "undo-groups.dat"]) atScan, fmap (const ()) result) `shouldBe` (others, Right ())
+      BS.readFile path `shouldReturn` manifest240
   it "refuses a folder that holds the mode file of wallet mode, and writes nothing in it or in the build folder" $
     withFolderOf [] $ \out -> do
       let index = out </> "index"

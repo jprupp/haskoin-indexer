@@ -105,6 +105,7 @@ module Haskoin.Indexer.Files.Manifest
     SortedFile (..),
     sortedFiles,
     checksums,
+    isFollowerFile,
     FileName,
     fileName,
     fileNameText,
@@ -117,6 +118,7 @@ where
 import Data.ByteString (ByteString)
 import Data.ByteString.Char8 qualified as BC
 import Data.Foldable (toList)
+import Data.List (isPrefixOf)
 import Data.Text.Encoding (decodeLatin1, encodeUtf8)
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash, BlockHeight, blockHashToHex, hexToBlockHash)
@@ -204,6 +206,12 @@ sortedFiles manifest = [file | files <- [manifest.txids, manifest.addresses], fi
 -- its checksum.
 checksums :: SortedFile -> [(FileName, Checksum)]
 checksums file = [(file.records, file.checksum), (file.keys, file.keysChecksum)]
+
+-- | Whether a name is the one of a base or a recent file that the
+-- follower wrote, such as @txids-base-900000@ or
+-- @addresses-recent-900144.keys@, or the temporary name of its write.
+isFollowerFile :: FilePath -> Bool
+isFollowerFile name = or [(kind <> part) `isPrefixOf` name | kind <- ["txids", "addresses"], part <- ["-base-", "-recent-"]]
 
 -- | The name of the format, the first word of the first line.
 formatName :: ByteString
