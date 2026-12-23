@@ -38,6 +38,14 @@ The program prints these lines on its standard output:
 | `The node has stopped.` | The node of the indexer has ended |
 | `Stopped.` | The program ends after a signal |
 
+It prints this one on its standard error, and ends with the exit code 78
+(`EX_CONFIG`), on which a service manager should not start it again
+([Check the database](running.md#check-the-database)):
+
+| Line | Why |
+|---|---|
+| `FILE is damaged: its checksum is SUM, and the manifest says SUM. The index must be built again: delete its folder, and start the indexer again.` | A fold or a join of the index, or a fold, an undo or a merge of the seen set of a wallet index (after `The wallet index stopped.`), found a file that changed on the drive since it was written. Nothing was written from it, and no start can mend it: stop the indexer, delete the folder of the index, and start it again. `--check-database` finds every damaged file |
+
 It prints these on its standard error, and ends with the exit code 1:
 
 | Line | Why |
@@ -117,8 +125,8 @@ While it serves, it writes these lines on its standard error:
 | `The blocks up to HEIGHT are settled in the files of the index.` | The indexer wrote 144 blocks from memory into its files, about once a day |
 | `The base and recent files of the index are joined into new base files, up to block HEIGHT.` | The files that the daily writes made grew to 2 GiB, and the indexer joined them into its large files, which it wrote again: see `--dir` for the room it takes |
 | `The base and recent files of the index are not joined: the join needs N GB on the drive, and N GB are free. The index goes on with its recent files, and the join is tried again after the next fold.` | The drive has not the room for a second copy of the large files of the index and 1 GiB more. The indexer answers as before, and its daily writes take a little longer each day |
-| `The indexer cannot join its base and recent files now, and tries again after the next fold: WHY` | The join failed, such as on a read that the system refused; it deleted what it wrote, and the indexer answers as before. When WHY ends with `is damaged: ... Build the index again.`, a file of the index changed on the drive, and no later try can pass: stop the indexer, delete the folder of the index, and start it again; [Check the database](running.md#check-the-database) finds every damaged file |
-| `The indexer cannot follow the chain now, and tries again later: WHY` | A failure that may pass, such as a read that the system refused; the indexer tries again a minute later, and answers from the blocks it has meanwhile. When WHY ends with `is damaged: ... Build the index again.`, a file of the index changed on the drive, and no later try can pass: stop the indexer, delete the folder of the index, and start it again; [Check the database](running.md#check-the-database) finds every damaged file |
+| `The indexer cannot join its base and recent files now, and tries again after the next fold: WHY` | The join failed, such as on a read that the system refused; it deleted what it wrote, and the indexer answers as before |
+| `The indexer cannot follow the chain now, and tries again later: WHY` | A failure that may pass, such as a read that the system refused; the indexer tries again a minute later, and answers from the blocks it has meanwhile |
 | `The node stopped by itself, and said: LINE. The indexer starts it again in N s.` | The node of the indexer ended while the indexer served; `, and said: LINE` is left out when the node wrote nothing |
 | `The node did not start: WHY The indexer tries again in N s.` | The program of the node could not be started again |
 | `The indexer has started the node again.` | The node of the indexer runs again |
@@ -181,8 +189,9 @@ those of its node:
 | `The node's REST and its RPC disagree. … The index stays where it is, and asks the node again after a pause.` | The node's REST interface gives at a height another block than its RPC names there, or its chain ends or turns below the RPC's best block, under the same best block twice in a row: a broken node, or a proxy between the indexer and the node. The index connects only the blocks that the RPC names, answers as it stands, and asks again every minute; `/health` warns meanwhile |
 | `The node's RPC contradicts itself. … The index stays where it is, and asks the node again after a pause.` | The node's RPC names at the height of its best block another block than its best block, or no block at a height at or below it, under the same best block twice in a row: a broken node, or a proxy between the indexer and the node. The index answers as it stands, and asks again every minute; `/health` warns meanwhile |
 
-Wallet mode ends with the exit code 1 after a line on its standard
-error that says why it does not start, and what to do. Among them:
+Wallet mode ends with the exit code 1 (78 for a damaged file, above) after
+a line on its standard error that says why it does not start, and what to
+do. Among them:
 
 | Line | Why |
 |---|---|

@@ -208,9 +208,10 @@ next, and the runs that it reads. The numbers of the next run and the next
 file make each name new, and the lineage is the first number of a name.
 
 The first step of a merge compares every file that the whole merge reads
-with its checksum, before it writes, and is refused at one that differs:
-the merge would write the fingerprints of a damaged file under a good
-checksum. The later steps compare nothing: each writes one part, and
+with its checksum, before it writes, and stops at one that differs, which
+ends the program (`DamagedFile`, the exit code 78): the merge would write
+the fingerprints of a damaged file under a good checksum, and no later
+try can mend it. The later steps compare nothing: each writes one part, and
 would read the whole set again for it. So a merge of one step reads its
 inputs twice, and a flush of any number of steps too. A start and a
 lookup compare nothing.

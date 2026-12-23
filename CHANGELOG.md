@@ -9,13 +9,16 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 ### Added
 - Checksums (XXH64) of the sorted files of the index and of their tables of
   first keys, in the manifest. A fold and a join compare the files that they
-  read with them first, and write nothing from a damaged file. An index of
-  before has none, and is built again.
+  read with them first, and write nothing from a damaged file. A damaged
+  file, of the index or of a wallet index, ends the program with a line
+  that names it and the exit code 78 (`EX_CONFIG`), on which a service
+  manager should not start it again. An index of before has none, and is
+  built again.
 - `--check-database`: compares these files with their checksums, prints each
   damaged file, and ends with 0 when all are sound; it starts no node and is
   safe beside a running indexer. The flat files, which each fold changes,
-  have no checksum and are not covered, and a wallet index is not checked
-  yet.
+  have no checksum and are not covered. In a folder of wallet mode it
+  checks the wallet index of the live generation.
 - Readers of the block files, the undo files and `xor.dat` of a Bitcoin Core
   node, and the map of the chain that they give: the main chain, the place
   of each block and of its undo record.

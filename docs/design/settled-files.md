@@ -28,8 +28,9 @@ disk read. No format depends on the machine.
 the manifest holds the XXH64 of each. The build, the fold or the join that
 wrote a file reads it back once for it, before the manifest names the file.
 A fold compares the recent files that it reads with their checksums, and a
-join the base and recent files; `--check-database` compares them all. A
-start and a question compare nothing. The flat files have no checksum: each
+join the base and recent files; a file that differs ends the program, with
+the exit code 78, as no start can mend it. `--check-database` compares them
+all. A start and a question compare nothing. The flat files have no checksum: each
 fold adds records to them, and writes in place in `spenders.dat`.
 
 **The record of an address** starts with what `/address/balances` asks:

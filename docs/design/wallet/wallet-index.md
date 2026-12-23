@@ -293,12 +293,15 @@ that never changes once written: the four files with a number, and the
 files of the seen set. It is computed when the file is written, before
 its sync. A fold and an undo write the four files anew from those before,
 and would give the bytes of a damaged file a good checksum. So each first
-reads the four files again and compares them, before any write; the first
+compares the four files before any write: the three that it reads by the
+descriptors of the open store, and the journal as the store holds it in
+memory, so that a sound file put in the place of a damaged one does not
+pass; the first
 step of a merge does the same with the files that the merge reads ("The
-manifest" of [the seen set](seen-set.md)). A file that differs stops the
-fold, the undo or the merge: nothing is committed, and the reason names
-the file and tells the user to delete the wallet index and build it
-again. Nothing repairs a file, and a new first sync does not help, as it
+manifest" of [the seen set](seen-set.md)). A file that differs throws
+`DamagedFile` from the fold, the undo or the merge: nothing is committed,
+and the program ends with a line that names the file and says to delete
+the index and build it again, and with the exit code 78. Nothing repairs a file, and a new first sync does not help, as it
 links the files of the seen set. A start and an answer compare nothing;
 `checkStore` compares every file when asked, and says when `blocks.dat`,
 `records.dat` or its table is shorter than the manifest needs. Those three

@@ -174,12 +174,22 @@ It does not cover the flat files (`blocks.dat`, `txs.dat`, `ids.dat`,
 `spenders.dat`, `undo-groups.dat`): each fold changes them, so they have no
 checksum, and damage in them goes unseen. The command only says when one is
 shorter than the manifest needs. It finds damage that is there when it runs,
-not damage that comes later. It does not check a wallet index yet, and says
-so.
+not damage that comes later.
+
+In a folder of wallet mode, it checks the wallet index of the live
+generation (`wallet-N`): its four numbered files and the files of its seen
+set, which have a checksum, and that `blocks.dat`, `records.dat` and its
+table are not shorter than its manifest needs.
 
 The indexer makes the same comparison by itself, before a fold or a join
-reads these files to write new ones, so that it never makes a new file of a
-damaged one: [Messages](messages.md) has what it says then.
+reads these files to write new ones, and the wallet index before a fold,
+an undo or a merge of its seen set, so that it never makes a new file of a
+damaged one. It then ends with a line that names the file and says to build
+the index again ([Messages](messages.md)), and with the exit code 78
+(`EX_CONFIG`), as haskoin-store does for a database that it refuses. No
+start can mend the file, so a service manager should not start the indexer
+again on that code: with systemd, put `RestartPreventExitStatus=78` in the
+unit.
 
 ## One indexer on a folder
 

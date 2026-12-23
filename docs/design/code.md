@@ -71,6 +71,7 @@ src/Haskoin/Indexer/
     FirstBuild   input/output: the whole build, its states and its events
   Files/       pure: one module for each settled file, its format, read and write
     Blocks, Txs, IdTable, Spenders, Txids, UndoGroups, Manifest
+    Damage       input/output: the comparison of files with their checksums before a write, and the exception of a damaged one
     Address/     the record of an address: Record, Build, Pack, Lookup, Join, Fold
   Settled/     the answers of the settled files: what the tip and the mempool join
     Index        input/output: the open index, its checks, its reads at a place, its failures
@@ -145,7 +146,7 @@ src/Haskoin/Indexer/
     Wallet       wallet mode: its accounts, its questions, the follower of the wallet index
     Progress     pure: the lines of the first build
 app/           the program: its options, its terminal, its exit code
-  Main           the settings of a run from the options and the home folder, the run, its exit code
+  Main           the settings of a run from the options and the home folder, the run, its exit code (`exitCodeOf`: 78 for a damaged file, else 1)
   Lines          the lines that it says, warns, logs and asks, each written within a second or given up
 cbits/         the kernels in C: SHA-256, CRC-32C, scanner, router, join, ids, mark; the start of the node
 bench/         tools of the developers: the scans, the steps of the build and the answers, measured
