@@ -106,7 +106,7 @@
 -- network of the node on again if it turned it off; then its files are
 -- closed, after the last answer; and the node stops last. A failure of
 -- the follower that lasts closes the server, and the program ends with
--- the code 1, its node stopped.
+-- the code 1, its node stopped: 78 for a damaged file of the index.
 module Haskoin.Indexer.Run.Wallet
   ( WalletStart (..),
     laterStart,
@@ -730,6 +730,7 @@ follow settings tell writer accounts linking socket onSignal = do
               Right StoppedBySignal -> pure Nothing
               -- Written in the log by the follower
               Right (EndedFor why) -> pure (Just (WalletStopped why))
+              Right end@(EndedDamaged _) -> pure (Just (IndexDamaged (describeEnded end)))
               Left failure -> do
                 let why = "Cannot follow the chain: " <> show failure
                 Just (WalletStopped why) <$ trySync (tell.logged (describeEnded (EndedFor why)))

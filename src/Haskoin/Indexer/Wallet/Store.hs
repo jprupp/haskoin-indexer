@@ -85,9 +85,13 @@
 -- ("Haskoin.Indexer.Wallet.Store.Manifest", "The checksums"). A fold and
 -- an undo write the four files anew from those before, and would give
 -- the bytes of a damaged file a good checksum: so each compares the four
--- files with their checksums first, before any write. It checks the
--- journal too: the store holds it in memory, as an opening read it from
--- its file. The first step of a merge compares the files of the seen set
+-- files with their checksums first, before any write, and a damaged one
+-- throws 'Haskoin.Indexer.Files.Damage.DamagedFile', which ends the
+-- program. It compares what it reads: the three files that the store
+-- holds open, and not the files that have their names now, which a copy
+-- may have replaced; and the journal that the store holds in memory, as
+-- an opening read it from its file, encoded again (decoding and encoding
+-- are exact inverses). The first step of a merge compares the files of the seen set
 -- that the merge reads ("Haskoin.Indexer.Wallet.Seen.Writer").
 --
 -- An opening and an answer compare nothing, so neither waits for a read
@@ -244,7 +248,7 @@ where
 
 import Control.Concurrent (getNumCapabilities)
 import Control.Concurrent.STM (STM, TVar, atomically, check, modifyTVar', newTVarIO, readTVar, readTVarIO, writeTVar)
-import Control.Exception (bracket, bracketOnError, mask, onException)
+import Control.Exception (bracket, bracketOnError, evaluate, mask, onException)
 import Control.Monad (forM, forM_, unless, when, (<$!>))
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT)
@@ -273,6 +277,7 @@ import Haskoin.Indexer.Files.Address.Record (AddressData (..), Kind (..), Start 
 import Haskoin.Indexer.Files.Address.Record qualified as Address
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..), decodeEntry, encodeEntry)
 import Haskoin.Indexer.Files.Blocks qualified as Blocks
+import Haskoin.Indexer.Files.Damage (refuseDamaged)
 import Haskoin.Indexer.Files.Manifest (FileName, fileNameText)
 import Haskoin.Indexer.Node.BlockFiles (File (..))
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), addressKeySize)
@@ -284,11 +289,11 @@ import Haskoin.Indexer.Wallet.Record qualified as Record
 import Haskoin.Indexer.Wallet.Seen.Coder (Width)
 import Haskoin.Indexer.Wallet.Seen.Snapshot (Snapshot, closeSnapshot, openSnapshot)
 import Haskoin.Indexer.Wallet.Seen.State (Policy, RunFile (..), SeenState (..), Step (..), fileBytes, outOfReach, pileOf, stateNames)
-import Haskoin.Indexer.Wallet.Seen.Writer (Change (..), Planned (..), SeenPoint (..), Writer, applyChange, checkFiles, openWriter, piecesOf, planStep, runsAtOnce, settleChange, stepDue, writeFoldUnsynced, writePlanned, writerState)
+import Haskoin.Indexer.Wallet.Seen.Writer (Change (..), Planned (..), SeenPoint (..), Writer, applyChange, openWriter, piecesOf, planStep, runsAtOnce, settleChange, stepDue, writeFoldUnsynced, writePlanned, writerState)
 import Haskoin.Indexer.Wallet.Store.Manifest
 import Haskoin.Indexer.Wallet.Tip (Funding (..), Spending (..))
 import Haskoin.Transaction.Common (TxHash)
-import Sediment.Checksum (Checksum, checksumBytes)
+import Sediment.Checksum (Checksum, checksumBytes, checksumOf)
 import Sediment.Drive (removeIfThere, syncFile, syncFolder, syncTogether, writeAt, writeDurably)
 import Sediment.File (Expected (..))
 import Sediment.Run (Edit (..), FirstKeys, Seam (..), Span (..), blockOf, editPart, fileStart, fixedKeys, loadKeys, mergeFixed, partKeys, recordsBelow)
@@ -808,22 +813,35 @@ data FoldBlock = FoldBlock
 -- the keys of the outputs of the blocks; the syncs of all of them
 -- together ('Synced'); the manifest, which commits all of it; then the
 -- files of the commit before are deleted. Before all of it, the files
--- that it writes anew are compared with their checksums ('checkNumbered').
--- The store refuses a fold before any write; the seen set may refuse it
+-- that it writes anew are compared with their checksums ('checkNumbered'),
+-- which throws for a damaged one. The store refuses a fold before any write; the seen set may refuse it
 -- after the files of the store, which no manifest names then.
 foldBlocks :: Store -> Set AddressKey -> Int -> [FoldBlock] -> (StorePoint -> IO ()) -> IO (Either String Store)
 foldBlocks store unknown journalAbove given hook
   | null given = pure (Right store)
   | [b.height | b <- given] /= [storeHeight store + 1 .. storeHeight store + length given] = pure (Left "a fold of blocks that do not follow the folded height")
   | otherwise = runExceptT $ do
-      ExceptT (checkNumbered store)
+      lift (checkNumbered store)
       blocks <- ExceptT (trimmedFor store unknown given)
       ExceptT (foldTrimmed store journalAbove blocks hook)
 
 -- | Compares the four files with a number of a store with their
--- checksums: see "The checksums" in the head of the module.
-checkNumbered :: Store -> IO (Either String ())
-checkNumbered store = checkFiles (numberedSums store.folder store.manifest)
+-- checksums, as the store reads them: see "The checksums" in the head of
+-- the module. Throws 'Haskoin.Indexer.Files.Damage.DamagedFile' for the
+-- first that differs.
+checkNumbered :: Store -> IO ()
+checkNumbered store =
+  refuseDamaged
+    [ (path, checksum, sums)
+    | ((path, checksum), sums) <-
+        zip
+          (numberedSums store.folder store.manifest)
+          [ checksumOf store.txids.file,
+            checksumOf store.spenders.file,
+            checksumOf store.addresses.file,
+            evaluate (checksumBytes (encodeJournal store.journal))
+          ]
+    ]
 
 -- | Compares every file that never changes of the store in a folder, that
 -- of a generation, with its checksum, and the three files that grow with
@@ -1012,7 +1030,7 @@ writeFolded store files hook = do
     -- have left a longer file under this name, whose end would stay
     BS.writeFile (path name) bytes
     hook (Wrote name)
-  traverse checksumBytes files.numbered
+  pure (fmap checksumBytes files.numbered)
 
 -- | Writes bytes into a file at an offset, with no sync: the commit of
 -- the fold syncs the file. A file that gets no byte is not opened.
@@ -1143,7 +1161,8 @@ reopened store m' seen firstTxs lastEntry undos = do
 -- changed gets its value before it back, and its line of @blocks.dat@
 -- goes, all committed as a fold. The seen set keeps its keys. Refused
 -- when the journal has no entry for the block, or when a file that it
--- writes anew does not have its checksum ('checkNumbered'). The ids of
+-- writes anew does not have its checksum, which throws
+-- ('checkNumbered'). The ids of
 -- its records must be in the left ids before (see
 -- "Haskoin.Indexer.Wallet.Index").
 --
@@ -1155,7 +1174,7 @@ reopened store m' seen firstTxs lastEntry undos = do
 undoLastBlock :: Store -> (StorePoint -> IO ()) -> IO (Either String Store)
 undoLastBlock store hook = case (reverse store.journal, store.lastEntry) of
   (entry : _, Just line) | entry.height == storeHeight store -> runExceptT $ do
-    ExceptT (checkNumbered store)
+    lift (checkNumbered store)
     ExceptT (undoEntry store entry line hook)
   _ -> pure (Left "the journal of the wallet store has no entry for its last folded block")
 
@@ -1188,7 +1207,7 @@ undoEntry store entry line hook = do
       let journal = encodeJournal (init store.journal)
       writeDurably (store.folder </> numberedName "journal" commit) journal
       hook (Wrote (numberedName "journal" commit))
-      checksums <- traverse checksumBytes Numbered {txids, spenders, addresses, journal}
+      let checksums = fmap checksumBytes Numbered {txids, spenders, addresses, journal}
       let m' =
             m
               { commit,

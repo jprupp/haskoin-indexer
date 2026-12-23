@@ -56,7 +56,10 @@
 -- written and closed, before its sync. A merge reads its inputs whole and
 -- writes their fingerprints under a new checksum, which would hide a
 -- damaged input for good: so the first step of a merge compares every
--- file of its inputs with its checksum before it writes ('checkFiles').
+-- file of its inputs with its checksum before it writes, and a damaged
+-- one throws 'Haskoin.Indexer.Files.Damage.DamagedFile', which ends the
+-- program: no later merge can pass. A new sync is not enough either: it
+-- links the files of the seen set of the index before it.
 -- The later steps of a merge do not: they read the same files, and each
 -- would read again the whole set for one part. Nor does an opening or a
 -- lookup.
@@ -114,7 +117,6 @@ module Haskoin.Indexer.Wallet.Seen.Writer
     Planned (..),
     planStep,
     writePlanned,
-    checkFiles,
     settleChange,
 
     -- * A manifest of the seen set alone
@@ -140,7 +142,6 @@ import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT, throwE)
 import Data.Bits (shiftL, (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Unsafe (unsafeIndex)
 import Data.Either (isRight)
 import Data.Functor ((<&>))
@@ -151,16 +152,16 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, maybeToList)
 import Data.Set qualified as Set
 import Haskoin.Indexer.Exceptions (trySync)
+import Haskoin.Indexer.Files.Damage (refuseDamaged)
 import Haskoin.Indexer.Files.Manifest (FileName, fileNameText)
 import Haskoin.Indexer.Node.BlockFiles (File (..))
 import Haskoin.Indexer.Settled.Index (positionedFile)
 import Haskoin.Indexer.Wallet.Seen.Coder (Coded (..), Width, blockBytes, decodeBlock, encodeEnd, encodeMore, mergeFingerprints, newEncoder, widthBits, widthBytes)
 import Haskoin.Indexer.Wallet.Seen.Gather (Gathered, gatherKeys, gatheredCount, gatheredFull, gathering, sortGathered)
 import Haskoin.Indexer.Wallet.Seen.State
-import Sediment.Checksum (Checksum, checksumFile, checksumHex)
+import Sediment.Checksum (checksumFile)
 import Sediment.Drive (ReadFailure (..), readDecoded, removeIfThere, syncFile, syncFolder, writeDurably)
 import Sediment.Run (recordsBelow)
-import Sediment.Verify (Damaged (..), checkFile)
 import System.Directory (doesFileExist, listDirectory)
 import System.FilePath ((</>))
 import System.IO (IOMode (ReadMode, WriteMode), SeekMode (AbsoluteSeek), hSeek, withBinaryFile)
@@ -519,8 +520,9 @@ planStep writer = do
 -- the file and its table, or 'Nothing' when its part holds no
 -- fingerprint, and then no file is left. The first step of a merge
 -- compares the inputs of the whole merge with their checksums first.
--- Refused (an input is damaged, or does not read
--- as the state says), it leaves no file; thrown (a full drive, a read
+-- Refused (an input does not read as the state says), it leaves no
+-- file; an input whose checksum differs throws
+-- 'Haskoin.Indexer.Files.Damage.DamagedFile' before any write; thrown (a full drive, a read
 -- that fails), neither, but for a sync that fails after the write, whose
 -- file 'openWriter' deletes at the next opening. It reads only files that the state names until the
 -- step commits, and writes one file under the name that the plan
@@ -539,7 +541,7 @@ writePlanned writer planned = runExceptT $ do
       partSize file = partHigh width file.part - partLow width file.part
       overlap file = min high (partHigh width file.part) - max low (partLow width file.part)
   when step.starts $
-    ExceptT (checkFiles [(writer.folder </> fileNameText file.name, file.checksum) | run <- step.inputs, file <- run.files])
+    lift (refuseDamaged [(path, file.checksum, checksumFile path) | run <- step.inputs, file <- run.files, let path = writer.folder </> fileNameText file.name])
   tables <- forM overlapping $ \file -> maybe (throwE ("the seen set has no table of " <> fileNameText file.name)) pure (Map.lookup file.name writer.tables)
   ExceptT . withInputs writer.folder overlapping $ \files ->
     writeRunFile writer.folder width step.name step.part hint $ \feed -> runExceptT $ do
@@ -548,20 +550,6 @@ writePlanned writer planned = runExceptT $ do
         pieces <- forM inputs $ \(_, table, file) -> ExceptT (fingerprintsIn width table file from to)
         merged <- except (mergeFingerprints width pieces)
         ExceptT (feed merged)
-
--- | Compares files with the checksums that a manifest gives them, one
--- after the other, each read whole. Refused, at the first that differs:
--- the reason names it and says what the user must do. A new sync is not
--- enough: it links the files of the seen set of the index before it. A
--- file that is missing or cannot be read throws.
-checkFiles :: [(FilePath, Checksum)] -> IO (Either String ())
-checkFiles = \case
-  [] -> pure (Right ())
-  (path, checksum) : rest -> checkFile path checksum >>= maybe (checkFiles rest) (pure . Left . reason)
-  where
-    reason :: Damaged -> String
-    reason damaged = damaged.file <> " is damaged: its checksum is " <> hex damaged.found <> ", and the manifest says " <> hex damaged.wanted <> ". Delete the wallet index and build it again."
-    hex = BC.unpack . checksumHex
 
 -- | The change of a planned step whose file is written, on the state of
 -- a writer now: the step settled there
