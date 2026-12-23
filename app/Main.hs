@@ -10,9 +10,10 @@
 -- the run from them, with the folders of the user's home folder
 -- (@~\/.haskoin-indexer@, @~\/.bitcoin@); it writes the lines of the run
 -- on its standard output and standard error ("Lines"); it asks the
--- questions of the run at its terminal; and it ends with the code 1 on a
--- failure, whose sentence the run has told, and with the code 0 when a
--- signal stopped it, in both modes.
+-- questions of the run at its terminal; and it ends with the code of a
+-- failure, whose sentence the run has told ('exitCodeOf': 78 for a
+-- damaged file of the index, 1 for the others), and with the code 0 when
+-- a signal stopped it, in both modes.
 --
 -- __The time slice.__ The program is linked with a time slice of 1 ms
 -- (@-C0.001@ in @package.yaml@), in place of GHC's 20 ms. A thread runs
@@ -33,7 +34,7 @@ import Haskoin.Indexer.Managed.Choice (NodeChoice, nodeChoice)
 import Haskoin.Indexer.Options (Options (..), descriptorsSource, readOptions, rpcAddressOf)
 import Haskoin.Indexer.Run (runIndexer)
 import Haskoin.Indexer.Run.Caller (Questions (..), Tell (..))
-import Haskoin.Indexer.Run.Failure (RunFailed)
+import Haskoin.Indexer.Run.Failure (RunFailed (..), exitCodeOf)
 import Haskoin.Indexer.Run.Settings (AccountsFrom (..), Folders (..), Settings (..))
 import Haskoin.Indexer.Wallet.Mode.Start (askedOf)
 import Haskoin.Indexer.Wallet.Node.Kind (programAdvice)
@@ -41,7 +42,7 @@ import Haskoin.Network.Constants (withNetwork)
 import Haskoin.Network.Data (Network)
 import Lines (askLine, failWith, logLine, newLog, say, warn)
 import System.Directory (getHomeDirectory)
-import System.Exit (exitFailure, exitWith)
+import System.Exit (exitWith)
 import System.FilePath ((</>))
 import System.IO (BufferMode (..), hIsTerminalDevice, hSetBuffering, stderr, stdin, stdout)
 
@@ -63,7 +64,7 @@ main = do
       questions = Questions {canAsk = hIsTerminalDevice stdin, yes = options.yes, ask = askLine}
   -- The run has told the sentence of its failure
   -- The network of the options is opened here, once: the run is typed by it
-  handle (\(_ :: RunFailed) -> exitFailure) $
+  handle (\(RunFailed failure) -> exitWith (exitCodeOf failure)) $
     withNetwork options.network $ \network ->
       runIndexer (settingsOf network options home choice) tell questions
 

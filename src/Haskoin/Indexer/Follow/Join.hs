@@ -64,9 +64,14 @@
 --
 -- Once the room is there, and before it writes anything, the join reads
 -- the files that it joins and compares them with the checksums of the
--- manifest ('checkSorted'): a new base made of a damaged file would have
--- a good checksum, and hide the damage for good. So the join reads its
--- input twice, and its output once.
+-- manifest: a new base made of a damaged file would have a good checksum,
+-- and hide the damage for good. So the join reads its input twice, and
+-- its output once. It checks what it merges, the open files of records
+-- and the tables in memory of the open index, and not the files that
+-- have their names now: a file put back from a copy since the opening
+-- would pass, and the damaged one, still open, be merged. A table that
+-- was damaged on the drive after the opening does not stop a join, which
+-- does not read it, and writes a good one.
 --
 -- The follower ("Haskoin.Indexer.Follow") then opens the new index,
 -- gives it to new questions, and deletes the base and recent files
@@ -82,7 +87,8 @@
 -- the manifest leaves the new index, and the next start deletes the
 -- files before. A join that fails deletes what it wrote, and the index
 -- stays as it was. A join that finds a damaged file writes nothing, and
--- gives a reason that names the file and asks to build the index again.
+-- throws 'Haskoin.Indexer.Files.Damage.DamagedFile', which ends the
+-- program: no later join can pass.
 --
 -- == Why the bytes of a first build
 --
@@ -116,12 +122,13 @@ import Data.Set qualified as Set
 import Haskoin.Indexer.Build.TxidsPlan (bucketStart, txidBuckets)
 import Haskoin.Indexer.Files.Address.Join (joinPart)
 import Haskoin.Indexer.Files.Address.Record (recordSizeAt)
+import Haskoin.Indexer.Files.Damage (refuseDamaged)
 import Haskoin.Indexer.Files.Manifest (FileName, Manifest (..), SortedFile (..), SortedFiles (..), checksums, encodeManifest, fileName, fileNameText, manifestPath, sortedFiles)
 import Haskoin.Indexer.Files.Txids (txidKeySize, txidKeys, txidSize)
-import Haskoin.Indexer.Follow.Fold (checkSorted, removeUnnamed)
+import Haskoin.Indexer.Follow.Fold (removeUnnamed)
 import Haskoin.Indexer.Scan.AddressKey (addressKeySize)
 import Haskoin.Indexer.Settled.Index (Index (..))
-import Sediment.Checksum (Checksum, checksumFile)
+import Sediment.Checksum (Checksum, checksumBytes, checksumFile, checksumOf)
 import Sediment.Drive (createFlat, freeBytes, syncFile, withFd, writeDurably, writeDurablyWith)
 import Sediment.Join (Defect (..), Sorted (..), SortedPair (..), orDefect, placesOf, readSpan, spans, writeBytes)
 import Sediment.Run (FirstKeys, Span (..), blockOf, concatKeys, cutsOf, fileStart, keysEnd, mergeFixed, partKeys, seamEnd, storedKeys)
@@ -176,7 +183,8 @@ roomMargin = 1024 * 1024 * 1024
 -- tables, and the margin. The action is told each step when it is done.
 --
 -- A join that fails gives the reason, and deletes what it wrote: the
--- manifest before stays.
+-- manifest before stays. One that finds a damaged file throws
+-- 'Haskoin.Indexer.Files.Damage.DamagedFile' before it writes anything.
 joinFiles ::
   FilePath ->
   Index n ->
@@ -209,7 +217,7 @@ joinFiles folder index partSize margin tell = do
       let idsSize = txidSize * fromIntegral before.txCount
       unless (before.txids.base.size + recentSize before.txids == idsSize) $
         throwE "the files of ids do not hold one record for each settled transaction"
-      ExceptT (checkSorted folder joined)
+      lift (refuseDamaged (merged before.txids index.txids <> merged before.addresses index.addresses))
       threads <- lift (joinThreads <$> getNumCapabilities)
       lift $ do
         createFlat (path idsName) idsSize
@@ -237,6 +245,14 @@ joinFiles folder index partSize margin tell = do
               }
       lift (writeDurably (manifestPath folder) (encodeManifest after) >> tell JoinCommitted)
       pure after
+    -- What the join reads of the files of a kind, with their checksums:
+    -- the open files and their tables in memory
+    merged files pair = opened files.base pair.base <> concat (zipWith opened (toList files.recent) (toList pair.recent))
+    opened :: SortedFile -> Sorted -> [(FilePath, Checksum, IO Checksum)]
+    opened named' sorted =
+      [ (path named'.records, named'.checksum, checksumOf sorted.file),
+        (path named'.keys, named'.keysChecksum, evaluate (checksumBytes (storedKeys sorted.keys)))
+      ]
     -- The names of the new base file of a kind and of its table
     named kind = do
       let base = kind <> "-base-" <> show before.height
