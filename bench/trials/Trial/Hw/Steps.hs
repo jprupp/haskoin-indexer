@@ -21,6 +21,7 @@ where
 
 import Control.Concurrent (threadDelay)
 import Data.Bytewise.Json (Value (..), decodeStrict, object, toJSON, (.=))
+import Data.Bytewise.Json.KeyMap qualified as KeyMap
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as T
@@ -67,7 +68,7 @@ sendPayment run index rate = do
       fee = integer (field "fee" answer)
       -- 1.5 coins, less 0.4 and the fee
       left = 150000000 - 40000000 - fee
-  change <- case [v | Object o <- [field "myoutputs" answer], v <- foldr (:) [] o] of
+  change <- case [v | Object o <- [field "myoutputs" answer], (_, v) <- KeyMap.toList o] of
     [one] -> pure one
     other -> failStep run "hw send" ("one output of the wallet, not " <> T.pack (show (length other)))
   reached run txid >>= \r -> expect run "the node has the payment that hw sent through the indexer" r True
@@ -141,7 +142,7 @@ tokens run index rate left = do
   say ("   hw says: " <> said)
   everything <- text <$> newFundsAddress run
   answer <- field "tx" <$> signed run index ["sendall", T.unpack everything, "--fee-rate", rate, "--yes"]
-  let spent = [(text (field "txid" o), integer (field "index" o)) | Object entries <- [field "myinputs" answer], entry <- foldr (:) [] entries, o <- items (field "outpoints" entry)]
+  let spent = [(text (field "txid" o), integer (field "index" o)) | Object entries <- [field "myinputs" answer], (_, entry) <- KeyMap.toList entries, o <- items (field "outpoints" entry)]
   expect
     run
     "a payment of all the coins spends the one plain coin, and leaves the coin with tokens out"

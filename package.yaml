@@ -333,6 +333,8 @@ benchmarks:
       - haskoin-indexer
       # The programs of the trial, and their end with it (stack.yaml)
       - testbed
+      # Haskoin.Indexer.Backoff of the tests fails with it
+      - hspec >= 2.11.17 && < 2.12
       # The HMAC of the user of the RPC that haskoin-store is given
       - crypton >= 1.1.5 && < 2.4
       # The names of the headers that both servers must give alike
@@ -374,6 +376,8 @@ benchmarks:
       - haskoin-indexer
       # The nodes, and their end with the program (stack.yaml)
       - testbed
+      # Haskoin.Indexer.Backoff of the tests fails with it
+      - hspec >= 2.11.17 && < 2.12
       # The HMAC of the user of the RPC of Trial.Rpc
       - crypton >= 1.1.5 && < 2.4
 tests:

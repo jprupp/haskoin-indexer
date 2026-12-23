@@ -730,6 +730,7 @@ benchmark cash-test-data
     , haskoin-client >=1.0.0 && <1.1
     , haskoin-core >=5.0.0 && <5.1
     , haskoin-indexer
+    , hspec >=2.11.17 && <2.12
     , http-client >=0.7.19 && <0.8
     , http-client-tls >=0.4.0 && <0.5
     , http-types >=0.12.6 && <0.13
@@ -972,6 +973,7 @@ benchmark store-compare
     , haskoin-client >=1.0.0 && <1.1
     , haskoin-core >=5.0.0 && <5.1
     , haskoin-indexer
+    , hspec >=2.11.17 && <2.12
     , http-client >=0.7.19 && <0.8
     , http-client-tls >=0.4.0 && <0.5
     , http-types >=0.12.6 && <0.13
