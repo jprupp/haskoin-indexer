@@ -119,7 +119,7 @@ answerJson call answer =
     [ "result" .= either (const Null) id answer,
       "error" .= either (\(code, message) -> object ["code" .= code, "message" .= message]) (const Null) answer,
       "id" .= case call of
-        Object fields -> parseMaybe (.: "id") fields
+        Object fields -> parseMaybe (.: "id") fields :: Maybe Value
         _ -> Nothing
     ]
 

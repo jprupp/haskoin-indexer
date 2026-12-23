@@ -39,6 +39,7 @@ import Data.ByteString.Lazy qualified as L
 import Data.Bytewise.Json (Value (..), decode, parseMaybe, (.:))
 import Data.CaseInsensitive qualified as CI
 import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
+import Data.Text (Text)
 import Haskoin.Indexer.Follow (Follower)
 import Haskoin.Indexer.Layers (Layers)
 import Haskoin.Indexer.Web.Answers (Answers, NodeAnswers, Source, fixedSource, followedSource, layerAnswers, noNode)
