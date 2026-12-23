@@ -226,6 +226,7 @@ lasting = \case
   IndexRefused _ -> True
   BlockRefused (IndexDefect _ _) -> True
   BlockRefused (NodeDefect _ _) -> True
+  BlockRefused (Disagreement _) -> True
   BlockRefused (Unreadable _) -> False
   -- The reads of the follower never refuse: only those of a question do
   BlockRefused (Refusal _) -> False

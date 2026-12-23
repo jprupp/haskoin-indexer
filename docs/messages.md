@@ -116,6 +116,21 @@ folder of the index, or give another with `--dir`, and start the
 indexer. For other reasons, such as files of the node that were
 replaced, a new start checks the files again.
 
+`Cannot follow the chain: The index and the undo data of the node do not
+agree: …` says that a new block spends an output of a transaction that the
+index does not have in the block that the undo data names. A file of the
+index is damaged, or the undo data is wrong, or it is that of a rival block
+with the same parent; the indexer cannot tell which. Stop it and run
+`haskoin-indexer --check-database`
+([Check the database](running.md#check-the-database)):
+
+- If it names a damaged file, build the index again, as above.
+- If every file is sound, start the indexer again once the node has a newer
+  block: the chain with the most work then tells rival blocks apart.
+- If the line comes again, build the index again: the check does not cover
+  its flat files. If it still comes, the undo files of the node are wrong:
+  run the node once with `-reindex`, and build the index again after it.
+
 While it serves, it writes these lines on its standard error:
 
 | Line | When |

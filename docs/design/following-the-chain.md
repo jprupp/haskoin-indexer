@@ -194,7 +194,11 @@ their records are the same bytes: the place of the record that
 of the summary tries each record that fits, and refuses the records that
 do not hold one output for each input. When it accepts two that differ,
 the follower refuses the block: the first build asks the chain in that
-case (edge case 4), and the follower does not.
+case (edge case 4), and the follower does not. When the only record there
+is the one of a rival block of the same shape, the scan accepts it, and the
+index has no transaction at the heights that it names. A damaged file of
+the index looks the same, so the follower stops with a line that blames
+neither, and names `--check-database`.
 
 **A new block.** The follower reads the block and its undo records,
 computes the summary of the block and adds it to the tip layer. Each input

@@ -13,6 +13,7 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
 import Data.List (isInfixOf, isPrefixOf, isSuffixOf, sort)
+import Data.Map.Strict qualified as Map
 import Data.Word (Word32)
 import Haskoin.Block.Common (BlockHash, BlockHeight, headerHash)
 import Haskoin.Indexer.Answers (TxList (..), bestBlock, transactions)
@@ -31,6 +32,7 @@ import Haskoin.Indexer.Layers qualified as Layers (confirmed)
 import Haskoin.Indexer.Layers.Mempool (hasTx)
 import Haskoin.Indexer.MempoolTxs (Pooled (..), doomed, doomedChild, fromChain, mempoolOf, spend)
 import Haskoin.Indexer.Node.BlocksFolder (BlocksFolder, openBlocksFolder)
+import Haskoin.Indexer.Node.UndoFiles (undoChecksum)
 import Haskoin.Indexer.OpenedFiles (filesOpenIn)
 import Haskoin.Indexer.RegtestAnswers (differences, everyAnswer)
 import Haskoin.Indexer.RegtestData
@@ -261,12 +263,32 @@ spec = aroundAll withBuilds $ do
         filesOpenIn indexCopy
       open `shouldBe` []
 
-  it "fails for good, and blames the file of ids of the index and not the node, when a start meets one changed bit of txids.keys before any join" $ \builds -> do
+  it "fails for good, blames neither the index nor the node, and names --check-database, when a start meets one changed bit of txids.keys before any join" $ \builds -> do
     started <- onCopy builds $ \indexCopy node -> do
       changeByte (indexCopy </> "txids.keys") 5
       withFollower (followerSettings indexCopy) node Nothing (\_ -> pure ())
     either describeFollowFailure show started
-      `shouldSatisfy` \why -> "The file of transaction ids of the index is damaged: " `isPrefixOf` why && "--check-database" `isInfixOf` why
+      `shouldSatisfy` \why -> "The index and the undo data of the node do not agree: " `isPrefixOf` why && "--check-database" `isInfixOf` why
+    either lasting (const False) started `shouldBe` True
+
+  it "fails for good, and does not call the sound index damaged, when block 212 has an undo record that fits its parent and its shape and names another block" $ \builds -> do
+    started <- withFolderOf regtestFiles $ \nodeCopy -> withIndexCopy builds.at200 $ \indexCopy -> do
+      grownTo nodeCopy (hashAt builds.chain 212) (hashAt builds.chain 212)
+      Just record <- Map.lookup (hashAt builds.chain 212) <$> loadUndoRecords
+      -- Block 212 spends one output, of block 122. Its undo data is one
+      -- transaction, one output, then the height: 80 74 is 244, twice
+      -- 122, and 80 72 is twice 121. A rival block that spends an output
+      -- of block 121 has such a record, and the checksum holds only the
+      -- parent, block 211. The record is at byte 10224 (files.json)
+      BS.take 4 record `shouldBe` BS.pack [0x01, 0x01, 0x80, 0x74]
+      let undo = BS.pack [0x01, 0x01, 0x80, 0x72] <> BS.drop 4 (BS.dropEnd 32 record)
+      putBytes nodeCopy "rev00003.dat" 10224 (undo <> undoChecksum (mainHash builds 211) undo)
+      node <- openBlocksFolder btcRegTest nodeCopy
+      withFollower (followerSettings indexCopy) node Nothing (\_ -> pure ())
+    either describeFollowFailure show started
+      `shouldSatisfy` \why ->
+        "The index and the undo data of the node do not agree: an input of the block at height 212 spends " `isPrefixOf` why
+          && "which the undo data places in the block at height 121, where the index has no such transaction. --check-database tells whether a sorted file of the index is damaged." `isSuffixOf` why
     either lasting (const False) started `shouldBe` True
 
   describe "a fold that finds a damaged recent file" $
