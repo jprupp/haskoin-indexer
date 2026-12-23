@@ -8,7 +8,8 @@ database.
 
 The indexer keeps no copy of the chain. It reads the block and undo files of
 a node of Bitcoin Core 32.1 on the same machine, and keeps flat arrays and
-sorted files that say where things are. On Bitcoin Cash, it reads the files
+sorted files that say where things are, written with the library
+[sediment](https://github.com/jprupp/sediment). On Bitcoin Cash, it reads the files
 of a node of Bitcoin Cash Node 29.2.0. The formats of these files are
 internal to the node, and another release may change them: the indexer is
 checked against these two releases only, and warns of any other node.
@@ -31,8 +32,8 @@ its node deletes each block once the indexer has read it.
   the node, and 1.6 GB for the index:
   [Room on the drive](docs/managed-node.md#room-on-the-drive).
 - Memory. 8 GB is enough for the indexer, with the whole index of
-  mainnet: the first build
-  of Bitcoin took 12 minutes inside 4 cores and 8 GB. By default the
+  mainnet: the first build of Bitcoin took 12 minutes inside 4 cores and
+  8 GB. By default the
   first build uses half of the memory available (`--build-memory`). Once
   it serves mainnet of Bitcoin, the indexer holds 1 to 2.5 GB, and about
   3 GB while it joins its files, about every 3 months. Wallet mode holds
