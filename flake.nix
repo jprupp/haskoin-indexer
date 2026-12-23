@@ -34,7 +34,7 @@
       flake = false;
     };
     # TEMPORARY: sediment, the store of the settled files, from its branch
-    # first-release until it is on Hackage; stack.yaml names the same commit.
+    # checksums until it is on Hackage; stack.yaml names the same commit.
     sediment = {
       url = "github:jprupp/sediment/1ae2d9ab852bba64580149525866e7cdf3eadf19";
       flake = false;

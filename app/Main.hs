@@ -11,9 +11,9 @@
 -- (@~\/.haskoin-indexer@, @~\/.bitcoin@); it writes the lines of the run
 -- on its standard output and standard error ("Lines"); it asks the
 -- questions of the run at its terminal; and it ends with the code of a
--- failure, whose sentence the run has told ('exitCodeOf': 78 for a
--- damaged file of the index, 1 for the others), and with the code 0 when
--- a signal stopped it, in both modes.
+-- failure, whose sentence the run has told ('exitCodeOf': 78 for an
+-- index that must be built again, 1 for the others), and with the code 0
+-- when a signal stopped it, in both modes.
 --
 -- __The time slice.__ The program is linked with a time slice of 1 ms
 -- (@-C0.001@ in @package.yaml@), in place of GHC's 20 ms. A thread runs

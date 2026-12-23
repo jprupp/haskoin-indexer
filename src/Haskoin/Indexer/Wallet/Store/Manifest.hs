@@ -62,8 +62,9 @@
 -- @records.dat@ and @records-keys.dat@ have none: each fold appends to
 -- them and a start cuts them, so a checksum would cost a read of the
 -- whole file at each commit. The first line stays the same until the
--- first release: a manifest from before the checksums is refused at its
--- line @txids@, and the index must be built again.
+-- first release: a manifest from before the checksums has four lines of
+-- two counts in their place ('writtenBeforeChecksums'). It is refused,
+-- and the index must be built again.
 module Haskoin.Indexer.Wallet.Store.Manifest
   ( StoreManifest (..),
     Numbered (..),
@@ -72,6 +73,7 @@ module Haskoin.Indexer.Wallet.Store.Manifest
     checkedManifest,
     encodeStoreManifest,
     decodeStoreManifest,
+    writtenBeforeChecksums,
     storeManifestPath,
     numberedName,
     numberedNames,
@@ -220,6 +222,7 @@ encodeStoreManifest m =
 -- checksum, and a seen set that does not decode.
 decodeStoreManifest :: ByteString -> Either String StoreManifest
 decodeStoreManifest bytes = case BC.lines bytes of
+  _ | writtenBeforeChecksums bytes -> Left "the manifest of the wallet store has no checksums: an indexer from before them wrote it"
   first : commitLine : blocksLine : recordsLine : txidsLine : spendersLine : addressesLine : journalLine : "seen" : _
     | first == firstLine -> do
         commit <- one "commit" commitLine
@@ -248,12 +251,7 @@ decodeStoreManifest bytes = case BC.lines bytes of
           Just [number, size] <- counts [a, b],
           Just checksum <- checksumFromHex digits ->
             Right (number, size, checksum)
-      _ -> Left ("the field " <> BC.unpack name <> " of the manifest of the wallet store is not 2 counts and a checksum: the manifest is damaged, or an indexer from before the checksums wrote it. Delete the wallet index and build it again.")
-    counts :: [ByteString] -> Maybe [Int]
-    counts values = do
-      numbers <- mapM (readMaybe . BC.unpack) values
-      guard (all (>= 0) numbers)
-      pure numbers
+      _ -> Left ("the field " <> BC.unpack name <> " of the manifest of the wallet store is not 2 counts and a checksum")
     field :: ByteString -> Int -> ByteString -> Either String [Int]
     field name count line = case BC.words line of
       word : values
@@ -262,3 +260,23 @@ decodeStoreManifest bytes = case BC.lines bytes of
           Just numbers <- counts values ->
             Right numbers
       _ -> Left ("the field " <> BC.unpack name <> " of the manifest of the wallet store is not " <> show count <> " counts")
+
+-- | Counts from their digits, 'Nothing' when one is not a count.
+counts :: [ByteString] -> Maybe [Int]
+counts values = do
+  numbers <- mapM (readMaybe . BC.unpack) values
+  guard (all (>= 0) numbers)
+  pure numbers
+
+-- | Whether the bytes are a manifest that an indexer from before the
+-- checksums wrote: each of the four files with a number has its two
+-- counts, and no checksum.
+writtenBeforeChecksums :: ByteString -> Bool
+writtenBeforeChecksums bytes = case BC.lines bytes of
+  first : _commit : _blocks : _records : files
+    | first == firstLine -> map noSum (take 4 files) == map Just ["txids", "spenders", "addresses", "journal"]
+  _ -> False
+  where
+    noSum line = case BC.words line of
+      [name, a, b] | Just _ <- counts [a, b] -> Just name
+      _ -> Nothing

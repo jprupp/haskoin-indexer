@@ -96,8 +96,8 @@
 --
 -- An opening and an answer compare nothing, so neither waits for a read
 -- of the whole store. 'checkStore' compares every file, when the user
--- asks. Nothing repairs a damaged file: the user deletes the wallet
--- index and builds it again.
+-- asks. Nothing repairs a damaged file: the user builds the
+-- index again, with a copy of its accounts ("Haskoin.Indexer.Wallet.Kept").
 --
 -- == A fold on the drive
 --

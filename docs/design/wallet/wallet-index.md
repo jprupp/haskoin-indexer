@@ -300,8 +300,11 @@ pass; the first
 step of a merge does the same with the files that the merge reads ("The
 manifest" of [the seen set](seen-set.md)). A file that differs throws
 `DamagedFile` from the fold, the undo or the merge: nothing is committed,
-and the program ends with a line that names the file and says to delete
-the index and build it again, and with the exit code 78. Nothing repairs a file, and a new first sync does not help, as it
+and the program ends with a line that names the file and says to copy the
+file `descriptors`, delete the index and build it again, and with the exit
+code 78. A start on an index from before the checksums ends with the same
+advice and the same code, before its node starts. Nothing repairs a file,
+and a new first sync does not help, as it
 links the files of the seen set. A start and an answer compare nothing;
 `checkStore` compares every file when asked, and says when `blocks.dat`,
 `records.dat` or its table is shorter than the manifest needs. Those three

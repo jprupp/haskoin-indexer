@@ -51,7 +51,7 @@ import Haskoin.Indexer.Wallet.Seen.Snapshot (seenAmong)
 import Haskoin.Indexer.Wallet.Seen.State (Policy (..), Run (..), RunFile (..), SeenState (..), Tier (..), defaultPolicy, wholeRange)
 import Haskoin.Indexer.Wallet.Seen.Writer (SeenPoint (..))
 import Haskoin.Indexer.Wallet.Store (FoldBlock (..), PlannedStep, StorePoint (..), WrittenStep, allRecords, checkStore, discardStep, entryAt, filesToSync, foldBlocks, storeFolder, storeHeight, undoLastBlock, writeSeenStep)
-import Haskoin.Indexer.Wallet.Store.Manifest (Numbered (..), StoreManifest (..), checkedManifest, decodeStoreManifest, emptyManifest, encodeStoreManifest, manifestOfSeen, numberedSums, seenSums, storeManifestPath)
+import Haskoin.Indexer.Wallet.Store.Manifest (Numbered (..), StoreManifest (..), checkedManifest, decodeStoreManifest, emptyManifest, encodeStoreManifest, manifestOfSeen, numberedSums, seenSums, storeManifestPath, writtenBeforeChecksums)
 import Haskoin.Indexer.Wallet.Store.Small
 import Haskoin.Indexer.Wallet.Tip (TipBlock (..))
 import Haskoin.Indexer.Wallet.WalletRun
@@ -81,9 +81,12 @@ spec = do
     it "refuses a manifest whose field of records has two counts" $
       decodeStoreManifest (BC.unlines ["haskoin-indexer-wallet-store 1", "commit 0", "blocks 0", "records 0 0", "txids 0 0 ef46db3751d8e999", "spenders 0 0 ef46db3751d8e999", "addresses 0 0 ef46db3751d8e999", "journal 0 0 ef46db3751d8e999", "seen"])
         `shouldBe` Left "the field records of the manifest of the wallet store is not 3 counts"
-    it "refuses a field of a file with no checksum, as an indexer from before the checksums wrote it, and says to build the index again" $
-      decodeStoreManifest (BC.unlines ["haskoin-indexer-wallet-store 1", "commit 0", "blocks 0", "records 0 0 0", "txids 0 0", "spenders 0 0", "addresses 0 0", "journal 0 0", "seen"])
-        `shouldBe` Left (noChecksum "txids")
+    it "refuses a manifest whose files have no checksum, and tells it from every other as one that an indexer from before the checksums wrote" $ do
+      let old = BC.unlines ["haskoin-indexer-wallet-store 1", "commit 0", "blocks 0", "records 0 0 0", "txids 0 0", "spenders 0 0", "addresses 0 0", "journal 0 0", "seen"]
+          oneWithout = BC.unlines ["haskoin-indexer-wallet-store 1", "commit 0", "blocks 0", "records 0 0 0", "txids 0 0", "spenders 0 0 ef46db3751d8e999", "addresses 0 0 ef46db3751d8e999", "journal 0 0 ef46db3751d8e999", "seen"]
+      map decodeStoreManifest [old, oneWithout]
+        `shouldBe` [Left "the manifest of the wallet store has no checksums: an indexer from before them wrote it", Left (noChecksum "txids")]
+      map writtenBeforeChecksums [old, oneWithout, encodeStoreManifest (emptyManifest defaultWidth), ""] `shouldBe` [True, False, False, False]
     it "refuses a field of a file whose checksum is not 16 hexadecimal digits" $ do
       let withJournal digits = BC.unlines ["haskoin-indexer-wallet-store 1", "commit 0", "blocks 0", "records 0 0 0", "txids 0 0 ef46db3751d8e999", "spenders 0 0 ef46db3751d8e999", "addresses 0 0 ef46db3751d8e999", "journal 0 0 " <> digits, "seen"]
       map (decodeStoreManifest . withJournal) ["ef46db3751d8e99", "ef46db3751d8e99g"] `shouldBe` replicate 2 (Left (noChecksum "journal"))
@@ -525,7 +528,7 @@ spec = do
       (kept, there) `shouldBe` (Left ("the step was planned in " <> plan.folder <> ", and the store is in " <> other.folder), True)
   where
     kinds = addressKinds btcRegTest
-    noChecksum name = "the field " <> name <> " of the manifest of the wallet store is not 2 counts and a checksum: the manifest is damaged, or an indexer from before the checksums wrote it. Delete the wallet index and build it again."
+    noChecksum name = "the field " <> name <> " of the manifest of the wallet store is not 2 counts and a checksum"
 
 -- | The kinds of the four files with a number, in the order of the
 -- manifest.

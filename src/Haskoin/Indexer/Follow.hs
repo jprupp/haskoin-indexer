@@ -254,7 +254,9 @@ describeFollowFailure = \case
   BlockRefused failure -> describeFailure failure
   FoldRefused why -> "The blocks could not be written into the settled files: " <> why
   JoinRefused why -> "The base and recent files of the index could not be joined: " <> why
-  FileDamaged damaged -> describeDamage damaged
+  -- The folder of the index may hold the node of the indexer, whose
+  -- blocks take days to download
+  FileDamaged damaged -> describeDamage damaged <> " The index must be built again: stop the indexer, delete everything in its folder except the folder node, and start it again."
 
 -- | What a call of 'followChain' changed.
 data Followed = Followed

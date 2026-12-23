@@ -63,6 +63,12 @@
 -- * a manifest of another version of the format of the index: a
 --   t'BuildFailure' that asks the user to build the index again. The
 --   build does not write over an index that the user did not delete.
+-- * a manifest that does not read, as one from before the checksums: no
+--   manifest. The scan deletes it, then the files of the old index and
+--   the journal of a fold that stopped, before it writes
+--   ('Haskoin.Indexer.Build.Step.startOver'): the drive never holds the
+--   old index beside the new one. The folder @follower@ stays: a start
+--   checks what it takes from it ("Haskoin.Indexer.Follow.Remembered").
 -- * the mode file of wallet mode ("Haskoin.Indexer.Wallet.Mode.File"): a
 --   t'BuildFailure', and nothing else read or written. A wallet index
 --   has no manifest, and a build would take its folder for an empty one.

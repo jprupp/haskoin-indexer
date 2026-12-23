@@ -80,7 +80,6 @@ module Haskoin.Indexer.Follow.Fold
     foldBlocks,
     undoStoppedFold,
     removeUnnamed,
-    journalPath,
   )
 where
 
@@ -96,7 +95,7 @@ import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Short (fromShort, toShort)
 import Data.Bytewise (encode, getBE, runGet)
-import Data.List (isPrefixOf, partition)
+import Data.List (partition)
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash)
@@ -105,7 +104,7 @@ import Haskoin.Indexer.Files.Address.Record (Output (..), recordSizeAt)
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..), encodeEntry, entrySize)
 import Haskoin.Indexer.Files.Damage (refuseDamaged)
 import Haskoin.Indexer.Files.IdTable (idRecordSize)
-import Haskoin.Indexer.Files.Manifest (FileName, GroupsFile (..), Manifest (..), SortedFile (..), SortedFiles (..), checksums, decodeManifest, encodeManifest, fileName, fileNameText, manifestPath, sortedFiles)
+import Haskoin.Indexer.Files.Manifest (FileName, GroupsFile (..), Manifest (..), SortedFile (..), SortedFiles (..), checksums, decodeManifest, encodeManifest, fileName, fileNameText, isFollowerFile, journalPath, manifestPath, sortedFiles)
 import Haskoin.Indexer.Files.Spenders (SpendingInput, encodeSpender, spenderSize)
 import Haskoin.Indexer.Files.Txids (txidKeySize, txidKeys, txidSize)
 import Haskoin.Indexer.Files.Txs (encodeTxPlace, txPlaceSize)
@@ -135,10 +134,6 @@ data FoldStep
   | Committed
   | Cleaned
   deriving (Eq, Ord, Show, Enum, Bounded)
-
--- | The journal of a fold, in the folder of an index.
-journalPath :: FilePath -> FilePath
-journalPath folder = folder </> "fold-journal"
 
 -- | Writes the blocks that a fold takes from the tip layer into the
 -- settled files of the index in a folder, whose manifest is the one
@@ -330,10 +325,8 @@ removeUnnamed folder manifest =
   Sediment.Fold.removeUnnamed folder sortedFile (either (const Nothing) (Just . namesOf) <$> readDecoded decodeManifest (manifestPath folder)) (namesOf manifest)
   where
     namesOf named = [fileNameText name | file <- sortedFiles named, name <- [file.records, file.keys]]
-    -- The names that a manifest gives a sorted file, and the temporary
-    -- names of their writes
-    sortedFile name = flip any ["txids", "addresses"] $ \kind ->
-      name `elem` [kind, kind <> ".keys"] || any (\part -> (kind <> part) `isPrefixOf` name) ["-recent-", "-base-"]
+    -- The names that the first build and the follower give a sorted file
+    sortedFile name = name `elem` ["txids", "txids.keys", "addresses", "addresses.keys"] || isFollowerFile name
 
 -- | Undoes a fold that stopped before its manifest, and deletes what a
 -- fold that stopped after it left: see the head of the module. The

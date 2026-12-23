@@ -28,9 +28,9 @@
 -- before: every @catch@, @try@ and 'Haskoin.Indexer.Exceptions.trySync'
 -- in between treats it as it treated that one, and the node stops on the
 -- way out as it did. The program catches it at the top and ends with the
--- code of 'exitCodeOf': 78 (@EX_CONFIG@) for a damaged file of an index,
--- which no restart mends, so that a service manager can be told not to
--- start it again, and 1 for the others. A program that embeds the
+-- code of 'exitCodeOf': 78 (@EX_CONFIG@) for an index that must be built
+-- again, which no restart mends, so that a service manager can be told
+-- not to start it again, and 1 for the others. A program that embeds the
 -- indexer catches it and has the failure.
 --
 -- The failures that a program that embeds the indexer may word itself
@@ -132,9 +132,10 @@ data Failure
   | -- | The follower of the whole index ended on a failure, with its line,
     -- which the log has told already.
     ChainNotFollowed !String
-  | -- | A file of the index, whole or wallet, does not have the checksum
-    -- of its manifest, with the line that says which and to build the
-    -- index again, which the log or the standard error has told already
+  | -- | The index must be built again: a file of it, whole or wallet, does
+    -- not have the checksum of its manifest, or the wallet index is from
+    -- before the checksums. With the line that says which and how to build
+    -- it again, which the log or the standard error has told already.
     IndexDamaged !String
   | -- | Any other failure, with its sentence.
     Other !String
@@ -184,8 +185,8 @@ describeFailure audience = \case
 
 -- | Whether a failure comes again at each start until a person acts: the
 -- end of the follower of the wallet index, whose sentence starts with
--- @The wallet index stopped.@ and says what to do, and a damaged file of
--- an index.
+-- @The wallet index stopped.@ and says what to do, and an index that must
+-- be built again.
 needsPerson :: Failure -> Bool
 needsPerson = \case
   WalletStopped _ -> True
@@ -193,7 +194,7 @@ needsPerson = \case
   _ -> False
 
 -- | The exit code of the program for a failure: 78 (@EX_CONFIG@ of
--- @sysexits.h@) for a damaged file of an index, as haskoin-store gives
+-- @sysexits.h@) for an index that must be built again, as haskoin-store gives
 -- for a database that it refuses, so that a service manager can be told
 -- not to start it again (@RestartPreventExitStatus=78@ of systemd); 1 for
 -- every other.
@@ -219,8 +220,8 @@ failWith :: Tell -> Failure -> IO a
 failWith tell failure = mapM_ tell.warned (toldLines tell.audience failure) >> throwIO (RunFailed failure)
 
 -- | The lines that a run tells of its failure: none for an end of a
--- follower or a damaged file, which the log has told, and a line for
--- each refused account.
+-- follower or an index that must be built again, which the log or the
+-- standard error has told, and a line for each refused account.
 toldLines :: Audience -> Failure -> [String]
 toldLines audience = \case
   WalletStopped _ -> []

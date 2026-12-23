@@ -160,8 +160,12 @@ Damaged: /home/u/.haskoin-indexer/btc/addresses-recent-978132 (the manifest says
 1 damaged file in /home/u/.haskoin-indexer/btc. The index must be built again.
 ```
 
-To build it again, stop the indexer, delete the folder of the index, and
-start the indexer.
+To build it again, stop the indexer, delete everything in the folder of the
+index except the folder `node`, and start the indexer. The folder `node`
+holds the node that the indexer runs, with the whole chain: without it, the
+node downloads the chain again. A wallet index is built again in another
+way, which keeps its accounts:
+[Building a wallet index again](wallet-mode.md#building-a-wallet-index-again).
 
 The command ends with 0 when every file is sound and with 1 otherwise. It
 starts no node and no server, and it only reads, so it is safe beside a
@@ -184,8 +188,8 @@ table are not shorter than its manifest needs.
 The indexer makes the same comparison by itself, before a fold or a join
 reads these files to write new ones, and the wallet index before a fold,
 an undo or a merge of its seen set, so that it never makes a new file of a
-damaged one. It then ends with a line that names the file and says to build
-the index again ([Messages](messages.md)), and with the exit code 78
+damaged one. It then ends with a line that names the file and says how to
+build the index again ([Messages](messages.md)), and with the exit code 78
 (`EX_CONFIG`), as haskoin-store does for a database that it refuses. No
 start can mend the file, so a service manager should not start the indexer
 again on that code: with systemd, put `RestartPreventExitStatus=78` in the
