@@ -77,6 +77,8 @@ extra-source-files:
     test/data/bch-notify/steps.jsonl
     test/data/store-wire/BitcoinCashNode.txt
     test/data/store-wire/BitcoinCore.txt
+    test/data/json/read.txt
+    test/data/json/written.txt
     test/data/wallet/README.md
     test/data/wallet/hw-export.jsonl
     test/data/wallet/hw-descriptors.txt
@@ -467,6 +469,7 @@ test-suite spec
       Haskoin.Indexer.GoldenSpec
       Haskoin.Indexer.Hex
       Haskoin.Indexer.IdOrderSpec
+      Haskoin.Indexer.JsonRecordSpec
       Haskoin.Indexer.Kernel.Crc32cSpec
       Haskoin.Indexer.Kernel.IdsSpec
       Haskoin.Indexer.Kernel.MarkSpec
