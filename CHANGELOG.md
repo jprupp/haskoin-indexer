@@ -12,8 +12,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   read with them first, and write nothing from a damaged file. A damaged
   file, of the index or of a wallet index, ends the program with a line
   that names it and the exit code 78 (`EX_CONFIG`), on which a service
-  manager should not start it again. An index of before has none, and is
-  built again.
+  manager should not start it again. An index of before has none. A whole
+  index is built again at the next start, which first deletes its old files
+  and keeps the folder of the node. A wallet index is refused with the exit
+  code 78 and a line that says how to build it again with its accounts.
 - `--check-database`: compares these files with their checksums, prints each
   damaged file, and ends with 0 when all are sound; it starts no node and is
   safe beside a running indexer. The flat files, which each fold changes,
