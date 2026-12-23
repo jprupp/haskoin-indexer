@@ -32,8 +32,11 @@
 -- that comes later, and it does not say that an answer of the server is
 -- right.
 --
--- __A wallet index__ has other files, and no manifest of this kind. This
--- command does not check it yet, and says so.
+-- __A wallet index__ has other files, and a manifest of its own in the
+-- folder of its live generation: the check is that of its store
+-- ('Haskoin.Indexer.Wallet.Store.checkStore'), with the same lines. A
+-- generation that a new first sync is writing is not checked: it does not
+-- answer yet.
 module Haskoin.Indexer.CheckDatabase
   ( checkDatabase,
     checkFiles,
@@ -48,11 +51,12 @@ import Haskoin.Indexer.Files.Manifest (GroupsFile (..), Manifest (..), checksums
 import Haskoin.Indexer.Files.Spenders (spenderSize)
 import Haskoin.Indexer.Files.Txs (txPlaceSize)
 import Haskoin.Indexer.Files.UndoGroups (undoGroupSize)
-import Haskoin.Indexer.Wallet.Mode.File (modeFilePath)
+import Haskoin.Indexer.Wallet.Mode.File (ModeFile (..), describeModeFileError, generationFolder)
+import Haskoin.Indexer.Wallet.Mode.Folder (readModeFile)
+import Haskoin.Indexer.Wallet.Store (checkStore)
 import Sediment.Checksum (checksumHex)
 import Sediment.File (Expected (..))
 import Sediment.Verify (Damaged (..), Named (..), Verified (..), VerifyFailure (..), verifyNamed)
-import System.Directory (doesPathExist)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 
@@ -66,15 +70,13 @@ checkDatabase folder = do
 
 -- | Compares the files of the index in a folder with their checksums. A
 -- folder with a mode file holds a wallet index, whose store has a check of
--- its own.
+-- its own, in the folder of the live generation.
 checkFiles :: FilePath -> IO (Either VerifyFailure Verified)
 checkFiles folder =
-  doesPathExist (modeFilePath folder) >>= \case
-    -- The place of the check of the wallet store:
-    -- Haskoin.Indexer.Wallet.Store.checkStore, on the store of the live
-    -- generation
-    True -> pure (Left (CannotVerify "it holds a wallet index, which --check-database does not check yet"))
-    False -> verifyNamed (manifestPath folder) (fmap (filesOf folder) . decodeManifest)
+  readModeFile folder >>= \case
+    Nothing -> verifyNamed (manifestPath folder) (fmap (filesOf folder) . decodeManifest)
+    Just (Right mode) -> checkStore (folder </> generationFolder mode.live)
+    Just (Left failure) -> pure (Left (CannotVerify ("its file wallet, of a wallet index, is refused: " <> describeModeFileError failure)))
 
 -- | The files of a manifest: the sorted files and their tables, with their
 -- checksums, and the flat files, with the least size of each by the
@@ -104,8 +106,12 @@ reportOf folder = \case
     )
   -- Not always a reason to build again: the folder may be the wrong one,
   -- or its files another user's
+  -- One reason on the line, or several below it: the files that cannot
+  -- be read, then the damaged ones
   Left (CannotVerify why) ->
-    ( ["The files of " <> folder <> " cannot be checked: " <> why],
+    ( case lines why of
+        [one] -> [cannot <> " " <> one]
+        several -> cannot : several,
       ExitFailure 1
     )
   Left (DamagedFiles damaged) ->
@@ -114,6 +120,7 @@ reportOf folder = \case
       ExitFailure 1
     )
   where
+    cannot = "The files of " <> folder <> " cannot be checked:"
     damagedLine Damaged {file, wanted, found} =
       "Damaged: " <> file <> " (the manifest says " <> hex wanted <> ", the file has " <> hex found <> ")"
     hex = BC.unpack . checksumHex
