@@ -813,7 +813,7 @@ data FoldBlock = FoldBlock
 -- the keys of the outputs of the blocks; the syncs of all of them
 -- together ('Synced'); the manifest, which commits all of it; then the
 -- files of the commit before are deleted. Before all of it, the files
--- that it writes anew are compared with their checksums ('checkNumbered'),
+-- that it writes anew are compared with their checksums (checkNumbered),
 -- which throws for a damaged one. The store refuses a fold before any write; the seen set may refuse it
 -- after the files of the store, which no manifest names then.
 foldBlocks :: Store -> Set AddressKey -> Int -> [FoldBlock] -> (StorePoint -> IO ()) -> IO (Either String Store)
@@ -1162,7 +1162,7 @@ reopened store m' seen firstTxs lastEntry undos = do
 -- goes, all committed as a fold. The seen set keeps its keys. Refused
 -- when the journal has no entry for the block, or when a file that it
 -- writes anew does not have its checksum, which throws
--- ('checkNumbered'). The ids of
+-- (checkNumbered). The ids of
 -- its records must be in the left ids before (see
 -- "Haskoin.Indexer.Wallet.Index").
 --

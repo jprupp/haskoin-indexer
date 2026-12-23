@@ -277,18 +277,18 @@ spec = do
         changeByte file 0
         found <- checksumFile file
         old <- contentsOf folder
-        thrown <- try (writeStep writer ignore)
+        thrown <- try (writeStep writer ignorePoint)
         new <- contentsOf folder
         (either (\(DamagedFile damaged) -> Just damaged) (const Nothing) thrown, new == old)
           `shouldBe` (Just Damaged {file, wanted, found}, True)
     it "compares no checksum at its second step, which finds an input emptied after the first only as it reads its blocks" $
       withFolderOf [] $ \folder -> do
         writer <- beforeFlush folder
-        started <- writeStep writer ignore >>= either fail (maybe (fail "no step is due") (commitChange writer))
+        started <- writeStep writer ignorePoint >>= either fail (maybe (fail "no step is due") (commitChange writer))
         (planned, _) <- maybe (fail "no second step is due") pure (planStep started)
         planned.step.starts `shouldBe` False
         BS.writeFile (folder </> lastInput planned) BS.empty
-        refused <- writeStep started ignore
+        refused <- writeStep started ignorePoint
         either id (const "written") refused `shouldBe` "a file of the seen set ends before its blocks"
 
   describe "a snapshot" $
@@ -441,6 +441,10 @@ oneBlockFingerprints width path = BS.readFile path >>= \bytes -> pure (decodeBlo
 -- | Nothing to tell.
 ignore :: Event -> IO ()
 ignore _ = pure ()
+
+-- | Ignores the points of a step.
+ignorePoint :: SeenPoint -> IO ()
+ignorePoint _ = pure ()
 
 -- | A writer of an empty seen set in a folder.
 openNew :: Width -> FilePath -> IO Writer

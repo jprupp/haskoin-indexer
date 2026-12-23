@@ -680,7 +680,7 @@ lastingWrite :: String -> IO a
 lastingWrite why = throwIO (Lasting ("A write of the wallet index failed: " <> why <> " The index stops; its next start goes on from its files."))
 
 -- | An action, with an exception that is not asynchronous given as its
--- sentence; but for a damaged file ('DamagedFile'), which goes through
+-- sentence; but for a damaged file (t'DamagedFile'), which goes through
 -- as a stop does: no later try can pass.
 guarded :: IO a -> IO (Either String a)
 guarded action =

@@ -7,6 +7,7 @@ module Haskoin.Indexer.CheckDatabaseSpec (spec) where
 
 import Control.Monad (forM_)
 import Data.ByteString qualified as BS
+import Data.ByteString.Char8 qualified as BC
 import Data.List (isInfixOf, isPrefixOf)
 import Haskoin.Indexer.Build.Runs (builtIndex)
 import Haskoin.Indexer.CheckDatabase (checkFiles, reportOf)
@@ -81,8 +82,8 @@ reportSpec = describe "the report of a check of the database" $ do
     reportOf "/i" (Right Verified {files = 8, bytes = 3456})
       `shouldBe` (["All 8 files checked (3456 bytes) are sound."], ExitSuccess)
   it "names each damaged file on a line of its own, then says to build again, and ends with 1" $ do
-    let Just wanted = checksumFromHex "0123456789abcdef"
-        Just found = checksumFromHex "fedcba9876543210"
+    let Just wanted = checksumFromHex (BC.pack "0123456789abcdef")
+        Just found = checksumFromHex (BC.pack "fedcba9876543210")
         damaged name = Damaged {file = name, wanted, found}
     reportOf "/i" (Left (DamagedFiles [damaged "/i/txids-recent-978132", damaged "/i/addresses.keys"]))
       `shouldBe` ( [ "Damaged: /i/txids-recent-978132 (the manifest says 0123456789abcdef, the file has fedcba9876543210)",

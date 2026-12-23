@@ -43,6 +43,7 @@ import Haskoin.Indexer.Wallet.View (addressTxRefs)
 import Haskoin.Network.Constants (btcRegTest)
 import Haskoin.Network.Data (Net (..))
 import Haskoin.Store.Data (BlockRef (..), TxRef (..))
+import Sediment.Verify (Damaged (..))
 import System.Directory (createDirectory, listDirectory, removeDirectory, removeFile)
 import System.FilePath ((</>))
 import Test.Hspec

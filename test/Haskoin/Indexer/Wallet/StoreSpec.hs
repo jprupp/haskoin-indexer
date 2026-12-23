@@ -42,6 +42,7 @@ import Haskoin.Indexer.Wallet.Journal (JournalEntry (..), decodeJournal, encodeJ
 import Haskoin.Indexer.Wallet.KeyTable (packKeys)
 import Haskoin.Indexer.Wallet.MadeChain (Made (..), coinbaseOf, genesisPrev, keyOfName, madeChain, spending)
 import Haskoin.Indexer.Wallet.Mode.File (firstGeneration, generationFolder, newModeFile)
+import Haskoin.Indexer.Wallet.Mode.File qualified as ModeFile (defaultWidth)
 import Haskoin.Indexer.Wallet.Mode.Folder (writeModeFile)
 import Haskoin.Indexer.Wallet.Record (Record (..), RecordKind (..), decodeRecord, encodeRecord)
 import Haskoin.Indexer.Wallet.Rest.Block (checkBlock)
@@ -305,7 +306,7 @@ spec = do
         checkStore folder >>= (`shouldSatisfy` cannotVerify (folder </> name))
     it "is the check of --check-database on a folder of wallet mode, in the folder of its live generation, sound and then damaged" $ withFolderOf [] $ \folder -> do
       let store = folder </> generationFolder firstGeneration
-      writeModeFile folder (newModeFile btcRegTest defaultWidth)
+      writeModeFile folder (newModeFile btcRegTest ModeFile.defaultWidth)
       createDirectory store
       foldedOnce store >>= closeWallet
       sound <- checkFiles folder
