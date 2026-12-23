@@ -31,7 +31,7 @@ extra-deps:
     commit: 89051633c7f6103a739a8d25a3dcea67d41722cd
   - git: https://github.com/jprupp/bytewise
     commit: 23be95351e6ea19a3ef651266c88c7c7e7a04fe8
-  # sediment, the store of the settled files, from its branch first-release
+  # sediment, the store of the settled files, from its branch checksums
   # until it is on Hackage.
   - git: https://github.com/jprupp/sediment
     commit: 1ae2d9ab852bba64580149525866e7cdf3eadf19
