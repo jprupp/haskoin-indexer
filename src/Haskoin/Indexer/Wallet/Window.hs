@@ -105,7 +105,6 @@ module Haskoin.Indexer.Wallet.Window
     newWindow,
     addChains,
     windowTable,
-    windowSettingsOf,
     chainCount,
     chainUsed,
     chainEnd,
@@ -299,10 +298,6 @@ addKeys chain keys window =
 -- | The table of the watched keys.
 windowTable :: Window -> KeyTable
 windowTable window = window.table
-
--- | The settings of a window.
-windowSettingsOf :: Window -> WindowSettings
-windowSettingsOf window = window.settings
 
 -- | How many chains a window has.
 chainCount :: Window -> Int
