@@ -410,9 +410,7 @@ checkJson c =
       MempoolDetail m -> (lit "\"mempool\"", mempoolJson m)
       -- The check of wallet mode: data of its own, which bytewise writes
       OtherDetail named value -> (textJson named, valueJson value)
-      -- Checks that the indexer never makes: no database, no fleet and no
-      -- price service
-      other@(DatabaseDetail d) -> (textJson (checkType other), valueJson d)
+      -- Checks that the indexer never makes: no fleet and no price service
       other@(FleetDetail f) -> (textJson (checkType other), valueJson f)
       other@(PricesDetail p) -> (textJson (checkType other), valueJson p)
 

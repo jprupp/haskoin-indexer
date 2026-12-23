@@ -83,7 +83,7 @@ import Haskoin.Network.Constants (KnownNetwork, SomeNetwork (..), allNets, bch, 
 import Haskoin.Network.Data (Net (..), Network)
 import Haskoin.Script.CashToken (NFToken (..), TokenAmount (..), TokenCapability (..), TokenData (..), encodeTokenPrefix, maxTokenAmount)
 import Haskoin.Store.Api.Errors (ApiError (..))
-import Haskoin.Store.Data (Balance (..), BlockData (..), BlockRef (..), BlocksHealth (..), Check (..), DatabaseHealth (..), DatabaseWrites (..), Detail (..), Except (..), FleetHealth (..), Health (..), MempoolHealth (..), NodeHealth (..), PreparationHealth (..), PriceHealth (..), PriceService (..), ServiceHealth (..), Spender (..), StoreInput (..), StoreOutput (..), Transaction (..), TxRef (..), Unspent (..))
+import Haskoin.Store.Data (Balance (..), BlockData (..), BlockRef (..), BlocksHealth (..), Check (..), Detail (..), Except (..), FleetHealth (..), Health (..), MempoolHealth (..), NodeHealth (..), PreparationHealth (..), PriceHealth (..), PriceService (..), ServiceHealth (..), Spender (..), StoreInput (..), StoreOutput (..), Transaction (..), TxRef (..), Unspent (..))
 import Haskoin.Transaction.Common (LockTime (..), OutPoint (..), Satoshi (..), Sequence (..), TxHash (..))
 import Haskoin.Util (eitherToMaybe, encodeHex)
 import Network.HTTP.Types (status200)
@@ -155,9 +155,20 @@ recorded path groups =
         createDirectoryIfMissing True (takeDirectory path)
         B.writeFile path . C.unlines . concat =<< mapM (uncurry made) groups
         expectationFailure (path <> " was missing, and is written now from the code: run the module again.")
-      C.lines <$> B.readFile path
+      mapMaybe withoutDatabase . C.lines <$> B.readFile path
     made name make = map (C.intercalate "\t" . (name :) . map escaped) <$> make
     inGroup name line = C.takeWhile (/= '\t') line == name
+
+-- | A line of the record without the check @database@, which haskoin-client
+-- no longer has and the indexer never made: no line for the cases of that
+-- check alone, and the case of every type with that check cut out.
+withoutDatabase :: ByteString -> Maybe ByteString
+withoutDatabase line
+  | "health\tdatabase " `B.isPrefixOf` line = Nothing
+  | "health\tof every type\t" `B.isPrefixOf` line = Just (before <> snd (B.breakSubstring "{\"type\":\"fleet\"" from))
+  | otherwise = Just line
+  where
+    (before, from) = B.breakSubstring "{\"type\":\"database\"" line
 
 -- | Bytes in the ASCII of the files.
 escaped :: ByteString -> ByteString
@@ -384,7 +395,6 @@ healthCases =
         ("wallet", length walletData, OtherDetail "wallet" . tree . at walletData),
         ("other", length texts, \n -> OtherDetail (at texts n) (tree "{}")),
         -- The checks that the indexer never makes: its encoder has them
-        ("database", 9, \n -> DatabaseDetail DatabaseHealth {writes = at [Nothing, Just WritesFlowing, Just WritesDelayed, Just WritesStopped] n, pendingCompaction = at (Nothing : map Just words64) n, delayedWriteRate = at (Nothing : map Just words64) (n + 1), compactions = at (Nothing : map Just words32) n, flushes = at (Nothing : map Just words32) (n + 1), memtables = at (Nothing : map Just words32) (n + 2), size = at (Nothing : map Just words64) (n + 2), liveData = at (Nothing : map Just words64) (n + 3), errors = at (Nothing : map Just words64) (n + 4)}),
         ("fleet", 4, \n -> FleetDetail FleetHealth {rebuilding = n == 1, keeper = n == 2, conflict = n == 3, behind = n == 4}),
         ("prices", 6, \n -> PricesDetail PriceHealth {ticker = at prices n, history = at prices (n + 1)})
       ]

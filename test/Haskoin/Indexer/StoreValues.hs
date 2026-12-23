@@ -34,7 +34,6 @@ module Haskoin.Indexer.StoreValues
     blocksOf,
     mempoolOf,
     walletOf,
-    databaseOf,
     fleetOf,
     pricesOf,
     textOf,
@@ -55,7 +54,7 @@ import Haskoin.Network.Constants (KnownNetwork, SomeNetwork, allNets)
 import Haskoin.Network.Data (Network)
 import Haskoin.Script.CashToken (encodeTokenPrefix)
 import Haskoin.Script.Standard (encodeOutput)
-import Haskoin.Store.Data (Balance (..), BlockData (..), BlockRef (..), BlocksHealth (..), Check (..), DatabaseHealth (..), DatabaseWrites (..), Detail (..), FleetHealth (..), Health (..), MempoolHealth (..), NodeHealth (..), PreparationHealth (..), PriceHealth (..), PriceService (..), ServiceHealth (..), Spender (..), StoreInput (..), StoreOutput (..), Transaction (..), TxRef (..), Unspent (..))
+import Haskoin.Store.Data (Balance (..), BlockData (..), BlockRef (..), BlocksHealth (..), Check (..), Detail (..), FleetHealth (..), Health (..), MempoolHealth (..), NodeHealth (..), PreparationHealth (..), PriceHealth (..), PriceService (..), ServiceHealth (..), Spender (..), StoreInput (..), StoreOutput (..), Transaction (..), TxRef (..), Unspent (..))
 import Haskoin.Transaction.Common (LockTime (..), OutPoint (..), Satoshi (..), Sequence (..))
 import Haskoin.Util (eitherToMaybe)
 import Haskoin.Util.Arbitrary.Address (arbitraryAddress)
@@ -197,7 +196,7 @@ amount = oneof [pure 0, pure maxBound, arbitrary, fromIntegral <$> (arbitrary ::
 healthReportOf :: Gen Health
 healthReportOf = do
   text <- textOf
-  checks <- fewOf (checkOf (oneof [serviceOf, preparationOf, nodeOf, blocksOf, mempoolOf, walletOf, databaseOf, fleetOf, pricesOf]))
+  checks <- fewOf (checkOf (oneof [serviceOf, preparationOf, nodeOf, blocksOf, mempoolOf, walletOf, fleetOf, pricesOf]))
   pure Health {text, checks}
 
 -- | A check of a type: passing, degraded or failing, with any text.
@@ -278,20 +277,6 @@ walletOf = OtherDetail <$> textOf <*> objectOf (2 :: Int)
       oneof $
         [String <$> textOf, Number . fromIntegral <$> (boundedOf :: Gen Int64), Bool <$> arbitrary, pure Null]
           <> [oneof [objectOf (depth - 1), Array <$> fewOf (valueOf (depth - 1))] | depth > 0]
-
--- | The data of the check @database@, which the indexer never makes.
-databaseOf :: Gen Detail
-databaseOf = do
-  writes <- maybeOf (elements [WritesFlowing, WritesDelayed, WritesStopped])
-  pendingCompaction <- maybeOf amount
-  delayedWriteRate <- maybeOf amount
-  compactions <- maybeOf boundedOf
-  flushes <- maybeOf boundedOf
-  memtables <- maybeOf boundedOf
-  size <- maybeOf amount
-  liveData <- maybeOf amount
-  errors <- maybeOf amount
-  pure (DatabaseDetail DatabaseHealth {writes, pendingCompaction, delayedWriteRate, compactions, flushes, memtables, size, liveData, errors})
 
 -- | The data of the check @fleet@, which the indexer never makes.
 fleetOf :: Gen Detail
