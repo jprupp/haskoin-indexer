@@ -70,3 +70,7 @@ of the kernels in C, and a spec that fails on CI alone.
   -outputdir SCRATCH -package-env - -no-user-package-db -package-db` for
   each of the snapshot and local databases (`stack path`) and the dist dir's
   `package.conf.inplace`, `-package haskoin-indexer -XGHC2024 -ibench -itest`.
+- A change of the JSON that the indexer writes or accepts fails
+  `JsonRecordSpec`, which compares the code with `test/data/json/*.txt`. Its
+  header says how to make the files again; the difference in git is the
+  change that a client or the reader of the node sees.
