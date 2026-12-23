@@ -369,18 +369,26 @@ foundSpends chain batch scanned = do
     txIn block rank = case txBytes block rank of
       Just (raw, outputs) -> orNodeDefect block.at.block (decodeSettledTx outputs raw)
       Nothing -> nodeDefect block.at.block (printf "the block has no transaction %d" rank)
-    -- No transaction of the chain fits what the undo data of the block
-    -- says of a spent output. The undo data comes from the node's files,
-    -- and the block it names from those files or from the index: which
-    -- one is wrong is not known, so the sentence blames neither.
+    -- No transaction of the chain fits what the block and its undo data
+    -- say of a spent output. The scan has proven both, by the merkle root
+    -- and by the checksum: when the spent output is in a settled block,
+    -- the index is wrong, not the node's files.
     missing :: SpendRecord -> Lookup a
-    missing spend =
-      nodeDefect scanned.at.block $
-        printf
-          "an input of the block at height %d spends a transaction whose id starts with %s, which the undo data of the block places in the block at height %d, and that block holds no such transaction"
-          scanned.at.height
-          (prefixHex spend.txid)
-          spend.height
+    missing spend
+      | spend.height <= chain.index.manifest.height =
+          defect TxidsFile $
+            printf
+              "it does not give the transaction of the block at height %d whose id starts with %s, which an input of the block at height %d spends. --check-database compares the files of the index with their checksums"
+              spend.height
+              (prefixHex spend.txid)
+              scanned.at.height
+      | otherwise =
+          nodeDefect scanned.at.block $
+            printf
+              "an input of the block at height %d spends a transaction whose id starts with %s, which the undo data of the block places in the block at height %d, and that block holds no such transaction"
+              scanned.at.height
+              (prefixHex spend.txid)
+              spend.height
     prefixHex (IdPrefix bytes) = T.unpack (encodeHex (fromShort bytes))
     beyond :: SpendRecord -> Lookup ()
     beyond spend =

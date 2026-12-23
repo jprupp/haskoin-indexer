@@ -12,7 +12,7 @@ import Control.Monad (forM_, unless, void, when)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
-import Data.List (isPrefixOf, isSuffixOf, sort)
+import Data.List (isInfixOf, isPrefixOf, isSuffixOf, sort)
 import Data.Word (Word32)
 import Haskoin.Block.Common (BlockHash, BlockHeight, headerHash)
 import Haskoin.Indexer.Answers (TxList (..), bestBlock, transactions)
@@ -24,6 +24,7 @@ import Haskoin.Indexer.Follow
 import Haskoin.Indexer.Follow.Chain (ChainProblem (..))
 import Haskoin.Indexer.Follow.Fold (FoldStep (..), removeUnnamed, undoStoppedFold)
 import Haskoin.Indexer.Follow.Join (JoinStep (..))
+import Haskoin.Indexer.Follow.Loop (lasting)
 import Haskoin.Indexer.Hex (blockHash, txHash)
 import Haskoin.Indexer.Layers (Layers (..), settledLayers, tipHoldsTx)
 import Haskoin.Indexer.Layers qualified as Layers (confirmed)
@@ -260,10 +261,18 @@ spec = aroundAll withBuilds $ do
         filesOpenIn indexCopy
       open `shouldBe` []
 
+  it "fails for good, and blames the file of ids of the index and not the node, when a start meets one changed bit of txids.keys before any join" $ \builds -> do
+    started <- onCopy builds $ \indexCopy node -> do
+      changeByte (indexCopy </> "txids.keys") 5
+      withFollower (followerSettings indexCopy) node Nothing (\_ -> pure ())
+    either describeFollowFailure show started
+      `shouldSatisfy` \why -> "The file of transaction ids of the index is damaged: " `isPrefixOf` why && "--check-database" `isInfixOf` why
+    either lasting (const False) started `shouldBe` True
+
   describe "a fold that finds a damaged recent file" $
     forM_ recent212 $ \name ->
       it ("fails for good on one changed bit of " <> name <> ", names the file, and changes no file of the index") $ \builds -> do
-        (reason, before, after) <- withFolderOf regtestFiles $ \nodeCopy -> withIndexCopy builds.at200 $ \indexCopy -> do
+        (reason, earlier, later) <- withFolderOf regtestFiles $ \nodeCopy -> withIndexCopy builds.at200 $ \indexCopy -> do
           let growTo height = grownTo nodeCopy (hashAt builds.chain height) (hashAt builds.chain height)
           -- 25 blocks above 200: the start folds 12 and settles 212, and
           -- the 28 above it at block 240 are due for another fold
@@ -271,13 +280,13 @@ spec = aroundAll withBuilds $ do
           node <- openBlocksFolder btcRegTest nodeCopy
           run <- withFollower (followerSettings indexCopy) node Nothing $ \follower -> do
             changeByte (indexCopy </> name) 5
-            before <- settledDigests indexCopy
+            earlier <- settledDigests indexCopy
             growTo 240
             refused <- followChain follower Nothing
-            after <- settledDigests indexCopy
-            pure (either (reasonOf indexCopy) (const Nothing) refused, before, after)
+            later <- settledDigests indexCopy
+            pure (either (reasonOf indexCopy) (const Nothing) refused, earlier, later)
           either (fail . describeFollowFailure) pure run
-        (reason, after) `shouldBe` (Just name, before)
+        (reason, later) `shouldBe` (Just name, earlier)
 
   beforeAllWith joinedRun . describe "a join of the base and recent files" $ do
     it "joins them when the recent files hold the bytes of the setting, at the height of the last fold" $ \run ->
@@ -339,21 +348,24 @@ spec = aroundAll withBuilds $ do
   -- A join reads the sorted files by the descriptors that the follower
   -- opened, and their tables as the follower loaded them: a file of
   -- records is changed in the open file, a table before the follower
-  -- loads it
+  -- loads it, once another follower has made the folds up to 224
   describe "a join that finds a damaged file" $ do
     forM_ foldedSorted $ \name ->
       it ("fails for good on one changed bit of " <> name <> ", names the file, and changes no file of the index") $ \builds -> do
         let table = ".keys" `isSuffixOf` name
         run <- onCopy builds $ \indexCopy node -> do
-          when table (changeByte (indexCopy </> name) 5)
+          when table $ do
+            started <- withFollower (followerSettings indexCopy) node Nothing (\_ -> pure ())
+            either (fail . describeFollowFailure) pure started
+            changeByte (indexCopy </> name) 5
           withFollower ((followerSettings indexCopy) {joinAt = 1}) node Nothing $ \follower -> do
             unless table (changeByte (indexCopy </> name) 5)
-            before <- settledDigests indexCopy
+            earlier <- settledDigests indexCopy
             joining <- joinBeside follower
-            after <- settledDigests indexCopy
-            pure (either (reasonOf indexCopy) (const Nothing) joining, before, after)
-        (reason, before, after) <- either (fail . describeFollowFailure) pure run
-        (reason, after) `shouldBe` (Just name, before)
+            later <- settledDigests indexCopy
+            pure (either (reasonOf indexCopy) (const Nothing) joining, earlier, later)
+        (reason, earlier, later) <- either (fail . describeFollowFailure) pure run
+        (reason, later) `shouldBe` (Just name, earlier)
     forM_ ["txids", "addresses-recent-224"] $ \name ->
       it ("fails for good when " <> name <> " is changed in the open file, and a sound copy then takes its name") $ \builds -> do
         run <- onCopy builds $ \indexCopy node -> withFollower ((followerSettings indexCopy) {joinAt = 1}) node Nothing $ \follower -> do
