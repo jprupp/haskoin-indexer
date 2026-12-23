@@ -34,7 +34,7 @@ extra-deps:
   # sediment, the store of the settled files, from its branch checksums
   # until it is on Hackage.
   - git: https://github.com/jprupp/sediment
-    commit: 2d60b32ff250c8a5f82643e734c8f62092548d5f
+    commit: 37cc638cb2e02a313602e752cb85a82297ef1ab3
   # haskoin-client 1.0.0: Haskoin.Store.*, the types and the JSON of the
   # answers of Haskoin Store, which were part of haskoin-core 4.
   - git: https://github.com/jprupp/haskoin-client
