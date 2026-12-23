@@ -82,9 +82,9 @@ reportSpec = describe "the report of a check of the database" $ do
     reportOf "/i" (Right Verified {files = 8, bytes = 3456})
       `shouldBe` (["All 8 files checked (3456 bytes) are sound."], ExitSuccess)
   it "names each damaged file on a line of its own, then says to build again, and ends with 1" $ do
-    let Just wanted = checksumFromHex (BC.pack "0123456789abcdef")
-        Just found = checksumFromHex (BC.pack "fedcba9876543210")
-        damaged name = Damaged {file = name, wanted, found}
+    wanted <- sumOf "0123456789abcdef"
+    found <- sumOf "fedcba9876543210"
+    let damaged name = Damaged {file = name, wanted, found}
     reportOf "/i" (Left (DamagedFiles [damaged "/i/txids-recent-978132", damaged "/i/addresses.keys"]))
       `shouldBe` ( [ "Damaged: /i/txids-recent-978132 (the manifest says 0123456789abcdef, the file has fedcba9876543210)",
                      "Damaged: /i/addresses.keys (the manifest says 0123456789abcdef, the file has fedcba9876543210)",
@@ -98,3 +98,5 @@ reportSpec = describe "the report of a check of the database" $ do
   it "puts each of several reasons on a line of its own, under the first line" $
     reportOf "/i" (Left (CannotVerify "/i/a cannot be read\n/i/b is damaged"))
       `shouldBe` (["The files of /i cannot be checked:", "/i/a cannot be read", "/i/b is damaged"], ExitFailure 1)
+  where
+    sumOf hex = maybe (fail (hex <> " is not a checksum")) pure (checksumFromHex (BC.pack hex))

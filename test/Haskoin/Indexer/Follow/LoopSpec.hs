@@ -247,32 +247,32 @@ loopSpec = describe "the loop of the follower" $ do
   it "ends with a fold that finds a damaged recent file, and leaves the files of the index as they were" $ \builds -> do
     -- The start folds to 212; the 28 blocks above it at block 240 are due
     -- for a fold
-    (ended, before, after) <- withFolderOf regtestFiles $ \nodeCopy -> withIndexCopy builds.at200 $ \indexCopy -> do
+    (ended, earlier, later) <- withFolderOf regtestFiles $ \nodeCopy -> withIndexCopy builds.at200 $ \indexCopy -> do
       let grow to = grownTo nodeCopy (hashAt builds.chain to) (hashAt builds.chain to)
       grow 225
       node <- openBlocksFolder btcRegTest nodeCopy
       run <- withFollower (followerSettings indexCopy) node Nothing $ \follower -> do
         changeByte (indexCopy </> "txids-recent-212") 5
-        before <- indexDigests indexCopy
+        earlier <- indexDigests indexCopy
         withLoop follower $ \loop -> do
           grow 240
           putMVar loop.given Nothing
           ended <- wait loop.running
-          (damagedOf indexCopy ended,before,) <$> indexDigests indexCopy
+          (damagedOf indexCopy ended,earlier,) <$> indexDigests indexCopy
       either (fail . describeFollowFailure) pure run
-    (ended, after) `shouldBe` (Just "txids-recent-212", before)
+    (ended, later) `shouldBe` (Just "txids-recent-212", earlier)
   it "ends with a join that finds a damaged base file, and leaves the files of the index as they were" $ \builds -> do
     -- The start folds to 224, and the loop joins first
-    (ended, before, after) <- withFolderOf regtestFiles $ \nodeCopy -> withIndexCopy builds.at200 $ \indexCopy -> do
+    (ended, earlier, later) <- withFolderOf regtestFiles $ \nodeCopy -> withIndexCopy builds.at200 $ \indexCopy -> do
       grownTo nodeCopy (hashAt builds.chain 240) (hashAt builds.chain 240)
       node <- openBlocksFolder btcRegTest nodeCopy
       run <- withFollower (joinEarly indexCopy) node Nothing $ \follower -> do
         changeByte (indexCopy </> "txids") 5
-        before <- indexDigests indexCopy
+        earlier <- indexDigests indexCopy
         ended <- withLoop follower (\loop -> wait loop.running)
-        (damagedOf indexCopy ended,before,) <$> indexDigests indexCopy
+        (damagedOf indexCopy ended,earlier,) <$> indexDigests indexCopy
       either (fail . describeFollowFailure) pure run
-    (ended, after) `shouldBe` (Just "txids", before)
+    (ended, later) `shouldBe` (Just "txids", earlier)
   it "leaves, when it is stopped in a fold, an index that the next start brings to the chain" $ \builds -> do
     entered <- newEmptyMVar
     -- Never filled: the fold waits until the loop is stopped

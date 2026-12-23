@@ -92,7 +92,7 @@
 -- worker could not delete it safely ('keptFileLasts'), but never in the
 -- place of a stop of the program. A file of the index that a step finds
 -- damaged, before it writes anything, is no halt: its exception,
--- 'Haskoin.Indexer.Files.Damage.DamagedFile', goes through ('guarded'),
+-- t'Haskoin.Indexer.Files.Damage.DamagedFile', goes through ('guarded'),
 -- and ends the follower ("Haskoin.Indexer.Wallet.Follow").
 module Haskoin.Indexer.Wallet.Follow.Chain
   ( -- * The chain of the node
@@ -680,8 +680,8 @@ lastingWrite :: String -> IO a
 lastingWrite why = throwIO (Lasting ("A write of the wallet index failed: " <> why <> " The index stops; its next start goes on from its files."))
 
 -- | An action, with an exception that is not asynchronous given as its
--- sentence; but for a damaged file (t'DamagedFile'), which goes through
--- as a stop does: no later try can pass.
+-- sentence; but for a t'Haskoin.Indexer.Files.Damage.DamagedFile', which
+-- goes through as a stop does: no later try can pass.
 guarded :: IO a -> IO (Either String a)
 guarded action =
   try action >>= \case

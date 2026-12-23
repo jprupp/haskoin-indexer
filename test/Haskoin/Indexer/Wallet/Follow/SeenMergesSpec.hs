@@ -16,7 +16,6 @@ import Control.Concurrent (ThreadId, myThreadId, throwTo)
 import Control.Exception (Exception (..), IOException, asyncExceptionFromException, asyncExceptionToException, throwIO, try)
 import Control.Monad (forM_, join, unless, when)
 import Data.ByteString qualified as BS
-import Data.ByteString.Char8 qualified as BC
 import Data.IORef (IORef, atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
 import Data.List (isPrefixOf, isSuffixOf)
 import Data.Maybe (catMaybes, fromMaybe, isJust, listToMaybe)
@@ -183,11 +182,12 @@ spec = do
   describe "a step that the worker finds refused" $ beforeAll (withFolderOf [] (refusedRun 32)) $ do
     it "is logged once, with the sentence of a merge that runs again at the next fold" $ \run ->
       run.logs `shouldBe` [refusalLine]
-    -- The refused step is the second of a flush of the runs of the folds
-    -- of blocks 0 to 5; after the fold of blocks 6 to 11, the flush is
-    -- still the merge that is due
-    it "runs again after the next fold: the next two commits are a fold, then a step of a flush of the base" $ \run ->
-      take 2 (map (fmap kindOf) run.afterRefusal) `shouldBe` [Nothing, Just (SeveralSteps Base)]
+    -- The refused step is the second and last of a flush of the runs of
+    -- the folds of blocks 0 to 5: the first compares the files with their
+    -- checksums. The fold of blocks 6 to 11 writes 3 runs, whose small
+    -- merge goes before the next step of the flush
+    it "runs again after the next fold: the next three commits are a fold, the merge of its 3 runs, then the last step of the flush of the base" $ \run ->
+      take 3 run.afterRefusal `shouldBe` [Nothing, Just (Whole, Fresh 1), Just (Last, Base)]
     it "does not stop the follower, which ends as a follower whose steps were never refused" $ \run ->
       run.end `shouldBe` fixtureEnd
 
@@ -738,12 +738,12 @@ damagedRun at bound folder = do
   ended <- within "the follower to end on a damaged file" (try (committing (Right <$> readsFixture followed)))
   closeFollower followed.readers
   (paths, seen) <- readIORef emptied >>= maybe (fail "no file of the seen set was emptied") pure
-  after <- (.seen) <$> driveManifest folder
+  later <- (.seen) <$> driveManifest folder
   pure
     DamagedRun
       { emptied = paths,
         damaged = either (\(DamagedFile found) -> Just found.file) (const Nothing) ended,
-        sameSeen = after == seen
+        sameSeen = later == seen
       }
 
 -- | Before the worker writes its first step, the files of the seen set
