@@ -546,8 +546,8 @@ manifestOf folders scanned spent sortedIds written = do
   ids <- name (idTableFile folders)
   spenders <- name (spendersFile folders)
   undoGroups <- name (undoGroupsFile folders)
-  txids <- sorted (txidsFile folders) (txidKeysFile folders) (txidSize * sortedIds.transactions)
-  addresses <- sorted (addressesFile folders) (addressKeysFile folders) written.bytes
+  txids <- sorted (txidsFile folders) (txidKeysFile folders) (txidSize * sortedIds.transactions) sortedIds.checksum sortedIds.keysChecksum
+  addresses <- sorted (addressesFile folders) (addressKeysFile folders) written.bytes written.checksum written.keysChecksum
   pure
     Manifest
       { height = scanned.tipHeight,
@@ -565,7 +565,10 @@ manifestOf folders scanned spent sortedIds written = do
   where
     name path = maybe (Left (path <> " has a name that a manifest cannot hold")) Right (fileName (takeFileName path))
     -- A first build writes no recent file
-    sorted records keys size = (\base -> SortedFiles {base, recent = Nothing}) <$> (SortedFile <$> name records <*> name keys <*> pure size)
+    sorted recordsPath keysPath size checksum keysChecksum = do
+      records <- name recordsPath
+      keys <- name keysPath
+      pure SortedFiles {base = SortedFile {records, keys, size, checksum, keysChecksum}, recent = Nothing}
 
 -- | Each file of the index with the count of bytes that the markers of
 -- the steps give it.

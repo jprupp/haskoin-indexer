@@ -40,10 +40,10 @@
 -- > ids ids.dat
 -- > spenders spenders.dat 6
 -- > undo-groups undo-groups.dat 16 93765432
--- > txids-base txids.1 txids.1.keys 17870532408
--- > txids-recent txids.2 txids.2.keys 20740512
--- > addresses-base addresses.1 addresses.1.keys 52204117730
--- > addresses-recent addresses.2 addresses.2.keys 80112997
+-- > txids-base txids.1 txids.1.keys 17870532408 41c0f8e2b7d3956a 9be07713a5c2d84f
+-- > txids-recent txids.2 txids.2.keys 20740512 0d52ae99c7613fb8 e6f1048b3d7a25c0
+-- > addresses-base addresses.1 addresses.1.keys 52204117730 73b8d60f1ea4c925 2a95e3c47f08b16d
+-- > addresses-recent addresses.2 addresses.2.keys 80112997 c81f5a720b96ed34 5f3d0ae6918c47b2
 -- > end
 --
 -- The first line names the format and its version, which is the version
@@ -56,9 +56,13 @@
 -- is refused, and not read as a shorter one. A line that this version
 -- does not know is refused too.
 --
--- A sorted file has three values: the name of the file of its records,
+-- A sorted file has five values: the name of the file of its records,
 -- the name of the file of its table of first keys
--- ("Sediment.Run"), and the size of its records in bytes.
+-- ("Sediment.Run"), the size of its records in bytes, the checksum of
+-- the file of its records, and the checksum of its table. A checksum is
+-- XXH64 of the whole file, 16 digits of lower-case hex
+-- ("Sediment.Checksum"). The manifest of an index of before the
+-- checksums does not decode, and the index is built again.
 -- A flat file has its name only: what counts in it is the first
 -- @height + 1@ blocks, the transactions and the outputs of the lines
 -- above. The file of spenders has one more value, the bytes of its
@@ -68,6 +72,23 @@
 -- built again, as an index of before @ids.dat@ is. The file of undo
 -- groups has two more values: the count of undo entries of a group, and
 -- the count of its groups that count ("Haskoin.Indexer.Files.UndoGroups").
+--
+-- == The checksums
+--
+-- The files of a sorted file never change once they are written, so each
+-- has a checksum: the step of the first build, the fold or the join that
+-- writes a file computes it, and the manifest holds it. A fold and a
+-- join compare the files that they read with their checksums first
+-- ("Haskoin.Indexer.Follow.Fold"), and so does the command
+-- @--check-database@ ("Haskoin.Indexer.CheckDatabase"). The start and
+-- the answers do not: the files of mainnet hold 70 GB.
+--
+-- The flat files have none, because they change: every fold adds records
+-- at their end, and the file of spenders also changes in place. A
+-- checksum of the whole file would cost a read of all of it at each
+-- fold.
+--
+-- == The names
 --
 -- A name is the name of a file in the folder of the index: it has no
 -- folder in it, and no space. t'FileName' holds such names only, so that
@@ -82,6 +103,8 @@ module Haskoin.Indexer.Files.Manifest
     GroupsFile (..),
     SortedFiles (..),
     SortedFile (..),
+    sortedFiles,
+    checksums,
     FileName,
     fileName,
     fileNameText,
@@ -93,10 +116,12 @@ where
 
 import Data.ByteString (ByteString)
 import Data.ByteString.Char8 qualified as BC
+import Data.Foldable (toList)
 import Data.Text.Encoding (decodeLatin1, encodeUtf8)
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash, BlockHeight, blockHashToHex, hexToBlockHash)
 import Haskoin.Indexer.Files.Spenders (spenderSize)
+import Sediment.Checksum (Checksum, checksumFromHex, checksumHex)
 import Sediment.Manifest (FileName, LinesFailure (..), checkLabels, decodeLines, encodeLines, fileName, fileNameBytes, fileNameText, lineOf, number, oneValue, versionOf)
 import System.FilePath ((</>))
 
@@ -162,9 +187,23 @@ data SortedFile = SortedFile
     -- | the file of its table of first keys
     keys :: !FileName,
     -- | the size of its records, in bytes
-    size :: !Int
+    size :: !Int,
+    -- | the checksum of the file of its records
+    checksum :: !Checksum,
+    -- | the checksum of the file of its table
+    keysChecksum :: !Checksum
   }
   deriving (Eq, Show)
+
+-- | The sorted files that a manifest names: the base file of ids, its
+-- recent file when there is one, then those of the addresses.
+sortedFiles :: Manifest -> [SortedFile]
+sortedFiles manifest = [file | files <- [manifest.txids, manifest.addresses], file <- files.base : toList files.recent]
+
+-- | The two files of a sorted file, its records and its table, each with
+-- its checksum.
+checksums :: SortedFile -> [(FileName, Checksum)]
+checksums file = [(file.records, file.checksum), (file.keys, file.keysChecksum)]
 
 -- | The name of the format, the first word of the first line.
 formatName :: ByteString
@@ -209,7 +248,7 @@ encodeManifest manifest =
     decimal = BC.pack . show
     name = fileNameBytes
     sorted label files = (label <> "-base") `line` Just files.base <> (label <> "-recent") `line` files.recent
-    line label = maybe [] (\file -> [[label, name file.records, name file.keys, decimal file.size]])
+    line label = maybe [] (\file -> [[label, name file.records, name file.keys, decimal file.size, checksumHex file.checksum, checksumHex file.keysChecksum]])
 
 -- | A manifest from its bytes. Refused: another first line, a manifest
 -- that does not end with its last line, a line that is there twice, that
@@ -263,9 +302,11 @@ decodeManifest bytes = do
             Right GroupsFile {name = parsed, groupSize = fromIntegral groupSize, groups}
       _ -> Left "the manifest has a wrong line undo-groups"
     sortedFile label = \case
-      [records, keys, size]
+      [records, keys, size, recordsSum, keysSum]
         | Just recordsName <- parseName records,
           Just keysName <- parseName keys,
-          Just bytesCount <- number size ->
-            Right SortedFile {records = recordsName, keys = keysName, size = bytesCount}
+          Just bytesCount <- number size,
+          Just checksum <- checksumFromHex recordsSum,
+          Just keysChecksum <- checksumFromHex keysSum ->
+            Right SortedFile {records = recordsName, keys = keysName, size = bytesCount, checksum, keysChecksum}
       _ -> Left ("the manifest has a wrong line " <> BC.unpack label)

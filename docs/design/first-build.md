@@ -399,6 +399,10 @@ version (edge case 21). The alternative, code that reads older markers,
 would keep every older layout alive for files that a build deletes when
 it is complete.
 
+The markers of steps 4 and 5 also hold the checksums of the file that the
+step wrote and of its table of first keys. The step reads both back once
+for them, and the build copies them into the manifest.
+
 **The reindex check.** A reindex writes the blocks again, in an order that
 the node chooses, so a block can be at another place with the same hash.
 The marker of step 2 holds the SHA-256 of the places of every block and

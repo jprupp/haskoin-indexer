@@ -63,7 +63,12 @@
 -- must be built again, the sentence says so, and the user decides.
 --
 -- A fold that fails is logged in the same way, and the next one is tried
--- after 'retrySeconds'; one that cannot be mended ends the loop.
+-- after 'retrySeconds'; one that cannot be mended ends the loop. A fold
+-- that finds a damaged recent file ("Haskoin.Indexer.Follow.Fold") is
+-- tried again too, though it finds the same each time: the index goes on
+-- answering, its tip layer grows with each block, and the log says every
+-- 'retrySeconds' which file is damaged and to build the index again. A
+-- join does the same after each fold.
 --
 -- == Joins
 --
