@@ -2,8 +2,8 @@
 
 - **Why no database.** A database gives a write-ahead log, transactions and
   a sync to disk after each write. An index needs none of them, because it
-  can be computed again from the chain. LMDB and RocksDB are also at their
-  slowest on the work of a first build: billions of keys inserted in random
+  can be computed again from the chain. Databases such as LMDB and RocksDB
+  are also at their slowest on the work of a first build: billions of keys inserted in random
   order.
 - **Why not one file for each address.** There would be over a billion
   files. The file system would spend more on its own tables than any
