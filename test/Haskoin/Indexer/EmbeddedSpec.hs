@@ -741,7 +741,11 @@ requestSpec = describe "requestNewSync" $ do
       -- The mode file is written under this name first: a folder there
       -- fails the write, after the next generation is written
       createDirectory (indexOf c </> "wallet.new")
-      failed <- startAndStop c
+      -- No signal for this start: it ends by itself, before it has a node.
+      -- A signal raised after its end is delivered late, under load, to
+      -- the handlers of the next start, and stops that one before it
+      -- writes the generation
+      failed <- whileRunning c id
       removeDirectory (indexOf c </> "wallet.new")
       _ <- startAndStop c
       let sentence = either (Text.takeWhile (/= ':') . describeFailure) (const "no failure") failed
