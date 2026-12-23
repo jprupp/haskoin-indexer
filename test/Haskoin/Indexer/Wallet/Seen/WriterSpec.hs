@@ -21,7 +21,6 @@ import Control.Exception (Exception, IOException, bracket, throwIO, try)
 import Control.Monad (foldM, forM, forM_, when)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Short (toShort)
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.List (sort)
@@ -29,6 +28,7 @@ import Data.List.NonEmpty qualified as NE
 import Data.Maybe (fromJust, isJust)
 import Data.Set qualified as Set
 import Haskoin.Indexer.CountedFile (countedReads)
+import Haskoin.Indexer.Files.Damage (DamagedFile (..))
 import Haskoin.Indexer.Files.Manifest (fileName, fileNameText)
 import Haskoin.Indexer.Hex (hex)
 import Haskoin.Indexer.RegtestData (changeByte, withFolderOf)
@@ -37,7 +37,8 @@ import Haskoin.Indexer.Wallet.Seen.Coder (Width, decodeBlock, defaultWidth, widt
 import Haskoin.Indexer.Wallet.Seen.Snapshot
 import Haskoin.Indexer.Wallet.Seen.State (Merging (..), Policy (..), Run (..), RunFile (..), SeenState (..), Step (..), Tier (..), stateNames, wholeRange)
 import Haskoin.Indexer.Wallet.Seen.Writer
-import Sediment.Checksum (checksumFile, checksumHex)
+import Sediment.Checksum (checksumFile)
+import Sediment.Verify (Damaged (..))
 import System.Directory (createDirectory, doesFileExist, listDirectory, removeFile)
 import System.FilePath ((</>))
 import Test.Hspec
@@ -266,21 +267,20 @@ spec = do
         any (\run -> run.tier /= Fresh 0) (writerState finished).runs `shouldBe` True
 
   describe "a flush of 4 parts" $ do
-    it "is refused at its first step when an input has one bit changed: the reason names the file, and nothing in the folder changes" $
+    it "throws DamagedFile at its first step when an input has one bit changed, which names the file, and nothing in the folder changes" $
       withFolderOf [] $ \folder -> do
         writer <- beforeFlush folder
         (planned, _) <- maybe (fail "no step is due") pure (planStep writer)
         (planned.step.starts, planned.step.ends) `shouldBe` (True, False)
-        let damaged = folder </> lastInput planned
-            digits = BC.unpack . checksumHex <$> checksumFile damaged
-        wanted <- digits
-        changeByte damaged 0
-        found <- digits
+        let file = folder </> lastInput planned
+        wanted <- checksumFile file
+        changeByte file 0
+        found <- checksumFile file
         old <- contentsOf folder
-        refused <- writeStep writer ignore
+        thrown <- try (writeStep writer ignore)
         new <- contentsOf folder
-        (either id (const "written") refused, new == old)
-          `shouldBe` (damaged <> " is damaged: its checksum is " <> found <> ", and the manifest says " <> wanted <> ". Delete the wallet index and build it again.", True)
+        (either (\(DamagedFile damaged) -> Just damaged) (const Nothing) thrown, new == old)
+          `shouldBe` (Just Damaged {file, wanted, found}, True)
     it "compares no checksum at its second step, which finds an input emptied after the first only as it reads its blocks" $
       withFolderOf [] $ \folder -> do
         writer <- beforeFlush folder

@@ -5,8 +5,8 @@
 -- | The files of a generation of wallet mode: what each holds, that
 -- each reads back as it was written, the check of a step of a merge
 -- of the seen set written apart before its commit, and the checksums: a
--- fold, an undo and a merge refuse a damaged file, and the check of the
--- whole store names it.
+-- fold, an undo and a merge throw for a damaged file that they read, and
+-- the check of the whole store names it.
 module Haskoin.Indexer.Wallet.StoreSpec (spec) where
 
 import Control.Concurrent.Async (forConcurrently)
@@ -22,9 +22,11 @@ import Data.Maybe (fromJust)
 import Data.Set qualified as Set
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (headerHash)
+import Haskoin.Indexer.CheckDatabase (checkFiles, reportOf)
 import Haskoin.Indexer.Files.Address.Fold (Changes (..))
 import Haskoin.Indexer.Files.Address.Record (Output (..))
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..))
+import Haskoin.Indexer.Files.Damage (DamagedFile (..))
 import Haskoin.Indexer.Files.Manifest (fileName, fileNameText)
 import Haskoin.Indexer.Hex (blockHash)
 import Haskoin.Indexer.Kernel.ScanRecords (addressKinds)
@@ -39,6 +41,8 @@ import Haskoin.Indexer.Wallet.Index
 import Haskoin.Indexer.Wallet.Journal (JournalEntry (..), decodeJournal, encodeJournal)
 import Haskoin.Indexer.Wallet.KeyTable (packKeys)
 import Haskoin.Indexer.Wallet.MadeChain (Made (..), coinbaseOf, genesisPrev, keyOfName, madeChain, spending)
+import Haskoin.Indexer.Wallet.Mode.File (firstGeneration, generationFolder, newModeFile)
+import Haskoin.Indexer.Wallet.Mode.Folder (writeModeFile)
 import Haskoin.Indexer.Wallet.Record (Record (..), RecordKind (..), decodeRecord, encodeRecord)
 import Haskoin.Indexer.Wallet.Rest.Block (checkBlock)
 import Haskoin.Indexer.Wallet.Seen.Coder (defaultWidth)
@@ -54,9 +58,10 @@ import Haskoin.Indexer.Wallet.Window (WindowSettings (..))
 import Haskoin.Network.Constants (btcRegTest)
 import Haskoin.Network.Data (Net (..))
 import Haskoin.Transaction.Common (OutPoint (..), TxHash, hexToTxHash, txHash)
-import Sediment.Checksum (Checksum (..), checksumBytes, checksumFile, checksumHex)
+import Sediment.Checksum (Checksum (..), checksumBytes, checksumFile)
 import Sediment.Verify (Damaged (..), Verified (..), VerifyFailure (..))
-import System.Directory (doesFileExist, listDirectory, removeFile)
+import System.Directory (copyFile, createDirectory, doesFileExist, listDirectory, removeFile, renameFile)
+import System.Exit (ExitCode (..))
 import System.FilePath (makeRelative, (</>))
 import System.IO.Error (ioeGetFileName, isDoesNotExistError)
 import Test.Hspec
@@ -67,7 +72,7 @@ spec = do
     it "of a store that folded no block names the files of commit 0, then the seen set" $
       BC.lines (encodeStoreManifest (emptyManifest defaultWidth)) `shouldStartWith` ["haskoin-indexer-wallet-store 1", "commit 0", "blocks 0", "records 0 0 0", "txids 0 0 ef46db3751d8e999", "spenders 0 0 ef46db3751d8e999", "addresses 0 0 ef46db3751d8e999", "journal 0 0 ef46db3751d8e999", "seen", "haskoin-indexer-seen 1"]
     it "gives the files of commit 0, which hold nothing, the checksum of no bytes" $ do
-      nothing <- checksumBytes BS.empty
+      let nothing = checksumBytes BS.empty
       toList (emptyManifest defaultWidth).checksums `shouldBe` replicate 4 nothing
     it "reads back as it was written" $
       let m = (emptyManifest defaultWidth) {commit = 12, blocks = 241, recordsEnd = 18215, keysEnd = 30, lastBlock = 17980, txidsFile = 12, txidsCount = 26} :: StoreManifest
@@ -218,35 +223,51 @@ spec = do
       let expected = [kind <> "-4.dat" | kind <- numberedKinds] <> ["seen-0-4"]
       names `shouldBe` (expected, expected)
 
-  forM_ numberedKinds $ \kind -> describe ("a store with one bit of " <> kind <> "-1.dat changed") $ do
+  forM_ (zip numberedKinds [0, 0, 0, journalByte]) $ \(kind, at) -> describe ("a store with one bit of " <> kind <> "-1.dat changed") $ do
     let name = kind <> "-1.dat"
-    it "refuses the next fold: the reason names the file and says what to do, and no file of the folder changes" $ withFolderOf [] $ \folder -> do
-      connected <- foldedOnce folder >>= nextTwo
-      reason <- damagedFile folder name
+    it "refuses the next fold with DamagedFile, which names the file and its two checksums, and no file of the folder changes" $ withFolderOf [] $ \folder -> do
+      connected <- damagedWallet folder name at nextTwo
       old <- contentsOf folder
-      refused <- foldTip quietHooks (newestHeight connected) connected
+      damage <- damageOf (foldTip quietHooks (newestHeight connected) connected)
       new <- contentsOf folder
       closeWallet connected
-      (either id (const "folded") refused, new == old) `shouldBe` (reason, True)
+      expected <- expectedDamage folder name
+      (damage, new == old) `shouldBe` (Just expected, True)
     it "refuses an undo in the same way" $ withFolderOf [] $ \folder -> do
-      folded <- foldedOnce folder
-      reason <- damagedFile folder name
+      folded <- damagedWallet folder name at pure
       old <- contentsOf folder
-      refused <- undoLastBlock (walletStore folded) (\_ -> pure ())
+      damage <- damageOf (undoLastBlock (walletStore folded) (\_ -> pure ()))
       new <- contentsOf folder
       closeWallet folded
-      (either id (const "undone") refused, new == old) `shouldBe` (reason, True)
+      expected <- expectedDamage folder name
+      (damage, new == old) `shouldBe` (Just expected, True)
+
+  forM_ (take 3 numberedKinds) $ \kind -> describe ("a store whose open " <> kind <> "-1.dat is damaged, and whose name a sound copy took since") $
+    it "refuses the next fold: the check reads the open file, which the fold reads, and not the copy" $
+      withFolderOf [] $ \folder -> do
+        let path = folder </> kind <> "-1.dat"
+        connected <- foldedOnce folder >>= nextTwo
+        wanted <- checksumFile path
+        copyFile path (path <> ".copy")
+        changeByte path 0
+        found <- checksumFile path
+        renameFile (path <> ".copy") path
+        damage <- damageOf (foldTip quietHooks (newestHeight connected) connected)
+        closeWallet connected
+        damage `shouldBe` Just Damaged {file = path, wanted, found}
 
   describe "a store with one bit of a file of the seen set changed" $
-    it "refuses the merge that reads it: the reason names the file and says what to do, and no file of the folder changes" $
+    it "refuses the merge that reads it with DamagedFile, and no file of the folder changes" $
       withFolderOf [] $ \folder -> do
         wallet <- fourRunsIn folder
-        reason <- damagedFile folder "seen-0-2"
+        wanted <- checksumFile (folder </> "seen-0-2")
+        changeByte (folder </> "seen-0-2") 0
+        found <- checksumFile (folder </> "seen-0-2")
         old <- contentsOf folder
-        refused <- mergeSeenStep quietHooks wallet
+        damage <- damageOf (mergeSeenStep quietHooks wallet)
         new <- contentsOf folder
         closeWallet wallet
-        (either id (const "merged") refused, new == old) `shouldBe` (reason, True)
+        (damage, new == old) `shouldBe` (Just Damaged {file = folder </> "seen-0-2", wanted, found}, True)
 
   describe "a start" $
     it "compares no checksum: it opens a store whose spenders-1.dat is damaged" $
@@ -282,6 +303,18 @@ spec = do
         size <- BS.length <$> BS.readFile (folder </> name)
         cutFile (folder </> name) (size - 1)
         checkStore folder >>= (`shouldSatisfy` cannotVerify (folder </> name))
+    it "is the check of --check-database on a folder of wallet mode, in the folder of its live generation, sound and then damaged" $ withFolderOf [] $ \folder -> do
+      let store = folder </> generationFolder firstGeneration
+      writeModeFile folder (newModeFile btcRegTest defaultWidth)
+      createDirectory store
+      foldedOnce store >>= closeWallet
+      sound <- checkFiles folder
+      wanted <- checksumFile (store </> "txids-1.dat")
+      changeByte (store </> "txids-1.dat") 0
+      found <- checksumFile (store </> "txids-1.dat")
+      damaged <- checkFiles folder
+      (fmap (const ()) sound, snd (reportOf folder sound), damaged, snd (reportOf folder damaged))
+        `shouldBe` (Right (), ExitSuccess, Left (DamagedFiles [Damaged {file = store </> "txids-1.dat", wanted, found}]), ExitFailure 1)
     it "cannot check a store whose manifest is cut short, and names it" $ withFolderOf [] $ \folder -> do
       foldedOnce folder >>= closeWallet
       cutFile (storeManifestPath folder) 100
@@ -533,16 +566,46 @@ summedFiles folder = do
   where
     names = map (makeRelative folder . fst)
 
--- | Changes one bit of the first byte of a file of a folder: the reason
--- that the writes which read it must give.
-damagedFile :: FilePath -> FilePath -> IO String
-damagedFile folder name = do
-  let path = folder </> name
-      digits = fmap (BC.unpack . checksumHex) . checksumFile
-  wanted <- digits path
-  changeByte path 0
-  found <- digits path
-  pure (path <> " is damaged: its checksum is " <> found <> ", and the manifest says " <> wanted <> ". Delete the wallet index and build it again.")
+-- | A wallet of 'foldedOnce' after an action, with one bit of the byte
+-- at an offset of a file of its folder changed. The three sorted files
+-- change in place, under the open store, which reads them through their
+-- open descriptors. The journal changes before an opening, which reads
+-- it: the store then holds it in memory.
+damagedWallet :: FilePath -> FilePath -> Int -> (Wallet 'BtcRegTest -> IO (Wallet 'BtcRegTest)) -> IO (Wallet 'BtcRegTest)
+damagedWallet folder name at next
+  | name == "journal-1.dat" = do
+      foldedOnce folder >>= closeWallet
+      changeByte (folder </> name) at
+      openedWallet twoBlockFolds folder [namedChain (addressKinds btcRegTest) "w"] quietHooks >>= next
+  | otherwise = do
+      wallet <- foldedOnce folder >>= next
+      changeByte (folder </> name) at
+      pure wallet
+
+-- | The checksum that the manifest of a folder gives a file of it.
+sumOf :: FilePath -> FilePath -> IO Checksum
+sumOf folder name = do
+  manifest <- BS.readFile (storeManifestPath folder) >>= orFail . decodeStoreManifest
+  maybe (fail ("the manifest gives " <> name <> " no checksum")) pure (lookup (folder </> name) (numberedSums folder manifest <> seenSums folder manifest))
+
+-- | The damage of a file of a folder that 'damagedWallet' changed, as the
+-- manifest and its bytes now say.
+expectedDamage :: FilePath -> FilePath -> IO Damaged
+expectedDamage folder name = do
+  let file = folder </> name
+  wanted <- sumOf folder name
+  found <- checksumFile file
+  pure Damaged {file, wanted, found}
+
+-- | The damaged file that an action threw, if it threw one.
+damageOf :: IO a -> IO (Maybe Damaged)
+damageOf action = either (\(DamagedFile damaged) -> Just damaged) (const Nothing) <$> try action
+
+-- | The byte of the journal of 'foldedOnce' that 'damagedWallet' changes:
+-- the last of the end of the records in its first entry, after the size
+-- of the entry and its height. An opening reads the journal so changed.
+journalByte :: Int
+journalByte = 15
 
 -- | The bytes of each file of a folder, by its name.
 contentsOf :: FilePath -> IO (Map.Map FilePath BS.ByteString)

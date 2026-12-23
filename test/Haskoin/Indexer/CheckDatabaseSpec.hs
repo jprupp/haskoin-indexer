@@ -7,7 +7,7 @@ module Haskoin.Indexer.CheckDatabaseSpec (spec) where
 
 import Control.Monad (forM_)
 import Data.ByteString qualified as BS
-import Data.List (isInfixOf)
+import Data.List (isInfixOf, isPrefixOf)
 import Haskoin.Indexer.Build.Runs (builtIndex)
 import Haskoin.Indexer.CheckDatabase (checkFiles, reportOf)
 import Haskoin.Indexer.RegtestData (blocksFolder, changeByte, cutFile)
@@ -59,10 +59,12 @@ filesSpec = aroundAll (\action -> builtIndex id blocksFolder (\out _ -> action o
     withIndexCopy out $ \folder -> do
       removeFile (folder </> "manifest")
       whyNot folder >>= (`shouldSatisfy` maybe False (isInfixOf (folder </> "manifest")))
-  it "says that it does not check a wallet index, which has the file wallet" $ \out ->
+  -- The check of a sound and a damaged wallet index is in
+  -- "Haskoin.Indexer.Wallet.StoreSpec", which folds one
+  it "cannot check a wallet index whose file wallet it cannot read, and says so" $ \out ->
     withIndexCopy out $ \folder -> do
       BS.writeFile (folder </> "wallet") BS.empty
-      whyNot folder `shouldReturn` Just "it holds a wallet index, which --check-database does not check yet"
+      whyNot folder >>= (`shouldSatisfy` maybe False (isPrefixOf "its file wallet, of a wallet index, is refused: "))
   where
     damagedIn = \case
       Left (DamagedFiles damaged) -> Just [file | Damaged {file} <- damaged]
@@ -92,3 +94,6 @@ reportSpec = describe "the report of a check of the database" $ do
   it "says why a folder cannot be checked, and ends with 1" $
     reportOf "/i" (Left (CannotVerify "no manifest"))
       `shouldBe` (["The files of /i cannot be checked: no manifest"], ExitFailure 1)
+  it "puts each of several reasons on a line of its own, under the first line" $
+    reportOf "/i" (Left (CannotVerify "/i/a cannot be read\n/i/b is damaged"))
+      `shouldBe` (["The files of /i cannot be checked:", "/i/a cannot be read", "/i/b is damaged"], ExitFailure 1)

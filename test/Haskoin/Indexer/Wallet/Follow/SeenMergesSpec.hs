@@ -22,6 +22,7 @@ import Data.List (isPrefixOf, isSuffixOf)
 import Data.Maybe (catMaybes, fromMaybe, isJust, listToMaybe)
 import Data.Set qualified as Set
 import Haskoin.Indexer.Backoff (hang)
+import Haskoin.Indexer.Files.Damage (DamagedFile (..))
 import Haskoin.Indexer.Files.Manifest (fileNameText)
 import Haskoin.Indexer.Kernel.ScanRecords (addressKinds)
 import Haskoin.Indexer.RegtestData (withFolderOf)
@@ -42,7 +43,6 @@ import Haskoin.Indexer.Wallet.View (addressTxRefs)
 import Haskoin.Network.Constants (btcRegTest)
 import Haskoin.Network.Data (Net (..))
 import Haskoin.Store.Data (BlockRef (..), TxRef (..))
-import Sediment.Checksum (checksumBytes, checksumHex)
 import System.Directory (createDirectory, listDirectory, removeDirectory, removeFile)
 import System.FilePath ((</>))
 import Test.Hspec
@@ -179,10 +179,10 @@ spec = do
         it "ends, once it read the rest of the blocks, as a follower that never stopped" $ \run ->
           run.end `shouldBe` fixtureEnd
 
-  describe "a step that the worker finds refused" $ beforeAll (withFolderOf [] (refusedRun BeforeTheWorker 32)) $ do
+  describe "a step that the worker finds refused" $ beforeAll (withFolderOf [] (refusedRun 32)) $ do
     it "is logged once, with the sentence of a merge that runs again at the next fold" $ \run ->
-      run.logs `shouldSatisfy` loggedOnce run.refusals
-    -- The refused step is the first of a flush of the runs of the folds
+      run.logs `shouldBe` [refusalLine]
+    -- The refused step is the second of a flush of the runs of the folds
     -- of blocks 0 to 5; after the fold of blocks 6 to 11, the flush is
     -- still the merge that is due
     it "runs again after the next fold: the next two commits are a fold, then a step of a flush of the base" $ \run ->
@@ -191,14 +191,13 @@ spec = do
       run.end `shouldBe` fixtureEnd
 
   -- With a bound of 0, the pile is over it from the second fold on: the
-  -- first merge, due after that fold, runs in line and is refused; the
-  -- blocks after it, and the end of the range level with the node, then
-  -- find a step refused while the pile is over its bound
-  describe "a step refused in line while the pile is over its bound" $ beforeAll (withFolderOf [] (refusedRun AtTheSecondFold 0)) $ do
-    it "is logged once, and not run again before the next fold" $ \run ->
-      run.logs `shouldSatisfy` loggedOnce run.refusals
-    it "does not stop the follower, which ends as a follower whose steps were never refused" $ \run ->
-      run.end `shouldBe` fixtureEnd
+  -- first merge, due after that fold, runs in line
+  forM_ [("the worker", BeforeTheWorker, 32), ("a step in line while the pile is over its bound", AtTheSecondFold, 0)] $ \(who, at, bound) ->
+    describe ("a first step of a merge whose inputs " <> who <> " finds damaged") $ beforeAll (withFolderOf [] (damagedRun at bound)) $ do
+      it "ends the follower with DamagedFile, which names one of them" $ \run ->
+        fmap (`elem` run.emptied) run.damaged `shouldBe` Just True
+      it "commits no step: the seen set on the drive is the one before" $ \run ->
+        run.sameSeen `shouldBe` True
 
   describe "a step whose write throws" $
     it "stops the index with a halt that lasts, which says that a write of the wallet index failed" $
@@ -635,10 +634,10 @@ emptySeenFiles folder = do
   forM_ kept (\(path, _) -> BS.writeFile path BS.empty)
   pure kept
 
--- | Where a read of the fixture empties the files of the seen set, once,
--- so that the next merge finds each of its inputs damaged.
+-- | Where a read of the fixture empties the files of the seen set, once.
 data Emptied
-  = -- | before the worker writes its first step
+  = -- | before the worker writes the first step of a merge, which finds
+    -- its inputs damaged
     BeforeTheWorker
   | -- | at the commit of the second fold, of blocks 3 to 5, after which
     -- the first merge is due: for a step that runs in line
@@ -648,37 +647,30 @@ data Emptied
 -- | What a read of the fixture with a step refused shows.
 data RefusedRun = RefusedRun
   { logs :: [String],
-    -- | what a refusal says for each file that was emptied: its merge is
-    -- refused at the first of its files that is damaged
-    refusals :: [String],
     -- | the step of a merge that each commit after the refusal made
     afterRefusal :: [Maybe (Place, Tier)],
     end :: End
   }
 
 -- | The fixture read under the early schedule, with a bound on the pile
--- of the seen set. Where the files of the seen set are emptied, the next
--- step, the first of its merge, finds that none of its inputs has its
--- checksum, and is refused. They get their bytes back at the next point
--- of a write of the store after the refusal, the first of the next
--- fold.
-refusedRun :: Emptied -> Int -> FilePath -> IO RefusedRun
-refusedRun at bound folder = do
+-- of the seen set. The files of the seen set are emptied before the
+-- worker writes the second step of the first merge: that step, which
+-- compares no checksum, finds an input cut short, and is refused. They
+-- get their bytes back at the next point of a write of the store after
+-- the refusal, the first of the next fold.
+refusedRun :: Int -> FilePath -> IO RefusedRun
+refusedRun bound folder = do
   holds <- scheduled Early
   emptied <- newIORef Nothing
-  refusals <- newIORef []
+  writes <- newIORef (0 :: Int)
   refusedAt <- newIORef Nothing
   notes <- newNotes
   logs <- newIORef []
-  let empty =
-        readIORef emptied >>= \case
-          Nothing -> do
-            kept <- emptySeenFiles folder
-            writeIORef emptied (Just kept)
-            mapM refusalOf kept >>= writeIORef refusals
-          Just _ -> pure ()
-      gate = \case
-        BeforeWrite | at == BeforeTheWorker -> empty
+  let gate = \case
+        BeforeWrite -> do
+          count <- atomicModifyIORef' writes (\n -> (n + 1, n + 1))
+          already <- isJust <$> readIORef emptied
+          when (count == 2 && not already) (emptySeenFiles folder >>= writeIORef emptied . Just)
         other -> holds other
       giveBack =
         readIORef emptied >>= \case
@@ -689,8 +681,6 @@ refusedRun at bound folder = do
           refused' <- readIORef refusedAt
           when (refused' /= Nothing) giveBack
           noteCommits folder notes (StoreAt storePoint)
-          commits <- length <$> readIORef notes.noted
-          when (at == AtTheSecondFold && storePoint == Committed && commits == 2) empty
         _ -> pure ()
       logLine line = modifyIORef' logs (line :) >> (length <$> readIORef notes.noted) >>= writeIORef refusedAt . Just
   followed <- boundedFollower bound folder gate logLine point
@@ -701,22 +691,59 @@ refusedRun at bound folder = do
   closeFollower followed.readers
   done <- map (.step) <$> notedCommits notes
   refusal <- readIORef refusedAt
-  RefusedRun <$> (reverse <$> readIORef logs) <*> readIORef refusals <*> pure (maybe [] (`drop` done) refusal) <*> pure end
+  RefusedRun <$> (reverse <$> readIORef logs) <*> pure (maybe [] (`drop` done) refusal) <*> pure end
 
--- | What the follower logs for a merge that finds this file, whose bytes
--- are given, empty.
-refusalOf :: (FilePath, BS.ByteString) -> IO String
-refusalOf (path, bytes) = do
-  let digits = fmap (BC.unpack . checksumHex) . checksumBytes
-  found <- digits BS.empty
-  wanted <- digits bytes
-  pure ("A merge of the seen set failed, and runs again at the next fold: " <> path <> " is damaged: its checksum is " <> found <> ", and the manifest says " <> wanted <> ". Delete the wallet index and build it again.")
+-- | What the follower logs for the step of 'refusedRun'.
+refusalLine :: String
+refusalLine = "A merge of the seen set failed, and runs again at the next fold: a file of the seen set ends before its blocks"
 
--- | Whether the lines of a log are one line, and that one of these.
-loggedOnce :: [String] -> [String] -> Bool
-loggedOnce refusals = \case
-  [line] -> line `elem` refusals
-  _ -> False
+-- | What a read of the fixture with damaged inputs of a merge shows.
+data DamagedRun = DamagedRun
+  { -- | the files that were emptied
+    emptied :: [FilePath],
+    -- | the file that the exception that ended the follower names
+    damaged :: Maybe FilePath,
+    -- | whether the seen set of the manifest on the drive at the end is
+    -- the one when the files were emptied
+    sameSeen :: Bool
+  }
+
+-- | The fixture read under the early schedule, with a bound on the pile
+-- of the seen set, whose files are emptied where it says: the first
+-- step of the next merge finds that none of its inputs has its checksum,
+-- and throws 'DamagedFile', which ends the follower as the program.
+damagedRun :: Emptied -> Int -> FilePath -> IO DamagedRun
+damagedRun at bound folder = do
+  holds <- scheduled Early
+  emptied <- newIORef Nothing
+  notes <- newNotes
+  let empty =
+        readIORef emptied >>= \case
+          Nothing -> do
+            seen <- (.seen) <$> driveManifest folder
+            kept <- emptySeenFiles folder
+            writeIORef emptied (Just (map fst kept, seen))
+          Just _ -> pure ()
+      gate = \case
+        BeforeWrite | at == BeforeTheWorker -> empty
+        other -> holds other
+      point _ = \case
+        StoreAt storePoint -> do
+          noteCommits folder notes (StoreAt storePoint)
+          commits <- length <$> readIORef notes.noted
+          when (at == AtTheSecondFold && storePoint == Committed && commits == 2) empty
+        _ -> pure ()
+  followed <- boundedFollower bound folder gate (\_ -> pure ()) point
+  ended <- within "the follower to end on a damaged file" (try (committing (Right <$> readsFixture followed)))
+  closeFollower followed.readers
+  (paths, seen) <- readIORef emptied >>= maybe (fail "no file of the seen set was emptied") pure
+  after <- (.seen) <$> driveManifest folder
+  pure
+    DamagedRun
+      { emptied = paths,
+        damaged = either (\(DamagedFile found) -> Just found.file) (const Nothing) ended,
+        sameSeen = after == seen
+      }
 
 -- | Before the worker writes its first step, the files of the seen set
 -- are deleted, and its write throws. The halt.

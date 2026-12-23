@@ -105,9 +105,8 @@ reportOf folder = \case
       ExitSuccess
     )
   -- Not always a reason to build again: the folder may be the wrong one,
-  -- or its files another user's
-  -- One reason on the line, or several below it: the files that cannot
-  -- be read, then the damaged ones
+  -- or its files another user's. One reason on the line, or several below
+  -- it: the files that cannot be read, then the damaged ones
   Left (CannotVerify why) ->
     ( case lines why of
         [one] -> [cannot <> " " <> one]

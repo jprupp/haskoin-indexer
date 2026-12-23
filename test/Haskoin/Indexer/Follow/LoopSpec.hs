@@ -10,6 +10,7 @@ import Control.Monad (void, when)
 import Data.Aeson (Value (..), decode)
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef, writeIORef)
+import Data.List (isPrefixOf)
 import Data.Text (Text)
 import Haskoin.Block.Common (BlockHash)
 import Haskoin.Indexer.Answers (balances)
@@ -30,7 +31,7 @@ import Haskoin.Indexer.Node.BlocksFolder (openBlocksFolder)
 import Haskoin.Indexer.Programs (eventuallyGives)
 import Haskoin.Indexer.RegtestAnswers (differences, everyAnswer)
 import Haskoin.Indexer.RegtestData
-import Haskoin.Indexer.RegtestIndex (followerSettings, settledAt, withIndexCopy)
+import Haskoin.Indexer.RegtestIndex (fileDigests, followerSettings, settledAt, withIndexCopy)
 import Haskoin.Indexer.RpcNode (Holds (..), RpcNode (..), blockJoined, txCame, withRpcNode)
 import Haskoin.Indexer.Settled.Confirmed (Confirmed (..))
 import Haskoin.Indexer.Settled.Index
@@ -47,6 +48,9 @@ import Haskoin.Network.Constants (btcRegTest)
 import Haskoin.Network.Data (Net (..))
 import Haskoin.Store.Data (Balance (..))
 import Haskoin.Transaction.Common (Satoshi (..))
+import Sediment.Checksum (Checksum (..))
+import Sediment.Verify (Damaged (..))
+import System.FilePath (takeDirectory, takeFileName, (</>))
 import Test.Hspec
 
 spec :: Spec
@@ -85,6 +89,8 @@ lastingSpec = describe "a failure of the follower" $ do
     lasting (FoldRefused "no space left on device") `shouldBe` False
   it "lets it try again when a join could not write" $
     lasting (JoinRefused "no space left on device") `shouldBe` False
+  it "stops it when a file of the index does not have its checksum" $
+    lasting (FileDamaged Damaged {file = "txids", wanted = Checksum 1, found = Checksum 2}) `shouldBe` True
 
 linesSpec :: Spec
 linesSpec = describe "the log of a call of the follower" $ do
@@ -238,6 +244,35 @@ loopSpec = describe "the loop of the follower" $ do
                    ]
                  )
     differences answers builds.answers240 `shouldBe` []
+  it "ends with a fold that finds a damaged recent file, and leaves the files of the index as they were" $ \builds -> do
+    -- The start folds to 212; the 28 blocks above it at block 240 are due
+    -- for a fold
+    (ended, before, after) <- withFolderOf regtestFiles $ \nodeCopy -> withIndexCopy builds.at200 $ \indexCopy -> do
+      let grow to = grownTo nodeCopy (hashAt builds.chain to) (hashAt builds.chain to)
+      grow 225
+      node <- openBlocksFolder btcRegTest nodeCopy
+      run <- withFollower (followerSettings indexCopy) node Nothing $ \follower -> do
+        changeByte (indexCopy </> "txids-recent-212") 5
+        before <- indexDigests indexCopy
+        withLoop follower $ \loop -> do
+          grow 240
+          putMVar loop.given Nothing
+          ended <- wait loop.running
+          (damagedOf indexCopy ended,before,) <$> indexDigests indexCopy
+      either (fail . describeFollowFailure) pure run
+    (ended, after) `shouldBe` (Just "txids-recent-212", before)
+  it "ends with a join that finds a damaged base file, and leaves the files of the index as they were" $ \builds -> do
+    -- The start folds to 224, and the loop joins first
+    (ended, before, after) <- withFolderOf regtestFiles $ \nodeCopy -> withIndexCopy builds.at200 $ \indexCopy -> do
+      grownTo nodeCopy (hashAt builds.chain 240) (hashAt builds.chain 240)
+      node <- openBlocksFolder btcRegTest nodeCopy
+      run <- withFollower (joinEarly indexCopy) node Nothing $ \follower -> do
+        changeByte (indexCopy </> "txids") 5
+        before <- indexDigests indexCopy
+        ended <- withLoop follower (\loop -> wait loop.running)
+        (damagedOf indexCopy ended,before,) <$> indexDigests indexCopy
+      either (fail . describeFollowFailure) pure run
+    (ended, after) `shouldBe` (Just "txids", before)
   it "leaves, when it is stopped in a fold, an index that the next start brings to the chain" $ \builds -> do
     entered <- newEmptyMVar
     -- Never filled: the fold waits until the loop is stopped
@@ -477,6 +512,18 @@ onFollower builds height settingsOf action =
 -- blocks above 200 never fold.
 defaults :: FilePath -> FollowSettings
 defaults = followSettings . settingsFor
+
+-- | The name of the file of the index in this folder that a failure says
+-- is damaged.
+damagedOf :: FilePath -> FollowFailure -> Maybe FilePath
+damagedOf folder = \case
+  FileDamaged damaged | takeDirectory damaged.file == folder -> Just (takeFileName damaged.file)
+  _ -> Nothing
+
+-- | The SHA-256 of each file of the folder of an index, but for the
+-- folder of what the follower remembers.
+indexDigests :: FilePath -> IO [(FilePath, String)]
+indexDigests folder = filter (not . isPrefixOf "follower/" . fst) <$> fileDigests folder
 
 -- | The settings of 'followerSettings', with a join as soon as the recent
 -- files hold a byte.

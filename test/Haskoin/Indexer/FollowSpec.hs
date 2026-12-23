@@ -41,7 +41,7 @@ import Haskoin.Network.Constants (btcRegTest)
 import Haskoin.Network.Data (Net (..))
 import Haskoin.Store.Data (BlockData (..))
 import Haskoin.Transaction.Common (TxHash)
-import System.Directory (listDirectory)
+import System.Directory (copyFile, listDirectory, renameFile)
 import System.FilePath (takeFileName, (</>))
 import System.IO (IOMode (ReadWriteMode), SeekMode (AbsoluteSeek), hSeek, withBinaryFile)
 import System.Timeout (timeout)
@@ -261,7 +261,7 @@ spec = aroundAll withBuilds $ do
 
   describe "a fold that finds a damaged recent file" $
     forM_ recent212 $ \name ->
-      it ("refuses one changed bit of " <> name <> ", names the file, and changes no file of the index") $ \builds -> do
+      it ("fails for good on one changed bit of " <> name <> ", names the file, and changes no file of the index") $ \builds -> do
         (reason, before, after) <- withFolderOf regtestFiles $ \nodeCopy -> withIndexCopy builds.at200 $ \indexCopy -> do
           let growTo height = grownTo nodeCopy (hashAt builds.chain height) (hashAt builds.chain height)
           -- 25 blocks above 200: the start folds 12 and settles 212, and
@@ -335,17 +335,33 @@ spec = aroundAll withBuilds $ do
         (joining,) . sort <$> listDirectory indexCopy
       (fmap (either joinRefused (const False)) joining, names) `shouldBe` (Right True, foldedNames)
 
-  describe "a join that finds a damaged file" $
+  -- A join reads the sorted files by the descriptors that the follower
+  -- opened, and their tables as the follower loaded them: a file of
+  -- records is changed in the open file, a table before the follower
+  -- loads it
+  describe "a join that finds a damaged file" $ do
     forM_ foldedSorted $ \name ->
-      it ("refuses one changed bit of " <> name <> ", names the file, and changes no file of the index") $ \builds -> do
-        run <- onCopy builds $ \indexCopy node -> withFollower ((followerSettings indexCopy) {joinAt = 1}) node Nothing $ \follower -> do
-          changeByte (indexCopy </> name) 5
-          before <- settledDigests indexCopy
-          joining <- joinBeside follower
-          after <- settledDigests indexCopy
-          pure (either (reasonOf indexCopy) (const Nothing) joining, before, after)
+      it ("fails for good on one changed bit of " <> name <> ", names the file, and changes no file of the index") $ \builds -> do
+        let table = ".keys" `isSuffixOf` name
+        run <- onCopy builds $ \indexCopy node -> do
+          when table (changeByte (indexCopy </> name) 5)
+          withFollower ((followerSettings indexCopy) {joinAt = 1}) node Nothing $ \follower -> do
+            unless table (changeByte (indexCopy </> name) 5)
+            before <- settledDigests indexCopy
+            joining <- joinBeside follower
+            after <- settledDigests indexCopy
+            pure (either (reasonOf indexCopy) (const Nothing) joining, before, after)
         (reason, before, after) <- either (fail . describeFollowFailure) pure run
         (reason, after) `shouldBe` (Just name, before)
+    forM_ ["txids", "addresses-recent-224"] $ \name ->
+      it ("fails for good when " <> name <> " is changed in the open file, and a sound copy then takes its name") $ \builds -> do
+        run <- onCopy builds $ \indexCopy node -> withFollower ((followerSettings indexCopy) {joinAt = 1}) node Nothing $ \follower -> do
+          let file = indexCopy </> name
+          copyFile file (file <> ".copy")
+          changeByte file 5
+          renameFile (file <> ".copy") file
+          either (reasonOf indexCopy) (const Nothing) <$> joinBeside follower
+        run `shouldBe` Right (Just name)
 
   describe "a join that stops" $ do
     forM_ [minBound .. maxBound] $ \step -> do
@@ -538,17 +554,14 @@ recent212 = ["txids-recent-212", "txids-recent-212.keys", "addresses-recent-212"
 settledDigests :: FilePath -> IO [(FilePath, String)]
 settledDigests folder = filter (not . isPrefixOf "follower/" . fst) <$> fileDigests folder
 
--- | The file of the index in this folder that a fold or a join refused as
--- damaged, with the reason that says to build the index again.
+-- | The file of the index in this folder that a fold or a join found
+-- damaged, a failure that lasts.
 reasonOf :: FilePath -> FollowFailure -> Maybe FilePath
 reasonOf folder = \case
-  FoldRefused why -> damagedIn why
-  JoinRefused why -> damagedIn why
+  FileDamaged damaged -> case [name | name <- foldedSorted <> recent212, folder </> name == damaged.file, damaged.wanted /= damaged.found] of
+    [name] -> Just name
+    _ -> Nothing
   _ -> Nothing
-  where
-    damagedIn why = case [name | name <- foldedSorted <> recent212, ((folder </> name) <> " is damaged: its checksum is ") `isPrefixOf` why, ". Build the index again." `isSuffixOf` why] of
-      [name] -> Just name
-      _ -> Nothing
 
 -- | The files of the index of the first build.
 builtNames :: [FilePath]
