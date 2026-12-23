@@ -131,12 +131,14 @@ readKept network folder = do
 -- | How the user builds again an index whose files cannot be used, given
 -- the folder of its live generation, which holds the file of the
 -- accounts: the copy of that file first, since the folder of the index
--- must go.
+-- must go. The folder of the node that the indexer ran must go too: the
+-- first sync reads every block, and that node has deleted those that the
+-- index read.
 rebuildAdvice :: Audience -> FilePath -> String
 rebuildAdvice audience folder =
   byAudience
     audience
-    ("The index must be built again. First copy the file " <> keptPath folder <> ", which holds its accounts, to another folder, and keep the copy. Then stop the indexer, delete the folder of the index, and start it again with --wallet --descriptors and the copy.")
+    ("The index must be built again. First copy the file " <> keptPath folder <> ", which holds its accounts, to another folder, and keep the copy. Then stop the indexer, delete the folder of the index, and the folder of --node-data if you gave one, as its node has deleted its blocks, and start it again with --wallet --descriptors and the copy.")
     ("The index must be deleted and built again. The file " <> keptPath folder <> " holds its accounts: keep a copy of it first.")
 
 -- | The chains that the index follows of its accounts, on a network:
