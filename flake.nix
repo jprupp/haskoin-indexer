@@ -21,16 +21,16 @@
     # release on Hackage). When a library is released, take it from its tag
     # (github:jprupp/NAME/vX.Y.Z) and update stack.yaml likewise.
     haskoin-core = {
-      url = "git+file:///home/jprupp/.cache/haskoin-work/idx-json-pins/haskoin-core?rev=ac53df140028f2b06551447bc00bef2e3730418b";
+      url = "github:jprupp/haskoin-core/8559ae1a5d442c5e76c4b231c287177506321179";
       flake = false;
     };
     haskoin-client = {
-      url = "git+file:///home/jprupp/.cache/haskoin-work/idx-json-pins/haskoin-client?rev=591cccec3b776b8220adb150161b2f72333bfa7c";
+      url = "github:jprupp/haskoin-client/d9f899b3c50b268bf84dae004abd52d242e1a2c9";
       flake = false;
     };
     # TEMPORARY: bytewise, from its branch first-release until it is on Hackage.
     bytewise = {
-      url = "git+file:///home/jprupp/.cache/haskoin-work/bytewise-json?rev=b2393f54cc2d92a7cf853f73cbd759fa99cab858";
+      url = "github:jprupp/bytewise/fe45fa16a74f89222ec010f3986bed4ff486966f";
       flake = false;
     };
     # TEMPORARY: sediment, the store of the settled files, from its branch
@@ -48,11 +48,11 @@
       flake = false;
     };
     warpy = {
-      url = "git+file:///home/jprupp/.cache/haskoin-work/warpy-json?rev=1275aca7deab76010a8c836c942841052775df29";
+      url = "github:jprupp/warpy/15ecb083118b9790886889243e4362f61a59fd8d";
       flake = false;
     };
     warpy-server = {
-      url = "git+file:///home/jprupp/.cache/haskoin-work/idx-json-pins/warpy-server?rev=32cdfbcb0de94a57096956a5947e2451e82cb2b4";
+      url = "github:jprupp/warpy-server/574a09268920be74f09968eeb66138a6b1cae2c1";
       flake = false;
     };
     # the benchmarks only
@@ -82,7 +82,7 @@
         in {
           overlay = final: prev: {
             # tests off: these packages run their own in their CI
-            bytewise = hl.dontCheck (final.callCabal2nix "bytewise" bytewise { });
+            bytewise = final.callCabal2nix "bytewise" bytewise { };
             sediment = hl.dontCheck (final.callCabal2nix "sediment" sediment { });
             haskoin-core = hl.dontCheck (final.callCabal2nix "haskoin-core" haskoin-core { });
             haskoin-client = hl.dontCheck (final.callCabal2nix "haskoin-client" haskoin-client { });
@@ -91,8 +91,8 @@
             secp256k1-haskell =
               final.callCabal2nix "secp256k1-haskell" secp256k1-haskell { secp256k1 = pkgs.secp256k1; };
             murmur3 = final.callCabal2nix "murmur3" murmur3 { };
-            warpy = hl.dontCheck (final.callCabal2nix "warpy" warpy { });
-            warpy-server = hl.dontCheck (final.callCabal2nix "warpy-server" warpy-server { });
+            warpy = final.callCabal2nix "warpy" warpy { };
+            warpy-server = final.callCabal2nix "warpy-server" warpy-server { };
             testbed = final.callCabal2nix "testbed" testbed { };
             # Warp reads each connection into blocks that recv takes with
             # malloc; vendor/README.md says what this copy changes.

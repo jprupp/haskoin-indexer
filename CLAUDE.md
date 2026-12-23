@@ -2,8 +2,8 @@
 
 `haskoin-indexer` answers the questions that haskoin-wallet (`hw`) asks its
 server, in the place of haskoin-store, and has no database. It reads the
-block and undo files of a Bitcoin Core node on the same machine, which must
-not be pruned. It keeps flat arrays and sorted files of its own for the
+block and undo files of a Bitcoin Core or Bitcoin Cash Node on the same
+machine; whole-index mode needs an unpruned one (wallet mode prunes its own). It keeps flat arrays and sorted files of its own for the
 blocks that are 100 or more below the best block, and the last blocks and
 the mempool in memory. It is Haskell, with kernels in C for the first
 build.
@@ -126,11 +126,14 @@ Read a file before any work on what its line names.
 - How haskoin-store listens to its node: `NodeZmq.hs`, a ZeroMQ subscriber
   written without a library, and `NodeRpc.hs`, in
   `../haskoin-store/src/Haskoin/Store`.
-- Stack builds haskoin-core 5 and haskoin-client at the commits that
+- Stack builds haskoin-core 5, haskoin-client, bytewise, sediment,
+  secp256k1-haskell, murmur3, warpy and warpy-server at the git commits that
   `stack.yaml` names (TEMPORARY, until they are on Hackage); `../haskoin-core`
   and `../haskoin-client` are their masters, which may be ahead
   (`git -C ../haskoin-core show COMMIT:PATH`).
-- `haskoin-indexer.cabal` is not in git: hpack writes it from `package.yaml`.
+- `haskoin-indexer.cabal` is in git on purpose (the owner wants it committed):
+  hpack writes it from `package.yaml`; regenerate it with
+  `nix develop --accept-flake-config -c hpack --force` and commit it.
   Binary serialisation is `Data.Bytewise` (package bytewise), never cereal or persist.
 
 ### Traps

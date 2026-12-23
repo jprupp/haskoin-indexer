@@ -27,18 +27,18 @@ extra-deps:
   # encoder (#519) and one reader of address text (#522).
   # Now on its branch own-serial (jprupp/haskoin-core#529): bytewise in place
   # of persist; bytewise from its branch first-release until it is on Hackage.
-  - git: file:///home/jprupp/.cache/haskoin-work/idx-json-pins/haskoin-core
-    commit: ac53df140028f2b06551447bc00bef2e3730418b # haskoin-core
-  - git: file:///home/jprupp/.cache/haskoin-work/bytewise-json
-    commit: b2393f54cc2d92a7cf853f73cbd759fa99cab858 # bytewise
+  - git: https://github.com/jprupp/haskoin-core
+    commit: 8559ae1a5d442c5e76c4b231c287177506321179
+  - git: https://github.com/jprupp/bytewise
+    commit: fe45fa16a74f89222ec010f3986bed4ff486966f
   # sediment, the store of the settled files, from its branch checksums
   # until it is on Hackage.
   - git: https://github.com/jprupp/sediment
     commit: 1ae2d9ab852bba64580149525866e7cdf3eadf19
   # haskoin-client 1.0.0: Haskoin.Store.*, the types and the JSON of the
   # answers of Haskoin Store, which were part of haskoin-core 4.
-  - git: file:///home/jprupp/.cache/haskoin-work/idx-json-pins/haskoin-client
-    commit: 591cccec3b776b8220adb150161b2f72333bfa7c # haskoin-client
+  - git: https://github.com/jprupp/haskoin-client
+    commit: d9f899b3c50b268bf84dae004abd52d242e1a2c9
   # What haskoin-core and haskoin-client link; master is 3.2.0 with plain IO.
   - git: https://github.com/jprupp/secp256k1-haskell
     commit: d6d745585d3fd6656b06782eefde4122a318f812
@@ -46,16 +46,16 @@ extra-deps:
     commit: da9625037629036d5673f15426356dda23fb75a1
   # warpy describes the endpoints of Haskoin Store (haskoin-client uses it);
   # the indexer imports nothing of it.
-  - git: file:///home/jprupp/.cache/haskoin-work/warpy-json
-    commit: 1275aca7deab76010a8c836c942841052775df29 # warpy
+  - git: https://github.com/jprupp/warpy
+    commit: 15ecb083118b9790886889243e4362f61a59fd8d
   # warpy-server, whose middleware Warpy.Compression compresses the answers
   # with zstd or gzip by the rules of Haskoin Store. The middleware sizes its
   # buffers for the body and keeps a compressor for each capability: before
   # that, it held 176 MB with gzip and 210 MB with zstd under a load of
   # /health with a coding, against 118 MB (docs/design/http.md, "The buffers
   # and the compressors of the middleware").
-  - git: file:///home/jprupp/.cache/haskoin-work/idx-json-pins/warpy-server
-    commit: 32cdfbcb0de94a57096956a5947e2451e82cb2b4 # warpy-server
+  - git: https://github.com/jprupp/warpy-server
+    commit: 574a09268920be74f09968eeb66138a6b1cae2c1
   # Warp receives each connection into blocks of 16 KiB that recv takes with
   # malloc, outside GHC's heap: a dead block waits for a major collection,
   # which a load of small requests brings too seldom. Under /health with 16
