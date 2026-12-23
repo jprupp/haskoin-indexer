@@ -149,6 +149,7 @@ library
       Haskoin.Indexer.Build.TxidsPlan
       Haskoin.Indexer.Build.UnspentBits
       Haskoin.Indexer.Build.UnspentMark
+      Haskoin.Indexer.CheckDatabase
       Haskoin.Indexer.Embedded
       Haskoin.Indexer.Exceptions
       Haskoin.Indexer.FasterBlocks
@@ -159,6 +160,7 @@ library
       Haskoin.Indexer.Files.Address.Pack
       Haskoin.Indexer.Files.Address.Record
       Haskoin.Indexer.Files.Blocks
+      Haskoin.Indexer.Files.Damage
       Haskoin.Indexer.Files.IdTable
       Haskoin.Indexer.Files.Manifest
       Haskoin.Indexer.Files.Spenders
@@ -436,6 +438,7 @@ test-suite spec
       Haskoin.Indexer.Build.TxidsSpec
       Haskoin.Indexer.Build.UnspentBitsSpec
       Haskoin.Indexer.Build.UnspentMarkSpec
+      Haskoin.Indexer.CheckDatabaseSpec
       Haskoin.Indexer.CommandLine
       Haskoin.Indexer.CountedFile
       Haskoin.Indexer.EmbeddedSpec
@@ -520,6 +523,7 @@ test-suite spec
       Haskoin.Indexer.RegtestReads
       Haskoin.Indexer.RestNode
       Haskoin.Indexer.RpcNode
+      Haskoin.Indexer.Run.FailureSpec
       Haskoin.Indexer.Scan.AddressKeySpec
       Haskoin.Indexer.Scan.ByHand
       Haskoin.Indexer.Scan.ChainSpec
