@@ -95,11 +95,13 @@
 -- every manifest that is written can be read.
 --
 -- This module gives the bytes and reads them, and the name of the file
--- in the folder of the index ('manifestPath'). The rename, and the sync
+-- in the folder of the index ('manifestPath'), with those of the files
+-- beside it that no manifest names ('journalPath', 'isFollowerFile'). The rename, and the sync
 -- before it, are for whoever writes the file.
 module Haskoin.Indexer.Files.Manifest
   ( Manifest (..),
     manifestPath,
+    journalPath,
     GroupsFile (..),
     SortedFiles (..),
     SortedFile (..),
@@ -162,6 +164,11 @@ data Manifest = Manifest
 -- | The manifest of the index in a folder: its file @manifest@.
 manifestPath :: FilePath -> FilePath
 manifestPath index = index </> "manifest"
+
+-- | The journal of a fold ("Haskoin.Indexer.Follow.Fold"), in the folder
+-- of an index.
+journalPath :: FilePath -> FilePath
+journalPath index = index </> "fold-journal"
 
 -- | The file of undo groups, and what counts in it.
 data GroupsFile = GroupsFile

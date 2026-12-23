@@ -35,9 +35,10 @@
 --   step after it run again, and the index is complete again only when
 --   the last one is.
 -- * It also deletes the files that those later steps wrote to the index,
---   and the base and recent files of the follower, which no manifest
---   names any more. So a build over an index whose manifest cannot be
---   used needs no room for the old files beside the new.
+--   and the base files, the recent files and the fold journal of the
+--   follower. So a build over an index whose manifest cannot be used
+--   needs no room for the old files beside the new, and the first open
+--   of the new index does not undo a fold of the old one.
 -- * A step looks at each file that it reads before it deletes anything
 --   of its own ('Sediment.Drive.sizesDiffer'): a step that
 --   cannot run leaves the folders as they are.
@@ -73,7 +74,7 @@ import Haskoin.Indexer.Build.ScanFiles (Marker (..), ScanFolders (..), ScanPart 
 import Haskoin.Indexer.Build.ScanPlan (Machine)
 import Haskoin.Indexer.Build.SpendersFiles (blocksFile, spendersFile, spendersFolder, spendersMarkerFile)
 import Haskoin.Indexer.Build.TxidsFiles (txidKeysFile, txidsFile, txidsFolder, txidsMarkerFile)
-import Haskoin.Indexer.Files.Manifest (isFollowerFile, manifestPath)
+import Haskoin.Indexer.Files.Manifest (isFollowerFile, journalPath, manifestPath)
 import Sediment.Drive (removeDurably, removeIfThere)
 import System.Directory (createDirectoryIfMissing, listDirectory, removePathForcibly)
 import System.FilePath ((</>))
@@ -163,18 +164,21 @@ describeDeleted part = "The build deleted " <> partName part <> " when the steps
 
 -- | Deletes all that a step wrote, with its folder, which it makes again,
 -- empty; the files that the later steps wrote to the index; and the base
--- and recent files of the follower. Nothing else in the folder of the
--- index is touched: the folder of the node may be there.
+-- files, the recent files and the fold journal of the follower. Nothing
+-- else in the folder of the index is touched: the folder of the node may
+-- be there.
 --
--- The manifest and the markers of the later steps go first, then the
--- marker of the step, each removal on the drive before the next: a
--- marker never stands beside files that are not whole, nor beside files
--- that were made from files that are gone.
+-- The manifest goes first, then the journal, which undoes a fold of that
+-- manifest only; then the markers of the later steps and the marker of
+-- the step, each removal on the drive before the next: a marker never
+-- stands beside files that are not whole, nor beside files that were
+-- made from files that are gone.
 startOver :: ScanFolders -> Step -> IO ()
 startOver folders step = do
   createDirectoryIfMissing True (stepFolder folders step)
   createDirectoryIfMissing True folders.index
   removeDurably (manifestPath folders.index)
+  removeDurably (journalPath folders.index)
   forM_ (reverse (laterSteps step) <> [step]) (removeDurably . stepMarker folders)
   removePathForcibly (stepFolder folders step)
   mapM_ removeIfThere (concatMap (indexFiles folders) (step : laterSteps step))

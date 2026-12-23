@@ -381,9 +381,10 @@ Four rules make every state of the folders one of these:
    file. A step that cannot run leaves the folders as they are.
 2. A step that runs deletes first the manifest and the markers of the
    steps after it, then its own marker and its files, those that the later
-   steps wrote to the index, and the base and recent files of the follower
-   (`Build.Step.startOver`). So the scan of a new build never has the old
-   index beside it on the drive. It deletes no other file of the folder of
+   steps wrote to the index, and the base files, the recent files and the
+   fold journal of the follower (`Build.Step.startOver`). So the scan of a
+   new build never has the old index beside it on the drive, and the first
+   open of the new index does not undo a fold of the old one. It deletes no other file of the folder of
    the index, which can hold the node. A marker is written last, under
    another name, then renamed, and the folder is synced: it is there whole
    or not at all.

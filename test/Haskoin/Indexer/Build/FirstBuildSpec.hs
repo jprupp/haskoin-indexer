@@ -115,7 +115,7 @@ indexSpec = describe "firstBuild" $ do
           -- A line of a sorted file: its two names and its size
           withoutChecksums line = if "-base " `BS.isInfixOf` line then BC.unwords (take 4 (BC.words line)) else line
       createDirectoryIfMissing True (index </> "node" </> "blocks")
-      forM_ (["addresses-base-212", "addresses-base-212.keys", "txids-recent-224", "txids-recent-224.keys"] <> others) $ \name ->
+      forM_ (["addresses-base-212", "addresses-base-212.keys", "txids-recent-224", "txids-recent-224.keys", "fold-journal"] <> others) $ \name ->
         BS.writeFile (index </> name) "x"
       BS.writeFile path . BC.unlines . map withoutChecksums . BC.lines =<< BS.readFile path
       stoppedAt (firstPartOf ScanStep) (buildSettings out) blocksFolder

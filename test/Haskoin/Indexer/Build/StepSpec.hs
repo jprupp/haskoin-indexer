@@ -41,7 +41,7 @@ spec = do
         let folders = foldersIn out
             kept = ["addresses.txt", "lock", "node/blocks/blk00000.dat", "txids-notes"]
         createDirectoryIfMissing True (folders.index </> "node" </> "blocks")
-        forM_ (["addresses-base-212", "addresses-base-212.keys", "addresses-recent-224", "addresses-recent-224.keys", "txids-base-212", "txids-base-212.keys", "txids-recent-224", "txids-recent-224.keys"] <> kept) $ \name ->
+        forM_ (["addresses-base-212", "addresses-base-212.keys", "addresses-recent-224", "addresses-recent-224.keys", "txids-base-212", "txids-base-212.keys", "txids-recent-224", "txids-recent-224.keys", "fold-journal"] <> kept) $ \name ->
           BS.writeFile (folders.index </> name) "x"
         startOver folders ScanStep
         map fst <$> writtenFiles folders.index `shouldReturn` kept

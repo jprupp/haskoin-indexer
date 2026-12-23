@@ -80,7 +80,6 @@ module Haskoin.Indexer.Follow.Fold
     foldBlocks,
     undoStoppedFold,
     removeUnnamed,
-    journalPath,
   )
 where
 
@@ -105,7 +104,7 @@ import Haskoin.Indexer.Files.Address.Record (Output (..), recordSizeAt)
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..), encodeEntry, entrySize)
 import Haskoin.Indexer.Files.Damage (refuseDamaged)
 import Haskoin.Indexer.Files.IdTable (idRecordSize)
-import Haskoin.Indexer.Files.Manifest (FileName, GroupsFile (..), Manifest (..), SortedFile (..), SortedFiles (..), checksums, decodeManifest, encodeManifest, fileName, fileNameText, isFollowerFile, manifestPath, sortedFiles)
+import Haskoin.Indexer.Files.Manifest (FileName, GroupsFile (..), Manifest (..), SortedFile (..), SortedFiles (..), checksums, decodeManifest, encodeManifest, fileName, fileNameText, isFollowerFile, journalPath, manifestPath, sortedFiles)
 import Haskoin.Indexer.Files.Spenders (SpendingInput, encodeSpender, spenderSize)
 import Haskoin.Indexer.Files.Txids (txidKeySize, txidKeys, txidSize)
 import Haskoin.Indexer.Files.Txs (encodeTxPlace, txPlaceSize)
@@ -135,10 +134,6 @@ data FoldStep
   | Committed
   | Cleaned
   deriving (Eq, Ord, Show, Enum, Bounded)
-
--- | The journal of a fold, in the folder of an index.
-journalPath :: FilePath -> FilePath
-journalPath folder = folder </> "fold-journal"
 
 -- | Writes the blocks that a fold takes from the tip layer into the
 -- settled files of the index in a folder, whose manifest is the one
