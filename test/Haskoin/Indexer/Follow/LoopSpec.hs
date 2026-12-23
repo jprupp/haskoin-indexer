@@ -10,7 +10,7 @@ import Control.Monad (void, when)
 import Data.Aeson (Value (..), decode)
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef, writeIORef)
-import Data.List (isPrefixOf)
+import Data.List (isPrefixOf, isSuffixOf)
 import Data.Text (Text)
 import Haskoin.Block.Common (BlockHash)
 import Haskoin.Indexer.Answers (balances)
@@ -91,6 +91,10 @@ lastingSpec = describe "a failure of the follower" $ do
     lasting (JoinRefused "no space left on device") `shouldBe` False
   it "stops it when a file of the index does not have its checksum" $
     lasting (FileDamaged Damaged {file = "txids", wanted = Checksum 1, found = Checksum 2}) `shouldBe` True
+
+  it "says, for a damaged file, to delete all of the index but the folder of the node, whose blocks the new index reads" $
+    describeFollowFailure (FileDamaged Damaged {file = "txids", wanted = Checksum 1, found = Checksum 2})
+      `shouldSatisfy` isSuffixOf "The index must be built again: stop the indexer, delete everything in its folder except the folder node, and start it again."
 
 linesSpec :: Spec
 linesSpec = describe "the log of a call of the follower" $ do

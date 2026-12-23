@@ -222,7 +222,8 @@ their checksums. If one differs, it writes nothing, not even the journal:
 a new recent file made of it would have a good checksum and hide the
 damage. No later try can mend the file, and each would read it again, so
 the program ends with a line that names the file and says to build the
-index again, and with the exit code 78 ([Messages](../messages.md)). A
+index again and to keep the folder of the node, and with the exit code 78
+([Messages](../messages.md)). A
 file that cannot be read is a failure that may pass, tried again as after
 any fold that failed. Then, in this order:
 
@@ -430,9 +431,9 @@ start ended the program in 0.08 s. On mainnet:
 
 **A reorganisation deeper than the tip layer** (more than 100 blocks) has
 never happened on Bitcoin. The program then stops, and says that the
-index must be built again: the user deletes it, and the next start builds
-everything again. On a test network, where it does happen, a build takes
-seconds to minutes.
+index must be built again: the user deletes its files, not the folder
+`node` beside them, and the next start builds everything again. On a test
+network, where it does happen, a build takes seconds to minutes.
 
 ## Measured
 

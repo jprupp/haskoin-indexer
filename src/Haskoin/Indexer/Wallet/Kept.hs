@@ -61,12 +61,17 @@
 -- the index costs little, and tells the node nothing, since the index
 -- reads whole blocks; the way to drop one is a new index of the others,
 -- in another folder.
+--
+-- The file is often the only copy of the accounts beside the wallet
+-- itself, so the advice to build a damaged index again
+-- ('rebuildAdvice') starts with a copy of it.
 module Haskoin.Indexer.Wallet.Kept
   ( -- * The file
     keptPath,
     keptText,
     writeKept,
     readKept,
+    rebuildAdvice,
 
     -- * The chains
     chainSettings,
@@ -122,6 +127,17 @@ readKept network folder = do
   pure . first describe $ either (Left . pure) (inputAccounts network) read'
   where
     describe refusals = "the file " <> keptPath folder <> " of its accounts is refused: " <> Text.unpack (Text.intercalate " " (map inputRefusalText refusals))
+
+-- | How the user builds again an index whose files cannot be used, given
+-- the folder of its live generation, which holds the file of the
+-- accounts: the copy of that file first, since the folder of the index
+-- must go.
+rebuildAdvice :: Audience -> FilePath -> String
+rebuildAdvice audience folder =
+  byAudience
+    audience
+    ("The index must be built again. First copy the file " <> keptPath folder <> ", which holds its accounts, to another folder, and keep the copy. Then stop the indexer, delete the folder of the index, and start it again with --wallet --descriptors and the copy.")
+    ("The index must be deleted and built again. The file " <> keptPath folder <> " holds its accounts: keep a copy of it first.")
 
 -- | The chains that the index follows of its accounts, on a network:
 -- for each account, its receiving chain, then its change chain.

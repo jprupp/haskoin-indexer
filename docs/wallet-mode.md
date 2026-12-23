@@ -526,6 +526,38 @@ no block, is answered as gone from then on. If
 the node's chain is shorter than the index's was, the sync waits for it,
 says so in the log, and `/health` says so until it ends.
 
+## Building a wallet index again
+
+A new first sync cannot mend an index with a damaged file, as it keeps the
+files that say which addresses the chain has paid. Such an index must be
+built again from nothing, and so must one of a version of the indexer from
+before the checksums. The program ends with the exit code 78 and a line that
+says so ([Messages](messages.md)).
+
+The accounts are in the file `descriptors` of the index, in the folder that
+the line `live` of the file `wallet` names. **Copy that file first**, to a
+folder outside the index, and keep it private and safe: the index may be
+the only other place that holds all of them. Then stop the indexer, delete
+the folder of the index, and start it with the copy:
+
+```console
+$ grep live index/wallet
+live wallet-1
+$ cp -p index/wallet-1/descriptors descriptors
+$ rm -r index
+$ haskoin-indexer --net btcreg --dir index --wallet --descriptors descriptors
+```
+
+This is a first start, with its questions and its first sync. The options
+of the first start are given again, such as `--fingerprint-bits`. The
+folder of the index holds the node that the indexer runs, too: it is
+pruned, so the first sync downloads the chain again with or without it.
+
+A node of yours, given with `--node`, stays as it is. If it has `prune=1`,
+start it again with `-reindex`, as the first sync reads every block, and
+delete the file `indexer-wallet` in its folder, which names the index that
+you deleted.
+
 ## Answers during a new first sync
 
 hw cannot sync the wallet while its index runs a new first sync, which

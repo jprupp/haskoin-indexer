@@ -43,8 +43,9 @@ newtype DamagedFile = DamagedFile Damaged
 instance Exception DamagedFile where
   displayException (DamagedFile damaged) = describeDamage damaged
 
--- | The sentence of a damaged file: its path, the two checksums, and what
--- the user must do.
+-- | The sentence of a damaged file: its path and the two checksums. What
+-- the user must do depends on the kind of index: the follower of each
+-- adds it.
 describeDamage :: Damaged -> String
 describeDamage damaged =
   damaged.file
@@ -52,7 +53,7 @@ describeDamage damaged =
     <> hex damaged.found
     <> ", and the manifest says "
     <> hex damaged.wanted
-    <> ". The index must be built again: delete its folder, and start the indexer again."
+    <> "."
   where
     hex = BC.unpack . checksumHex
 

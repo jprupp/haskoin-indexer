@@ -86,8 +86,8 @@
 -- the folder stays as it is, and the next start goes on from it. A
 -- failure that may mend is logged, and tried again after a pause. A file
 -- of the index that a fold, an undo or a merge of the seen set finds
--- damaged ends it too, with the line of the file ('EndedDamaged'): the
--- index must be built again.
+-- damaged ends it too, with the line of the file and how to build the
+-- index again ('EndedDamaged').
 --
 -- == What the answers read
 --
@@ -137,6 +137,7 @@ import Data.Set qualified as Set
 import Data.Word (Word64)
 import GHC.Clock (getMonotonicTime)
 import Haskoin.Block.Common (BlockHeight)
+import Haskoin.Indexer.Audience (readerOf)
 import Haskoin.Indexer.Exceptions (finallyEach)
 import Haskoin.Indexer.Files.Damage (DamagedFile)
 import Haskoin.Indexer.Follow.Loop (Timing (..))
@@ -157,13 +158,14 @@ import Haskoin.Indexer.Wallet.Follow.Steps
 import Haskoin.Indexer.Wallet.Follow.TipTxids (holdsTxid)
 import Haskoin.Indexer.Wallet.Follow.Web (followerSource, webPublishedOf)
 import Haskoin.Indexer.Wallet.Index (JournalKeep (..), Point, Readers, Wallet, WalletSync (..), closeWallet, newReaders, newestHeight, peekReaders, setJournalKeep, walletCarried, walletStore, walletSync, withReader)
+import Haskoin.Indexer.Wallet.Kept (rebuildAdvice)
 import Haskoin.Indexer.Wallet.Mode.File (ModeFile (..))
 import Haskoin.Indexer.Wallet.Mode.Folder (ModeWriter, changeMode, currentMode)
 import Haskoin.Indexer.Wallet.Node.Calls (claimUsersNode, nodeFacts, othersClaim, turnOnIfOff)
 import Haskoin.Indexer.Wallet.Node.Ceiling (Link (..))
 import Haskoin.Indexer.Wallet.Node.Claim (ClaimHold, ClaimPlace, PruneRight, RightNeeded (..), othersFile, rightNeeded)
 import Haskoin.Indexer.Wallet.Node.Kind (NodeBlocks (..), NodeKind (..))
-import Haskoin.Indexer.Wallet.Store (storeHeight)
+import Haskoin.Indexer.Wallet.Store (storeFolder, storeHeight)
 import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Network.Data (Net, Network)
 import Haskoin.Transaction.Common (OutPoint, TxHash)
@@ -240,7 +242,7 @@ data Ended
   | -- | a failure that lasts, with its sentence: only the user can go on
     EndedFor !String
   | -- | a file of the index is damaged, with its sentence
-    -- ("Haskoin.Indexer.Files.Damage"): the index must be built again
+    -- ("Haskoin.Indexer.Files.Damage") and how to build the index again
     EndedDamaged !String
   deriving (Eq, Show)
 
@@ -327,9 +329,10 @@ run settings access readers logLine asker connections = do
           let ending whole = endNewSync synced told whole
               afterWake = Node.readNodeState access.node >>= \state -> ending (state.stage == Node.Following)
           either id id <$> withNodeTiming logLine access.node (keeperOf synced (ending True)) (followLoop settings again afterWake synced False)
-  let (why, end) = either (\damaged -> (displayException damaged, EndedDamaged)) (,EndedFor) ended
-  logLine (describeEnded (end why))
   follower <- currentState context
+  let advice = rebuildAdvice (readerOf (nodeRunBy access.node)) (storeFolder (walletStore follower.wallet))
+      (why, end) = either (\damaged -> (displayException damaged <> " " <> advice, EndedDamaged)) (,EndedFor) ended
+  logLine (describeEnded (end why))
   give context follower {stage = Ended why}
   pure (end why)
 
