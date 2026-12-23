@@ -63,6 +63,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as L
 import Data.Bytewise.Json (Value (..), decodeStrict, encode, object, parseMaybe, toJSON, (.:), (.=))
+import Data.Bytewise.Json.KeyMap qualified as KeyMap
 import Data.Char (isAlpha, isAlphaNum, isLower)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.List (sort)

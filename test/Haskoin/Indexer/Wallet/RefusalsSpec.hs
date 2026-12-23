@@ -29,7 +29,6 @@ import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as L
 import Data.ByteString.Short (toShort)
 import Data.Bytewise.Json (Value (..), decode, parseMaybe, (.:))
-import Data.Foldable (toList)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Set qualified as Set
@@ -368,7 +367,7 @@ servedFirstSync made facts syncing = do
 
 -- | The checks of a type of a report of @/health@: one, or none.
 checkOf :: Text -> L.ByteString -> Maybe Value
-checkOf name body = listToMaybe [Object check | Array checks <- fieldsOf ["checks"] body, Object check <- toList checks, parseMaybe (.: "type") check == Just (String name)]
+checkOf name body = listToMaybe [Object check | Array checks <- fieldsOf ["checks"] body, Object check <- checks, parseMaybe (.: "type") check == Just (String name)]
 
 -- | The sentence of the check of the wallet for the one address of the
 -- cases that the index refuses.
@@ -591,7 +590,7 @@ fieldsOf names body = case decode body of
 -- | The spender of each output of the one transaction of a JSON answer.
 spendersOf :: L.ByteString -> [Value]
 spendersOf body = case decode body of
-  Just [Object tx] | Just (Array outputs) <- parseMaybe (.: "outputs") tx -> [maybe Null id (parseMaybe (.: "spender") output) | Object output <- toList outputs]
+  Just [Object tx] | Just (Array outputs) <- parseMaybe (.: "outputs") tx -> [maybe Null id (parseMaybe (.: "spender") output) | Object output <- outputs]
   _ -> []
 
 -- | Both actions give the same reply.

@@ -40,9 +40,7 @@ import Crypto.Hash.Algorithms (SHA256)
 import Crypto.MAC.HMAC (HMAC, hmac, hmacGetDigest)
 import Data.Bifunctor (first)
 import Data.ByteString.Char8 qualified as C
-import Data.Bytewise.Json (Value (..), parseMaybe, (.:))
-import Data.Foldable (toList)
-import Data.Scientific (Scientific, floatingOrInteger)
+import Data.Bytewise.Json (Value (..), floatingOrInteger, parseMaybe, (.:))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Haskoin.Indexer.Node.Rpc (Rpc, RpcAddress (..), call, describeRpcFailure, newRpc)
@@ -108,14 +106,14 @@ integer = \case
 -- | The items of a list of an answer.
 items :: Value -> [Value]
 items = \case
-  Array array -> toList array
+  Array array -> array
   other -> error ("not a list: " <> take 300 (show other))
 
 -- | An amount of the node, in coins, as satoshis: the client reads it as
 -- an exact decimal.
 satoshisOf :: Value -> Integer
 satoshisOf = \case
-  Number n -> round (n * 100000000 :: Scientific)
+  Number n -> either round id (floatingOrInteger (n * 100000000) :: Either Double Integer)
   other -> error ("not an amount: " <> take 300 (show other))
 
 -- | An amount for the RPC of the node, which takes 8 decimals at most, as

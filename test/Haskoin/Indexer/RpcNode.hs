@@ -34,7 +34,6 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Short (fromShort)
 import Data.Bytewise.Json (Value (..), object, parseMaybe, toJSON, (.:), (.=))
 import Data.Bytewise.Json qualified as Json
-import Data.Foldable (toList)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
 import Data.List (find)
 import Data.Map.Strict qualified as Map
@@ -100,7 +99,7 @@ withRpcNode network start action = do
             atomicModifyIORef' methods (\seen -> (method : seen, ()))
             pure (answerJson call (answerOf way now address method params))
       answer <- case Json.decode body of
-        Just (Array calls) -> toJSON <$> mapM answered (toList calls)
+        Just (Array calls) -> toJSON <$> mapM answered calls
         Just call -> answered call
         Nothing -> pure Null
       respond (responseLBS status200 [("Content-Type", "application/json")] (Json.encode answer))
@@ -109,7 +108,7 @@ withRpcNode network start action = do
 -- | The method and the parameters of a call.
 callOf :: Value -> (Text, [Value])
 callOf = \case
-  Object call | Just (String method) <- parseMaybe (.: "method") call, Just (Array params) <- parseMaybe (.: "params") call -> (method, toList params)
+  Object call | Just (String method) <- parseMaybe (.: "method") call, Just (Array params) <- parseMaybe (.: "params") call -> (method, params)
   _ -> ("", [])
 
 -- | The answer to a call, as the node writes it: its result, or its error

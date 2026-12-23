@@ -40,8 +40,7 @@ where
 import Control.Exception (IOException, bracket, finally, try)
 import Control.Monad (filterM, unless, void, when)
 import Data.ByteString.Char8 qualified as C
-import Data.Bytewise.Json (Value (..), decode, parseMaybe, (.:))
-import Data.Foldable (toList)
+import Data.Bytewise.Json (Value (..), decode, parseMaybe, toRealFloat, (.:))
 import Data.IORef (IORef, atomicModifyIORef')
 import Data.List (isPrefixOf)
 import Data.Maybe (listToMaybe, mapMaybe)
@@ -315,13 +314,13 @@ blocksHealthServed port = do
     served <- either (const Nothing) Just answer
     Object report <- decode (responseBody served)
     Array checks <- parseMaybe (.: "checks") report
-    Object facts <- listToMaybe [facts | Object check <- toList checks, parseMaybe (.: "type") check == Just (String "blocks"), Just facts <- [parseMaybe (.: "data") check]]
+    Object facts <- listToMaybe [facts | Object check <- checks, parseMaybe (.: "type") check == Just (String "blocks"), Just facts <- [parseMaybe (.: "data") check]]
     Number blocks <- parseMaybe (.: "blocks") facts
     headers <- case parseMaybe (.: "headers") facts of
-      Just (Number height) -> Just (Just (truncate height))
+      Just (Number height) -> Just (Just (truncate (toRealFloat height :: Double)))
       Just Null -> Just Nothing
       _ -> Nothing
-    pure (statusCode (responseStatus served), headers, truncate blocks)
+    pure (statusCode (responseStatus served), headers, truncate (toRealFloat blocks :: Double))
 
 -- | A program that a case started, once it serves.
 data Serving = Serving
@@ -351,5 +350,5 @@ bestServed port = do
   request <- parseRequest ("http://127.0.0.1:" <> show port <> "/block/best?notx=true")
   answer <- try @HttpException (httpLbs request manager)
   pure $ case decode . responseBody =<< either (const Nothing) Just answer of
-    Just (Object block) | Just (Number height) <- parseMaybe (.: "height") block -> Just (truncate height)
+    Just (Object block) | Just (Number height) <- parseMaybe (.: "height") block -> Just (truncate (toRealFloat height :: Double))
     _ -> Nothing

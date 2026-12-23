@@ -35,7 +35,8 @@ import Control.Monad (replicateM, unless, when)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Char8 qualified as C
-import Data.Bytewise.Json (Value (..), object, (.=))
+import Data.Bytewise.Json (Value (..), object, toRealFloat, (.=))
+import Data.Bytewise.Json.KeyMap qualified as KeyMap
 import Data.IORef (IORef, atomicModifyIORef', newIORef)
 import Data.List (nub, sort)
 import Data.Maybe (fromMaybe)
@@ -292,7 +293,7 @@ signed kit tx spent = do
   pure Tx {version = signedTx.version, inputs = zipWith unlocked signedTx.inputs spent, outputs = signedTx.outputs, witness = [], locktime = signedTx.locktime}
   where
     integerOf = \case
-      Number n -> round n :: Integer
+      Number n -> round (toRealFloat n :: Double) :: Integer
       _ -> -1
 
 -- | What @signrawtransactionwithkey@ must know of a spent output.

@@ -38,7 +38,6 @@ import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Lazy qualified as L
 import Data.Bytewise.Json (Value (..), decode, parseMaybe, (.:))
 import Data.CaseInsensitive qualified as CI
-import Data.Foldable (toList)
 import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
 import Haskoin.Indexer.Follow (Follower)
 import Haskoin.Indexer.Layers (Layers)
@@ -161,7 +160,7 @@ header name reply = lookup (CI.mk name) reply.headers
 fieldOf :: Text -> L.ByteString -> Maybe [Value]
 fieldOf name body =
   decode body >>= \case
-    Array items -> traverse field (toList items)
+    Array items -> traverse field items
     one -> (: []) <$> field one
   where
     field = \case

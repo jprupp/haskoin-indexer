@@ -34,11 +34,11 @@ where
 
 import Control.Monad (forM, forM_, unless, when)
 import Data.ByteString qualified as B
-import Data.Bytewise.Json (Value (..))
+import Data.Bytewise.Json (Value (..), floatingOrInteger)
+import Data.Bytewise.Json.KeyMap qualified as KeyMap
 import Data.IORef (readIORef)
 import Data.List (sort, sortOn)
 import Data.Maybe (isJust)
-import Data.Scientific (floatingOrInteger)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T

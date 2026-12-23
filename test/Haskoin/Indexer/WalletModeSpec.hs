@@ -21,7 +21,7 @@ module Haskoin.Indexer.WalletModeSpec (spec) where
 import Control.Exception (finally, onException, try)
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy.Char8 qualified as LC
-import Data.Bytewise.Json (Value (..), decode, object, parseMaybe, (.:), (.=))
+import Data.Bytewise.Json (Value (..), decode, object, parseMaybe, toRealFloat, (.:), (.=))
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.List (isInfixOf, isPrefixOf)
 import Data.Maybe (fromMaybe)
@@ -661,7 +661,7 @@ receivedBy port address = do
     Just [Object balance]
       | Just (Number satoshis) <- parseMaybe (.: "received") balance,
         Just (Number count) <- parseMaybe (.: "txs") balance ->
-          Just (truncate satoshis, truncate count)
+          Just (truncate (toRealFloat satoshis :: Double), truncate (toRealFloat count :: Double))
     _ -> Nothing
 
 -- | The body of the answer of the program for the balance of an address.

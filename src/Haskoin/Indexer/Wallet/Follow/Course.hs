@@ -154,7 +154,7 @@ module Haskoin.Indexer.Wallet.Follow.Course
 where
 
 import Data.Bifunctor (first)
-import Data.Bytewise.Json (Value (..), parseEither, withObject, (.:))
+import Data.Bytewise.Json (Value (..), parseEither, toRealFloat, withObject, (.:))
 import Data.IntSet qualified as IntSet
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -313,7 +313,7 @@ data Uptime = Uptime
 -- | The node's seconds since it started, from its answer to @uptime@.
 uptimeOf :: Value -> Either String Double
 uptimeOf = \case
-  Number seconds -> Right (realToFrac seconds)
+  Number seconds -> Right (toRealFloat seconds)
   _ -> Left "the answer to uptime is not a number"
 
 -- | Whether the node restarted between two looks, or another node took
