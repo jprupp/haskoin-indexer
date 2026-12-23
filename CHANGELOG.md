@@ -459,6 +459,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   it twice. It replaces the field `newSync` of `RunOptions`.
 
 ### Changed
+- The machinery of the files that knows nothing of Bitcoin (the sort and its
+  kernel in C, the sorted files and their table of first keys, packed records,
+  the safe writes, the reads from the page cache first, the bucket files, the
+  tasks and the files opened at their place) is in the library sediment
+  (`Sediment.*`), pinned at a commit of its branch until it is on Hackage.
+  The indexer keeps its formats and its messages, and the files it writes
+  are the same bytes.
 - `/health` makes a report once and gives it again until the second, the
   state of the node or the best block changes: its text and JSON were half
   of the time of an answer.
