@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 ## [Unreleased]
 
 ### Added
+- `--check-database`: checks the files of the index that never change against
+  the checksums of the manifest, prints each damaged file, and ends with 0
+  when all are sound; it starts no node and is safe beside a running
+  indexer. Files changed in place have no checksum and are not covered.
 - Readers of the block files, the undo files and `xor.dat` of a Bitcoin Core
   node, and the map of the chain that they give: the main chain, the place
   of each block and of its undo record.

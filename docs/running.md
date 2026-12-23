@@ -136,6 +136,38 @@ of 5,000 addresses took about a second in all, inside 4 cores and 8 GB:
 transaction took 0.06 to 0.07 ms when the system had its files in
 memory, and 1.5 to 1.7 ms when it read them from the drive.
 
+## Check the database
+
+`haskoin-indexer --check-database` (with `--dir`, or `--net`, to name the
+index) checks that the files of the index are as they were written. Each
+file that is never changed once written (the sorted files and their
+tables of first keys, the hash index files and their directories) has a
+checksum in the manifest; the command reads each of them and compares.
+
+```console
+$ haskoin-indexer --net btc --check-database
+All 31 files checked (151873224704 bytes) are sound.
+```
+
+When a file is damaged, one line names it, and the last line says that the
+index must be built again; the indexer does not repair a file:
+
+```console
+$ haskoin-indexer --net btc --check-database
+Damaged: addresses.397.run (the manifest says 7af3082c5de1946b, the file has 7af3082c5de1946c)
+1 damaged file in /home/u/.haskoin-indexer/btc. The index must be built again.
+```
+
+The command ends with 0 when every file is sound and with 1 otherwise. It
+starts no node and no server, and it only reads, so it is safe beside a
+running indexer. A check of a large index reads every one of these files,
+which takes as long as the drive needs to read them.
+
+It does not cover the files that a fold changes in place: the flat arrays,
+the slots and the list of undo entries have no checksum, so damage in them
+goes unseen. It finds damage that is there when it runs, not damage that
+comes later.
+
 ## One indexer on a folder
 
 A start locks the folder of its index, so that a second indexer of this

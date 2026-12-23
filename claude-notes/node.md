@@ -19,6 +19,8 @@ and the node"; what the node sends in each case is in
   the wakes of `withNodeTiming` beside `RpcNode` (`LoopSpec`, `NodeSpec.beside`).
 - The command line: `readLine` of the test module `CommandLine` reads it
   as the program does. `Options` has no `Show`: compare its fields.
+  `--check-database` ends in `Main` before the node choice, through
+  `CheckDatabase.checkDatabase` (`Sediment.Verify`); its lines are `reportOf`.
 - Bitcoin Cash Node: its hints are tested on `test/data/bch-notify`
   (`SequenceData.loadRecordedIn`, `Node/HintsSpec`); what a list of its
   mempool changes on `compareWith` (`Follow/NodeSpec`), with no node.

@@ -25,8 +25,10 @@
 module Main (main) where
 
 import Control.Exception (handle)
+import Control.Monad (when)
 import Data.Maybe (fromMaybe)
 import Haskoin.Indexer.Audience (Audience (ProgramUser))
+import Haskoin.Indexer.CheckDatabase (checkDatabase)
 import Haskoin.Indexer.Managed.Choice (NodeChoice, nodeChoice)
 import Haskoin.Indexer.Options (Options (..), descriptorsSource, readOptions, rpcAddressOf)
 import Haskoin.Indexer.Run (runIndexer)
@@ -39,7 +41,7 @@ import Haskoin.Network.Constants (withNetwork)
 import Haskoin.Network.Data (Network)
 import Lines (askLine, failWith, logLine, newLog, say, warn)
 import System.Directory (getHomeDirectory)
-import System.Exit (exitFailure)
+import System.Exit (exitFailure, exitWith)
 import System.FilePath ((</>))
 import System.IO (BufferMode (..), hIsTerminalDevice, hSetBuffering, stderr, stdin, stdout)
 
@@ -52,6 +54,9 @@ main = do
   hSetBuffering stderr LineBuffering
   options <- readOptions
   home <- getHomeDirectory
+  -- A check of the files starts nothing: no node, no server, no lock
+  when options.checkDatabase $
+    withNetwork options.network (\network -> checkDatabase (indexFolder network options home)) >>= exitWith
   choice <- either failWith pure (nodeChoice options)
   logs <- newLog
   let tell = Tell {said = say, warned = warn, logged = logLine logs, audience = ProgramUser}
@@ -70,7 +75,7 @@ settingsOf network options home choice =
     { network,
       folders =
         Folders
-          { index = fromMaybe (programs </> network.name) options.index,
+          { index = indexFolder network options home,
             node = options.nodeData,
             programs,
             usersNode = Just (home </> ".bitcoin")
@@ -96,3 +101,8 @@ settingsOf network options home choice =
     -- the indexes, the program bitcoind that the indexer downloads, and the
     -- locks of "Haskoin.Indexer.FolderLock"
     programs = home </> ".haskoin-indexer"
+
+-- | The folder of the index: @--dir@, or the folder of the network in the
+-- folder of the indexer in the home folder.
+indexFolder :: Network n -> Options -> FilePath -> FilePath
+indexFolder network options home = fromMaybe (home </> ".haskoin-indexer" </> network.name) options.index
