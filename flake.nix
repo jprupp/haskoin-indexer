@@ -82,7 +82,7 @@
         in {
           overlay = final: prev: {
             # tests off: these packages run their own in their CI
-            bytewise = final.callCabal2nix "bytewise" bytewise { };
+            bytewise = hl.dontCheck (final.callCabal2nix "bytewise" bytewise { });
             sediment = hl.dontCheck (final.callCabal2nix "sediment" sediment { });
             haskoin-core = hl.dontCheck (final.callCabal2nix "haskoin-core" haskoin-core { });
             haskoin-client = hl.dontCheck (final.callCabal2nix "haskoin-client" haskoin-client { });
@@ -91,8 +91,8 @@
             secp256k1-haskell =
               final.callCabal2nix "secp256k1-haskell" secp256k1-haskell { secp256k1 = pkgs.secp256k1; };
             murmur3 = final.callCabal2nix "murmur3" murmur3 { };
-            warpy = final.callCabal2nix "warpy" warpy { };
-            warpy-server = final.callCabal2nix "warpy-server" warpy-server { };
+            warpy = hl.dontCheck (final.callCabal2nix "warpy" warpy { });
+            warpy-server = hl.dontCheck (final.callCabal2nix "warpy-server" warpy-server { });
             testbed = final.callCabal2nix "testbed" testbed { };
             # Warp reads each connection into blocks that recv takes with
             # malloc; vendor/README.md says what this copy changes.
