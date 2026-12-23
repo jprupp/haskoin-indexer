@@ -15,12 +15,11 @@
 -- 1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu on mainnet.
 module Haskoin.Indexer.Web.JsonSpec (spec) where
 
-import Data.Aeson (toEncoding)
-import Data.Aeson.Encoding (Encoding, encodingToLazyByteString, list)
 import Data.ByteString (ByteString)
 import Data.ByteString.Builder (Builder, toLazyByteString)
 import Data.ByteString.Lazy qualified as L
 import Data.Bytewise (decode)
+import Data.Bytewise.Json (Encoding, encodingToLazyByteString, list, toEncoding)
 import Data.Word (Word32)
 import Haskoin.Address (Address, pubKeyAddress)
 import Haskoin.Block.Common (BlockHeader (..))

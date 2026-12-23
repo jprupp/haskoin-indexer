@@ -122,9 +122,9 @@ where
 
 import Control.Exception (Exception, SomeAsyncException, SomeException, catch, displayException, fromException, throwIO, try)
 import Control.Monad (unless, when)
-import Data.Aeson (Value (..), toJSON)
 import Data.Bifunctor (first)
 import Data.ByteString qualified as BS
+import Data.Bytewise.Json (Value (..), toJSON)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef, writeIORef)
 import Data.IntMap.Strict (IntMap)
 import Data.IntMap.Strict qualified as IntMap

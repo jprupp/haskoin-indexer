@@ -4,8 +4,8 @@
 module Haskoin.Indexer.Wallet.Follow.CourseSpec (spec) where
 
 import Control.Monad (forM_)
-import Data.Aeson (Value (..), decode, object, (.=))
 import Data.ByteString.Lazy (ByteString)
+import Data.Bytewise.Json (Value (..), decode, object, (.=))
 import Data.Maybe (fromJust)
 import Data.Set qualified as Set
 import Data.Text (Text)

@@ -41,16 +41,14 @@ module Haskoin.Indexer.StoreValues
   )
 where
 
-import Data.Aeson (Value (..), object, (.=))
-import Data.Aeson.Key qualified as Key
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Bytewise (encode)
+import Data.Bytewise.Json (Value (..), object, (.=))
 import Data.Int (Int64)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Vector qualified as V
 import Data.Word (Word32, Word64)
 import Haskoin.Address (Address, scriptToAddressBS)
 import Haskoin.Network.Constants (KnownNetwork, SomeNetwork, allNets)
@@ -275,11 +273,11 @@ mempoolOf = do
 walletOf :: Gen Detail
 walletOf = OtherDetail <$> textOf <*> objectOf (2 :: Int)
   where
-    objectOf depth = object <$> fewOf ((.=) <$> (Key.fromText <$> textOf) <*> valueOf depth)
+    objectOf depth = object <$> fewOf ((.=) <$> textOf <*> valueOf depth)
     valueOf depth =
       oneof $
         [String <$> textOf, Number . fromIntegral <$> (boundedOf :: Gen Int64), Bool <$> arbitrary, pure Null]
-          <> [oneof [objectOf (depth - 1), Array . V.fromList <$> fewOf (valueOf (depth - 1))] | depth > 0]
+          <> [oneof [objectOf (depth - 1), Array <$> fewOf (valueOf (depth - 1))] | depth > 0]
 
 -- | The data of the check @database@, which the indexer never makes.
 databaseOf :: Gen Detail

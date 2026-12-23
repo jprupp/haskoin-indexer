@@ -40,7 +40,6 @@ module Haskoin.Indexer.JsonRecordSpec (spec) where
 
 import Control.Exception (Handler (..), catches)
 import Control.Monad (forM, forM_, unless)
-import Data.Aeson (Value, eitherDecodeStrict)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
@@ -48,6 +47,7 @@ import Data.ByteString.Builder (Builder, toLazyByteString, word8, word8HexFixed)
 import Data.ByteString.Char8 qualified as C
 import Data.ByteString.Lazy qualified as L
 import Data.ByteString.Short (fromShort)
+import Data.Bytewise.Json (Value, eitherDecodeStrict)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef, writeIORef)
 import Data.List (isPrefixOf)
 import Data.Maybe (fromJust)

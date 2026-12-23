@@ -31,13 +31,12 @@ module Haskoin.Indexer.WebCalls
 where
 
 import Control.Monad (unless)
-import Data.Aeson (Key, Value (..), decode)
-import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Builder (toLazyByteString)
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Lazy qualified as L
+import Data.Bytewise.Json (Value (..), decode, parseMaybe, (.:))
 import Data.CaseInsensitive qualified as CI
 import Data.Foldable (toList)
 import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
@@ -159,12 +158,12 @@ header name reply = lookup (CI.mk name) reply.headers
 -- in the one object of a body that is no list: the heights, or the
 -- subsidies, of the blocks of an answer. 'Nothing' for a body that is
 -- not JSON, or when an item has no such field.
-fieldOf :: Key -> L.ByteString -> Maybe [Value]
+fieldOf :: Text -> L.ByteString -> Maybe [Value]
 fieldOf name body =
   decode body >>= \case
     Array items -> traverse field (toList items)
     one -> (: []) <$> field one
   where
     field = \case
-      Object object -> KeyMap.lookup name object
+      Object object -> parseMaybe (.: name) object
       _ -> Nothing

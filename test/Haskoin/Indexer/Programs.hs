@@ -39,9 +39,8 @@ where
 
 import Control.Exception (IOException, bracket, finally, try)
 import Control.Monad (filterM, unless, void, when)
-import Data.Aeson (Value (..), decode)
-import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Char8 qualified as C
+import Data.Bytewise.Json (Value (..), decode, parseMaybe, (.:))
 import Data.Foldable (toList)
 import Data.IORef (IORef, atomicModifyIORef')
 import Data.List (isPrefixOf)
@@ -196,7 +195,7 @@ mine :: (HasCallStack) => Rpc -> Int -> IO ()
 mine rpc count = do
   -- The descriptor with its checksum, which the call wants
   Right (Object info) <- call rpc "getdescriptorinfo" [String "raw(51)"]
-  Just descriptor <- pure (KeyMap.lookup "descriptor" info)
+  Just descriptor <- pure (parseMaybe (.: "descriptor") info)
   mustCall rpc "generatetodescriptor" [Number (fromIntegral count), descriptor]
 
 -- | A call of the node's RPC that must succeed, such as the mining of a
@@ -315,10 +314,10 @@ blocksHealthServed port = do
   pure $ do
     served <- either (const Nothing) Just answer
     Object report <- decode (responseBody served)
-    Array checks <- KeyMap.lookup "checks" report
-    Object facts <- listToMaybe [facts | Object check <- toList checks, KeyMap.lookup "type" check == Just (String "blocks"), Just facts <- [KeyMap.lookup "data" check]]
-    Number blocks <- KeyMap.lookup "blocks" facts
-    headers <- case KeyMap.lookup "headers" facts of
+    Array checks <- parseMaybe (.: "checks") report
+    Object facts <- listToMaybe [facts | Object check <- toList checks, parseMaybe (.: "type") check == Just (String "blocks"), Just facts <- [parseMaybe (.: "data") check]]
+    Number blocks <- parseMaybe (.: "blocks") facts
+    headers <- case parseMaybe (.: "headers") facts of
       Just (Number height) -> Just (Just (truncate height))
       Just Null -> Just Nothing
       _ -> Nothing
@@ -352,5 +351,5 @@ bestServed port = do
   request <- parseRequest ("http://127.0.0.1:" <> show port <> "/block/best?notx=true")
   answer <- try @HttpException (httpLbs request manager)
   pure $ case decode . responseBody =<< either (const Nothing) Just answer of
-    Just (Object block) | Just (Number height) <- KeyMap.lookup "height" block -> Just (truncate height)
+    Just (Object block) | Just (Number height) <- parseMaybe (.: "height") block -> Just (truncate height)
     _ -> Nothing

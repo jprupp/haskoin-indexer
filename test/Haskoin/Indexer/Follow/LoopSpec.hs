@@ -7,8 +7,7 @@ module Haskoin.Indexer.Follow.LoopSpec (spec) where
 import Control.Concurrent (MVar, myThreadId, newEmptyMVar, putMVar, readMVar, takeMVar, tryPutMVar)
 import Control.Concurrent.Async (Async, cancel, race, wait, withAsync)
 import Control.Monad (void, when)
-import Data.Aeson (Value (..), decode)
-import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Bytewise.Json (Value (..), decode, parseMaybe, (.:))
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef, writeIORef)
 import Data.List (isPrefixOf, isSuffixOf)
 import Data.Text (Text)
@@ -591,7 +590,7 @@ linesIn log' count = go
 -- | The height of the block of a reply of @\/block\/best@.
 bestHeight :: Reply -> Maybe Integer
 bestHeight reply = case decode reply.body of
-  Just (Object block) | Just (Number height) <- KeyMap.lookup "height" block -> Just (truncate height)
+  Just (Object block) | Just (Number height) <- parseMaybe (.: "height") block -> Just (truncate height)
   _ -> Nothing
 
 -- | A hash of no block of the regtest files.

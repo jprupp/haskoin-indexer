@@ -153,9 +153,8 @@ module Haskoin.Indexer.Wallet.Follow.Course
   )
 where
 
-import Data.Aeson (Value (..), withObject, (.:))
-import Data.Aeson.Types (parseEither)
 import Data.Bifunctor (first)
+import Data.Bytewise.Json (Value (..), parseEither, withObject, (.:))
 import Data.IntSet qualified as IntSet
 import Data.Text (Text)
 import Data.Text qualified as T

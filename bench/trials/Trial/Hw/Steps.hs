@@ -20,8 +20,7 @@ module Trial.Hw.Steps
 where
 
 import Control.Concurrent (threadDelay)
-import Data.Aeson (Value (..), decodeStrict, object, toJSON, (.=))
-import Data.Aeson.Key qualified as Key
+import Data.Bytewise.Json (Value (..), decodeStrict, object, toJSON, (.=))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as T
@@ -168,9 +167,9 @@ payTokens run address = do
   let category = text (field "txid" coin)
   token <- maybe (quit ("not a transaction id: " <> T.unpack category)) (\c -> pure TokenData {category = c, amount = TokenAmount 1000, nft = Nothing}) (hexToTxHash category)
   let outputs =
-        [ object [Key.fromText address .= object ["amount" .= coins 10000, "tokenData" .= tokenJson token]],
+        [ object [address .= object ["amount" .= coins 10000, "tokenData" .= tokenJson token]],
           -- the fee: 1,000 satoshis
-          object [Key.fromText (text change) .= coins (satoshisOf (field "amount" coin) - 11000)]
+          object [text change .= coins (satoshisOf (field "amount" coin) - 11000)]
         ]
   raw <- rpc run.env "createrawtransaction" [toJSON [object ["txid" .= category, "vout" .= (0 :: Int)]], toJSON outputs]
   hex <- field "hex" <$> callNode run.funds "signrawtransactionwithwallet" [raw]

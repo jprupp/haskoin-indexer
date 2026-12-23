@@ -38,11 +38,9 @@ where
 import Control.Exception (Exception, throwIO)
 import Crypto.Hash.Algorithms (SHA256)
 import Crypto.MAC.HMAC (HMAC, hmac, hmacGetDigest)
-import Data.Aeson (Value (..))
-import Data.Aeson.Key qualified as Key
-import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Bifunctor (first)
 import Data.ByteString.Char8 qualified as C
+import Data.Bytewise.Json (Value (..), parseMaybe, (.:))
 import Data.Foldable (toList)
 import Data.Scientific (Scientific, floatingOrInteger)
 import Data.Text (Text)
@@ -92,7 +90,7 @@ field key value = maybe (error ("no " <> T.unpack key <> " in " <> take 300 (sho
 -- | The value of a key of an object, if it has one.
 maybeField :: Text -> Value -> Maybe Value
 maybeField key = \case
-  Object object -> KeyMap.lookup (Key.fromText key) object
+  Object object -> parseMaybe (.: key) object
   _ -> Nothing
 
 -- | A text of an answer.

@@ -33,10 +33,8 @@ module Trial.Cash.TestData
 where
 
 import Control.Monad (forM, forM_, unless, when)
-import Data.Aeson (Value (..))
-import Data.Aeson.Key qualified as Key
-import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString qualified as B
+import Data.Bytewise.Json (Value (..))
 import Data.IORef (readIORef)
 import Data.List (sort, sortOn)
 import Data.Maybe (isJust)
@@ -221,7 +219,7 @@ tokenOfNode v = case keysOf v of
     nftValue = field "nft" v
     nft = Nft {capability = text (field "capability" nftValue), commitment = text (field "commitment" nftValue)}
     keysOf = \case
-      Object o -> sort (map Key.toText (KeyMap.keys o))
+      Object o -> sort (KeyMap.keys o)
       _ -> []
 
 -- | A value that is there and not null.
