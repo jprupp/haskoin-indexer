@@ -105,6 +105,11 @@ module Haskoin.Indexer.Wallet.Follow.Chain
     looksAgain,
     nodeUptime,
 
+    -- * The questions of a step, for the tests
+    chainFacts,
+    namedHashes,
+    OffChain (..),
+
     -- * Re-reads
     restSource,
 
@@ -509,7 +514,7 @@ forkHeight env facts = do
         | from < 0 = pure (-1)
         | otherwise = do
             let heights = forkWindow 32 from
-            named <- namedHashes env facts heights
+            named <- namedHashes env.rpc facts heights
             ours <- traverse (\height -> (height,) <$> (lineHash follower.wallet height >>= either (throwIO . Retry) pure)) heights
             maybe (go (from - 32)) pure (forkIn ours named)
   go (min (indexHeight facts.blocks.height) (newestHeight follower.wallet))
@@ -519,15 +524,15 @@ forkHeight env facts = do
 -- no longer names the best block there, or no block at a height (its
 -- chain is shorter now): a node that moved, or that contradicts itself;
 -- and a halt that may mend when the request fails.
-namedHashes :: Env n -> ChainFacts -> [Int] -> IO (IntMap BlockHash)
-namedHashes env facts heights = do
+namedHashes :: Rpc -> ChainFacts -> [Int] -> IO (IntMap BlockHash)
+namedHashes rpc facts heights = do
   let top = indexHeight facts.blocks.height
       asked = heights <> [top]
-  answers <- callMany env.rpc [("getblockhash", [toJSON height]) | height <- asked]
+  answers <- callMany rpc [("getblockhash", [toJSON height]) | height <- asked]
   named <- either (throwIO . Retry . describe) (traverse hashAt . zip asked) answers
   maybe (throwIO (OffChain (RpcNames top (lookup top named)))) pure (namedOf facts.best top named)
   where
-    describe = describeRpcFailure env.rpc
+    describe = describeRpcFailure rpc
     hashAt (height, answer) = case answer of
       Right (String text) | Just hash <- hexToBlockHash text -> pure (height, hash)
       -- The node refuses a height above its chain
@@ -542,7 +547,7 @@ namedHash env facts named height =
   IntMap.lookup height <$> readIORef named >>= \case
     Just hash -> pure hash
     Nothing -> do
-      window <- namedHashes env facts (namedWindow 500 (indexHeight facts.blocks.height) height)
+      window <- namedHashes env.rpc facts (namedWindow 500 (indexHeight facts.blocks.height) height)
       writeIORef named window
       -- Never above the best height, which the reading takes as its top
       maybe (throwIO (OffChain (RpcNames height Nothing))) pure (IntMap.lookup height window)

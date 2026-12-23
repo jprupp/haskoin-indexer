@@ -17,11 +17,14 @@
 -- of hex stand for @%@ itself and for each byte that ASCII does not print.
 -- A result is the value as Haskell shows it, or @refused@: the wording of
 -- a refusal is recorded only where the user reads it, for the export of a
--- wallet.
+-- wallet, and for an error that the node words.
 --
 -- The document of a reader of one call to the node is the result in the
 -- node's answer, and the test writes the rest of the answer around it; the
 -- readers whose name ends in @-answer@ take the whole body.
+--
+-- The last cases have no file: an answer that comes in pieces reads as the
+-- same bytes in one.
 --
 -- == To make them again
 --
@@ -35,6 +38,7 @@
 -- them, so another version of a library of tests changes none.
 module Haskoin.Indexer.JsonRecordSpec (spec) where
 
+import Control.Exception (Handler (..), catches)
 import Control.Monad (forM, forM_, unless)
 import Data.Aeson (Value, eitherDecodeStrict)
 import Data.Bifunctor (first)
@@ -45,6 +49,7 @@ import Data.ByteString.Char8 qualified as C
 import Data.ByteString.Lazy qualified as L
 import Data.ByteString.Short (fromShort)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef, writeIORef)
+import Data.List (isPrefixOf)
 import Data.Maybe (fromJust)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -57,16 +62,17 @@ import Haskoin.Indexer.Layers.Mempool (Member (..))
 import Haskoin.Indexer.Managed.Sync qualified as Sync
 import Haskoin.Indexer.MempoolTxs (Pooled (..), spend)
 import Haskoin.Indexer.Node.Rest (chainInfoOf)
-import Haskoin.Indexer.Node.Rpc (Rpc, RpcAddress (..), RpcFailure (..), answerOf, newRpc)
+import Haskoin.Indexer.Node.Rpc (Rpc, RpcAddress (..), RpcFailure (..), answerOf, answersOf, newRpc)
 import Haskoin.Indexer.Node.Rpc qualified as Rpc
 import Haskoin.Indexer.Wallet.Descriptor (descriptorText)
 import Haskoin.Indexer.Wallet.Descriptor.Refusal (refusalText)
 import Haskoin.Indexer.Wallet.Export (recordDescriptor)
-import Haskoin.Indexer.Wallet.Follow.Chain (nodeUptime)
-import Haskoin.Indexer.Wallet.Follow.Course (ChainFacts, Uptime (..), chainFactsOf)
+import Haskoin.Indexer.Wallet.Follow.Chain (Halt (..), OffChain (..), chainFacts, namedHashes, nodeUptime)
+import Haskoin.Indexer.Wallet.Follow.Course (ChainFacts (..), Uptime (..), chainFactsOf)
 import Haskoin.Indexer.Wallet.Node.Calls (chainValidation, nodeBlocks, nodeLogPath, pruneTo, setNetworkActive)
 import Haskoin.Indexer.Wallet.Node.Calls qualified as Calls
 import Haskoin.Indexer.Wallet.Node.Claim (PruneRight (..))
+import Haskoin.Indexer.Wallet.Node.Kind (NodeBlocks (..), Pruning (..))
 import Haskoin.Indexer.Wallet.TestKeys (bip84Zpub, mainPkhKey, mainWpkhKey, testPkhKey)
 import Haskoin.Indexer.Web.Answers (Answers (..), Publication (..))
 import Haskoin.Indexer.Web.Application (busyResponse, errorResponse)
@@ -101,10 +107,24 @@ tree = either error id . eitherDecodeStrict
 readChainFacts :: ByteString -> Either String ChainFacts
 readChainFacts body = first show (answerOf (L.fromStrict body)) >>= chainFactsOf
 
+-- | What the readers of an answer make of its pieces, as one call and as a
+-- batch of two.
+readPieces :: [ByteString] -> (String, String)
+readPieces pieces = (shown (answerOf (L.fromChunks pieces)), shown (answersOf 2 (L.fromChunks pieces)))
+
 spec :: Spec
 spec = do
   recorded "test/data/json/written.txt" writtenGroups
   recorded "test/data/json/read.txt" readGroups
+  describe "an answer of the node that comes in pieces" $ do
+    it "reads as in one piece, cut in two at any byte, and in pieces of one byte" $
+      take 1 [(document, cut) | document <- answerDocuments <> batches <> map answerWith stringTokens, let whole = readPieces [document], cut <- cuts document, readPieces cut /= whole] `shouldBe` []
+    it "gives each id of a mempool whose list is longer than a read of the socket" $ do
+      let ids = [T.justifyRight 64 '0' (T.pack (show number)) | number <- [1 :: Int .. 5000]]
+      read' <- withNode $ \node -> ask node [answerWith (listed (B.intercalate "," (map quoted ids)))] Rpc.mempoolIds
+      (read' == Right (map txHash ids)) `shouldBe` True
+  where
+    cuts document = map B.singleton (B.unpack document) : [[B.take size document, B.drop size document] | size <- [1 .. B.length document - 1]]
 
 -- * The record
 
@@ -447,7 +467,10 @@ requestCases = withNode $ \node ->
         sent node "wallet setNetworkActive off" [] (`setNetworkActive` False),
         sent node "wallet pruneTo 0" [] (\rpc -> pruneTo IndexersNode rpc 0),
         sent node "wallet pruneTo 4294967295" [answerWith "4294967295"] (\rpc -> pruneTo IndexersNode rpc maxBound),
-        sent node "wallet nodeUptime" [] nodeUptime
+        sent node "wallet nodeUptime" [] nodeUptime,
+        sent node "wallet chainFacts" [] chainFacts,
+        sent node "wallet namedHashes of the best height" [] (`namesOf` [167583]),
+        sent node "wallet namedHashes of 3" [] (`namesOf` [2, 1, 0])
       ]
   where
     sent node name answers question = do
@@ -470,31 +493,33 @@ readGroups = [(reader.name, withNode (\node -> forM reader.documents (\document 
 readers :: [Reader]
 readers =
   [ Reader "rest-chain-info" (objects chainInfoFields <> edges [("blocks", "5"), ("bestblockhash", hashText), ("pruned", "false")] <> pruneFlags) (\_ -> pure . either (const "refused") show . chainInfoOf),
-    Reader "rpc-answer" (objects envelope <> edges (plain envelope) <> envelopes) (body Rpc.mempoolLoaded),
+    Reader "rpc-answer" answerDocuments (body Rpc.mempoolLoaded),
     Reader "rpc-batch-answer" batches (body (`Rpc.mempoolEntries` [txidAt 1])),
     Reader "best-block-hash" (hashText : hashOthers) (result Rpc.bestBlockHash),
     Reader "mempool-loaded" (objects [Field "loaded" "false" "true" ("true" : boolOthers)]) (result Rpc.mempoolLoaded),
     Reader "mempool-snapshot" (objects [Field "txids" ("[" <> hashText <> "]") "[]" listOthers, Field "mempool_sequence" "7" "8" numberOthers]) (result Rpc.mempoolSnapshot),
     Reader "mempool-ids" (("[" <> hashText <> "," <> quoted (at hashes 2) <> "]") : listOthers <> map listed hashOthers) (result Rpc.mempoolIds),
-    Reader "mempool-entry" [batchOf [raw, entry] | (raw, entry) <- map ("\"00ff\"",) (objects [Field "time" "1750150000" "5" numberOthers]) <> map (,"{\"time\":5}") rawOthers] (body (`Rpc.mempoolEntries` [txidAt 1])),
+    Reader "mempool-entry" ([batchOf [raw, entry] | (raw, entry) <- map ("\"00ff\"",) (objects [Field "time" "1750150000" "5" numberOthers]) <> map (,"{\"time\":5}") rawOthers] <> failing "\"00ff\"" "{\"time\":5}") (body (`Rpc.mempoolEntries` [txidAt 1])),
     Reader "mempool-entry-first" ["{\"time\":5}", "{\"time\":null}", "{}", "5", "null"] (\node document -> shown <$> ask node [batchOf [document, "{\"time\":6}"], batchOf ["\"00\"", "\"01\""]] (`Rpc.mempoolEntriesFirst` [txidAt 1, txidAt 2])),
     Reader "send-transaction-answer" sends (body (`Rpc.sendTransaction` spend.tx)),
-    Reader "node-facts-answer" (map (\count -> batchOf [count, chainInfo]) ("8" : numberOthers) <> map (\info -> batchOf ["8", info]) (objects [Field "headers" "900" "901" numberOthers, Field "initialblockdownload" "true" "false" boolOthers] <> map expiring upgrades)) (body Rpc.nodeFacts),
+    Reader "node-facts-answer" (map (\count -> batchOf [count, chainInfo]) ("8" : numberOthers) <> map (\info -> batchOf ["8", info]) (objects [Field "headers" "900" "901" numberOthers, Field "initialblockdownload" "true" "false" boolOthers] <> map expiring upgrades) <> failing "8" chainInfo) (body Rpc.nodeFacts),
     Reader "zmq-notifications" (map listed (objects [Field "type" "\"pubsequence\"" "\"pubhashtx\"" textOthers, Field "address" "\"tcp://127.0.0.1:28332\"" "\"ipc:///run/node\"" textOthers]) <> ["[]", "{}", "null", "[null]"]) (result Rpc.zmqNotifications),
     Reader "node-version" (objects [Field "version" "320100" "29020000" numberOthers, Field "subversion" "\"/Satoshi:32.1.0/\"" "\"/Bitcoin Cash Node:29.2.0(EB32.0)/\"" textOthers]) (result Rpc.nodeVersion),
     Reader "readiness-answer" (map answerWith ["{}", "null", "5"] <> map failedWith errorObjects <> ["", "{}", "[]"]) (\node document -> show <$> ask node [document] Sync.readiness),
-    Reader "chain-state" (objects [Field "blocks" "5" "6" numberOthers, Field "headers" "9" "10" numberOthers, Field "verificationprogress" "0.9987782082053168" "1" (numberOthers <> ["1e-7", "0.1", "0.30000000000000004", "5e-324", "1e-400"]), Field "initialblockdownload" "true" "false" boolOthers]) (result Sync.chainState),
+    Reader "chain-state" (objects [Field "blocks" "5" "6" numberOthers, Field "headers" "9" "10" numberOthers, Field "verificationprogress" "0.9987782082053168" "1" (numberOthers <> ["\"+inf\"", "\"-inf\"", "\"inf\"", "\"Infinity\"", "\"NaN\"", "1e-7", "0.1", "0.30000000000000004", "5e-324", "1e-400"]), Field "initialblockdownload" "true" "false" boolOthers]) (result Sync.chainState),
     Reader "wallet-node-blocks" (objects blocksFields <> [unspaced (("automatic_pruning", automatic) : ("pruneheight", height) : plain (take 2 blocksFields) <> [("pruned", "false")]) | (automatic, height) <- [("null", "null"), ("5", "\"x\"")]]) (result nodeBlocks),
-    Reader "wallet-node-chain-answer" (map (\hash -> batchOf [hash, chain "\"btc\""]) (hashText : hashOthers) <> map (batchOf . (\name -> [hashText, chain name])) ("\"regtest\"" : textOthers)) (body Calls.nodeFacts),
+    Reader "wallet-node-chain-answer" (map (\hash -> batchOf [hash, chain "\"btc\""]) (hashText : hashOthers) <> map (batchOf . (\name -> [hashText, chain name])) ("\"regtest\"" : textOthers) <> failing hashText (chain "\"btc\"")) (body Calls.nodeFacts),
     Reader "wallet-chain-validation" (map (\one -> "{\"chainstates\":" <> one <> "}") ("[]" : "{}" : "null" : "[null]" : "[{\"validated\":true},{\"validated\":true}]" : map listed (objects [Field "validated" "true" "false" boolOthers])) <> ["{}", "null"]) (result chainValidation),
     Reader "wallet-chain-validation-answer" (map failedWith errorObjects) (body chainValidation),
     Reader "wallet-log-path" (objects [Field "logpath" "\"/home/node/debug.log\"" "\"debug.log\"" textOthers]) (result nodeLogPath),
     Reader "wallet-network-answer" (map answerWith ["true", "false", "null", "5"] <> map failedWith errorObjects) (body (`setNetworkActive` True)),
     Reader "wallet-prune-answer" (map answerWith ["100", "null", "\"x\""] <> map failedWith (errorObjects <> ["{\"code\":-1,\"message\":\"Blockchain is too short for pruning.\"}", "{\"code\":-8,\"message\":\"Blockchain is shorter than the attempted prune height.\"}"])) (\node document -> pruned <$> ask node [document, answerWith (unspaced (plain blocksFields))] (\rpc -> pruneTo IndexersNode rpc 100)),
-    Reader "wallet-chain-facts" (objects ([field {others = []} | field <- few] <> [Field "bestblockhash" hashText (quoted (at hashes 2)) hashOthers, Field "chainwork" "\"0000000000000000000000000000000000000000000010ffe2ee18a7d360fab5\"" "\"02\"" (textOthers <> ["\"FF\"", "\"0x10\"", "\" 10\"", "\"10 \"", "\"-1\"", "\"g\"", "16"])])) (\_ document -> pure (either (const "refused") show (readChainFacts (answerWith document)))),
-    -- 1e1000000000 is left out: its double comes from a number of a billion
-    -- digits
-    Reader "wallet-uptime" ("3600" : filter (/= "1e1000000000") numberOthers <> ["0.5", "1e-3"]) (\node document -> either (const "refused") (\uptime -> show uptime.seconds) <$> ask node [answerWith document] nodeUptime),
+    Reader "wallet-chain-facts" (objects ([field {others = []} | field <- few] <> [Field "bestblockhash" hashText (quoted (at hashes 2)) hashOthers, Field "chainwork" "\"0000000000000000000000000000000000000000000010ffe2ee18a7d360fab5\"" "\"02\"" (textOthers <> ["\"FF\"", "\"0x10\"", "\" 10\"", "\"10 \"", "\"-1\"", "\"g\"", "16"])]) <> prunedChains) (\_ document -> pure (either (const "refused") show (readChainFacts (answerWith document)))),
+    Reader "wallet-facts-answer" (batchOf [chainNow, "3600"] : batchOf [chainNow, "null"] : batchOf ["null", "3600"] : failing chainNow "3600") (\node document -> either said (\(facts, uptime) -> show (facts, uptime.seconds)) <$> ask node [document] chainFacts),
+    Reader "wallet-named-hashes-answer" (map (\hash -> batchOf [hash, hashText]) (quoted (at hashes 2) : hashOthers) <> map (\hash -> batchOf [quoted (at hashes 2), hash]) (quoted (at hashes 3) : hashOthers) <> [batchOf [hashText], "[]", "null"] <> failing (quoted (at hashes 2)) hashText) (\node document -> ask node [document] (`namesOf` [5])),
+    -- The exponents of a billion are left out: the double comes from a
+    -- number of a billion digits
+    Reader "wallet-uptime" ("3600" : filter (\number -> not (any (`B.isSuffixOf` number) ["e1000000000", "e-1000000000"])) numberOthers <> ["0.5", "1e-3"]) (\node document -> either (const "refused") (\uptime -> show uptime.seconds) <$> ask node [answerWith document] nodeUptime),
     exportReader btc (exportLines <> exportKeys [] <> exportKeys [named btc]),
     exportReader bch (exportKeys [named bch]),
     exportReader btcTest4 (exportKeys [named btcTest4])
@@ -509,8 +534,36 @@ readers =
     chainInfo = "{\"headers\":900,\"initialblockdownload\":false}"
     chain name = unspaced (("chain", name) : plain few)
     few = take 2 blocksFields <> [Field "pruned" "false" "true" []]
+    chainNow = unspaced (plain few <> newest)
+    newest = [("bestblockhash", hashText), ("chainwork", "\"02\"")]
+    -- The chain of a node that prunes, with each value of what says how,
+    -- and without it
+    prunedChains =
+      [ unspaced (plain (take 2 blocksFields) <> [("pruned", "true")] <> how <> newest)
+      | how <-
+          [[("automatic_pruning", automatic), ("pruneheight", "101")] | automatic <- "false" : "true" : boolOthers]
+            <> [[("automatic_pruning", "false"), ("pruneheight", height)] | height <- numberOthers]
+            <> [[("automatic_pruning", "true"), ("pruneheight", "101"), ("prune_target_size", size)] | size <- ["576716800", "null", "\"x\""]]
+            <> [[("automatic_pruning", "false")], [("pruneheight", "101")]]
+      ]
+    -- A failure of the node in its words, and any other without them
+    said why = if "The node answered with error" `isPrefixOf` why then why else "refused"
     expiring upgrade = "{\"headers\":900,\"initialblockdownload\":false,\"upgrade_status\":" <> upgrade <> "}"
     upgrades = ["null", "5", "[]"] <> objects [Field "software_expiration_time" "1810641600" "5" numberOthers]
+
+-- | The hashes that a node names at some heights and at its best one,
+-- 167583, or what the follower makes of an answer that does not name them.
+namesOf :: Rpc -> [Int] -> IO String
+namesOf rpc heights =
+  (show <$> namedHashes rpc facts heights)
+    `catches` [ Handler (\(OffChain disagreement) -> pure ("off the chain: " <> show disagreement)),
+                Handler $ \case
+                  Retry _ -> pure "retry"
+                  Lasting _ -> pure "lasting"
+                  Restarted -> pure "restarted"
+              ]
+  where
+    facts = ChainFacts {blocks = NodeBlocks {height = 167583, size = 13789787187, pruning = KeepsAll}, best = blockHash (at hashes 1), work = 2}
 
 -- | The lines of the export of a wallet: the wording of a refusal reaches
 -- the user.
@@ -538,6 +591,16 @@ exportLines =
     <> edges [("type", "\"address\"")]
     <> ["{\"type\":\"address\",\"network\":5}"]
     <> [unspaced [("type", "\"xpub\""), ("ref", ref)] | ref <- stringTokens]
+    -- Lines with several faults, and faults in lines that are left: the
+    -- fields come in the opposite order to the one that decides
+    <> [ unspaced (concat [origin, ref, network, kind])
+       | kind <- none "type" ["\"xpub\"", "\"address\"", "5"],
+         network <- none "network" ["\"btc\"", "\"other\"", "7"],
+         ref <- none "ref" [quoted mainWpkhKey, "5"],
+         origin <- none "origin" ["\"wpkh([0d434833/84'/0'/0'])\"", "[]"]
+       ]
+  where
+    none name values = [] : [[(name, value)] | value <- values]
 
 -- | A key that says the type of its addresses, a key of mainnet that does
 -- not, and one of the test networks, with an origin or none, and with
@@ -599,7 +662,21 @@ failedWith failure = "{\"result\":null,\"error\":" <> failure <> ",\"id\":0}"
 
 -- | The answer of the node to a batch, with these results.
 batchOf :: [ByteString] -> ByteString
-batchOf results = "[" <> C.intercalate "," ["{\"result\":" <> result <> ",\"error\":null,\"id\":" <> C.pack (show number) <> "}" | (number, result) <- zip [0 :: Int ..] results] <> "]"
+batchOf = batchWith . map Right
+
+-- | The answer of the node to a batch, each call with its error or its
+-- result.
+batchWith :: [Either ByteString ByteString] -> ByteString
+batchWith answers = listed (C.intercalate "," [unspaced [("result", either (const "null") id answer), ("error", either id (const "null") answer), ("id", C.pack (show number))] | (number, answer) <- zip [0 :: Int ..] answers])
+
+-- | The answers to a batch of two calls that have these results, when the
+-- first fails, the second, or both: a node that loads, one past its date of
+-- expiry, one that does not have what it is asked, and an error with no
+-- message.
+failing :: ByteString -> ByteString -> [ByteString]
+failing one two = concat [[batchWith [Left failure, Right two], batchWith [Right one, Left failure]] | failure <- failures] <> [batchWith [Left first', Left second] | (first', second) <- zip failures (drop 1 failures)]
+  where
+    failures = ["{\"code\":-28,\"message\":\"Loading block index\\u2026\"}", "{\"code\":-100,\"message\":\"RPC is disabled.\"}", "{\"code\":-5,\"message\":\"No.\"}", "{\"code\":-5}"]
 
 -- * Documents
 
@@ -650,15 +727,16 @@ objects fields =
     capital c = if c >= 'a' && c <= 'z' then toEnum (fromEnum c - 32) else c
 
 -- | The texts that are no JSON, or that are only at the edge of it, made
--- from the object of some fields: as the whole document, and in a field
--- that nobody reads.
+-- from the object of some fields: as the whole document, in a field that
+-- nobody reads, deeper inside one, and as the name of one.
 edges :: [(ByteString, ByteString)] -> [ByteString]
 edges members =
   [base <> end | end <- [" ", "\n\n", "\t\r\n", "x", " {}", ",", "}", "\0", "\f", "\xa0", " // no"]]
     <> [start <> base | start <- ["\xef\xbb\xbf", "\v", "\0", ","]]
     <> [B.take (B.length base * part `div` 8) base | part <- [0 .. 7]]
     <> [B.init base, " ", C.map (\c -> if c == '"' then '\'' else c) base, B.init base <> ",}", "{," <> B.tail base]
-    <> [unspaced (("unknown", token) : members) | token <- numberTokens <> stringTokens <> ["tru", "True", "nul", "[1,]", "[,1]", "[1 2]", "[", "{\"a\"}", "{\"a\":}", "{a:1}", "{\"a\":1,}", "{1:1}", C.replicate 400 '[' <> C.replicate 400 ']']]
+    <> [unspaced (("unknown", token) : members) | token <- numberTokens <> stringTokens <> ["tru", "True", "nul", "[1,]", "[,1]", "[1 2]", "[", "{\"a\"}", "{\"a\":}", "{a:1}", "{\"a\":1,}", "{1:1}", C.replicate 400 '[' <> C.replicate 400 ']'] <> [inside | token <- stringTokens, inside <- ["{\"a\":[" <> token <> "]}", "{\"a\":{" <> token <> ":0}}"]] <> ["{\"a\":[" <> token <> "]}" | token <- ["01", "tru", "[1,]"]]]
+    <> ["{" <> token <> ":0," <> B.tail base | token <- stringTokens]
   where
     base = unspaced members
 
@@ -674,7 +752,7 @@ stringTokens :: [ByteString]
 stringTokens = map (\inside -> "\"" <> inside <> "\"") ["\\\"\\\\\\/\\b\\f\\n\\r\\t", "\\u00e9\\u00E9", "\xc3\xa9\x7f", "\\ud83d\\ude00", "\xf0\x9f\x98\x80", "\\ud83d", "\\ude00", "\\ude00\\ud83d", "\\ud83dx", "\\u0000", "\\x41", "\\u12", "\\u12g4", "\\U0041", "\\", "\n", "\0", "\xff", "\xc0\x80", "\xed\xa0\x80"] <> ["\"open"]
 
 numberOthers, boolOthers, textOthers, hashOthers, listOthers, rawOthers :: [ByteString]
-numberOthers = ["null", "true", "\"5\"", "[]", "0", "-0", "-1", "1.0", "10e-1", "1e3", "1.5", "4294967295", "4294967296", "9223372036854775807", "9223372036854775808", "18446744073709551615", "18446744073709551616", "1E400", "1e1000000000"]
+numberOthers = ["null", "true", "\"5\"", "[]", "0", "-0", "-1", "1.0", "10e-1", "1e3", "1.5", "4294967295", "4294967296", "9223372036854775807", "9223372036854775808", "18446744073709551615", "18446744073709551616", "1E400", "1e1000000000", "1.5e1", "0.0", "1e10", "1e19", "1e20", "0e1000000000", "1e-1000000000", "1000000000000000000000e-20", "-9223372036854775808", "-9223372036854775809"]
 boolOthers = ["null", "0", "1", "\"true\"", "[]"]
 textOthers = ["null", "5", "true", "[\"a\"]", "\"\"", "\"\\u00e9\\\"\\ud83d\\ude00\""]
 hashOthers = ["null", "5", "[]", "\"\""] <> map quoted [T.toUpper hash, T.drop 1 hash, T.drop 2 hash, hash <> "0", hash <> "00", "g" <> T.drop 1 hash, " " <> hash, hash <> " ", "0x" <> hash, "0x" <> T.drop 2 hash] <> ["\"\\u0030" <> B.drop 2 hashText]
@@ -711,6 +789,10 @@ envelope =
     Field "error" "null" "{\"code\":-5,\"message\":\"No.\"}" (["false", "0", "\"\"", "[]"] <> errorObjects),
     Field "id" "0" "1" ["null", "\"w\"", "7"]
   ]
+
+-- | The answers to one call.
+answerDocuments :: [ByteString]
+answerDocuments = objects envelope <> edges (plain envelope) <> envelopes
 
 -- | The errors of a node: good ones, and ones that miss something.
 errorObjects :: [ByteString]
@@ -759,7 +841,7 @@ batches =
         [raw "0", "null"],
         []
       ]
-        <> [[raw "0", entry other] | other <- ["null", "\"1\"", "1.0", "10e-1", "1.5", "-1", "1E400", "9223372036854775808"]]
+        <> [[raw "0", entry other] | other <- ["null", "\"1\"", "1.0", "10e-1", "1.5", "-1", "1E400", "9223372036854775808", "0.1e1", "1e20", "18446744073709551617"]]
     )
     <> [raw "0", "{}", "null", "", "[" <> raw "0" <> "," <> entry "1", "[" <> raw "0" <> "," <> entry "1" <> "] ]"]
   where

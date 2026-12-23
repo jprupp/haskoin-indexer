@@ -260,3 +260,6 @@ request	wallet pruneTo 0	{"id":0,"jsonrpc":"1.0","method":"pruneblockchain","par
 request	wallet pruneTo 4294967295	{"id":0,"jsonrpc":"1.0","method":"pruneblockchain","params":[4294967295]}
 request	wallet pruneTo 4294967295	{"id":0,"jsonrpc":"1.0","method":"getblockchaininfo","params":[]}
 request	wallet nodeUptime	{"id":0,"jsonrpc":"1.0","method":"uptime","params":[]}
+request	wallet chainFacts	[{"id":0,"jsonrpc":"1.0","method":"getblockchaininfo","params":[]},{"id":1,"jsonrpc":"1.0","method":"uptime","params":[]}]
+request	wallet namedHashes of the best height	[{"id":0,"jsonrpc":"1.0","method":"getblockhash","params":[167583]},{"id":1,"jsonrpc":"1.0","method":"getblockhash","params":[167583]}]
+request	wallet namedHashes of 3	[{"id":0,"jsonrpc":"1.0","method":"getblockhash","params":[2]},{"id":1,"jsonrpc":"1.0","method":"getblockhash","params":[1]},{"id":2,"jsonrpc":"1.0","method":"getblockhash","params":[0]},{"id":3,"jsonrpc":"1.0","method":"getblockhash","params":[167583]}]

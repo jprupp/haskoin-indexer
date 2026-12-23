@@ -27,6 +27,16 @@ rest-chain-info	{"blocks":18446744073709551615,"bestblockhash":"00000000007f9660
 rest-chain-info	{"blocks":18446744073709551616,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":1000}	refused
 rest-chain-info	{"blocks":1E400,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":1000}	refused
 rest-chain-info	{"blocks":1e1000000000,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":1000}	refused
+rest-chain-info	{"blocks":1.5e1,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":1000}	ChainInfo {blocks = 15, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Just 1000}
+rest-chain-info	{"blocks":0.0,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":1000}	ChainInfo {blocks = 0, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Just 1000}
+rest-chain-info	{"blocks":1e10,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":1000}	refused
+rest-chain-info	{"blocks":1e19,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":1000}	refused
+rest-chain-info	{"blocks":1e20,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":1000}	refused
+rest-chain-info	{"blocks":0e1000000000,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":1000}	ChainInfo {blocks = 0, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Just 1000}
+rest-chain-info	{"blocks":1e-1000000000,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":1000}	refused
+rest-chain-info	{"blocks":1000000000000000000000e-20,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":1000}	ChainInfo {blocks = 10, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Just 1000}
+rest-chain-info	{"blocks":-9223372036854775808,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":1000}	refused
+rest-chain-info	{"blocks":-9223372036854775809,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":1000}	refused
 rest-chain-info	{"blocks":167583,"pruned":true,"pruneheight":1000}	refused
 rest-chain-info	{"blocks":167583,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","bestblockhash":"d27861eb8815ea7ab1aaf5760090a1300ad4720c583773ae3beb5d16046b93d1","pruned":true,"pruneheight":1000}	ChainInfo {blocks = 167583, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Just 1000}
 rest-chain-info	{"blocks":167583,"bestblockhash":"d27861eb8815ea7ab1aaf5760090a1300ad4720c583773ae3beb5d16046b93d1","bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":1000}	ChainInfo {blocks = 167583, best = "d27861eb8815ea7ab1aaf5760090a1300ad4720c583773ae3beb5d16046b93d1", prunedBelow = Just 1000}
@@ -81,6 +91,16 @@ rest-chain-info	{"blocks":167583,"bestblockhash":"00000000007f9660157aa4ac09e83f
 rest-chain-info	{"blocks":167583,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":18446744073709551616}	refused
 rest-chain-info	{"blocks":167583,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":1E400}	refused
 rest-chain-info	{"blocks":167583,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":1e1000000000}	refused
+rest-chain-info	{"blocks":167583,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":1.5e1}	ChainInfo {blocks = 167583, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Just 15}
+rest-chain-info	{"blocks":167583,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":0.0}	ChainInfo {blocks = 167583, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Just 0}
+rest-chain-info	{"blocks":167583,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":1e10}	refused
+rest-chain-info	{"blocks":167583,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":1e19}	refused
+rest-chain-info	{"blocks":167583,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":1e20}	refused
+rest-chain-info	{"blocks":167583,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":0e1000000000}	ChainInfo {blocks = 167583, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Just 0}
+rest-chain-info	{"blocks":167583,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":1e-1000000000}	refused
+rest-chain-info	{"blocks":167583,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":1000000000000000000000e-20}	ChainInfo {blocks = 167583, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Just 10}
+rest-chain-info	{"blocks":167583,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":-9223372036854775808}	refused
+rest-chain-info	{"blocks":167583,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":-9223372036854775809}	refused
 rest-chain-info	{}	refused
 rest-chain-info	[]	refused
 rest-chain-info	[{"blocks":167583,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":1000}]	refused
@@ -166,6 +186,72 @@ rest-chain-info	{"unknown":{a:1},"blocks":5,"bestblockhash":"00000000007f9660157
 rest-chain-info	{"unknown":{"a":1,},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
 rest-chain-info	{"unknown":{1:1},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
 rest-chain-info	{"unknown":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]],"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	ChainInfo {blocks = 5, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Nothing}
+rest-chain-info	{"unknown":{"a":["\"\\\/\b\f\n\r\t"]},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	ChainInfo {blocks = 5, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Nothing}
+rest-chain-info	{"unknown":{"a":{"\"\\\/\b\f\n\r\t":0}},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	ChainInfo {blocks = 5, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Nothing}
+rest-chain-info	{"unknown":{"a":["\u00e9\u00E9"]},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	ChainInfo {blocks = 5, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Nothing}
+rest-chain-info	{"unknown":{"a":{"\u00e9\u00E9":0}},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	ChainInfo {blocks = 5, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Nothing}
+rest-chain-info	{"unknown":{"a":["%c3%a9%7f"]},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	ChainInfo {blocks = 5, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Nothing}
+rest-chain-info	{"unknown":{"a":{"%c3%a9%7f":0}},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	ChainInfo {blocks = 5, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Nothing}
+rest-chain-info	{"unknown":{"a":["\ud83d\ude00"]},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	ChainInfo {blocks = 5, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Nothing}
+rest-chain-info	{"unknown":{"a":{"\ud83d\ude00":0}},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	ChainInfo {blocks = 5, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Nothing}
+rest-chain-info	{"unknown":{"a":["%f0%9f%98%80"]},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	ChainInfo {blocks = 5, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Nothing}
+rest-chain-info	{"unknown":{"a":{"%f0%9f%98%80":0}},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	ChainInfo {blocks = 5, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Nothing}
+rest-chain-info	{"unknown":{"a":["\ud83d"]},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":{"\ud83d":0}},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":["\ude00"]},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":{"\ude00":0}},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":["\ude00\ud83d"]},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":{"\ude00\ud83d":0}},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":["\ud83dx"]},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":{"\ud83dx":0}},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":["\u0000"]},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	ChainInfo {blocks = 5, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Nothing}
+rest-chain-info	{"unknown":{"a":{"\u0000":0}},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	ChainInfo {blocks = 5, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Nothing}
+rest-chain-info	{"unknown":{"a":["\x41"]},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":{"\x41":0}},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":["\u12"]},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":{"\u12":0}},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":["\u12g4"]},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":{"\u12g4":0}},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":["\U0041"]},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":{"\U0041":0}},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":["\"]},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":{"\":0}},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":["%0a"]},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":{"%0a":0}},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":["%00"]},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":{"%00":0}},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":["%ff"]},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":{"%ff":0}},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":["%c0%80"]},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":{"%c0%80":0}},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":["%ed%a0%80"]},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":{"%ed%a0%80":0}},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":["open]},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":{"open:0}},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":[01]},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":[tru]},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"unknown":{"a":[[1,]]},"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"\"\\\/\b\f\n\r\t":0,"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	ChainInfo {blocks = 5, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Nothing}
+rest-chain-info	{"\u00e9\u00E9":0,"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	ChainInfo {blocks = 5, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Nothing}
+rest-chain-info	{"%c3%a9%7f":0,"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	ChainInfo {blocks = 5, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Nothing}
+rest-chain-info	{"\ud83d\ude00":0,"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	ChainInfo {blocks = 5, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Nothing}
+rest-chain-info	{"%f0%9f%98%80":0,"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	ChainInfo {blocks = 5, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Nothing}
+rest-chain-info	{"\ud83d":0,"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"\ude00":0,"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"\ude00\ud83d":0,"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"\ud83dx":0,"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"\u0000":0,"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	ChainInfo {blocks = 5, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Nothing}
+rest-chain-info	{"\x41":0,"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"\u12":0,"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"\u12g4":0,"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"\U0041":0,"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"\":0,"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"%0a":0,"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"%00":0,"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"%ff":0,"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"%c0%80":0,"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"%ed%a0%80":0,"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
+rest-chain-info	{"open:0,"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":false}	refused
 rest-chain-info	{"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":null}	ChainInfo {blocks = 5, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Just 0}
 rest-chain-info	{"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":0}	ChainInfo {blocks = 5, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Just 0}
 rest-chain-info	{"blocks":5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","pruned":true,"pruneheight":3}	ChainInfo {blocks = 5, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", prunedBelow = Just 3}
@@ -298,6 +384,72 @@ rpc-answer	{"unknown":{a:1},"result":{},"error":null,"id":0}	refused
 rpc-answer	{"unknown":{"a":1,},"result":{},"error":null,"id":0}	refused
 rpc-answer	{"unknown":{1:1},"result":{},"error":null,"id":0}	refused
 rpc-answer	{"unknown":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]],"result":{},"error":null,"id":0}	True
+rpc-answer	{"unknown":{"a":["\"\\\/\b\f\n\r\t"]},"result":{},"error":null,"id":0}	True
+rpc-answer	{"unknown":{"a":{"\"\\\/\b\f\n\r\t":0}},"result":{},"error":null,"id":0}	True
+rpc-answer	{"unknown":{"a":["\u00e9\u00E9"]},"result":{},"error":null,"id":0}	True
+rpc-answer	{"unknown":{"a":{"\u00e9\u00E9":0}},"result":{},"error":null,"id":0}	True
+rpc-answer	{"unknown":{"a":["%c3%a9%7f"]},"result":{},"error":null,"id":0}	True
+rpc-answer	{"unknown":{"a":{"%c3%a9%7f":0}},"result":{},"error":null,"id":0}	True
+rpc-answer	{"unknown":{"a":["\ud83d\ude00"]},"result":{},"error":null,"id":0}	True
+rpc-answer	{"unknown":{"a":{"\ud83d\ude00":0}},"result":{},"error":null,"id":0}	True
+rpc-answer	{"unknown":{"a":["%f0%9f%98%80"]},"result":{},"error":null,"id":0}	True
+rpc-answer	{"unknown":{"a":{"%f0%9f%98%80":0}},"result":{},"error":null,"id":0}	True
+rpc-answer	{"unknown":{"a":["\ud83d"]},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":{"\ud83d":0}},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":["\ude00"]},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":{"\ude00":0}},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":["\ude00\ud83d"]},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":{"\ude00\ud83d":0}},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":["\ud83dx"]},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":{"\ud83dx":0}},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":["\u0000"]},"result":{},"error":null,"id":0}	True
+rpc-answer	{"unknown":{"a":{"\u0000":0}},"result":{},"error":null,"id":0}	True
+rpc-answer	{"unknown":{"a":["\x41"]},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":{"\x41":0}},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":["\u12"]},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":{"\u12":0}},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":["\u12g4"]},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":{"\u12g4":0}},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":["\U0041"]},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":{"\U0041":0}},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":["\"]},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":{"\":0}},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":["%0a"]},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":{"%0a":0}},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":["%00"]},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":{"%00":0}},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":["%ff"]},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":{"%ff":0}},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":["%c0%80"]},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":{"%c0%80":0}},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":["%ed%a0%80"]},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":{"%ed%a0%80":0}},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":["open]},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":{"open:0}},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":[01]},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":[tru]},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"unknown":{"a":[[1,]]},"result":{},"error":null,"id":0}	refused
+rpc-answer	{"\"\\\/\b\f\n\r\t":0,"result":{},"error":null,"id":0}	True
+rpc-answer	{"\u00e9\u00E9":0,"result":{},"error":null,"id":0}	True
+rpc-answer	{"%c3%a9%7f":0,"result":{},"error":null,"id":0}	True
+rpc-answer	{"\ud83d\ude00":0,"result":{},"error":null,"id":0}	True
+rpc-answer	{"%f0%9f%98%80":0,"result":{},"error":null,"id":0}	True
+rpc-answer	{"\ud83d":0,"result":{},"error":null,"id":0}	refused
+rpc-answer	{"\ude00":0,"result":{},"error":null,"id":0}	refused
+rpc-answer	{"\ude00\ud83d":0,"result":{},"error":null,"id":0}	refused
+rpc-answer	{"\ud83dx":0,"result":{},"error":null,"id":0}	refused
+rpc-answer	{"\u0000":0,"result":{},"error":null,"id":0}	True
+rpc-answer	{"\x41":0,"result":{},"error":null,"id":0}	refused
+rpc-answer	{"\u12":0,"result":{},"error":null,"id":0}	refused
+rpc-answer	{"\u12g4":0,"result":{},"error":null,"id":0}	refused
+rpc-answer	{"\U0041":0,"result":{},"error":null,"id":0}	refused
+rpc-answer	{"\":0,"result":{},"error":null,"id":0}	refused
+rpc-answer	{"%0a":0,"result":{},"error":null,"id":0}	refused
+rpc-answer	{"%00":0,"result":{},"error":null,"id":0}	refused
+rpc-answer	{"%ff":0,"result":{},"error":null,"id":0}	refused
+rpc-answer	{"%c0%80":0,"result":{},"error":null,"id":0}	refused
+rpc-answer	{"%ed%a0%80":0,"result":{},"error":null,"id":0}	refused
+rpc-answer	{"open:0,"result":{},"error":null,"id":0}	refused
 rpc-answer	{"jsonrpc":"2.0","result":{},"id":0}	refused
 rpc-answer	{"result":{},"error":{"code":-5,"message":"No."},"id":0}	NodeError (-5) "No."
 rpc-answer	{"error":{"code":-5,"message":"No."}}	NodeError (-5) "No."
@@ -325,6 +477,9 @@ rpc-batch-answer	[{"result":"00ff","error":null,"id":0},{"result":{"time":5},"er
 rpc-batch-answer	[{"result":"00ff","error":null,"id":0},{"result":{"time":5},"error":null,"id":-1}]	refused
 rpc-batch-answer	[{"result":"00ff","error":null,"id":0},{"result":{"time":5},"error":null,"id":1E400}]	refused
 rpc-batch-answer	[{"result":"00ff","error":null,"id":0},{"result":{"time":5},"error":null,"id":9223372036854775808}]	refused
+rpc-batch-answer	[{"result":"00ff","error":null,"id":0},{"result":{"time":5},"error":null,"id":0.1e1}]	[Just ("\NUL\255",5)]
+rpc-batch-answer	[{"result":"00ff","error":null,"id":0},{"result":{"time":5},"error":null,"id":1e20}]	refused
+rpc-batch-answer	[{"result":"00ff","error":null,"id":0},{"result":{"time":5},"error":null,"id":18446744073709551617}]	refused
 rpc-batch-answer	{"result":"00ff","error":null,"id":0}	refused
 rpc-batch-answer	{}	refused
 rpc-batch-answer	null	refused
@@ -410,6 +565,16 @@ mempool-snapshot	{"txids":["00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a
 mempool-snapshot	{"txids":["00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b"],"mempool_sequence":18446744073709551616}	refused
 mempool-snapshot	{"txids":["00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b"],"mempool_sequence":1E400}	refused
 mempool-snapshot	{"txids":["00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b"],"mempool_sequence":1e1000000000}	refused
+mempool-snapshot	{"txids":["00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b"],"mempool_sequence":1.5e1}	Snapshot {txids = ["00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b"], sequence = 15}
+mempool-snapshot	{"txids":["00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b"],"mempool_sequence":0.0}	Snapshot {txids = ["00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b"], sequence = 0}
+mempool-snapshot	{"txids":["00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b"],"mempool_sequence":1e10}	Snapshot {txids = ["00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b"], sequence = 10000000000}
+mempool-snapshot	{"txids":["00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b"],"mempool_sequence":1e19}	Snapshot {txids = ["00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b"], sequence = 10000000000000000000}
+mempool-snapshot	{"txids":["00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b"],"mempool_sequence":1e20}	refused
+mempool-snapshot	{"txids":["00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b"],"mempool_sequence":0e1000000000}	Snapshot {txids = ["00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b"], sequence = 0}
+mempool-snapshot	{"txids":["00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b"],"mempool_sequence":1e-1000000000}	refused
+mempool-snapshot	{"txids":["00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b"],"mempool_sequence":1000000000000000000000e-20}	Snapshot {txids = ["00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b"], sequence = 10}
+mempool-snapshot	{"txids":["00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b"],"mempool_sequence":-9223372036854775808}	refused
+mempool-snapshot	{"txids":["00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b"],"mempool_sequence":-9223372036854775809}	refused
 mempool-snapshot	{}	refused
 mempool-snapshot	[]	refused
 mempool-snapshot	[{"txids":["00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b"],"mempool_sequence":7}]	refused
@@ -468,6 +633,16 @@ mempool-entry	[{"result":"00ff","error":null,"id":0},{"result":{"time":184467440
 mempool-entry	[{"result":"00ff","error":null,"id":0},{"result":{"time":18446744073709551616},"error":null,"id":1}]	[Nothing]
 mempool-entry	[{"result":"00ff","error":null,"id":0},{"result":{"time":1E400},"error":null,"id":1}]	[Nothing]
 mempool-entry	[{"result":"00ff","error":null,"id":0},{"result":{"time":1e1000000000},"error":null,"id":1}]	[Nothing]
+mempool-entry	[{"result":"00ff","error":null,"id":0},{"result":{"time":1.5e1},"error":null,"id":1}]	[Just ("\NUL\255",15)]
+mempool-entry	[{"result":"00ff","error":null,"id":0},{"result":{"time":0.0},"error":null,"id":1}]	[Just ("\NUL\255",0)]
+mempool-entry	[{"result":"00ff","error":null,"id":0},{"result":{"time":1e10},"error":null,"id":1}]	[Just ("\NUL\255",10000000000)]
+mempool-entry	[{"result":"00ff","error":null,"id":0},{"result":{"time":1e19},"error":null,"id":1}]	[Just ("\NUL\255",10000000000000000000)]
+mempool-entry	[{"result":"00ff","error":null,"id":0},{"result":{"time":1e20},"error":null,"id":1}]	[Nothing]
+mempool-entry	[{"result":"00ff","error":null,"id":0},{"result":{"time":0e1000000000},"error":null,"id":1}]	[Just ("\NUL\255",0)]
+mempool-entry	[{"result":"00ff","error":null,"id":0},{"result":{"time":1e-1000000000},"error":null,"id":1}]	[Nothing]
+mempool-entry	[{"result":"00ff","error":null,"id":0},{"result":{"time":1000000000000000000000e-20},"error":null,"id":1}]	[Just ("\NUL\255",10)]
+mempool-entry	[{"result":"00ff","error":null,"id":0},{"result":{"time":-9223372036854775808},"error":null,"id":1}]	[Nothing]
+mempool-entry	[{"result":"00ff","error":null,"id":0},{"result":{"time":-9223372036854775809},"error":null,"id":1}]	[Nothing]
 mempool-entry	[{"result":"00ff","error":null,"id":0},{"result":{},"error":null,"id":1}]	[Nothing]
 mempool-entry	[{"result":"00ff","error":null,"id":0},{"result":[],"error":null,"id":1}]	[Nothing]
 mempool-entry	[{"result":"00ff","error":null,"id":0},{"result":[{"time":1750150000}],"error":null,"id":1}]	[Nothing]
@@ -483,6 +658,17 @@ mempool-entry	[{"result":"abc","error":null,"id":0},{"result":{"time":5},"error"
 mempool-entry	[{"result":"zz","error":null,"id":0},{"result":{"time":5},"error":null,"id":1}]	[Nothing]
 mempool-entry	[{"result":"00 ","error":null,"id":0},{"result":{"time":5},"error":null,"id":1}]	[Nothing]
 mempool-entry	[{"result":"\u0030\u0030","error":null,"id":0},{"result":{"time":5},"error":null,"id":1}]	[Just ("\NUL",5)]
+mempool-entry	[{"result":null,"error":{"code":-28,"message":"Loading block index\u2026"},"id":0},{"result":{"time":5},"error":null,"id":1}]	[Nothing]
+mempool-entry	[{"result":"00ff","error":null,"id":0},{"result":null,"error":{"code":-28,"message":"Loading block index\u2026"},"id":1}]	[Nothing]
+mempool-entry	[{"result":null,"error":{"code":-100,"message":"RPC is disabled."},"id":0},{"result":{"time":5},"error":null,"id":1}]	[Nothing]
+mempool-entry	[{"result":"00ff","error":null,"id":0},{"result":null,"error":{"code":-100,"message":"RPC is disabled."},"id":1}]	[Nothing]
+mempool-entry	[{"result":null,"error":{"code":-5,"message":"No."},"id":0},{"result":{"time":5},"error":null,"id":1}]	[Nothing]
+mempool-entry	[{"result":"00ff","error":null,"id":0},{"result":null,"error":{"code":-5,"message":"No."},"id":1}]	[Nothing]
+mempool-entry	[{"result":null,"error":{"code":-5},"id":0},{"result":{"time":5},"error":null,"id":1}]	refused
+mempool-entry	[{"result":"00ff","error":null,"id":0},{"result":null,"error":{"code":-5},"id":1}]	refused
+mempool-entry	[{"result":null,"error":{"code":-28,"message":"Loading block index\u2026"},"id":0},{"result":null,"error":{"code":-100,"message":"RPC is disabled."},"id":1}]	[Nothing]
+mempool-entry	[{"result":null,"error":{"code":-100,"message":"RPC is disabled."},"id":0},{"result":null,"error":{"code":-5,"message":"No."},"id":1}]	[Nothing]
+mempool-entry	[{"result":null,"error":{"code":-5,"message":"No."},"id":0},{"result":null,"error":{"code":-5},"id":1}]	refused
 mempool-entry-first	{"time":5}	[Just ("\NUL",5),Just ("\SOH",6)]
 mempool-entry-first	{"time":null}	refused
 mempool-entry-first	{}	refused
@@ -551,6 +737,16 @@ node-facts-answer	[{"result":18446744073709551615,"error":null,"id":0},{"result"
 node-facts-answer	[{"result":18446744073709551616,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false},"error":null,"id":1}]	refused
 node-facts-answer	[{"result":1E400,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false},"error":null,"id":1}]	refused
 node-facts-answer	[{"result":1e1000000000,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false},"error":null,"id":1}]	refused
+node-facts-answer	[{"result":1.5e1,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false},"error":null,"id":1}]	(NodeFacts {connections = 15, headers = 900, initial = False},Nothing)
+node-facts-answer	[{"result":0.0,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false},"error":null,"id":1}]	(NodeFacts {connections = 0, headers = 900, initial = False},Nothing)
+node-facts-answer	[{"result":1e10,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false},"error":null,"id":1}]	refused
+node-facts-answer	[{"result":1e19,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false},"error":null,"id":1}]	refused
+node-facts-answer	[{"result":1e20,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false},"error":null,"id":1}]	refused
+node-facts-answer	[{"result":0e1000000000,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false},"error":null,"id":1}]	(NodeFacts {connections = 0, headers = 900, initial = False},Nothing)
+node-facts-answer	[{"result":1e-1000000000,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false},"error":null,"id":1}]	refused
+node-facts-answer	[{"result":1000000000000000000000e-20,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false},"error":null,"id":1}]	(NodeFacts {connections = 10, headers = 900, initial = False},Nothing)
+node-facts-answer	[{"result":-9223372036854775808,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false},"error":null,"id":1}]	refused
+node-facts-answer	[{"result":-9223372036854775809,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false},"error":null,"id":1}]	refused
 node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":true},"error":null,"id":1}]	(NodeFacts {connections = 8, headers = 900, initial = True},Nothing)
 node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"initialblockdownload":true,"headers":900},"error":null,"id":1}]	(NodeFacts {connections = 8, headers = 900, initial = True},Nothing)
 node-facts-answer	[{"result":8,"error":null,"id":0},{"result": %09%0d%0a{ "headers"%09:%0d%0a900 ,%0a"initialblockdownload"%09:%0d%0atrue } ,"error":null,"id":1}]	(NodeFacts {connections = 8, headers = 900, initial = True},Nothing)
@@ -580,6 +776,16 @@ node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":1844674
 node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":18446744073709551616,"initialblockdownload":true},"error":null,"id":1}]	refused
 node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":1E400,"initialblockdownload":true},"error":null,"id":1}]	refused
 node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":1e1000000000,"initialblockdownload":true},"error":null,"id":1}]	refused
+node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":1.5e1,"initialblockdownload":true},"error":null,"id":1}]	(NodeFacts {connections = 8, headers = 15, initial = True},Nothing)
+node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":0.0,"initialblockdownload":true},"error":null,"id":1}]	(NodeFacts {connections = 8, headers = 0, initial = True},Nothing)
+node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":1e10,"initialblockdownload":true},"error":null,"id":1}]	refused
+node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":1e19,"initialblockdownload":true},"error":null,"id":1}]	refused
+node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":1e20,"initialblockdownload":true},"error":null,"id":1}]	refused
+node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":0e1000000000,"initialblockdownload":true},"error":null,"id":1}]	(NodeFacts {connections = 8, headers = 0, initial = True},Nothing)
+node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":1e-1000000000,"initialblockdownload":true},"error":null,"id":1}]	refused
+node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":1000000000000000000000e-20,"initialblockdownload":true},"error":null,"id":1}]	(NodeFacts {connections = 8, headers = 10, initial = True},Nothing)
+node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":-9223372036854775808,"initialblockdownload":true},"error":null,"id":1}]	refused
+node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":-9223372036854775809,"initialblockdownload":true},"error":null,"id":1}]	refused
 node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":900},"error":null,"id":1}]	refused
 node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":true,"initialblockdownload":false},"error":null,"id":1}]	(NodeFacts {connections = 8, headers = 900, initial = True},Nothing)
 node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false,"initialblockdownload":true},"error":null,"id":1}]	(NodeFacts {connections = 8, headers = 900, initial = False},Nothing)
@@ -628,12 +834,33 @@ node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":900,"in
 node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false,"upgrade_status":{"software_expiration_time":18446744073709551616}},"error":null,"id":1}]	(NodeFacts {connections = 8, headers = 900, initial = False},Nothing)
 node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false,"upgrade_status":{"software_expiration_time":1E400}},"error":null,"id":1}]	(NodeFacts {connections = 8, headers = 900, initial = False},Nothing)
 node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false,"upgrade_status":{"software_expiration_time":1e1000000000}},"error":null,"id":1}]	(NodeFacts {connections = 8, headers = 900, initial = False},Nothing)
+node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false,"upgrade_status":{"software_expiration_time":1.5e1}},"error":null,"id":1}]	(NodeFacts {connections = 8, headers = 900, initial = False},Just 15)
+node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false,"upgrade_status":{"software_expiration_time":0.0}},"error":null,"id":1}]	(NodeFacts {connections = 8, headers = 900, initial = False},Just 0)
+node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false,"upgrade_status":{"software_expiration_time":1e10}},"error":null,"id":1}]	(NodeFacts {connections = 8, headers = 900, initial = False},Just 10000000000)
+node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false,"upgrade_status":{"software_expiration_time":1e19}},"error":null,"id":1}]	(NodeFacts {connections = 8, headers = 900, initial = False},Just 10000000000000000000)
+node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false,"upgrade_status":{"software_expiration_time":1e20}},"error":null,"id":1}]	(NodeFacts {connections = 8, headers = 900, initial = False},Nothing)
+node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false,"upgrade_status":{"software_expiration_time":0e1000000000}},"error":null,"id":1}]	(NodeFacts {connections = 8, headers = 900, initial = False},Just 0)
+node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false,"upgrade_status":{"software_expiration_time":1e-1000000000}},"error":null,"id":1}]	(NodeFacts {connections = 8, headers = 900, initial = False},Nothing)
+node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false,"upgrade_status":{"software_expiration_time":1000000000000000000000e-20}},"error":null,"id":1}]	(NodeFacts {connections = 8, headers = 900, initial = False},Just 10)
+node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false,"upgrade_status":{"software_expiration_time":-9223372036854775808}},"error":null,"id":1}]	(NodeFacts {connections = 8, headers = 900, initial = False},Nothing)
+node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false,"upgrade_status":{"software_expiration_time":-9223372036854775809}},"error":null,"id":1}]	(NodeFacts {connections = 8, headers = 900, initial = False},Nothing)
 node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false,"upgrade_status":{}},"error":null,"id":1}]	(NodeFacts {connections = 8, headers = 900, initial = False},Nothing)
 node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false,"upgrade_status":[]},"error":null,"id":1}]	(NodeFacts {connections = 8, headers = 900, initial = False},Nothing)
 node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false,"upgrade_status":[{"software_expiration_time":1810641600}]},"error":null,"id":1}]	(NodeFacts {connections = 8, headers = 900, initial = False},Nothing)
 node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false,"upgrade_status":null},"error":null,"id":1}]	(NodeFacts {connections = 8, headers = 900, initial = False},Nothing)
 node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false,"upgrade_status":5},"error":null,"id":1}]	(NodeFacts {connections = 8, headers = 900, initial = False},Nothing)
 node-facts-answer	[{"result":8,"error":null,"id":0},{"result":{"headers":900,"initialblockdownload":false,"upgrade_status":"x"},"error":null,"id":1}]	(NodeFacts {connections = 8, headers = 900, initial = False},Nothing)
+node-facts-answer	[{"result":null,"error":{"code":-28,"message":"Loading block index\u2026"},"id":0},{"result":{"headers":900,"initialblockdownload":false},"error":null,"id":1}]	NodeError (-28) "Loading block index\8230"
+node-facts-answer	[{"result":8,"error":null,"id":0},{"result":null,"error":{"code":-28,"message":"Loading block index\u2026"},"id":1}]	NodeError (-28) "Loading block index\8230"
+node-facts-answer	[{"result":null,"error":{"code":-100,"message":"RPC is disabled."},"id":0},{"result":{"headers":900,"initialblockdownload":false},"error":null,"id":1}]	NodeError (-100) "RPC is disabled."
+node-facts-answer	[{"result":8,"error":null,"id":0},{"result":null,"error":{"code":-100,"message":"RPC is disabled."},"id":1}]	NodeError (-100) "RPC is disabled."
+node-facts-answer	[{"result":null,"error":{"code":-5,"message":"No."},"id":0},{"result":{"headers":900,"initialblockdownload":false},"error":null,"id":1}]	NodeError (-5) "No."
+node-facts-answer	[{"result":8,"error":null,"id":0},{"result":null,"error":{"code":-5,"message":"No."},"id":1}]	NodeError (-5) "No."
+node-facts-answer	[{"result":null,"error":{"code":-5},"id":0},{"result":{"headers":900,"initialblockdownload":false},"error":null,"id":1}]	refused
+node-facts-answer	[{"result":8,"error":null,"id":0},{"result":null,"error":{"code":-5},"id":1}]	refused
+node-facts-answer	[{"result":null,"error":{"code":-28,"message":"Loading block index\u2026"},"id":0},{"result":null,"error":{"code":-100,"message":"RPC is disabled."},"id":1}]	NodeError (-28) "Loading block index\8230"
+node-facts-answer	[{"result":null,"error":{"code":-100,"message":"RPC is disabled."},"id":0},{"result":null,"error":{"code":-5,"message":"No."},"id":1}]	NodeError (-100) "RPC is disabled."
+node-facts-answer	[{"result":null,"error":{"code":-5,"message":"No."},"id":0},{"result":null,"error":{"code":-5},"id":1}]	refused
 zmq-notifications	[{"type":"pubsequence","address":"tcp://127.0.0.1:28332"}]	[("pubsequence","tcp://127.0.0.1:28332")]
 zmq-notifications	[{"address":"tcp://127.0.0.1:28332","type":"pubsequence"}]	[("pubsequence","tcp://127.0.0.1:28332")]
 zmq-notifications	[ %09%0d%0a{ "type"%09:%0d%0a"pubsequence" ,%0a"address"%09:%0d%0a"tcp://127.0.0.1:28332" } ]	[("pubsequence","tcp://127.0.0.1:28332")]
@@ -700,6 +927,16 @@ node-version	{"version":18446744073709551615,"subversion":"/Satoshi:32.1.0/"}	re
 node-version	{"version":18446744073709551616,"subversion":"/Satoshi:32.1.0/"}	refused
 node-version	{"version":1E400,"subversion":"/Satoshi:32.1.0/"}	refused
 node-version	{"version":1e1000000000,"subversion":"/Satoshi:32.1.0/"}	refused
+node-version	{"version":1.5e1,"subversion":"/Satoshi:32.1.0/"}	NodeVersion {number = 15, agent = "/Satoshi:32.1.0/"}
+node-version	{"version":0.0,"subversion":"/Satoshi:32.1.0/"}	NodeVersion {number = 0, agent = "/Satoshi:32.1.0/"}
+node-version	{"version":1e10,"subversion":"/Satoshi:32.1.0/"}	NodeVersion {number = 10000000000, agent = "/Satoshi:32.1.0/"}
+node-version	{"version":1e19,"subversion":"/Satoshi:32.1.0/"}	refused
+node-version	{"version":1e20,"subversion":"/Satoshi:32.1.0/"}	refused
+node-version	{"version":0e1000000000,"subversion":"/Satoshi:32.1.0/"}	NodeVersion {number = 0, agent = "/Satoshi:32.1.0/"}
+node-version	{"version":1e-1000000000,"subversion":"/Satoshi:32.1.0/"}	refused
+node-version	{"version":1000000000000000000000e-20,"subversion":"/Satoshi:32.1.0/"}	NodeVersion {number = 10, agent = "/Satoshi:32.1.0/"}
+node-version	{"version":-9223372036854775808,"subversion":"/Satoshi:32.1.0/"}	NodeVersion {number = -9223372036854775808, agent = "/Satoshi:32.1.0/"}
+node-version	{"version":-9223372036854775809,"subversion":"/Satoshi:32.1.0/"}	refused
 node-version	{"version":320100}	refused
 node-version	{"version":320100,"subversion":"/Satoshi:32.1.0/","subversion":"/Bitcoin Cash Node:29.2.0(EB32.0)/"}	NodeVersion {number = 320100, agent = "/Satoshi:32.1.0/"}
 node-version	{"version":320100,"subversion":"/Bitcoin Cash Node:29.2.0(EB32.0)/","subversion":"/Satoshi:32.1.0/"}	NodeVersion {number = 320100, agent = "/Bitcoin Cash Node:29.2.0(EB32.0)/"}
@@ -764,6 +1001,16 @@ chain-state	{"blocks":18446744073709551615,"headers":9,"verificationprogress":0.
 chain-state	{"blocks":18446744073709551616,"headers":9,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	refused
 chain-state	{"blocks":1E400,"headers":9,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	refused
 chain-state	{"blocks":1e1000000000,"headers":9,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	refused
+chain-state	{"blocks":1.5e1,"headers":9,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	ChainState {blocks = 15, headers = 9, progress = 0.9987782082053168, initial = True}
+chain-state	{"blocks":0.0,"headers":9,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	ChainState {blocks = 0, headers = 9, progress = 0.9987782082053168, initial = True}
+chain-state	{"blocks":1e10,"headers":9,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	ChainState {blocks = 10000000000, headers = 9, progress = 0.9987782082053168, initial = True}
+chain-state	{"blocks":1e19,"headers":9,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	refused
+chain-state	{"blocks":1e20,"headers":9,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	refused
+chain-state	{"blocks":0e1000000000,"headers":9,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	ChainState {blocks = 0, headers = 9, progress = 0.9987782082053168, initial = True}
+chain-state	{"blocks":1e-1000000000,"headers":9,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	refused
+chain-state	{"blocks":1000000000000000000000e-20,"headers":9,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	ChainState {blocks = 10, headers = 9, progress = 0.9987782082053168, initial = True}
+chain-state	{"blocks":-9223372036854775808,"headers":9,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	ChainState {blocks = -9223372036854775808, headers = 9, progress = 0.9987782082053168, initial = True}
+chain-state	{"blocks":-9223372036854775809,"headers":9,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	refused
 chain-state	{"blocks":5,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	refused
 chain-state	{"blocks":5,"headers":9,"headers":10,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	ChainState {blocks = 5, headers = 9, progress = 0.9987782082053168, initial = True}
 chain-state	{"blocks":5,"headers":10,"headers":9,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	ChainState {blocks = 5, headers = 10, progress = 0.9987782082053168, initial = True}
@@ -788,6 +1035,16 @@ chain-state	{"blocks":5,"headers":18446744073709551615,"verificationprogress":0.
 chain-state	{"blocks":5,"headers":18446744073709551616,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	refused
 chain-state	{"blocks":5,"headers":1E400,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	refused
 chain-state	{"blocks":5,"headers":1e1000000000,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	refused
+chain-state	{"blocks":5,"headers":1.5e1,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	ChainState {blocks = 5, headers = 15, progress = 0.9987782082053168, initial = True}
+chain-state	{"blocks":5,"headers":0.0,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	ChainState {blocks = 5, headers = 0, progress = 0.9987782082053168, initial = True}
+chain-state	{"blocks":5,"headers":1e10,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	ChainState {blocks = 5, headers = 10000000000, progress = 0.9987782082053168, initial = True}
+chain-state	{"blocks":5,"headers":1e19,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	refused
+chain-state	{"blocks":5,"headers":1e20,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	refused
+chain-state	{"blocks":5,"headers":0e1000000000,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	ChainState {blocks = 5, headers = 0, progress = 0.9987782082053168, initial = True}
+chain-state	{"blocks":5,"headers":1e-1000000000,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	refused
+chain-state	{"blocks":5,"headers":1000000000000000000000e-20,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	ChainState {blocks = 5, headers = 10, progress = 0.9987782082053168, initial = True}
+chain-state	{"blocks":5,"headers":-9223372036854775808,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	ChainState {blocks = 5, headers = -9223372036854775808, progress = 0.9987782082053168, initial = True}
+chain-state	{"blocks":5,"headers":-9223372036854775809,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	refused
 chain-state	{"blocks":5,"headers":9,"initialblockdownload":true}	refused
 chain-state	{"blocks":5,"headers":9,"verificationprogress":0.9987782082053168,"verificationprogress":1,"initialblockdownload":true}	ChainState {blocks = 5, headers = 9, progress = 0.9987782082053168, initial = True}
 chain-state	{"blocks":5,"headers":9,"verificationprogress":1,"verificationprogress":0.9987782082053168,"initialblockdownload":true}	ChainState {blocks = 5, headers = 9, progress = 1.0, initial = True}
@@ -812,6 +1069,21 @@ chain-state	{"blocks":5,"headers":9,"verificationprogress":18446744073709551615,
 chain-state	{"blocks":5,"headers":9,"verificationprogress":18446744073709551616,"initialblockdownload":true}	ChainState {blocks = 5, headers = 9, progress = 1.8446744073709552e19, initial = True}
 chain-state	{"blocks":5,"headers":9,"verificationprogress":1E400,"initialblockdownload":true}	ChainState {blocks = 5, headers = 9, progress = Infinity, initial = True}
 chain-state	{"blocks":5,"headers":9,"verificationprogress":1e1000000000,"initialblockdownload":true}	ChainState {blocks = 5, headers = 9, progress = Infinity, initial = True}
+chain-state	{"blocks":5,"headers":9,"verificationprogress":1.5e1,"initialblockdownload":true}	ChainState {blocks = 5, headers = 9, progress = 15.0, initial = True}
+chain-state	{"blocks":5,"headers":9,"verificationprogress":0.0,"initialblockdownload":true}	ChainState {blocks = 5, headers = 9, progress = 0.0, initial = True}
+chain-state	{"blocks":5,"headers":9,"verificationprogress":1e10,"initialblockdownload":true}	ChainState {blocks = 5, headers = 9, progress = 1.0e10, initial = True}
+chain-state	{"blocks":5,"headers":9,"verificationprogress":1e19,"initialblockdownload":true}	ChainState {blocks = 5, headers = 9, progress = 1.0e19, initial = True}
+chain-state	{"blocks":5,"headers":9,"verificationprogress":1e20,"initialblockdownload":true}	ChainState {blocks = 5, headers = 9, progress = 1.0e20, initial = True}
+chain-state	{"blocks":5,"headers":9,"verificationprogress":0e1000000000,"initialblockdownload":true}	ChainState {blocks = 5, headers = 9, progress = 0.0, initial = True}
+chain-state	{"blocks":5,"headers":9,"verificationprogress":1e-1000000000,"initialblockdownload":true}	ChainState {blocks = 5, headers = 9, progress = 0.0, initial = True}
+chain-state	{"blocks":5,"headers":9,"verificationprogress":1000000000000000000000e-20,"initialblockdownload":true}	ChainState {blocks = 5, headers = 9, progress = 10.0, initial = True}
+chain-state	{"blocks":5,"headers":9,"verificationprogress":-9223372036854775808,"initialblockdownload":true}	ChainState {blocks = 5, headers = 9, progress = -9.223372036854776e18, initial = True}
+chain-state	{"blocks":5,"headers":9,"verificationprogress":-9223372036854775809,"initialblockdownload":true}	ChainState {blocks = 5, headers = 9, progress = -9.223372036854776e18, initial = True}
+chain-state	{"blocks":5,"headers":9,"verificationprogress":"+inf","initialblockdownload":true}	ChainState {blocks = 5, headers = 9, progress = Infinity, initial = True}
+chain-state	{"blocks":5,"headers":9,"verificationprogress":"-inf","initialblockdownload":true}	ChainState {blocks = 5, headers = 9, progress = -Infinity, initial = True}
+chain-state	{"blocks":5,"headers":9,"verificationprogress":"inf","initialblockdownload":true}	refused
+chain-state	{"blocks":5,"headers":9,"verificationprogress":"Infinity","initialblockdownload":true}	refused
+chain-state	{"blocks":5,"headers":9,"verificationprogress":"NaN","initialblockdownload":true}	refused
 chain-state	{"blocks":5,"headers":9,"verificationprogress":1e-7,"initialblockdownload":true}	ChainState {blocks = 5, headers = 9, progress = 1.0e-7, initial = True}
 chain-state	{"blocks":5,"headers":9,"verificationprogress":0.1,"initialblockdownload":true}	ChainState {blocks = 5, headers = 9, progress = 0.1, initial = True}
 chain-state	{"blocks":5,"headers":9,"verificationprogress":0.30000000000000004,"initialblockdownload":true}	ChainState {blocks = 5, headers = 9, progress = 0.30000000000000004, initial = True}
@@ -862,6 +1134,16 @@ wallet-node-blocks	{"blocks":18446744073709551615,"size_on_disk":13789787187,"pr
 wallet-node-blocks	{"blocks":18446744073709551616,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":101}	refused
 wallet-node-blocks	{"blocks":1E400,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":101}	refused
 wallet-node-blocks	{"blocks":1e1000000000,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":101}	refused
+wallet-node-blocks	{"blocks":1.5e1,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":101}	NodeBlocks {height = 15, size = 13789787187, pruning = ByHand 101}
+wallet-node-blocks	{"blocks":0.0,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":101}	NodeBlocks {height = 0, size = 13789787187, pruning = ByHand 101}
+wallet-node-blocks	{"blocks":1e10,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":101}	refused
+wallet-node-blocks	{"blocks":1e19,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":101}	refused
+wallet-node-blocks	{"blocks":1e20,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":101}	refused
+wallet-node-blocks	{"blocks":0e1000000000,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":101}	NodeBlocks {height = 0, size = 13789787187, pruning = ByHand 101}
+wallet-node-blocks	{"blocks":1e-1000000000,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":101}	refused
+wallet-node-blocks	{"blocks":1000000000000000000000e-20,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":101}	NodeBlocks {height = 10, size = 13789787187, pruning = ByHand 101}
+wallet-node-blocks	{"blocks":-9223372036854775808,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":101}	refused
+wallet-node-blocks	{"blocks":-9223372036854775809,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":101}	refused
 wallet-node-blocks	{"blocks":167583,"pruned":true,"automatic_pruning":false,"pruneheight":101}	refused
 wallet-node-blocks	{"blocks":167583,"size_on_disk":13789787187,"size_on_disk":5,"pruned":true,"automatic_pruning":false,"pruneheight":101}	NodeBlocks {height = 167583, size = 13789787187, pruning = ByHand 101}
 wallet-node-blocks	{"blocks":167583,"size_on_disk":5,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":101}	NodeBlocks {height = 167583, size = 5, pruning = ByHand 101}
@@ -886,6 +1168,16 @@ wallet-node-blocks	{"blocks":167583,"size_on_disk":18446744073709551615,"pruned"
 wallet-node-blocks	{"blocks":167583,"size_on_disk":18446744073709551616,"pruned":true,"automatic_pruning":false,"pruneheight":101}	refused
 wallet-node-blocks	{"blocks":167583,"size_on_disk":1E400,"pruned":true,"automatic_pruning":false,"pruneheight":101}	refused
 wallet-node-blocks	{"blocks":167583,"size_on_disk":1e1000000000,"pruned":true,"automatic_pruning":false,"pruneheight":101}	refused
+wallet-node-blocks	{"blocks":167583,"size_on_disk":1.5e1,"pruned":true,"automatic_pruning":false,"pruneheight":101}	NodeBlocks {height = 167583, size = 15, pruning = ByHand 101}
+wallet-node-blocks	{"blocks":167583,"size_on_disk":0.0,"pruned":true,"automatic_pruning":false,"pruneheight":101}	NodeBlocks {height = 167583, size = 0, pruning = ByHand 101}
+wallet-node-blocks	{"blocks":167583,"size_on_disk":1e10,"pruned":true,"automatic_pruning":false,"pruneheight":101}	NodeBlocks {height = 167583, size = 10000000000, pruning = ByHand 101}
+wallet-node-blocks	{"blocks":167583,"size_on_disk":1e19,"pruned":true,"automatic_pruning":false,"pruneheight":101}	NodeBlocks {height = 167583, size = 10000000000000000000, pruning = ByHand 101}
+wallet-node-blocks	{"blocks":167583,"size_on_disk":1e20,"pruned":true,"automatic_pruning":false,"pruneheight":101}	refused
+wallet-node-blocks	{"blocks":167583,"size_on_disk":0e1000000000,"pruned":true,"automatic_pruning":false,"pruneheight":101}	NodeBlocks {height = 167583, size = 0, pruning = ByHand 101}
+wallet-node-blocks	{"blocks":167583,"size_on_disk":1e-1000000000,"pruned":true,"automatic_pruning":false,"pruneheight":101}	refused
+wallet-node-blocks	{"blocks":167583,"size_on_disk":1000000000000000000000e-20,"pruned":true,"automatic_pruning":false,"pruneheight":101}	NodeBlocks {height = 167583, size = 10, pruning = ByHand 101}
+wallet-node-blocks	{"blocks":167583,"size_on_disk":-9223372036854775808,"pruned":true,"automatic_pruning":false,"pruneheight":101}	refused
+wallet-node-blocks	{"blocks":167583,"size_on_disk":-9223372036854775809,"pruned":true,"automatic_pruning":false,"pruneheight":101}	refused
 wallet-node-blocks	{"blocks":167583,"size_on_disk":13789787187,"automatic_pruning":false,"pruneheight":101}	refused
 wallet-node-blocks	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"pruned":false,"automatic_pruning":false,"pruneheight":101}	NodeBlocks {height = 167583, size = 13789787187, pruning = ByHand 101}
 wallet-node-blocks	{"blocks":167583,"size_on_disk":13789787187,"pruned":false,"pruned":true,"automatic_pruning":false,"pruneheight":101}	NodeBlocks {height = 167583, size = 13789787187, pruning = KeepsAll}
@@ -930,6 +1222,16 @@ wallet-node-blocks	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"au
 wallet-node-blocks	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":18446744073709551616}	refused
 wallet-node-blocks	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":1E400}	refused
 wallet-node-blocks	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":1e1000000000}	refused
+wallet-node-blocks	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":1.5e1}	NodeBlocks {height = 167583, size = 13789787187, pruning = ByHand 15}
+wallet-node-blocks	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":0.0}	NodeBlocks {height = 167583, size = 13789787187, pruning = ByHand 0}
+wallet-node-blocks	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":1e10}	refused
+wallet-node-blocks	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":1e19}	refused
+wallet-node-blocks	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":1e20}	refused
+wallet-node-blocks	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":0e1000000000}	NodeBlocks {height = 167583, size = 13789787187, pruning = ByHand 0}
+wallet-node-blocks	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":1e-1000000000}	refused
+wallet-node-blocks	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":1000000000000000000000e-20}	NodeBlocks {height = 167583, size = 13789787187, pruning = ByHand 10}
+wallet-node-blocks	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":-9223372036854775808}	refused
+wallet-node-blocks	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":-9223372036854775809}	refused
 wallet-node-blocks	{}	refused
 wallet-node-blocks	[]	refused
 wallet-node-blocks	[{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":101}]	refused
@@ -961,6 +1263,17 @@ wallet-node-chain-answer	[{"result":"00000000007f9660157aa4ac09e83f1b9fec467a338
 wallet-node-chain-answer	[{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":0},{"result":{"chain":["a"],"blocks":167583,"size_on_disk":13789787187,"pruned":false},"error":null,"id":1}]	refused
 wallet-node-chain-answer	[{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":0},{"result":{"chain":"","blocks":167583,"size_on_disk":13789787187,"pruned":false},"error":null,"id":1}]	(NodeChain {first = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", name = ""},NodeBlocks {height = 167583, size = 13789787187, pruning = KeepsAll})
 wallet-node-chain-answer	[{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":0},{"result":{"chain":"\u00e9\"\ud83d\ude00","blocks":167583,"size_on_disk":13789787187,"pruned":false},"error":null,"id":1}]	(NodeChain {first = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", name = "\233\"\128512"},NodeBlocks {height = 167583, size = 13789787187, pruning = KeepsAll})
+wallet-node-chain-answer	[{"result":null,"error":{"code":-28,"message":"Loading block index\u2026"},"id":0},{"result":{"chain":"btc","blocks":167583,"size_on_disk":13789787187,"pruned":false},"error":null,"id":1}]	NodeError (-28) "Loading block index\8230"
+wallet-node-chain-answer	[{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":0},{"result":null,"error":{"code":-28,"message":"Loading block index\u2026"},"id":1}]	NodeError (-28) "Loading block index\8230"
+wallet-node-chain-answer	[{"result":null,"error":{"code":-100,"message":"RPC is disabled."},"id":0},{"result":{"chain":"btc","blocks":167583,"size_on_disk":13789787187,"pruned":false},"error":null,"id":1}]	NodeError (-100) "RPC is disabled."
+wallet-node-chain-answer	[{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":0},{"result":null,"error":{"code":-100,"message":"RPC is disabled."},"id":1}]	NodeError (-100) "RPC is disabled."
+wallet-node-chain-answer	[{"result":null,"error":{"code":-5,"message":"No."},"id":0},{"result":{"chain":"btc","blocks":167583,"size_on_disk":13789787187,"pruned":false},"error":null,"id":1}]	NodeError (-5) "No."
+wallet-node-chain-answer	[{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":0},{"result":null,"error":{"code":-5,"message":"No."},"id":1}]	NodeError (-5) "No."
+wallet-node-chain-answer	[{"result":null,"error":{"code":-5},"id":0},{"result":{"chain":"btc","blocks":167583,"size_on_disk":13789787187,"pruned":false},"error":null,"id":1}]	refused
+wallet-node-chain-answer	[{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":0},{"result":null,"error":{"code":-5},"id":1}]	refused
+wallet-node-chain-answer	[{"result":null,"error":{"code":-28,"message":"Loading block index\u2026"},"id":0},{"result":null,"error":{"code":-100,"message":"RPC is disabled."},"id":1}]	NodeError (-28) "Loading block index\8230"
+wallet-node-chain-answer	[{"result":null,"error":{"code":-100,"message":"RPC is disabled."},"id":0},{"result":null,"error":{"code":-5,"message":"No."},"id":1}]	NodeError (-100) "RPC is disabled."
+wallet-node-chain-answer	[{"result":null,"error":{"code":-5,"message":"No."},"id":0},{"result":null,"error":{"code":-5},"id":1}]	refused
 wallet-chain-validation	{"chainstates":[]}	NotValidated
 wallet-chain-validation	{"chainstates":{}}	refused
 wallet-chain-validation	{"chainstates":null}	refused
@@ -1120,6 +1433,107 @@ wallet-chain-facts	[{"blocks":167583,"size_on_disk":13789787187,"pruned":false,"
 wallet-chain-facts	null	refused
 wallet-chain-facts	5	refused
 wallet-chain-facts	"x"	refused
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":101,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	ChainFacts {blocks = NodeBlocks {height = 167583, size = 13789787187, pruning = ByHand 101}, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", work = 2}
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":true,"pruneheight":101,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	ChainFacts {blocks = NodeBlocks {height = 167583, size = 13789787187, pruning = Automatic 101}, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", work = 2}
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":null,"pruneheight":101,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	refused
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":0,"pruneheight":101,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	refused
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":1,"pruneheight":101,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	refused
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":"true","pruneheight":101,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	refused
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":[],"pruneheight":101,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	refused
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":null,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	refused
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":true,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	refused
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":"5","bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	refused
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":[],"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	refused
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":0,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	ChainFacts {blocks = NodeBlocks {height = 167583, size = 13789787187, pruning = ByHand 0}, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", work = 2}
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":-0,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	ChainFacts {blocks = NodeBlocks {height = 167583, size = 13789787187, pruning = ByHand 0}, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", work = 2}
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":-1,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	refused
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":1.0,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	ChainFacts {blocks = NodeBlocks {height = 167583, size = 13789787187, pruning = ByHand 1}, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", work = 2}
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":10e-1,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	ChainFacts {blocks = NodeBlocks {height = 167583, size = 13789787187, pruning = ByHand 1}, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", work = 2}
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":1e3,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	ChainFacts {blocks = NodeBlocks {height = 167583, size = 13789787187, pruning = ByHand 1000}, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", work = 2}
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":1.5,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	refused
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":4294967295,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	ChainFacts {blocks = NodeBlocks {height = 167583, size = 13789787187, pruning = ByHand 4294967295}, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", work = 2}
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":4294967296,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	refused
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":9223372036854775807,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	refused
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":9223372036854775808,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	refused
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":18446744073709551615,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	refused
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":18446744073709551616,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	refused
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":1E400,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	refused
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":1e1000000000,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	refused
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":1.5e1,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	ChainFacts {blocks = NodeBlocks {height = 167583, size = 13789787187, pruning = ByHand 15}, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", work = 2}
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":0.0,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	ChainFacts {blocks = NodeBlocks {height = 167583, size = 13789787187, pruning = ByHand 0}, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", work = 2}
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":1e10,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	refused
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":1e19,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	refused
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":1e20,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	refused
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":0e1000000000,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	ChainFacts {blocks = NodeBlocks {height = 167583, size = 13789787187, pruning = ByHand 0}, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", work = 2}
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":1e-1000000000,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	refused
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":1000000000000000000000e-20,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	ChainFacts {blocks = NodeBlocks {height = 167583, size = 13789787187, pruning = ByHand 10}, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", work = 2}
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":-9223372036854775808,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	refused
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"pruneheight":-9223372036854775809,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	refused
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":true,"pruneheight":101,"prune_target_size":576716800,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	ChainFacts {blocks = NodeBlocks {height = 167583, size = 13789787187, pruning = Automatic 101}, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", work = 2}
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":true,"pruneheight":101,"prune_target_size":null,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	ChainFacts {blocks = NodeBlocks {height = 167583, size = 13789787187, pruning = Automatic 101}, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", work = 2}
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":true,"pruneheight":101,"prune_target_size":"x","bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	ChainFacts {blocks = NodeBlocks {height = 167583, size = 13789787187, pruning = Automatic 101}, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", work = 2}
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"automatic_pruning":false,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	refused
+wallet-chain-facts	{"blocks":167583,"size_on_disk":13789787187,"pruned":true,"pruneheight":101,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"}	refused
+wallet-facts-answer	[{"result":{"blocks":167583,"size_on_disk":13789787187,"pruned":false,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"},"error":null,"id":0},{"result":3600,"error":null,"id":1}]	(ChainFacts {blocks = NodeBlocks {height = 167583, size = 13789787187, pruning = KeepsAll}, best = "00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b", work = 2},3600.0)
+wallet-facts-answer	[{"result":{"blocks":167583,"size_on_disk":13789787187,"pruned":false,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"},"error":null,"id":0},{"result":null,"error":null,"id":1}]	refused
+wallet-facts-answer	[{"result":null,"error":null,"id":0},{"result":3600,"error":null,"id":1}]	refused
+wallet-facts-answer	[{"result":null,"error":{"code":-28,"message":"Loading block index\u2026"},"id":0},{"result":3600,"error":null,"id":1}]	The node answered with error -28: Loading block index%e2%80%a6.
+wallet-facts-answer	[{"result":{"blocks":167583,"size_on_disk":13789787187,"pruned":false,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"},"error":null,"id":0},{"result":null,"error":{"code":-28,"message":"Loading block index\u2026"},"id":1}]	The node answered with error -28: Loading block index%e2%80%a6.
+wallet-facts-answer	[{"result":null,"error":{"code":-100,"message":"RPC is disabled."},"id":0},{"result":3600,"error":null,"id":1}]	The node answered with error -100: RPC is disabled..
+wallet-facts-answer	[{"result":{"blocks":167583,"size_on_disk":13789787187,"pruned":false,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"},"error":null,"id":0},{"result":null,"error":{"code":-100,"message":"RPC is disabled."},"id":1}]	The node answered with error -100: RPC is disabled..
+wallet-facts-answer	[{"result":null,"error":{"code":-5,"message":"No."},"id":0},{"result":3600,"error":null,"id":1}]	The node answered with error -5: No..
+wallet-facts-answer	[{"result":{"blocks":167583,"size_on_disk":13789787187,"pruned":false,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"},"error":null,"id":0},{"result":null,"error":{"code":-5,"message":"No."},"id":1}]	The node answered with error -5: No..
+wallet-facts-answer	[{"result":null,"error":{"code":-5},"id":0},{"result":3600,"error":null,"id":1}]	refused
+wallet-facts-answer	[{"result":{"blocks":167583,"size_on_disk":13789787187,"pruned":false,"bestblockhash":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","chainwork":"02"},"error":null,"id":0},{"result":null,"error":{"code":-5},"id":1}]	refused
+wallet-facts-answer	[{"result":null,"error":{"code":-28,"message":"Loading block index\u2026"},"id":0},{"result":null,"error":{"code":-100,"message":"RPC is disabled."},"id":1}]	The node answered with error -28: Loading block index%e2%80%a6.
+wallet-facts-answer	[{"result":null,"error":{"code":-100,"message":"RPC is disabled."},"id":0},{"result":null,"error":{"code":-5,"message":"No."},"id":1}]	The node answered with error -100: RPC is disabled..
+wallet-facts-answer	[{"result":null,"error":{"code":-5,"message":"No."},"id":0},{"result":null,"error":{"code":-5},"id":1}]	refused
+wallet-named-hashes-answer	[{"result":"d27861eb8815ea7ab1aaf5760090a1300ad4720c583773ae3beb5d16046b93d1","error":null,"id":0},{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":1}]	fromList [(5,"d27861eb8815ea7ab1aaf5760090a1300ad4720c583773ae3beb5d16046b93d1"),(167583,"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b")]
+wallet-named-hashes-answer	[{"result":null,"error":null,"id":0},{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":1}]	retry
+wallet-named-hashes-answer	[{"result":5,"error":null,"id":0},{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":1}]	retry
+wallet-named-hashes-answer	[{"result":[],"error":null,"id":0},{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":1}]	retry
+wallet-named-hashes-answer	[{"result":"","error":null,"id":0},{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":1}]	retry
+wallet-named-hashes-answer	[{"result":"00000000007F9660157AA4AC09E83F1B9FEC467A33876EDA758A9A70FEF0BB1B","error":null,"id":0},{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":1}]	fromList [(5,"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b"),(167583,"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b")]
+wallet-named-hashes-answer	[{"result":"0000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":0},{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":1}]	retry
+wallet-named-hashes-answer	[{"result":"000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":0},{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":1}]	retry
+wallet-named-hashes-answer	[{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b0","error":null,"id":0},{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":1}]	retry
+wallet-named-hashes-answer	[{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b00","error":null,"id":0},{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":1}]	retry
+wallet-named-hashes-answer	[{"result":"g0000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":0},{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":1}]	retry
+wallet-named-hashes-answer	[{"result":" 00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":0},{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":1}]	retry
+wallet-named-hashes-answer	[{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b ","error":null,"id":0},{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":1}]	retry
+wallet-named-hashes-answer	[{"result":"0x00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":0},{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":1}]	retry
+wallet-named-hashes-answer	[{"result":"0x000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":0},{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":1}]	retry
+wallet-named-hashes-answer	[{"result":"\u00300000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":0},{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":1}]	fromList [(5,"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b"),(167583,"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b")]
+wallet-named-hashes-answer	[{"result":"d27861eb8815ea7ab1aaf5760090a1300ad4720c583773ae3beb5d16046b93d1","error":null,"id":0},{"result":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","error":null,"id":1}]	off the chain: RpcNames 167583 (Just "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff")
+wallet-named-hashes-answer	[{"result":"d27861eb8815ea7ab1aaf5760090a1300ad4720c583773ae3beb5d16046b93d1","error":null,"id":0},{"result":null,"error":null,"id":1}]	retry
+wallet-named-hashes-answer	[{"result":"d27861eb8815ea7ab1aaf5760090a1300ad4720c583773ae3beb5d16046b93d1","error":null,"id":0},{"result":5,"error":null,"id":1}]	retry
+wallet-named-hashes-answer	[{"result":"d27861eb8815ea7ab1aaf5760090a1300ad4720c583773ae3beb5d16046b93d1","error":null,"id":0},{"result":[],"error":null,"id":1}]	retry
+wallet-named-hashes-answer	[{"result":"d27861eb8815ea7ab1aaf5760090a1300ad4720c583773ae3beb5d16046b93d1","error":null,"id":0},{"result":"","error":null,"id":1}]	retry
+wallet-named-hashes-answer	[{"result":"d27861eb8815ea7ab1aaf5760090a1300ad4720c583773ae3beb5d16046b93d1","error":null,"id":0},{"result":"00000000007F9660157AA4AC09E83F1B9FEC467A33876EDA758A9A70FEF0BB1B","error":null,"id":1}]	fromList [(5,"d27861eb8815ea7ab1aaf5760090a1300ad4720c583773ae3beb5d16046b93d1"),(167583,"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b")]
+wallet-named-hashes-answer	[{"result":"d27861eb8815ea7ab1aaf5760090a1300ad4720c583773ae3beb5d16046b93d1","error":null,"id":0},{"result":"0000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":1}]	retry
+wallet-named-hashes-answer	[{"result":"d27861eb8815ea7ab1aaf5760090a1300ad4720c583773ae3beb5d16046b93d1","error":null,"id":0},{"result":"000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":1}]	retry
+wallet-named-hashes-answer	[{"result":"d27861eb8815ea7ab1aaf5760090a1300ad4720c583773ae3beb5d16046b93d1","error":null,"id":0},{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b0","error":null,"id":1}]	retry
+wallet-named-hashes-answer	[{"result":"d27861eb8815ea7ab1aaf5760090a1300ad4720c583773ae3beb5d16046b93d1","error":null,"id":0},{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b00","error":null,"id":1}]	retry
+wallet-named-hashes-answer	[{"result":"d27861eb8815ea7ab1aaf5760090a1300ad4720c583773ae3beb5d16046b93d1","error":null,"id":0},{"result":"g0000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":1}]	retry
+wallet-named-hashes-answer	[{"result":"d27861eb8815ea7ab1aaf5760090a1300ad4720c583773ae3beb5d16046b93d1","error":null,"id":0},{"result":" 00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":1}]	retry
+wallet-named-hashes-answer	[{"result":"d27861eb8815ea7ab1aaf5760090a1300ad4720c583773ae3beb5d16046b93d1","error":null,"id":0},{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b ","error":null,"id":1}]	retry
+wallet-named-hashes-answer	[{"result":"d27861eb8815ea7ab1aaf5760090a1300ad4720c583773ae3beb5d16046b93d1","error":null,"id":0},{"result":"0x00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":1}]	retry
+wallet-named-hashes-answer	[{"result":"d27861eb8815ea7ab1aaf5760090a1300ad4720c583773ae3beb5d16046b93d1","error":null,"id":0},{"result":"0x000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":1}]	retry
+wallet-named-hashes-answer	[{"result":"d27861eb8815ea7ab1aaf5760090a1300ad4720c583773ae3beb5d16046b93d1","error":null,"id":0},{"result":"\u00300000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":1}]	fromList [(5,"d27861eb8815ea7ab1aaf5760090a1300ad4720c583773ae3beb5d16046b93d1"),(167583,"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b")]
+wallet-named-hashes-answer	[{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":0}]	retry
+wallet-named-hashes-answer	[]	retry
+wallet-named-hashes-answer	null	retry
+wallet-named-hashes-answer	[{"result":null,"error":{"code":-28,"message":"Loading block index\u2026"},"id":0},{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":1}]	off the chain: RpcNames 5 Nothing
+wallet-named-hashes-answer	[{"result":"d27861eb8815ea7ab1aaf5760090a1300ad4720c583773ae3beb5d16046b93d1","error":null,"id":0},{"result":null,"error":{"code":-28,"message":"Loading block index\u2026"},"id":1}]	off the chain: RpcNames 167583 Nothing
+wallet-named-hashes-answer	[{"result":null,"error":{"code":-100,"message":"RPC is disabled."},"id":0},{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":1}]	off the chain: RpcNames 5 Nothing
+wallet-named-hashes-answer	[{"result":"d27861eb8815ea7ab1aaf5760090a1300ad4720c583773ae3beb5d16046b93d1","error":null,"id":0},{"result":null,"error":{"code":-100,"message":"RPC is disabled."},"id":1}]	off the chain: RpcNames 167583 Nothing
+wallet-named-hashes-answer	[{"result":null,"error":{"code":-5,"message":"No."},"id":0},{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":1}]	off the chain: RpcNames 5 Nothing
+wallet-named-hashes-answer	[{"result":"d27861eb8815ea7ab1aaf5760090a1300ad4720c583773ae3beb5d16046b93d1","error":null,"id":0},{"result":null,"error":{"code":-5,"message":"No."},"id":1}]	off the chain: RpcNames 167583 Nothing
+wallet-named-hashes-answer	[{"result":null,"error":{"code":-5},"id":0},{"result":"00000000007f9660157aa4ac09e83f1b9fec467a33876eda758a9a70fef0bb1b","error":null,"id":1}]	retry
+wallet-named-hashes-answer	[{"result":"d27861eb8815ea7ab1aaf5760090a1300ad4720c583773ae3beb5d16046b93d1","error":null,"id":0},{"result":null,"error":{"code":-5},"id":1}]	retry
+wallet-named-hashes-answer	[{"result":null,"error":{"code":-28,"message":"Loading block index\u2026"},"id":0},{"result":null,"error":{"code":-100,"message":"RPC is disabled."},"id":1}]	off the chain: RpcNames 5 Nothing
+wallet-named-hashes-answer	[{"result":null,"error":{"code":-100,"message":"RPC is disabled."},"id":0},{"result":null,"error":{"code":-5,"message":"No."},"id":1}]	off the chain: RpcNames 5 Nothing
+wallet-named-hashes-answer	[{"result":null,"error":{"code":-5,"message":"No."},"id":0},{"result":null,"error":{"code":-5},"id":1}]	retry
 wallet-uptime	3600	3600.0
 wallet-uptime	null	refused
 wallet-uptime	true	refused
@@ -1139,6 +1553,14 @@ wallet-uptime	9223372036854775808	9.223372036854776e18
 wallet-uptime	18446744073709551615	1.8446744073709552e19
 wallet-uptime	18446744073709551616	1.8446744073709552e19
 wallet-uptime	1E400	Infinity
+wallet-uptime	1.5e1	15.0
+wallet-uptime	0.0	0.0
+wallet-uptime	1e10	1.0e10
+wallet-uptime	1e19	1.0e19
+wallet-uptime	1e20	1.0e20
+wallet-uptime	1000000000000000000000e-20	10.0
+wallet-uptime	-9223372036854775808	-9.223372036854776e18
+wallet-uptime	-9223372036854775809	-9.223372036854776e18
 wallet-uptime	0.5	0.5
 wallet-uptime	1e-3	1.0e-3
 export-btc	{"type":"xpub","network":"btc","ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","origin":"wpkh([0d434833/84'/0'/0'])"}	wpkh([0d434833/84h/0h/0h]xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A/<0;1>/*)#z0pxl6j3
@@ -1271,6 +1693,63 @@ export-btc	{"unknown":{a:1},"type":"address"}	refused: The line starts with { bu
 export-btc	{"unknown":{"a":1,},"type":"address"}	refused: The line starts with { but is not a JSON object.
 export-btc	{"unknown":{1:1},"type":"address"}	refused: The line starts with { but is not a JSON object.
 export-btc	{"unknown":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]],"type":"address"}	left
+export-btc	{"unknown":{"a":["\"\\\/\b\f\n\r\t"]},"type":"address"}	left
+export-btc	{"unknown":{"a":{"\"\\\/\b\f\n\r\t":0}},"type":"address"}	left
+export-btc	{"unknown":{"a":["\u00e9\u00E9"]},"type":"address"}	left
+export-btc	{"unknown":{"a":{"\u00e9\u00E9":0}},"type":"address"}	left
+export-btc	{"unknown":{"a":["%c3%a9%7f"]},"type":"address"}	left
+export-btc	{"unknown":{"a":{"%c3%a9%7f":0}},"type":"address"}	left
+export-btc	{"unknown":{"a":["\ud83d\ude00"]},"type":"address"}	left
+export-btc	{"unknown":{"a":{"\ud83d\ude00":0}},"type":"address"}	left
+export-btc	{"unknown":{"a":["%f0%9f%98%80"]},"type":"address"}	left
+export-btc	{"unknown":{"a":{"%f0%9f%98%80":0}},"type":"address"}	left
+export-btc	{"unknown":{"a":["\ud83d"]},"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"unknown":{"a":{"\ud83d":0}},"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"unknown":{"a":["\ude00"]},"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"unknown":{"a":{"\ude00":0}},"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"unknown":{"a":["\ude00\ud83d"]},"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"unknown":{"a":{"\ude00\ud83d":0}},"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"unknown":{"a":["\ud83dx"]},"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"unknown":{"a":{"\ud83dx":0}},"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"unknown":{"a":["\u0000"]},"type":"address"}	left
+export-btc	{"unknown":{"a":{"\u0000":0}},"type":"address"}	left
+export-btc	{"unknown":{"a":["\x41"]},"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"unknown":{"a":{"\x41":0}},"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"unknown":{"a":["\u12"]},"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"unknown":{"a":{"\u12":0}},"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"unknown":{"a":["\u12g4"]},"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"unknown":{"a":{"\u12g4":0}},"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"unknown":{"a":["\U0041"]},"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"unknown":{"a":{"\U0041":0}},"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"unknown":{"a":["\"]},"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"unknown":{"a":{"\":0}},"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"unknown":{"a":["%0a"]},"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"unknown":{"a":{"%0a":0}},"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"unknown":{"a":["%00"]},"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"unknown":{"a":{"%00":0}},"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"unknown":{"a":["open]},"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"unknown":{"a":{"open:0}},"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"unknown":{"a":[01]},"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"unknown":{"a":[tru]},"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"unknown":{"a":[[1,]]},"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"\"\\\/\b\f\n\r\t":0,"type":"address"}	left
+export-btc	{"\u00e9\u00E9":0,"type":"address"}	left
+export-btc	{"%c3%a9%7f":0,"type":"address"}	left
+export-btc	{"\ud83d\ude00":0,"type":"address"}	left
+export-btc	{"%f0%9f%98%80":0,"type":"address"}	left
+export-btc	{"\ud83d":0,"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"\ude00":0,"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"\ude00\ud83d":0,"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"\ud83dx":0,"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"\u0000":0,"type":"address"}	left
+export-btc	{"\x41":0,"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"\u12":0,"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"\u12g4":0,"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"\U0041":0,"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"\":0,"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"%0a":0,"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"%00":0,"type":"address"}	refused: The line starts with { but is not a JSON object.
+export-btc	{"open:0,"type":"address"}	refused: The line starts with { but is not a JSON object.
 export-btc	{"type":"address","network":5}	refused: The field network of the JSON record is not a text.
 export-btc	{"type":"xpub","ref":"\"\\\/\b\f\n\r\t"}	refused: The extended key does not read: one of its characters is wrong, missing or extra.
 export-btc	{"type":"xpub","ref":"\u00e9\u00E9"}	refused: The extended key does not read: one of its characters is wrong, missing or extra.
@@ -1290,6 +1769,150 @@ export-btc	{"type":"xpub","ref":"\"}	refused: The line starts with { but is not 
 export-btc	{"type":"xpub","ref":"%0a"}	refused: The line starts with { but is not a JSON object.
 export-btc	{"type":"xpub","ref":"%00"}	refused: The line starts with { but is not a JSON object.
 export-btc	{"type":"xpub","ref":"open}	refused: The line starts with { but is not a JSON object.
+export-btc	{}	refused: The JSON record has no type.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])"}	refused: The JSON record has no type.
+export-btc	{"origin":[]}	refused: The JSON record has no type.
+export-btc	{"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A"}	refused: The JSON record has no type.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A"}	refused: The JSON record has no type.
+export-btc	{"origin":[],"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A"}	refused: The JSON record has no type.
+export-btc	{"ref":5}	refused: The JSON record has no type.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":5}	refused: The JSON record has no type.
+export-btc	{"origin":[],"ref":5}	refused: The JSON record has no type.
+export-btc	{"network":"btc"}	refused: The JSON record has no type.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","network":"btc"}	refused: The JSON record has no type.
+export-btc	{"origin":[],"network":"btc"}	refused: The JSON record has no type.
+export-btc	{"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":"btc"}	refused: The JSON record has no type.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":"btc"}	refused: The JSON record has no type.
+export-btc	{"origin":[],"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":"btc"}	refused: The JSON record has no type.
+export-btc	{"ref":5,"network":"btc"}	refused: The JSON record has no type.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":5,"network":"btc"}	refused: The JSON record has no type.
+export-btc	{"origin":[],"ref":5,"network":"btc"}	refused: The JSON record has no type.
+export-btc	{"network":"other"}	refused: The JSON record has no type.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","network":"other"}	refused: The JSON record has no type.
+export-btc	{"origin":[],"network":"other"}	refused: The JSON record has no type.
+export-btc	{"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":"other"}	refused: The JSON record has no type.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":"other"}	refused: The JSON record has no type.
+export-btc	{"origin":[],"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":"other"}	refused: The JSON record has no type.
+export-btc	{"ref":5,"network":"other"}	refused: The JSON record has no type.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":5,"network":"other"}	refused: The JSON record has no type.
+export-btc	{"origin":[],"ref":5,"network":"other"}	refused: The JSON record has no type.
+export-btc	{"network":7}	refused: The JSON record has no type.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","network":7}	refused: The JSON record has no type.
+export-btc	{"origin":[],"network":7}	refused: The JSON record has no type.
+export-btc	{"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":7}	refused: The JSON record has no type.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":7}	refused: The JSON record has no type.
+export-btc	{"origin":[],"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":7}	refused: The JSON record has no type.
+export-btc	{"ref":5,"network":7}	refused: The JSON record has no type.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":5,"network":7}	refused: The JSON record has no type.
+export-btc	{"origin":[],"ref":5,"network":7}	refused: The JSON record has no type.
+export-btc	{"type":"xpub"}	refused: The xpub record has no key in its field ref.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","type":"xpub"}	refused: The xpub record has no key in its field ref.
+export-btc	{"origin":[],"type":"xpub"}	refused: The xpub record has no key in its field ref.
+export-btc	{"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","type":"xpub"}	refused: The xpub record has no origin, and its key does not say the type of its addresses.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","type":"xpub"}	wpkh([0d434833/84h/0h/0h]xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A/<0;1>/*)#z0pxl6j3
+export-btc	{"origin":[],"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","type":"xpub"}	refused: The field origin of the JSON record is not a text.
+export-btc	{"ref":5,"type":"xpub"}	refused: The field ref of the JSON record is not a text.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":5,"type":"xpub"}	refused: The field ref of the JSON record is not a text.
+export-btc	{"origin":[],"ref":5,"type":"xpub"}	refused: The field ref of the JSON record is not a text.
+export-btc	{"network":"btc","type":"xpub"}	refused: The xpub record has no key in its field ref.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","network":"btc","type":"xpub"}	refused: The xpub record has no key in its field ref.
+export-btc	{"origin":[],"network":"btc","type":"xpub"}	refused: The xpub record has no key in its field ref.
+export-btc	{"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":"btc","type":"xpub"}	refused: The xpub record has no origin, and its key does not say the type of its addresses.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":"btc","type":"xpub"}	wpkh([0d434833/84h/0h/0h]xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A/<0;1>/*)#z0pxl6j3
+export-btc	{"origin":[],"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":"btc","type":"xpub"}	refused: The field origin of the JSON record is not a text.
+export-btc	{"ref":5,"network":"btc","type":"xpub"}	refused: The field ref of the JSON record is not a text.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":5,"network":"btc","type":"xpub"}	refused: The field ref of the JSON record is not a text.
+export-btc	{"origin":[],"ref":5,"network":"btc","type":"xpub"}	refused: The field ref of the JSON record is not a text.
+export-btc	{"network":"other","type":"xpub"}	left
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","network":"other","type":"xpub"}	left
+export-btc	{"origin":[],"network":"other","type":"xpub"}	left
+export-btc	{"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":"other","type":"xpub"}	left
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":"other","type":"xpub"}	left
+export-btc	{"origin":[],"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":"other","type":"xpub"}	left
+export-btc	{"ref":5,"network":"other","type":"xpub"}	left
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":5,"network":"other","type":"xpub"}	left
+export-btc	{"origin":[],"ref":5,"network":"other","type":"xpub"}	left
+export-btc	{"network":7,"type":"xpub"}	refused: The field network of the JSON record is not a text.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","network":7,"type":"xpub"}	refused: The field network of the JSON record is not a text.
+export-btc	{"origin":[],"network":7,"type":"xpub"}	refused: The field network of the JSON record is not a text.
+export-btc	{"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":7,"type":"xpub"}	refused: The field network of the JSON record is not a text.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":7,"type":"xpub"}	refused: The field network of the JSON record is not a text.
+export-btc	{"origin":[],"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":7,"type":"xpub"}	refused: The field network of the JSON record is not a text.
+export-btc	{"ref":5,"network":7,"type":"xpub"}	refused: The field network of the JSON record is not a text.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":5,"network":7,"type":"xpub"}	refused: The field network of the JSON record is not a text.
+export-btc	{"origin":[],"ref":5,"network":7,"type":"xpub"}	refused: The field network of the JSON record is not a text.
+export-btc	{"type":"address"}	left
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","type":"address"}	left
+export-btc	{"origin":[],"type":"address"}	left
+export-btc	{"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","type":"address"}	left
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","type":"address"}	left
+export-btc	{"origin":[],"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","type":"address"}	left
+export-btc	{"ref":5,"type":"address"}	left
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":5,"type":"address"}	left
+export-btc	{"origin":[],"ref":5,"type":"address"}	left
+export-btc	{"network":"btc","type":"address"}	left
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","network":"btc","type":"address"}	left
+export-btc	{"origin":[],"network":"btc","type":"address"}	left
+export-btc	{"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":"btc","type":"address"}	left
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":"btc","type":"address"}	left
+export-btc	{"origin":[],"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":"btc","type":"address"}	left
+export-btc	{"ref":5,"network":"btc","type":"address"}	left
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":5,"network":"btc","type":"address"}	left
+export-btc	{"origin":[],"ref":5,"network":"btc","type":"address"}	left
+export-btc	{"network":"other","type":"address"}	left
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","network":"other","type":"address"}	left
+export-btc	{"origin":[],"network":"other","type":"address"}	left
+export-btc	{"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":"other","type":"address"}	left
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":"other","type":"address"}	left
+export-btc	{"origin":[],"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":"other","type":"address"}	left
+export-btc	{"ref":5,"network":"other","type":"address"}	left
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":5,"network":"other","type":"address"}	left
+export-btc	{"origin":[],"ref":5,"network":"other","type":"address"}	left
+export-btc	{"network":7,"type":"address"}	refused: The field network of the JSON record is not a text.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","network":7,"type":"address"}	refused: The field network of the JSON record is not a text.
+export-btc	{"origin":[],"network":7,"type":"address"}	refused: The field network of the JSON record is not a text.
+export-btc	{"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":7,"type":"address"}	refused: The field network of the JSON record is not a text.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":7,"type":"address"}	refused: The field network of the JSON record is not a text.
+export-btc	{"origin":[],"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":7,"type":"address"}	refused: The field network of the JSON record is not a text.
+export-btc	{"ref":5,"network":7,"type":"address"}	refused: The field network of the JSON record is not a text.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":5,"network":7,"type":"address"}	refused: The field network of the JSON record is not a text.
+export-btc	{"origin":[],"ref":5,"network":7,"type":"address"}	refused: The field network of the JSON record is not a text.
+export-btc	{"type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"origin":[],"type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"origin":[],"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"ref":5,"type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":5,"type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"origin":[],"ref":5,"type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"network":"btc","type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","network":"btc","type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"origin":[],"network":"btc","type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":"btc","type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":"btc","type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"origin":[],"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":"btc","type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"ref":5,"network":"btc","type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":5,"network":"btc","type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"origin":[],"ref":5,"network":"btc","type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"network":"other","type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","network":"other","type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"origin":[],"network":"other","type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":"other","type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":"other","type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"origin":[],"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":"other","type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"ref":5,"network":"other","type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":5,"network":"other","type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"origin":[],"ref":5,"network":"other","type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"network":7,"type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","network":7,"type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"origin":[],"network":7,"type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":7,"type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":7,"type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"origin":[],"ref":"xpub6BkrKHPPhozKRRNcwa7bqbj1TM4mDoNeh7v5XyGaT3Z8biYruGVEM5ivfZUeowyaud9D76pjRLd2Ytuhy9zPWAzUerjSrfJfpYCPTs6TK6A","network":7,"type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"ref":5,"network":7,"type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"origin":"wpkh([0d434833/84'/0'/0'])","ref":5,"network":7,"type":5}	refused: The field type of the JSON record is not a text.
+export-btc	{"origin":[],"ref":5,"network":7,"type":5}	refused: The field type of the JSON record is not a text.
 export-btc	{"type":"xpub","ref":"zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs"}	wpkh(xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V/<0;1>/*)#3r0wrtd9
 export-btc	{"type":"xpub","ref":"zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs","origin":"pkh([0d434833/44h/0h/0h])"}	refused: The key is a zpub, which says wpkh, inside a descriptor pkh: the two types disagree.
 export-btc	{"type":"xpub","ref":"zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs","origin":"wpkh([0d434833/84h/0h/0h])"}	wpkh([0d434833/84h/0h/0h]xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V/<0;1>/*)#5qnntxyz
