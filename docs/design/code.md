@@ -188,6 +188,7 @@ app/           the program: its options, its terminal, its exit code
 cbits/         the C files, `haskoin_indexer_*.c`: sha256, crc32c, scan (the scanner), json (the JSON of transactions), route (the router), spend (the join), ids, gzip (the encoder of the answers), mark, match, seen, walk, lookup, cold (the wait for the drive), segwit, bytes_hex, memory, open_file, signal, spawn (the start of the node)
 bench/         tools of the developers: the scans, the steps of the build and the answers, measured
   standard.py    the standard benchmark, which compares two builds ("The standard benchmark" of tests.md)
+  thorough.py    the thorough benchmark, which also compares the indexer with haskoin-store ("The thorough benchmark" of tests.md)
 vendor/        packages with a fix that no release has yet, linked by stack.yaml: recv
 ```
 

@@ -331,6 +331,69 @@ the limit of its score is 3 %. A run takes a little over 2 minutes. Measured
 in turn with `f5048f5` of 12 December, the build took 4.8 % less time and
 5.6 % less processor time, for the same answers.
 
+## The thorough benchmark
+
+The standard benchmark says whether a build is faster or slower as a whole,
+and of a single request only past 8 %. A comparison with haskoin-store by
+`bench/check/store_suite.py` takes a night, and its chain moves while it runs, so
+two of its nights do not compare. `bench/thorough.py` lies between the two: it
+measures the indexer or haskoin-store in about 2 hours each, and compares two
+commits of the indexer, or the two servers, request by request. The head of the
+script gives its commands, and `bench/thorough_parts/method.py` holds what is
+measured and the limits.
+
+Both servers are the programs that their users run, on 4 cores and with 8 GiB
+of memory, haskoin-store with its Valkey in one container. They follow one node:
+Bitcoin Core with no network, on the frozen copy of testnet4 of the standard
+benchmark (block 167,956). So both answer the same requests about the same
+chain, in every run. The processor time of a server is that of its cgroup, and its
+memory the resident memory of all its processes.
+
+A run holds:
+
+- **The first sync**, three times: from an empty folder until the server
+  answers at the height of its node.
+- **The rounds**, nine of them: each starts the server again, asks every request once, then
+  asks the 52 routes one request at a time, 13 workloads with 1 to 128 clients,
+  the sync of a wallet with gzip and zstd and at seven fixed rates, light
+  requests beside clients that ask huge pages, and ten workloads with their
+  files not in memory.
+- **The indexer alone**, once a round: the first builds and the scan of the
+  standard benchmark, the follower, and the first sync of wallet mode. One
+  pass of `bench/ServeIndex.hs` counts the bytes allocated and the read calls of a
+  request.
+- **The end**, once: a fixed rate held for 4 minutes, with the memory of each
+  second, and more clients than a server can serve.
+
+What makes its figures more sure is the rounds, more than the length of a
+test. Repeats of a test inside one process share the layout of its memory, what
+ran before and the temperature of the machine, so their spread says too little.
+So a round starts the server again, draws a new order of its tests (the same
+order for every server), and gives one value a test. The spread of the rounds
+then holds all of this noise, and a change is given with an interval of 99 %
+(Welch's test, on the logarithms). The score of
+an area takes one value a round as well, since the noise that all the tests of a
+round share would vanish from intervals made test by test.
+
+`run A B` takes the rounds of two servers in turn, and compares them round by
+round: a drift of the machine during the 4 hours weighs on both. Runs of two
+days have no such protection. A pinned program, measured in each round, shows
+how much the machine moved between them, and a change also has to pass a limit:
+a run has a day and a temperature of its own, which its rounds cannot show.
+
+The score of everything leaves out the first sync of wallet mode, as in the
+standard benchmark: it is one long test of another mode, and would count as much
+as all the lists together. A run whose rounds take too long does fewer of them,
+and says so.
+
+haskoin-store refuses long requests past a limit (status 429). A refusal comes
+fast, so a rate that counted them would flatter the server: only the good answers
+count, and a test where 1 % of the requests or more were refused is shown as such
+and not compared: its good answers are mostly those to the light requests.
+
+It leaves out what only the long suite has: servers of 8 cores, and a chain that
+moves. The first builds of the whole of mainnet stay a trial of their own.
+
 ## The trial on testnet4
 
 The first trial on a public chain with payments: testnet4, beside a node

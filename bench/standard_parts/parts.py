@@ -347,7 +347,7 @@ def cold(results, client, server, pools, workload, folder):
 def drive_alone(results, server):
     """The time of a read of the largest file of the index, one after another
     at random places."""
-    path = max(glob.glob(os.path.join(server.folders[1], "*")), key=os.path.getsize)
+    path = max(filter(os.path.isfile, glob.glob(os.path.join(server.folders[1], "**"), recursive=True)), key=os.path.getsize)
     places, file = random.Random(1), os.open(path, os.O_RDONLY)
     offsets = [4096 * places.randrange(os.path.getsize(path) // 4096) for _ in range(design.DRIVE_READS)]
     server.drop_files()

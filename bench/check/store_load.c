@@ -914,6 +914,8 @@ typedef struct {
     size_t latency_count;
 } Tally;
 
+/* In milliseconds, to the nanosecond: the fastest answers take 12 microseconds,
+ * of which a digit less would be a step of 1 %. */
 static void print_latencies(const char *name, uint64_t *l, size_t n)
 {
     printf("\"%s\": {", name);
@@ -922,7 +924,7 @@ static void print_latencies(const char *name, uint64_t *l, size_t n)
         double sum = 0;
         for (size_t i = 0; i < n; i++)
             sum += (double)l[i];
-        printf("\"min\": %.4f, \"mean\": %.4f, \"p50\": %.4f, \"p90\": %.4f, \"p95\": %.4f, \"p99\": %.4f, \"p99.9\": %.4f, \"max\": %.4f", l[0] / 1e6,
+        printf("\"min\": %.6f, \"mean\": %.6f, \"p50\": %.6f, \"p90\": %.6f, \"p95\": %.6f, \"p99\": %.6f, \"p99.9\": %.6f, \"max\": %.6f", l[0] / 1e6,
                sum / (double)n / 1e6, percentile(l, n, 50) / 1e6, percentile(l, n, 90) / 1e6, percentile(l, n, 95) / 1e6, percentile(l, n, 99) / 1e6,
                percentile(l, n, 99.9) / 1e6, l[n - 1] / 1e6);
     }
@@ -984,7 +986,7 @@ static void write_samples(const char *path, Thread *threads)
         for (size_t i = 0; i < threads[k].sample_count; i++) {
             const Sample *s = &threads[k].samples[i];
             /* the name of a class may hold a comma */
-            fprintf(out, "%.4f,%.4f,%u,%llu,\"%s\",%s,%u,%d,%016llx\n", s->start / 1e6, (s->end - s->start) / 1e6, s->status, (unsigned long long)s->bytes,
+            fprintf(out, "%.4f,%.6f,%u,%llu,\"%s\",%s,%u,%d,%016llx\n", s->start / 1e6, (s->end - s->start) / 1e6, s->status, (unsigned long long)s->bytes,
                     class_names[s->class], outcome_names[s->outcome], s->request, s->start >= measure_start && s->start < measure_end, (unsigned long long)s->digest);
         }
     fclose(out);

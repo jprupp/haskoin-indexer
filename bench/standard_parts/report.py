@@ -162,11 +162,13 @@ def trust_notes(label, run):
 
 
 def answer_changes(old, new):
-    """The pools whose answers differ: (pool, count, all, the first)."""
+    """The pools whose answers differ: (pool, count, all, the first). The first
+    value of a row tells the request: a run of one area asks some routes only."""
     found = []
     for pool in old:
         if pool in new:
-            pairs = list(zip(old[pool], new[pool]))
+            known = {row[0]: row for row in new[pool]}
+            pairs = [(row, known[row[0]]) for row in old[pool] if row[0] in known]
             differ = [i for i, (a, b) in enumerate(pairs) if a[1:] != b[1:]]
             if differ:
                 found.append((pool, len(differ), len(pairs), pairs[differ[0]]))

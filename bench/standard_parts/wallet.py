@@ -86,12 +86,13 @@ def refuse_in_use(folder):
 class Node:
     """The node of the copy, started for one sync, so that each sync meets it
     in the same state. The end of the block stops it, and waits until it has
-    written its files."""
+    written its files. `more` is text to add to its settings: haskoin-store asks
+    more of its node than the indexer (bench/thorough.py)."""
 
-    def __init__(self, program, folder, cores, log):
+    def __init__(self, program, folder, cores, log, more=""):
         self.folder, self.port, self.log = folder, machine.free_port(), log
         with open(os.path.join(folder, "bitcoin.conf"), "w") as out:
-            out.write(SETTINGS.format(rpc=self.port, zmq=machine.free_port()))
+            out.write((SETTINGS + more).format(rpc=self.port, zmq=machine.free_port()))
         with open(log, "w") as out:
             self.process = machine.start(machine.scope(design.WALLET_MEMORY) + ["taskset", "-c", cores, program, f"-datadir={folder}"],
                                          patience=design.NODE_STOP, stdin=subprocess.DEVNULL, stdout=out, stderr=out)

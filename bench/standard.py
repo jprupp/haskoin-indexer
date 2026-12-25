@@ -277,6 +277,11 @@ def frozen_digest(data):
     return digest.hexdigest()
 
 
+def compile_client(folder):
+    """Compiles the load tool into a data folder, where it stays as it is."""
+    subprocess.run(["cc", "-O2", "-Wall", "-Wextra", "-pthread", "-o", os.path.join(folder, "store_load"), os.path.join(CHECK, "store_load.c"), "-lm"], check=True)
+
+
 def store(options, name, build, areas, results, spent, measures, noise):
     """Writes the folder of a run, and gives its record."""
     words = [] if areas == design.AREAS else [w for w, a in design.AREA_WORDS.items() if a in areas]
@@ -489,7 +494,7 @@ def command_prepare(options):
     if os.path.realpath(options.pools) != os.path.realpath(pools):
         shutil.rmtree(pools, ignore_errors=True)
         shutil.copytree(options.pools, pools)
-    subprocess.run(["cc", "-O2", "-Wall", "-Wextra", "-pthread", "-o", os.path.join(options.data, "store_load"), os.path.join(CHECK, "store_load.c"), "-lm"], check=True)
+    compile_client(options.data)
     reference = os.path.join(options.data, "reference")
     shutil.rmtree(reference, ignore_errors=True)
     shutil.copytree(folder, reference)
