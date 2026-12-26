@@ -937,9 +937,10 @@ answers are compressed from 860 bytes, where they were from 1 KiB;
 `Vary` goes on the answers of JSON; and zstd is chosen when the client
 reads it. haskoin-wallet asks for gzip alone and gets gzip, of the same
 bytes as before. The package brought warpy-server, zstd (which compiles
-its own copy of the C library), websockets, wai-websockets and
-wai-app-static to the build; Warp and time-manager stayed 3.4.17 and
-0.4.2 then.
+its own copy of the C library), websockets and wai-websockets to the build;
+Warp and time-manager stayed 3.4.17 and 0.4.2 then. wai-app-static, wai-extra
+and aeson came too, for the example program of wai-websockets, until a flag
+in `stack.yaml` turned that program off (2026-12-26).
 
 The processor time of the middleware of then, measured on 2026-12-12 with a
 release build, on the testnet4 index at block 165,880, on one core: the
