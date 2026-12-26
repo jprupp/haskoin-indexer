@@ -23,7 +23,7 @@
 -- questions for a late block of Bitcoin, nearly every answer no. One by
 -- one in Haskell they took 1.65 ms a block on blocks 856,000 to 897,000
 -- of mainnet, in the one thread that applies the blocks, the limit of a
--- first sync: 66 s of the 119 s that this thread was busy there, and
+-- first sync then: 66 s of the 119 s that this thread was busy there, and
 -- about 1,000 s of the 2,511 s of a first sync of Bitcoin.
 --
 -- == The design
@@ -94,6 +94,7 @@ module Haskoin.Indexer.Wallet.Tip.Match
   )
 where
 
+import Control.DeepSeq (NFData (..), rwhnf)
 import Data.ByteString.Unsafe (unsafeUseAsCStringLen)
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word64, Word8)
@@ -116,6 +117,9 @@ data Match
     -- block, which the checks of a block leave none of.
     MayMatch
   deriving (Eq, Show)
+
+instance NFData Match where
+  rnf = rwhnf
 
 -- | Whether a block may hold a key of the window, or spend from a
 -- transaction whose first 12 bytes of id a table of ids holds: see the

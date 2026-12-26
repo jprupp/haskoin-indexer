@@ -29,23 +29,24 @@
 -- first keys, and the first undo group of each block, about 0.5 GB on
 -- mainnet. The six large files are open, and each read is a read at a
 -- place ('positionedFile'), from the page cache first
--- ("Sediment.CacheFirst"): no descriptor has a place of its own
+-- ("Haskoin.Indexer.Cold"): no descriptor has a place of its own
 -- that a read moves, so any count of threads reads the same descriptor
 -- at once. The node's files are opened for each read, as
 -- "Haskoin.Indexer.Node.BlocksFolder" reads them: a node has thousands of
 -- them.
 --
--- A question runs the reads that wait for the drive together,
--- @readsAtOnce@ at a time ('inParallel', 'together'), so that the drive
--- has many of them in its queue: a drive of flash answers 32 reads at
--- once in little more time than one. A question about several items,
--- such as the transactions of several ids, runs its items so many at a
--- time, and each item its own reads so many at a time: @readsAtOnce@
--- squared at most, 1,024 with the default. What serves the questions
--- bounds the count of questions at once, and so the count of reads at
--- once for the whole index. The reads whose bytes are in memory wait for
--- nothing: each part first runs in the thread of the question, and only
--- the parts that would wait for the drive get threads of their own.
+-- A question has the drive work on many of its reads at once
+-- ('inParallel', 'oneByOne', 'together'): a drive of flash answers 100
+-- reads at once in little more time than one. Each part of a question runs
+-- until it misses bytes, and the thread of the question then waits for what
+-- all the parts miss with one call, some 128 reads a thread, and runs them
+-- again ("Haskoin.Indexer.FanOut"). What serves the questions bounds the
+-- count of questions at once, and so the count of reads at once for the
+-- whole index.
+--
+-- Where the system cannot say which bytes are in memory, the parts run on
+-- threads that wait, @readsAtOnce@ at a time, and each part its own reads so
+-- many at a time: @readsAtOnce@ squared at most, 1,024 with the default.
 --
 -- No gate bounds the reads of all questions together. A gate was
 -- measured on mainnet with 100 questions of 135 reads at once
@@ -91,6 +92,9 @@ module Haskoin.Indexer.Settled.Index
     Index (..),
     Sorted (..),
     SortedPair (..),
+    Direct (..),
+    DirectPair (..),
+    withNodeFileOf,
     NodeReads (..),
     OpenFailure (..),
     openIndex,
@@ -103,6 +107,7 @@ module Haskoin.Indexer.Settled.Index
     Failure (..),
     IndexFile (..),
     runLookup,
+    kernelOr,
     describeFailure,
     defect,
     orDefect,
@@ -112,6 +117,7 @@ module Haskoin.Indexer.Settled.Index
     nodeUndo,
     nodeUndoPart,
     inParallel,
+    oneByOne,
     together,
     togetherFor,
     manyTransactions,
@@ -132,6 +138,8 @@ import Data.Bytewise (encode)
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word32)
 import Haskoin.Block.Common (BlockHeader (..))
+import Haskoin.Indexer.Cold (positionedFile)
+import Haskoin.Indexer.FanOut qualified as FanOut
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..), Blocks, blockAt, blockCount, blocksTable, heightOfHash, settledOutputCount, settledTxCount, txCounts)
 import Haskoin.Indexer.Files.IdTable (idRecordSize)
 import Haskoin.Indexer.Files.Manifest (FileName, GroupsFile (..), Manifest (..), SortedFile (..), SortedFiles (..), decodeManifest, fileNameText, manifestPath)
@@ -139,16 +147,21 @@ import Haskoin.Indexer.Files.Spenders (spenderSize)
 import Haskoin.Indexer.Files.Txids (txidKeySize)
 import Haskoin.Indexer.Files.Txs (txPlaceSize)
 import Haskoin.Indexer.Files.UndoGroups (firstGroups, undoGroupSize)
+import Haskoin.Indexer.Kernel.Descriptors (closeAgain, openAgain)
+import Haskoin.Indexer.Kernel.Fetch (FetchFiles (..), FetchIndex, fetchIndex)
+import Haskoin.Indexer.Kernel.Json (addressRules)
+import Haskoin.Indexer.Kernel.Lookup (DirectFile, directFile)
+import Haskoin.Indexer.Kernel.Rows (DirectIds, directIds)
+import Haskoin.Indexer.Networks (hasTokens)
 import Haskoin.Indexer.Node.BlockFiles (File (..), Place (..), headerSize)
-import Haskoin.Indexer.Node.BlocksFolder (BlocksFolder (..), readBlock, readUndo, readUndoPart)
+import Haskoin.Indexer.Node.BlocksFolder (BlocksFolder (..), Kind, readBlock, readUndo, readUndoPart, withKeptFileUnasked)
 import Haskoin.Indexer.Node.UndoFiles (checkUndo)
 import Haskoin.Indexer.Scan.AddressKey (addressKeySize)
 import Haskoin.Network.Data (Net, Network)
-import Sediment.File (Expected (..), positionedFile)
+import Sediment.File (Expected (..))
 import Sediment.File qualified
 import Sediment.Join (Sorted (..), SortedPair (..))
 import Sediment.Parallel (atOnce)
-import Sediment.Parallel qualified
 import Sediment.Run (loadKeys)
 import System.FilePath ((</>))
 import System.IO.Error (ioeGetErrorString, isUserError)
@@ -159,8 +172,9 @@ import System.Posix.Types (Fd (..))
 data Settings = Settings
   { -- | the folder of the index, which holds its manifest
     folder :: !FilePath,
-    -- | The most reads of the disk that one question runs at once: see
-    -- the head of the module.
+    -- | The most threads that wait for the reads of one question, where the
+    -- system cannot say which bytes are in memory: see the head of the
+    -- module.
     readsAtOnce :: !Int
   }
   deriving (Eq, Show)
@@ -196,10 +210,39 @@ data Index (n :: Net) = Index
     txids :: !SortedPair,
     -- | the address files
     addresses :: !SortedPair,
+    -- | the files that the kernels read themselves
+    direct :: !(Maybe Direct),
     -- | the reads of the node's files
     node :: !NodeReads,
     -- | as in t'Settings'
     readsAtOnce :: !Int
+  }
+
+-- | The files of an index as the kernels read them themselves, past the
+-- t'File' of each: the sorted files for "Haskoin.Indexer.Kernel.Lookup",
+-- the table of ids for "Haskoin.Indexer.Kernel.Rows", and all that a
+-- transaction needs for "Haskoin.Indexer.Kernel.Fetch". An index without
+-- them reads through the files alone, with the same answers: a test that
+-- counts the reads of a question opens such an index.
+data Direct = Direct
+  { txids :: !DirectPair,
+    addresses :: !DirectPair,
+    -- | the table of ids with the table of blocks, for the rows of a page
+    ids :: !DirectIds,
+    fetch :: !FetchIndex,
+    -- | runs an action on a file of the node: 'withNodeFileOf'
+    nodeFile :: forall a. Kind -> Int -> (Fd -> IO a) -> IO a
+  }
+
+-- | Runs an action on a file of the node, by its kind and its number, which
+-- is kept open ('withKeptFileUnasked').
+withNodeFileOf :: Direct -> Kind -> Int -> (Fd -> IO a) -> IO a
+withNodeFileOf Direct {nodeFile} = nodeFile
+
+-- | The base file and the recent file of a kind.
+data DirectPair = DirectPair
+  { base :: !DirectFile,
+    recent :: !(Maybe DirectFile)
   }
 
 -- | The reads of the node's files. A test can count them.
@@ -310,9 +353,28 @@ openWith settings node before = runExceptT $ do
         (path manifest.undoGroups.name, AtLeast (undoGroupSize * fromIntegral manifest.undoGroups.groups))
       ]
         <> concatMap sortedParts [manifest.txids, manifest.addresses]
-  case (opened, pair txidKeys (drop 4 opened)) of
-    ((_, txs) : (_, ids) : (_, spenders) : (_, undoGroups) : _, Just (txids, rest))
-      | Just (addresses, []) <- pair addressKeys rest ->
+  -- Each file again for the kernels, which read them all
+  forKernels <- lift (mapM (openAgain . fst) opened)
+  let close = mapM_ closeAgain forKernels >> mapM_ (closeFd . fst) opened
+  case zip forKernels (map snd opened) of
+    (txsAgain, txs) : (idsAgain, ids) : (spendersAgain, spenders) : (groupsAgain, undoGroups) : sorted
+      | Just (txids, directTxids, rest) <- pair txidKeys sorted,
+        Just (addresses, directAddresses, []) <- pair addressKeys rest -> do
+          directRows <- lift (directIds blocks idsAgain (hasTokens node.network))
+          fetch <-
+            lift . fetchIndex $
+              FetchFiles
+                { txids = (directTxids.base, directTxids.recent),
+                  blocks,
+                  firstGroups = groups,
+                  groupSize = manifest.undoGroups.groupSize,
+                  txs = txsAgain,
+                  ids = idsAgain,
+                  spenders = spendersAgain,
+                  undoGroups = groupsAgain,
+                  key = node.key,
+                  rules = addressRules node.network
+                }
           pure
             ( Index
                 { network = node.network,
@@ -325,13 +387,22 @@ openWith settings node before = runExceptT $ do
                   firstGroups = groups,
                   txids,
                   addresses,
+                  direct =
+                    Just
+                      Direct
+                        { txids = directTxids,
+                          addresses = directAddresses,
+                          ids = directRows,
+                          fetch,
+                          nodeFile = withKeptFileUnasked node
+                        },
                   node = fromNode,
                   readsAtOnce
                 },
-              mapM_ (closeFd . fst) opened
+              close
             )
     -- Never: 'openParts' opens each file that it is given, or none
-    _ -> lift (mapM_ (closeFd . fst) opened) >> throwE (IndexDiffers settings.folder "the files of the index were not all opened")
+    _ -> lift close >> throwE (IndexDiffers settings.folder "the files of the index were not all opened")
   where
     readsAtOnce = max 1 settings.readsAtOnce
     path :: FileName -> FilePath
@@ -350,8 +421,10 @@ openWith settings node before = runExceptT $ do
     -- The files of a kind, from its tables and the files opened for it,
     -- with the files that are left
     pair (base, recent) files = case (files, recent) of
-      ((_, baseFile) : rest, Nothing) -> Just (SortedPair (Sorted base baseFile) Nothing, rest)
-      ((_, baseFile) : (_, recentFile) : rest, Just keys) -> Just (SortedPair (Sorted base baseFile) (Just (Sorted keys recentFile)), rest)
+      ((fd, baseFile) : rest, Nothing) ->
+        Just (SortedPair (Sorted base baseFile) Nothing, DirectPair (directFile base fd) Nothing, rest)
+      ((fd, baseFile) : (recentFd, recentFile) : rest, Just keys) ->
+        Just (SortedPair (Sorted base baseFile) (Just (Sorted keys recentFile)), DirectPair (directFile base fd) (Just (directFile keys recentFd)), rest)
       _ -> Nothing
 
 -- | An action, or the error of the system that it threw.
@@ -413,9 +486,12 @@ reasonOf problem
 
 -- | Opens files of the index for reads at a place, and checks their
 -- sizes ('Sediment.File.openParts'): each file with its descriptor, or
--- none, and the reason.
+-- none, and the reason. The reads are those of "Haskoin.Indexer.Cold".
 openParts :: [(FilePath, Expected)] -> IO (Either OpenFailure [(Fd, File IO)])
-openParts parts = first (uncurry IndexDiffers) <$> Sediment.File.openParts parts
+openParts parts =
+  Sediment.File.openParts parts >>= \case
+    Left (name, why) -> pure (Left (IndexDiffers name why))
+    Right opened -> Right <$> sequence [(\size -> (fd, positionedFile name size fd)) <$> file.size | ((name, _), (fd, file)) <- zip parts opened]
 
 -- | A lookup in an index: reads that can end with a t'Failure'.
 type Lookup = ExceptT Failure IO
@@ -470,6 +546,13 @@ describeFailure = \case
       UndoGroupsFile -> "file of undo groups"
       TableOfIds -> "table of ids"
 
+-- | What a kernel finds in a file of the index, or, for what it does not
+-- decide and for an index without 'direct', what the path in Haskell finds:
+-- see "Haskoin.Indexer.Kernel.Lookup".
+kernelOr :: Maybe file -> (file -> IO (Maybe a)) -> Lookup a -> Lookup a
+kernelOr file ask otherwise' = maybe (pure Nothing) (lift . ask) file >>= maybe otherwise' pure
+{-# INLINE kernelOr #-}
+
 -- | The result of a lookup. A read that the system refused is a
 -- 'Unreadable' failure.
 runLookup :: Lookup a -> IO (Either Failure a)
@@ -511,17 +594,26 @@ nodeUndoPart :: Index n -> Place -> Lookup ByteString
 nodeUndoPart index place = ExceptT (first (NodeDefect place . show) <$> tryIO (index.node.undoPart place))
 
 -- | A lookup of each item, in the order of the items, or the failure of
--- the first item that has one, @readsAtOnce@ at a time when they wait
--- for the drive: see 'Sediment.Parallel.inParallel'. The lookup of an
--- item may run its own reads several at once too: see the head of the
--- module.
+-- the first item that has one, on the free cores, with the reads that they
+-- miss at once on the drive: see "Haskoin.Indexer.FanOut". The lookup of an
+-- item may have several items of its own: see the head of the module.
 inParallel :: Index n -> (a -> Lookup b) -> [a] -> Lookup [b]
-inParallel index action items = ExceptT (Sediment.Parallel.inParallel index.readsAtOnce (runLookup . action) items)
+inParallel index action items = ExceptT (FanOut.inParallel index.readsAtOnce (runLookup . action) items)
 
--- | Two lookups at once, or the failure of the first that has one: see
--- 'Sediment.Parallel.together'.
+-- | 'inParallel' for small lookups, which stay in the thread of the
+-- caller: see 'Haskoin.Indexer.FanOut.oneByOne'.
+oneByOne :: Index n -> (a -> Lookup b) -> [a] -> Lookup [b]
+oneByOne index action items = ExceptT (FanOut.oneByOne index.readsAtOnce (runLookup . action) items)
+
+-- | Two lookups, or the failure of the first that has one: one after the
+-- other in the thread of the caller, with the reads that both miss at once
+-- on the drive ('Haskoin.Indexer.FanOut.oneByOne').
 together :: Lookup a -> Lookup b -> Lookup (a, b)
-together one other = ExceptT (Sediment.Parallel.together (runLookup one) (runLookup other))
+together one other = joined <$> ExceptT (FanOut.oneByOne 2 runLookup [Left <$> one, Right <$> other])
+  where
+    joined = \case
+      [Left a, Right b] -> (a, b)
+      _ -> error "Haskoin.Indexer.Settled.Index.together: not one result for each lookup"
 
 -- | Two lookups about a count of transactions: 'together' for a few, and
 -- for many, two at once, each on a thread of its own. The parts of a
@@ -539,7 +631,7 @@ together one other = ExceptT (Sediment.Parallel.together (runLookup one) (runLoo
 -- memory. Why the thread of the caller is slower for the first part was
 -- not found. Such a page now works out its parts run by run, faster
 -- still, and light questions beside it wait less
--- ('Haskoin.Indexer.Settled.Addresses.txRefs').
+-- ('Haskoin.Indexer.Settled.Rows.txParts').
 togetherFor :: Int -> Lookup a -> Lookup b -> Lookup (a, b)
 togetherFor count one other
   | count > manyTransactions = ExceptT (atOnce (runLookup one) (runLookup other))

@@ -4,7 +4,7 @@
 
 module Haskoin.Indexer.FollowSpec (spec) where
 
-import Control.Concurrent (yield)
+import Control.Concurrent (getNumCapabilities, yield)
 import Control.Concurrent.Async (async, cancel, waitCatch)
 import Control.Concurrent.MVar (newEmptyMVar, takeMVar, tryPutMVar)
 import Control.Exception (throwIO, try)
@@ -15,7 +15,7 @@ import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef, writeI
 import Data.List (isInfixOf, isPrefixOf, isSuffixOf, sort)
 import Data.Map.Strict qualified as Map
 import Data.Word (Word32)
-import Haskoin.Block.Common (BlockHash, BlockHeight, headerHash)
+import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Indexer.Answers (TxList (..), bestBlock, transactions)
 import Haskoin.Indexer.Backoff (backstopSeconds)
 import Haskoin.Indexer.Build.Runs (Stopped (..), builtIndex)
@@ -37,12 +37,12 @@ import Haskoin.Indexer.OpenedFiles (filesOpenIn)
 import Haskoin.Indexer.RegtestAnswers (differences, everyAnswer)
 import Haskoin.Indexer.RegtestData
 import Haskoin.Indexer.RegtestIndex (fileDigests, flatFiles, followerSettings, sameBytes, settledAt, soundSums, withIndexCopy)
+import Haskoin.Indexer.Settled.Blocks (ChainBlock (..))
 import Haskoin.Indexer.Settled.Confirmed (Confirmed (..))
 import Haskoin.Indexer.Settled.Index (Failure (..), IndexFile (..), describeOpenFailure, runLookup, settingsFor, withIndex)
 import Haskoin.Indexer.Settled.Txs (idsOf)
 import Haskoin.Network.Constants (btcRegTest)
 import Haskoin.Network.Data (Net (..))
-import Haskoin.Store.Data (BlockData (..))
 import Haskoin.Transaction.Common (TxHash)
 import Sediment.Verify (Damaged (..))
 import System.Directory (copyFile, listDirectory, renameFile)
@@ -331,8 +331,12 @@ spec = aroundAll withBuilds $ do
       differences run.answers run.builds.answers240 `shouldBe` []
     it "lets a question that took the layers before it answer from the files before" $ \run ->
       differences run.heldAnswers run.builds.answers240 `shouldBe` []
-    it "closes the files before once no question uses them" $ \run ->
-      run.open `shouldBe` ["addresses-base-224", "ids.dat", "spenders.dat", "txids-base-224", "txs.dat", "undo-groups.dat"]
+    it "closes the files before once no question uses them" $ \run -> do
+      -- The kernels read each file through a descriptor for each core, 8 at
+      -- most
+      cores <- getNumCapabilities
+      let forEachCore = replicate (min 8 cores)
+      run.open `shouldBe` concatMap forEachCore ["addresses-base-224", "ids.dat", "spenders.dat", "txids-base-224", "txs.dat", "undo-groups.dat"]
     it "writes the address file of the first build also when it joins it in parts of one block each" $ \run -> do
       written <- onCopy run.builds $ \indexCopy node -> do
         _ <- withFollower ((followerSettings indexCopy) {joinAt = 1, partBytes = 1}) node Nothing joinBeside
@@ -525,19 +529,21 @@ foldedDigests builds = either (fail . describeFollowFailure) pure =<< onWholeCha
 -- follower. 'sameBytes' says when they change. The manifest changed
 -- since, when it got the checksums of the sorted files: its digest is the
 -- one of the text that a program in Python writes from chain.json, without
--- the code of the indexer.
+-- the code of the indexer. The address files changed, and the manifest
+-- with them, when their amounts got the index of each output
+-- (2026-12-24).
 --
 -- The folder @follower@ is not pinned: what the follower remembers holds
 -- the stamps of the node's files, which differ with each copy of them.
 folded224Digests :: [(FilePath, String)]
 folded224Digests =
-  [ ("addresses", "b18ea0e10928b7b84e929cd97eac83f497e26c59658fcf12b66652ea62a01a47"),
-    ("addresses-recent-224", "d5277e7de722e3ec29e423f653e44def7bab9fd549ecb7c20e97db0cdbff586e"),
+  [ ("addresses", "8b4ebf714cfc165e996eec6e38364981f6942ae880cfd227dc5e856bb6abce73"),
+    ("addresses-recent-224", "e05ecf51c348ba0f681d08d85f22bdcca1dcd8bae5d74fad0b0d4aeeebcb4351"),
     ("addresses-recent-224.keys", "a62c5d681720c301e9f4d685cc74d35ef872c3098282fe8a24271038bcec0478"),
     ("addresses.keys", "c93416df1abbedc251fcd7ed8d3afe577eb66399df48079592c58bdee037804b"),
-    ("blocks.dat", "9ff1a12d4530339451c86d0b55ed1f3ec5227cd1f96ea226510a8b05f8977271"),
+    ("blocks.dat", "3a1dbab0eb3e789b31ac8aba0a2331bad368dc52a93ea8e8c6b375fc16845fdc"),
     ("ids.dat", "1761cef480257bfd3f896aee3fb0a2013727c019b97445beaf8e5eb8b9644358"),
-    ("manifest", "c5887f643c87f3aec2f0e93a91470f94c9338b4a4abb1e6ab31f8897d2ce9624"),
+    ("manifest", "7a504fbf3c8a13fa34b57cd5e6952c76206ded8fc7e0ca3565c81fdfcae53b98"),
     ("spenders.dat", "28a529d728de3c9faf4aecf68bb15f3f4259651894be4299405951062722d2f9"),
     ("txids", "59090bf5b6bc2a3ec7856654e9b4dfa31bdcbd0305647717401e6923464e0d9c"),
     ("txids-recent-224", "b9b5813289fb1ed3e4790b0d469f9d84a506ef38395f171cafd3704704096f21"),
@@ -554,9 +560,9 @@ folded224Digests =
 -- it did; 'sameBytes' says when they change.
 joined224Digests :: [(FilePath, String)]
 joined224Digests =
-  [ ("addresses-base-224", "dd97a54efdcb035aa974b17ced53152fc28eb5047051714a24badcadcfb632ea"),
+  [ ("addresses-base-224", "b5c1d4af1a4a80a6be8f99375300fed1a5ac46e5841970944701ee22afdb666b"),
     ("addresses-base-224.keys", "0c9ebc4bbaa7f6c71102bbbb155e58abc51116f985a9a1b199c46f43d61ff112"),
-    ("manifest", "0f66f45ed9dce79bf4e431a09e134430233bb1044a9318e373fcdc04d9d32362"),
+    ("manifest", "48d8ce5786730cde2af12644be415584036bbc350662764f2eede4ae1fabb3da"),
     ("txids-base-224", "b0c7ce2554dd6f95dcfd69c1616fdd6a552e6a036f4a9b3ac19fb2f0cc799ce1"),
     ("txids-base-224.keys", "fd103a599de427bd58079ea07a7e8bbf6a5487f9ff460ea81e523814ca12ad92")
   ]
@@ -817,7 +823,7 @@ idsAt layers (txid, height) = runLookup ((Layers.confirmed layers).txidsAt (idPr
 
 -- | The hash of the best block of the layers.
 bestHash :: Layers 'BtcRegTest -> IO BlockHash
-bestHash layers = either (fail . show) (pure . headerHash . (.header)) =<< bestBlock layers CoinbaseOnly
+bestHash layers = either (fail . show) (pure . (.hash)) =<< bestBlock layers CoinbaseOnly
 
 -- | A hash of no block of the regtest files.
 unknownBlock :: BlockHash

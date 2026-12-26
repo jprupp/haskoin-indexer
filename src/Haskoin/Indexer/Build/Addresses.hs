@@ -32,8 +32,10 @@
 --
 -- == The work of a bucket
 --
--- The task of a bucket reads its two files into memory, whole, past the
--- cache of the system ('Sediment.Drive.readPart'): nothing
+-- The task of a bucket reads the records of its two files into memory,
+-- all of them, a part of a file at a time
+-- ("Haskoin.Indexer.Build.BucketRecords"). The reads are past the cache of
+-- the system ('Sediment.Drive.readPart'): nothing
 -- reads them again. Inside 4 cores this took the step from 175 and 179
 -- seconds to 160 and 161 on mainnet. On 24 cores the drive limits the
 -- step, which took as long either way, with half the system time of the
@@ -56,6 +58,47 @@
 -- 3. "Haskoin.Indexer.Files.Address.Pack" writes the address records
 --    into memory, in Haskell: a kernel knows no format of the index.
 --
+-- == Reads beside the work
+--
+-- The tasks start together, with buckets of about one size. When all of
+-- them may read at once, they share the drive evenly, so their reads end
+-- together too: then all of them sort, the drive has little to do, and
+-- the next reads start together again. The turn and the memory of the
+-- step, where a task waits for the buckets before its own, keep them in
+-- step. The step then takes the time of the drive and the time of the
+-- processors one after the other, in waves.
+--
+-- So a task reads its two files behind a gate, which lets a part of the
+-- tasks read at once
+-- ('Haskoin.Indexer.Build.AddressesPlan.readersAtOnce'). The tasks come
+-- out of the gate one after the other, and not together, so they sort,
+-- take their turn and come back to the gate one after the other. Every
+-- bucket goes through the gate: tasks that fall into step again are
+-- spread by their next reads. The gate lets the tasks in as they come,
+-- which is about the order of the buckets, so the bucket that has the
+-- turn next is seldom behind later ones.
+--
+-- The gate cannot lock the step up. A task holds its place there for
+-- the reads and the decoding only. It has all its memory by then, and
+-- waits for no turn, no checksum and no other task: it waits for the
+-- drive, and leaves the gate when it has its records or fails. A task
+-- that waits at the gate waits for such tasks only.
+--
+-- The gate takes no memory. A task that waits there has its share of the
+-- memory of the step, as before, and has not written to it yet.
+--
+-- Measured on mainnet on 2026-12-25 with 24 tasks, in whole builds one
+-- after the other: the step took 66 to 69 s without the gate (three
+-- builds), 60 and 64 s with 8 readers, and 58 to 64 s with 6 (three
+-- builds), with the same memory. The step alone, after a rest of the
+-- drive, took 53 to 56 s without the gate and 51 to 54 s with one of 4
+-- to 12 readers, which is within the spread of its runs.
+--
+-- Rejected: a task that reads its next bucket while its records wait for
+-- their turn. It holds one bucket more for each task. Rejected too:
+-- tasks that start one after the other. That moves the first wave only,
+-- and nothing spreads the tasks when they fall into step again.
+--
 -- == One file, written by all the tasks
 --
 -- The buckets are in the order of the keys, so the file is the records
@@ -74,6 +117,15 @@
 -- the file of the table. This is the one part of the step that a single
 -- thread does at a time: 0.04 seconds for a bucket of mainnet, 17
 -- seconds in all, which is 1% to 2% of the time of the threads.
+--
+-- == The checksum
+--
+-- The checksum of the file is made from the memory of the tasks, bucket
+-- after bucket, while they write
+-- ("Haskoin.Indexer.Build.PartsFile"). A task keeps its records, and
+-- its share of the memory of the step, until the checksum has passed
+-- them. It waits for tasks of earlier buckets only, which have their
+-- memory.
 --
 -- == The same bytes on every machine
 --
@@ -96,8 +148,9 @@
 -- bucket after it. So the task that holds the turn, or waits for it,
 -- never waits for the memory of a later bucket, and a bucket that
 -- waits for memory waits for tasks that run. A task gives the memory
--- of its two files back when its records are encoded, before it waits
--- for its turn.
+-- of the records of its two files back when its records are encoded,
+-- before it waits for its turn, and that of its address records when they
+-- are written and in the checksum.
 --
 -- == The outputs that a later transaction replaced
 --
@@ -178,8 +231,9 @@ module Haskoin.Indexer.Build.Addresses
 where
 
 import Control.Concurrent.MVar (newMVar, withMVar)
+import Control.Concurrent.QSem (QSem, newQSem, signalQSem, waitQSem)
 import Control.Concurrent.STM (TVar, atomically, check, newTVarIO, readTVar, readTVarIO, writeTVar)
-import Control.Exception (Exception, finally, mask, onException, throwIO, try)
+import Control.Exception (Exception, bracket, finally, mask, onException, throwIO, try)
 import Control.Monad (foldM, forM_, unless)
 import Data.Bifunctor (first)
 import Data.Bits (clearBit, shiftR, testBit, (.&.))
@@ -189,13 +243,15 @@ import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
 import Data.Vector.Unboxed qualified as VU
 import Data.Word (Word32, Word64, Word8)
 import Foreign.Marshal.Alloc (free)
-import Foreign.Ptr (Ptr, castPtr)
+import Foreign.Ptr (Ptr, castPtr, plusPtr)
 import Foreign.Storable (peekByteOff, pokeByteOff)
 import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Indexer.Build.AddressesFiles
-import Haskoin.Indexer.Build.AddressesPlan (bucketNeed, grownRoom, recordsRoom, sharedMemory, taskCount, tooLarge)
+import Haskoin.Indexer.Build.AddressesPlan (bucketNeed, grownRoom, readersAtOnce, recordsRoom, sharedMemory, taskCount, tooLarge)
+import Haskoin.Indexer.Build.BucketRecords (ReadCost (..), readRecords)
+import Haskoin.Indexer.Build.PartsFile (Parts, checksumOfParts, writePart)
 import Haskoin.Indexer.Build.Replaced (ChainTx (..), nodeTx, replacedTxs)
-import Haskoin.Indexer.Build.ScanFiles (Marker (..), RecordKind (..), ScanFolders (..), bucketFile, bucketFileSizes, readMarker)
+import Haskoin.Indexer.Build.ScanFiles (Marker (..), RecordKind (..), ScanFolders (..), bucketBytes, bucketFile, bucketFileSizes, readMarker)
 import Haskoin.Indexer.Build.SpendersFiles (SpendersMarker (..), blocksFile, readSpendersMarker, unspentBytes, unspentFile)
 import Haskoin.Indexer.Build.Step (Settings (..), Step (AddressesStep), startOver)
 import Haskoin.Indexer.Build.TxidsFiles (TxidsMarker (..), readSameStarts, readTxidsMarker)
@@ -210,7 +266,7 @@ import Haskoin.Indexer.Scan.AddressKey (addressKeySize)
 import Haskoin.Network.Data (KnownChain)
 import Haskoin.Transaction.Common (TxHash)
 import Sediment.Checksum (checksumFile)
-import Sediment.Drive (PartReader (..), createFlat, readPart, sizesDiffer, syncFile, syncFolder, timed, withFd, withPartReader, writeAt, writeDurably, writeDurablyWith)
+import Sediment.Drive (PartReader (..), createFlat, readPart, sizesDiffer, syncFile, syncFolder, timed, withFd, withMemory, withPartReader, writeDurably, writeDurablyWith)
 import Sediment.Run (Seam, fileStart, partKeys, seamEnd)
 import Sediment.Sort (Layout (..), sortBuffer)
 import Sediment.Tasks (Room, borrowRoom, giveRoom, inThreads, newRoom, takeRoom)
@@ -238,8 +294,14 @@ data AddressesCost = AddressesCost
     bytesRead :: !Int,
     -- | the bytes written: the file and its table
     bytesWritten :: !Int,
+    -- | the time that tasks with their memory waited until they could
+    -- read
+    queuing :: !Double,
     -- | the time of the reads of the bucket files
     reading :: !Double,
+    -- | the time of the chunk kernel, which gives the records back from
+    -- the bytes of the files
+    decoding :: !Double,
     -- | the time of the marks of the unspent outputs
     marking :: !Double,
     -- | the time of the sorts
@@ -253,12 +315,15 @@ data AddressesCost = AddressesCost
     tabling :: !Double,
     -- | the time of the writes of the records
     writing :: !Double,
+    -- | the time that tasks with their records written waited for the
+    -- checksum of the file to pass them
+    summing :: !Double,
     -- | The time, not summed, of the start of the step: the table of
     -- blocks, the bits, and the whole ids that are read in the node's
     -- files.
     starting :: !Double,
-    -- | The time, not summed, of the end of the step: the checksums of
-    -- both files, the last writes to the drive, and the marker.
+    -- | The time, not summed, of the end of the step: the checksum of
+    -- the table, the last writes to the drive, and the marker.
     finishing :: !Double,
     -- | the buckets: the tasks of the step
     buckets :: !Int,
@@ -283,13 +348,16 @@ instance Semigroup AddressesCost where
     AddressesCost
       { bytesRead = a.bytesRead + b.bytesRead,
         bytesWritten = a.bytesWritten + b.bytesWritten,
+        queuing = a.queuing + b.queuing,
         reading = a.reading + b.reading,
+        decoding = a.decoding + b.decoding,
         marking = a.marking + b.marking,
         sorting = a.sorting + b.sorting,
         packing = a.packing + b.packing,
         waiting = a.waiting + b.waiting,
         tabling = a.tabling + b.tabling,
         writing = a.writing + b.writing,
+        summing = a.summing + b.summing,
         starting = a.starting + b.starting,
         finishing = a.finishing + b.finishing,
         buckets = a.buckets + b.buckets,
@@ -302,7 +370,7 @@ instance Semigroup AddressesCost where
 
 -- | The cost of nothing.
 instance Monoid AddressesCost where
-  mempty = AddressesCost 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+  mempty = AddressesCost 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
 
 -- | Why step 4 stopped.
 data AddressesFailure
@@ -421,19 +489,24 @@ data Run = Run
     -- | the bits of the unspent outputs of the chain, without the
     -- outputs that were replaced
     bits :: !(Ptr Word8),
-    -- | the records in the two files of each bucket
-    fundingCounts :: !(VU.Vector Int),
-    historyCounts :: !(VU.Vector Int),
+    -- | the marker of step 2, for the records and the bytes of the two
+    -- files of each bucket
+    scanned :: !Marker,
     -- | the room of the address records of a bucket, from the bytes of
     -- its files
     recordsRoom :: !(Int -> Int),
     -- | the memory that the tasks share
     room :: !Room,
+    -- | the gate of the tasks that read their files
+    gate :: !QSem,
     -- | which bucket places its records next, and where
     turn :: !(TVar Turn),
     -- | the file of the table of first keys, which the task that has
     -- the turn appends to
     keys :: !Handle,
+    -- | the address records of the buckets, on their way to the checksum
+    -- of the file
+    parts :: !Parts,
     -- | the buckets that have memory
     running :: !(IORef Int)
   }
@@ -480,6 +553,7 @@ fromNothing custom settings node scanned ids report = do
   (blocks, loading) <- timed (chainTable folders scanned)
   let chain = ChainBlocks {firstTxs = firstTxs blocks, txCount = scanned.transactions, firstOutputs = firstOutputs blocks}
       bucketCount = VU.length scanned.fundingCounts
+      tasks = taskCount settings.machine bucketCount
       shared = sharedMemory settings.machine scanned.outputs (fromIntegral scanned.tipHeight + 1)
   unless (wellFormed chain) (differ "the table of blocks does not count the transactions and the outputs of a chain")
   unless (VU.length scanned.historyCounts == bucketCount) (differ "the marker of the scan has not as many buckets of history records as of funding records")
@@ -491,13 +565,14 @@ fromNothing custom settings node scanned ids report = do
       (bits,) <$> clearReplaced custom node folders blocks ids bits
     createFlat (addressesFile folders) 0
     room <- newRoom shared
+    gate <- newQSem (readersAtOnce tasks)
     turn <- newTVarIO (Turn 0 fileStart 0)
     running <- newIORef 0
     reporting <- newMVar ()
-    (sums, cost) <- writeDurablyWith (addressKeysFile folders) $ \keys -> do
-      let run = Run {folders, chain, bits, recordsRoom = custom.room, fundingCounts = scanned.fundingCounts, historyCounts = scanned.historyCounts, room, turn, keys, running}
+    ((sums, cost), checksum) <- writeDurablyWith (addressKeysFile folders) $ \keys -> checksumOfParts bucketCount $ \parts -> do
+      let run = Run {folders, chain, bits, recordsRoom = custom.room, scanned, room, gate, turn, keys, parts, running}
       inThreads
-        (taskCount settings.machine bucketCount)
+        tasks
         [0 .. bucketCount - 1]
         (takeRoom room . needOf run)
         (withFd (addressesFile folders) WriteOnly)
@@ -505,7 +580,7 @@ fromNothing custom settings node scanned ids report = do
     end <- readTVarIO turn
     unless (end.bucket == bucketCount && seamEnd end.seam == sums.bytes) . differ $
       printf "the address records end at byte %d of a file of %d bytes" (seamEnd end.seam) sums.bytes
-    ((checksum, keysChecksum), summing) <- timed ((,) <$> checksumFile (addressesFile folders) <*> checksumFile (addressKeysFile folders))
+    (keysChecksum, summing) <- timed (checksumFile (addressKeysFile folders))
     let marker =
           AddressesMarker
             { tipHeight = scanned.tipHeight,
@@ -552,8 +627,7 @@ chainTable folders scanned = do
 inputFiles :: ScanFolders -> Marker -> [(FilePath, Int)]
 inputFiles folders scanned =
   [(unspentFile folders, unspentBytes scanned.outputs), (blocksFile folders, entrySize * (fromIntegral scanned.tipHeight + 1))]
-    <> bucketFileSizes folders Fundings scanned.fundingCounts
-    <> bucketFileSizes folders Histories scanned.historyCounts
+    <> concatMap (bucketFileSizes folders scanned) [Fundings, Histories]
 
 -- | Stops the build unless a file has the count of bytes that the
 -- markers give it.
@@ -608,7 +682,7 @@ clearUnspent bits output = do
 
 -- | What the task of a bucket takes of the shared memory.
 needOf :: Run -> Int -> Int
-needOf run bucket = bucketNeed run.recordsRoom (run.fundingCounts VU.! bucket) (run.historyCounts VU.! bucket)
+needOf run bucket = bucketNeed run.recordsRoom (run.scanned.fundingCounts VU.! bucket) (run.scanned.historyCounts VU.! bucket)
 
 -- | The task of a bucket, which has its memory: encodes the address
 -- records of the bucket, places them in the file in its turn, and gives
@@ -635,18 +709,16 @@ bucketTask run output bucket = do
   where
     counted change = atomicModifyIORef' run.running (\tasks -> (tasks + change, tasks + change))
 
--- | Reads the two files of a bucket, marks, sorts and encodes: the
--- address records of the bucket in memory of the C heap, which the
--- caller frees, what they hold, and what it cost. The action takes
--- more bytes of the shared memory, for records that need more room
+-- | Reads the two files of a bucket behind the gate, marks, sorts and
+-- encodes: the address records of the bucket in memory of the C heap,
+-- which the caller frees, what they hold, and what it cost. The action
+-- takes more bytes of the shared memory, for records that need more room
 -- than was kept for them.
 encodeBucket :: Run -> Int -> (Int -> IO ()) -> IO (Ptr Word8, Packed, AddressesCost)
 encodeBucket run bucket borrow =
-  withPartReader (bucketFile run.folders Fundings bucket) fundingBytes $ \fundingFile ->
-    withPartReader (bucketFile run.folders Histories bucket) historyBytes $ \historyFile -> do
-      ((fundings, histories), reading) <-
-        timed $
-          (,) <$> loadWhole fundingFile fundingBytes <*> loadWhole historyFile historyBytes
+  withMemory fundingBytes $ \fundings ->
+    withMemory historyBytes $ \histories -> do
+      (queuing, ReadCost {reading, decoding}) <- throughGate $ (<>) <$> load Fundings fundingSize fundings fundingCount <*> load Histories historySize histories historyCount
       ((marked, stop), marking) <- timed (markUnspent run.chain run.bits fundings fundingCount)
       forM_ stop $ \(rank, refusal) -> wrong (printf "its funding record %d %s" rank (refused refusal))
       ((), sorting) <- timed $ do
@@ -663,12 +735,20 @@ encodeBucket run bucket borrow =
       unless (packed.unspent == marked) . (`onException` free buffer) . wrong $
         printf "%d funding records have the mark of an unspent output, and its address records have %d unspent outputs" marked packed.unspent
       grew <- readIORef grown
-      pure (buffer, packed, mempty {bytesRead = fundingBytes + historyBytes, reading, marking, sorting, packing, grown = grew})
+      pure (buffer, packed, mempty {bytesRead = sum (map fileBytes [Fundings, Histories]), queuing, reading, decoding, marking, sorting, packing, grown = grew})
   where
-    fundingCount = run.fundingCounts VU.! bucket
-    historyCount = run.historyCounts VU.! bucket
+    fundingCount = run.scanned.fundingCounts VU.! bucket
+    historyCount = run.scanned.historyCounts VU.! bucket
     fundingBytes = fundingSize * fundingCount
     historyBytes = historySize * historyCount
+    fileBytes kind = bucketBytes run.scanned kind VU.! bucket
+    -- Runs the reads when the gate lets the task in, with the seconds
+    -- that it waited there. Nothing in them waits for another task
+    throughGate reads = bracket (snd <$> timed (waitQSem run.gate)) (const (signalQSem run.gate)) (\queuing -> (queuing,) <$> reads)
+    -- Every record of a file, of this size, one after the other in memory
+    -- with room for this count of them
+    load kind size records count =
+      either differ pure =<< readRecords kind (bucketFile run.folders kind bucket) (fileBytes kind) count (\rank -> (records `plusPtr` (size * rank), count - rank)) (\_ _ -> pure ())
     wrong :: String -> IO a
     wrong what = differ (printf "bucket %d: %s" bucket what)
     sorted layout records size = either (wrong . ("its records could not be sorted: " <>) . show) pure =<< sortBuffer layout records size
@@ -680,8 +760,8 @@ encodeBucket run bucket borrow =
 
 -- | Places the address records of a bucket in the file: waits for the
 -- turn of the bucket, adds its entries to the table of first keys,
--- passes the turn on, and then writes the records at their place. Gives
--- what it cost.
+-- passes the turn on, and then writes the records at their place and
+-- waits until they are in the checksum. Gives what it cost.
 placeRecords :: Run -> Fd -> Int -> Ptr Word8 -> Int -> IO AddressesCost
 placeRecords run output bucket buffer size = do
   (turn, waiting) <- timed . atomically $ do
@@ -694,5 +774,5 @@ placeRecords run output bucket buffer size = do
     BS.hPut run.keys entries
     pure (seam, BS.length entries)
   atomically (writeTVar run.turn (Turn (bucket + 1) seam (turn.keysBytes + keysBytes)))
-  ((), writing) <- timed (writeAt (addressesFile run.folders) output (seamEnd turn.seam) buffer size)
-  pure mempty {bytesWritten = size, waiting, tabling, writing}
+  (writing, summing) <- writePart run.parts bucket (addressesFile run.folders) output (seamEnd turn.seam) buffer size
+  pure mempty {bytesWritten = size, waiting, tabling, writing, summing}

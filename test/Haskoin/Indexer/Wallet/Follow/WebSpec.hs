@@ -31,6 +31,7 @@ import Haskoin.Indexer.Hex qualified as Hex
 import Haskoin.Indexer.Kernel.ScanRecords (addressKinds)
 import Haskoin.Indexer.Layers.Mempool (memberIds)
 import Haskoin.Indexer.Node.Rest.Client qualified as Rest
+import Haskoin.Indexer.RegtestAnswers (addressTxsFrom, transactionsFrom, unspentsFrom)
 import Haskoin.Indexer.RegtestData (withFolderOf)
 import Haskoin.Indexer.Settled.Index (Failure (..))
 import Haskoin.Indexer.Wallet.Follow (closeFollower, followerSource, webPublishedOf)
@@ -305,7 +306,7 @@ askedOf run question = followerSource serving run.readers >>= \source -> withAns
 askedById :: Context 'BtcRegTest -> [TxHash] -> IO (Either Failure [TxHash])
 askedById run txids =
   followerSource serving run.readers >>= \source -> withAnswers source $ \answers ->
-    fmap (map (\tx -> tx.txid)) <$> answers.transactions txids
+    fmap (map (\tx -> tx.txid)) <$> transactionsFrom answers txids
 
 -- | What the routes answer through the follower's readers about w0, w1
 -- and w2.
@@ -313,8 +314,8 @@ answeredBy :: Context 'BtcRegTest -> IO Answered
 answeredBy run =
   followerSource serving run.readers >>= \source -> withAnswers source $ \answers -> do
     balances <- answers.balances addresses >>= either (fail . show) pure
-    txids <- forM addresses $ \address -> map (\ref -> ref.txid) <$> (answers.addressTxs address (Limits 0 0 Nothing) >>= either (fail . show) pure)
-    unspent <- map (\one -> one.outpoint) <$> (answers.unspents addresses (Limits 0 0 Nothing) >>= either (fail . show) pure)
+    txids <- forM addresses $ \address -> map (\ref -> ref.txid) <$> (addressTxsFrom answers address (Limits 0 0 Nothing) >>= either (fail . show) pure)
+    unspent <- map (\one -> one.outpoint) <$> (unspentsFrom answers addresses (Limits 0 0 Nothing) >>= either (fail . show) pure)
     pure Answered {balances, txids, unspent}
   where
     addresses = map (addressOfName btcRegTest) ["w0", "w1", "w2"]

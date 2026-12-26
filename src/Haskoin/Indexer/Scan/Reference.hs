@@ -88,6 +88,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Short (toShort)
 import Data.Bytewise (Get, encode, get, remaining, runGet)
+import Data.Maybe (mapMaybe)
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash, BlockHeader, BlockHeight)
@@ -98,6 +99,7 @@ import Haskoin.Indexer.Node.UndoFiles (StoredOutput (..), StoredScript (..), che
 import Haskoin.Indexer.Scan.AddressKey (AddressKey, addressKey)
 import Haskoin.Indexer.Scan.BuildRecord
 import Haskoin.Indexer.Scan.Record
+import Haskoin.Indexer.Scan.OutputIndex (withIndex)
 import Haskoin.Indexer.Scan.Tokens (marked, scriptHoldsTokens)
 import Haskoin.Network.Common (VarInt (..), maxListSize)
 import Haskoin.Network.Constants (KnownNetwork)
@@ -248,12 +250,12 @@ scanRecords network groupSize expected height firstTx previous root bytes undoRe
   entries <- sequence [entry height number tx at.offset outputs | ((number, tx, at), outputs) <- zip spenders spent]
   fees <- in64Bits "the fees" (sum (map (.fee) entries))
   let spends = concatMap (.spends) entries
-      histories = concat [[HistoryRecord key number | Just key <- map (storedKey network) outputs] | ((number, _, _), outputs) <- zip spenders spent]
+      histories = concat [[HistoryRecord key number | key <- withoutRepeats (mapMaybe (storedKey network) outputs)] | ((number, _, _), outputs) <- zip spenders spent]
       -- The position of an output is its rank among the outputs of the
       -- block
       fundings =
-        [ FundingRecord key number position (marked (scriptHoldsTokens network output.script) output.value.get)
-        | (position, (number, output)) <- zip [0 ..] [(number, output) | (number, tx) <- zip numbers block.txs, output <- tx.outputs],
+        [ FundingRecord key number position (withIndex index (marked (scriptHoldsTokens network output.script) output.value.get))
+        | (position, (number, index, output)) <- zip [0 ..] [(number, index, output) | (number, tx) <- zip numbers block.txs, (index, output) <- zip [0 ..] tx.outputs],
           Just key <- [addressKey network output.script]
         ]
   pure
@@ -269,7 +271,8 @@ scanRecords network groupSize expected height firstTx previous root bytes undoRe
               outputCount = sum (map (.outputCount) block.records),
               spendCount = length spends,
               fundingCount = length fundings,
-              historyCount = length histories
+              historyCount = length histories,
+              minted = sum [output.value.get | tx <- take 1 block.txs, output <- tx.outputs]
             },
         txPlaces = VS.fromList [TxPlace (fromIntegral at.offset) (fromIntegral first) | (at, first) <- zip block.records firstOutputs],
         txIds = VS.fromList [prefixOf (encode at.txid) | at <- block.records],
@@ -322,6 +325,14 @@ entry height number tx offset outputs = do
     at = "the transaction at offset " <> show offset
     spent = sum [toInteger output.amount | output <- outputs]
     paid = sum [toInteger output.value.get | output <- tx.outputs]
+
+-- | The keys of the outputs that a transaction spends, in the order of
+-- its inputs, but those that are one of the last 8 before them that were
+-- kept: each key of the answer is a history record of the transaction.
+withoutRepeats :: [AddressKey] -> [AddressKey]
+withoutRepeats = reverse . foldl' keep []
+  where
+    keep kept key = if key `elem` take 8 kept then kept else key : kept
 
 -- | The address key of a spent output, from its script as the undo data
 -- stores it. A key hash and a script hash are the two short forms of a

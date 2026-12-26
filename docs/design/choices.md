@@ -112,7 +112,7 @@
   nothing else spends. A record that the drive damaged gives a wrong
   spender, as a damaged history gives a wrong transaction (the decision
   above).
-- **Why the runtime keeps its default options, all but the slice.** On
+- **Why the runtime keeps its default options, all but three.** On
   2026-12-01 the options of the collector that the GHC user guide
   suggests were measured against the defaults on mainnet, on 24 cores and
   inside 4 cores and 8 GB, with the benches of the join, the fold, the
@@ -152,9 +152,9 @@
   (`-F1.5`) held 1,018 MiB on mainnet in place of 1,286, for 1.5 % fewer
   answers, but made twice as many major collections, whose cost grows with
   the mempool. So the defaults stay: what the forks of the transactions
-  cost is for the code to remove. Neither `-n` nor `-I` was measured.
+  cost is for the code to remove. Neither `-n` nor `-I` was measured then.
 
-  The slice is the exception. Since 2026-12-06 the program runs with a
+  The slice is the first of three exceptions. Since 2026-12-06 the program runs with a
   time slice of 1 ms, in place of GHC's 20 ms: `package.yaml` links it
   with `-N -C0.001`. A thread runs for a slice before the next thread of
   its core. Only `-C` counts: the runtime ticks as often as the slice
@@ -182,3 +182,60 @@
   that they measure what the program does: a measure made before
   2026-12-06 ran with 20 ms, and a run with `+RTS -C0.02` compares with
   it.
+
+  The pieces of the allocation area are the second one, since 2026-12-24.
+  The runtime gives each core 4 MiB to allocate in, and collects, on all
+  cores at once, when one of them has used its own. A core that writes a
+  large answer so made the others collect with most of their memory
+  unused. With `-n256k` the area of all cores is cut into pieces of 256
+  KiB, and a core takes the next one when it needs it. The memory of the
+  process stays the same. On testnet4 inside 4 cores, answers a second
+  before and after, three runs each:
+
+  | Question | Clients | Before | After |
+  |---|---|---|---|
+  | The sync of a wallet | 1 | 7,502 | 7,657 |
+  | The sync of a wallet | 4 | 17,490 | 18,365 |
+  | The sync of a wallet | 16 | 18,564 | 19,196 |
+  | The sync of a wallet, gzip | 4 | 13,136 | 13,615 |
+  | Transactions of a block | 4 | 351 | 357 |
+  | Transactions of a block | 16 | 356 | 369 |
+
+  The balances, the lists of 100 and the pages of 200,000 items moved by
+  less than 2 % either way.
+  Pieces of 128 and of 512 KiB gave the same. With `-n256k`, areas of 2
+  MiB a core gave 5 to 9 % fewer answers of the sync, of 100 transactions
+  and of 200,000 transactions; areas of 8 MiB gave 1 to 4 % more of the
+  large answers and 7 % fewer balances of 100 addresses, for twice the
+  memory. So the area stays at 4 MiB.
+
+  The first build pays for it. With pieces of any of these sizes, or of 1
+  MiB, the scan of mainnet to block 300,000 took 6.2 s in place of 5.9 and
+  the step of the spenders 2.3 in place of 2.0; those of testnet4 3.5 in
+  place of 3.3, and 1.2 in place of 1.0. That is 2 to 6 % of a build,
+  which a server runs once: the answers count for more. `+RTS -n4m -RTS`
+  gives a first build the whole area back.
+
+  Memory that goes back to the system at once is the third one, since
+  2026-12-25 (`--disable-delayed-os-memory-return`). After a full
+  collection the runtime gives back the memory that it has no use for. By
+  default it tells the system that it may take the pages when it needs
+  them (`MADV_FREE`), and until then they count as memory of the program:
+  150 MiB on average in a first sync of wallet mode. A user, or a limit of
+  a container, sees them as used. With the option the pages go at once
+  (`MADV_DONTNEED`), and the system clears new ones when the heap grows
+  again. On 40,000 blocks of mainnet from 878,000 on, two runs each:
+
+  | | At its leisure | At once |
+  |---|---|---|
+  | Time | 63.6 and 64.3 s | 64.6 and 64.9 s |
+  | Largest resident memory | 583 and 586 MiB | 482 and 489 MiB |
+  | Mean resident memory | 476 and 479 MiB | 348 and 352 MiB |
+
+  The server does not pay for it. The standard benchmark of 2026-12-25 compared
+  the program of 5a2f893 with one that has this option and the faster first
+  sync, on testnet4 inside 4 cores: the small requests moved by -0.3 %, the
+  lists of 100 by +0.7 % and the huge pages by +1.6 %, all within its noise.
+  While 300 new blocks came, the program held 231 MiB at most in place of 283.
+  `+RTS` has no word that turns the option off again: a user who wants GHC's
+  default builds the program without it.

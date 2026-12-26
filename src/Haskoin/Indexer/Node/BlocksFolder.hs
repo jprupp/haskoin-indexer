@@ -19,7 +19,7 @@
 -- "Haskoin.Indexer.Node.ChainMap", which read through the two actions of a
 -- t'File'. Here these actions are a read at a place of a file that is
 -- open for reading only, from the page cache first
--- ("Sediment.CacheFirst"). A block or an undo record at a known
+-- ("Haskoin.Indexer.Cold"). A block or an undo record at a known
 -- place is read through a file kept open between reads, so many files at
 -- most ("Haskoin.Indexer.Node.OpenFiles"), and unmasked where it was
 -- read.
@@ -94,6 +94,7 @@ module Haskoin.Indexer.Node.BlocksFolder
     readBlock,
     readUndo,
     readUndoPart,
+    withKeptFileUnasked,
 
     -- * The survey of all the files
     Survey (..),
@@ -129,18 +130,17 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Time.Clock.POSIX (POSIXTime, getPOSIXTime)
 import Data.Vector.Unboxed qualified as VU
-import Data.Word (Word64, Word8)
-import Foreign.Ptr (Ptr, plusPtr)
+import Data.Word (Word64)
+import Haskoin.Indexer.Cold (fillAt, readRange)
 import Haskoin.Indexer.Kernel.Scan (unmask, unmaskInPlace)
 import Haskoin.Indexer.Networks (NetworkFacts (..), factsOf, networksOfMagic)
 import Haskoin.Indexer.Node.BlockFiles hiding (unmask)
 import Haskoin.Indexer.Node.BlockTable (blockTable)
 import Haskoin.Indexer.Node.ChainMap
-import Haskoin.Indexer.Node.OpenFiles (OpenFiles, keptBound, newOpenFiles, withOpenFile)
+import Haskoin.Indexer.Node.OpenFiles (OpenFiles, keptBound, newOpenFiles, withOpenFile, withOpenFileUnasked)
 import Haskoin.Indexer.Node.UndoFiles
 import Haskoin.Network.Constants (SomeNetwork)
 import Haskoin.Network.Data (Net, Network)
-import Sediment.CacheFirst (readAt)
 import Sediment.Parallel (Counter, newCounter, pooled, takeNext)
 import System.Directory (doesDirectoryExist, doesFileExist, listDirectory)
 import System.FilePath (stripExtension, (</>))
@@ -284,26 +284,6 @@ stampOf status =
 nanoseconds :: POSIXTime -> Int64
 nanoseconds time = floor (toRational time * 1000000000)
 
--- | At most this count of bytes of an open file from this offset: fewer
--- at the end of the file, and none past it. The path names the file in
--- the errors.
-readRange :: FilePath -> Fd -> Int -> Int -> IO ByteString
-readRange path descriptor offset count = createAndTrim count (\buffer -> fillAt path descriptor buffer count offset)
-
--- | Reads at most a count of bytes of an open file from an offset into a
--- buffer, and gives the count read: fewer at the end of the file only. A
--- read may give fewer bytes than it was asked for before the end of the
--- file: only a read that gives none says that the file ends.
-fillAt :: FilePath -> Fd -> Ptr Word8 -> Int -> Int -> IO Int
-fillAt path descriptor buffer count offset = fill 0
-  where
-    fill got
-      | got == count = pure got
-      | otherwise =
-          readAt path descriptor (buffer `plusPtr` got) (count - got) (offset + got) >>= \case
-            0 -> pure got
-            more -> fill (got + more)
-
 -- | The bytes of the block at this place, unmasked. Nothing checks them:
 -- the node can still be writing the last block of a file, so the reader
 -- checks that the header has the hash of the block it expects.
@@ -335,7 +315,7 @@ readUndoPart folder = readPlace folder UndoFile 0
 -- of a transaction cost 0.11 to 0.13 µs, a quarter of its read.
 readPlace :: BlocksFolder n -> Kind -> Int -> Place -> IO ByteString
 readPlace folder kind more place = do
-  bytes <- withOpenFile folder.openFiles (keyOf kind place.file) path $ \descriptor size ->
+  bytes <- withKeptFile folder kind place.file $ \descriptor size ->
     if place.offset < 0 || wanted < 0 || place.offset + wanted > size
       then pure BS.empty
       else createAndTrim wanted $ \buffer -> do
@@ -348,6 +328,18 @@ readPlace folder kind more place = do
   where
     wanted = place.size + more
     path = folder.path </> fileName kind place.file
+
+-- | Runs an action on a file of the folder that is kept open, with its
+-- size now ('withOpenFile'): for a read at a place.
+withKeptFile :: BlocksFolder n -> Kind -> Int -> (Fd -> Int -> IO a) -> IO a
+withKeptFile folder kind number = withOpenFile folder.openFiles (keyOf kind number) (folder.path </> fileName kind number)
+
+-- | Runs an action on a file of the folder that is kept open, without
+-- asking the system for its state ('withOpenFileUnasked'): for a kernel
+-- that proves the bytes that it reads, and leaves to the readers above what
+-- it cannot prove.
+withKeptFileUnasked :: BlocksFolder n -> Kind -> Int -> (Fd -> IO a) -> IO a
+withKeptFileUnasked folder kind number = withOpenFileUnasked folder.openFiles (keyOf kind number) (folder.path </> fileName kind number)
 
 -- | The key of a file of a kind in 'OpenFiles': two keys for each
 -- number, so that a block file and its undo file are kept apart.

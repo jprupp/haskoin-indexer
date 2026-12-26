@@ -1,6 +1,6 @@
 name: haskoin-indexer
 version: 0.1.0
-synopsis: Indexer of the Bitcoin and Bitcoin Cash chains for haskoin-wallet, without a database
+synopsis: Indexer of Bitcoin and Bitcoin Cash for haskoin-wallet, without a database
 description: |
   An indexer that answers the questions haskoin-wallet asks its server, with
   the routes and the JSON of Haskoin Store. It has no database and keeps no
@@ -8,9 +8,14 @@ description: |
   Core or of Bitcoin Cash Node on the same machine, and keeps flat arrays and
   sorted files that say where things are. The design is in docs/design.
 category: Bitcoin, Finance, Network
+author: JP Rupp, Claude (Anthropic)
+maintainer: jprupp@protonmail.ch
 copyright: (c) Haskoin Developers
 license: MIT
 license-file: LICENSE
+github: tzwierzbicki/haskoin-indexer
+homepage: https://github.com/tzwierzbicki/haskoin-indexer#readme
+bug-reports: https://github.com/tzwierzbicki/haskoin-indexer/issues
 tested-with: GHC == 9.12.5
 extra-doc-files:
   - README.md
@@ -135,8 +140,8 @@ dependencies:
   # and the server that runs it
   - wai ^>= 3.2.5
   - warp ^>= 3.4.17
-  # The compression of the answers with zstd or gzip, by the rules of
-  # Haskoin Store, which uses the same middleware (Warpy.Compression)
+  # The compression of the answers by the rules of Haskoin Store, which
+  # uses the same module (Warpy.Compression), and the coder of zstd
   - warpy-server ^>= 0.2.0
   # Not imported: a bound on the time-manager that Warp uses. Before 0.4,
   # each request edits GHC's one timer queue four times, and past as many
@@ -149,18 +154,29 @@ library:
   source-dirs: src
   # The kernels in C, and the calls of the system that no Haskell library
   # of the package gives: the room on a drive, reads past the page cache
-  # and reads from it only, the action of a signal. -O2 so that the C is
-  # always optimised, also when the Haskell is built without optimisation,
-  # as haskell-dev does.
+  # and reads from it only, the action of a signal, the state of an open
+  # file. -O2 so that the C is always optimised, also when the Haskell is
+  # built without optimisation, as haskell-dev does.
   c-sources:
+    - cbits/haskoin_indexer_bytes_hex.c
+    - cbits/haskoin_indexer_chunk.c
+    - cbits/haskoin_indexer_cold.c
     - cbits/haskoin_indexer_crc32c.c
+    - cbits/haskoin_indexer_fetch.c
+    - cbits/haskoin_indexer_hex.c
+    - cbits/haskoin_indexer_gzip.c
     - cbits/haskoin_indexer_ids.c
+    - cbits/haskoin_indexer_json.c
+    - cbits/haskoin_indexer_lookup.c
     - cbits/haskoin_indexer_mark.c
     - cbits/haskoin_indexer_match.c
     - cbits/haskoin_indexer_memory.c
+    - cbits/haskoin_indexer_open_file.c
     - cbits/haskoin_indexer_route.c
+    - cbits/haskoin_indexer_rows.c
     - cbits/haskoin_indexer_scan.c
     - cbits/haskoin_indexer_seen.c
+    - cbits/haskoin_indexer_segwit.c
     - cbits/haskoin_indexer_signal.c
     - cbits/haskoin_indexer_sha256.c
     - cbits/haskoin_indexer_spawn.c
@@ -176,12 +192,17 @@ executables:
     # parallel. A time slice of 1 ms, not GHC's 20: a light request that
     # comes to a core where a page of 200,000 items runs waits until the
     # slice of that page ends ("Why the runtime keeps its default
-    # options, all but the slice" in docs/design/choices.md). +RTS -C0.02 -RTS
+    # options, all but three" in docs/design/choices.md). +RTS -C0.02 -RTS
     # on the command line gives GHC's slice back.
+    # The memory that the cores allocate in is cut into pieces of 256 kB
+    # (-n), which a core takes as it needs them: a core with a large answer
+    # then uses what the others leave, and they all collect less often.
+    # Memory that the heap no longer uses goes back to the system at once,
+    # so that it does not count as memory of the program.
     ghc-options:
       - -threaded
       - -rtsopts
-      - '"-with-rtsopts=-N -C0.001"'
+      - '"-with-rtsopts=-N -C0.001 -n256k --disable-delayed-os-memory-return"'
     dependencies:
       - haskoin-indexer
 # Tools of the developers, which are not installed
@@ -195,13 +216,14 @@ benchmarks:
     other-modules:
       - Measure
     # The options of the runtime of the program, so that a measure is
-    # what the program does: all cores, and a time slice of 1 ms (+RTS
-    # -C0.02 -RTS to compare with a measure made before 2026-12-06). -T
-    # for the statistics of the collector, which the benchmark prints.
+    # what the program does: all cores, a time slice of 1 ms (+RTS
+    # -C0.02 -RTS to compare with a measure made before 2026-12-06) and an
+    # allocation area in pieces (-n4m for one before 2026-12-24). -T for the
+    # statistics of the collector, which the benchmark prints.
     ghc-options:
       - -threaded
       - -rtsopts
-      - '"-with-rtsopts=-N -T -C0.001"'
+      - '"-with-rtsopts=-N -T -C0.001 -n256k --disable-delayed-os-memory-return"'
     dependencies:
       - haskoin-indexer
   # Steps 2 to 5 of the first build into files, together or one alone,
@@ -215,7 +237,7 @@ benchmarks:
     ghc-options:
       - -threaded
       - -rtsopts
-      - '"-with-rtsopts=-N -T -C0.001"'
+      - '"-with-rtsopts=-N -T -C0.001 -n256k --disable-delayed-os-memory-return"'
     dependencies:
       - haskoin-indexer
   # The cost of each question of the wallet on the settled files, and
@@ -230,7 +252,7 @@ benchmarks:
     ghc-options:
       - -threaded
       - -rtsopts
-      - '"-with-rtsopts=-N -T -C0.001"'
+      - '"-with-rtsopts=-N -T -C0.001 -n256k --disable-delayed-os-memory-return"'
     dependencies:
       - haskoin-indexer
   # The start of the follower of the chain, a new block, a fold and the
@@ -245,7 +267,22 @@ benchmarks:
     ghc-options:
       - -threaded
       - -rtsopts
-      - '"-with-rtsopts=-N -T -C0.001"'
+      - '"-with-rtsopts=-N -T -C0.001 -n256k --disable-delayed-os-memory-return"'
+    dependencies:
+      - haskoin-indexer
+  # An index served as the program serves it, to a fixed best block and
+  # with no node, for the standard benchmark: bench/ServeIndex.hs.
+  # bench/standard.py copies this entry into the package.yaml of a commit
+  # that lacks it, down to the next name of a benchmark.
+  serve-index:
+    main: ServeIndex.hs
+    source-dirs: bench
+    other-modules: []
+    # As scan-chain: the options of the program, and -T
+    ghc-options:
+      - -threaded
+      - -rtsopts
+      - '"-with-rtsopts=-N -T -C0.001 -n256k --disable-delayed-os-memory-return"'
     dependencies:
       - haskoin-indexer
   # The seen set of wallet mode built fold by fold from the outputs of a
@@ -260,7 +297,7 @@ benchmarks:
     ghc-options:
       - -threaded
       - -rtsopts
-      - '"-with-rtsopts=-N -T -C0.001"'
+      - '"-with-rtsopts=-N -T -C0.001 -n256k --disable-delayed-os-memory-return"'
     dependencies:
       - haskoin-indexer
   # The wallet index of wallet mode: the memory and the drive of its
@@ -279,7 +316,7 @@ benchmarks:
     ghc-options:
       - -threaded
       - -rtsopts
-      - '"-with-rtsopts=-N -T -C0.001"'
+      - '"-with-rtsopts=-N -T -C0.001 -n256k --disable-delayed-os-memory-return"'
     dependencies:
       - haskoin-indexer
       - QuickCheck >= 2.16 && < 2.18

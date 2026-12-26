@@ -61,15 +61,13 @@
 -- An __unspent output__ is 16 bytes: the number of its transaction (4),
 -- its position among the outputs of its block (4), and its amount (8).
 -- These are the last 16 bytes of the funding record of the first build.
--- On Bitcoin Cash, the amount of an output that holds tokens has bit 62
--- set, the mark of "Haskoin.Indexer.Scan.Tokens"; every sum of the
--- record, the balance and the total received among them, is in satoshis,
--- without the mark.
+-- Bits 51 to 61 of the amount are the index of the output in its
+-- transaction ("Haskoin.Indexer.Scan.OutputIndex"), and on Bitcoin Cash
+-- bit 62 is the mark of an output that holds tokens
+-- ("Haskoin.Indexer.Scan.Tokens"); every sum of the record, the balance
+-- and the total received among them, is in satoshis, without them.
 -- The position gives the output number, for the file of spenders, with
--- the table of blocks alone, and the index of the output in its
--- transaction with the record of the transaction
--- ('Haskoin.Indexer.Files.Txs.outputIndex'), which a listing reads
--- anyway. The outputs are by falling transaction number, and those of one
+-- the table of blocks alone. The outputs are by falling transaction number, and those of one
 -- transaction by rising position. Their size is fixed so that the place
 -- of each list, and of output N, is arithmetic.
 --
@@ -187,6 +185,8 @@ module Haskoin.Indexer.Files.Address.Record
     -- vector type of the library
     pattern MV_Output,
     pattern V_Output,
+    columnsOf,
+    outputsOf,
   )
 where
 
@@ -258,6 +258,15 @@ deriving via (Output `VU.As` (Word32, Word32, Word64)) instance VGM.MVector VU.M
 deriving via (Output `VU.As` (Word32, Word32, Word64)) instance VG.Vector VU.Vector Output
 
 instance VU.Unbox Output
+
+-- | The numbers of the transactions of outputs, their positions and their
+-- amounts: the three arrays that hold them, with no copy.
+columnsOf :: VU.Vector Output -> (VU.Vector Word32, VU.Vector Word32, VU.Vector Word64)
+columnsOf (V_Output columns) = VU.unzip3 columns
+
+-- | Outputs from the three arrays that 'columnsOf' gives.
+outputsOf :: VU.Vector Word32 -> VU.Vector Word32 -> VU.Vector Word64 -> VU.Vector Output
+outputsOf txs positions amounts = V_Output (VU.zip3 txs positions amounts)
 
 -- | What the record of an address holds, as values. The count of its
 -- transactions and its balance are not fields: they are the length of
@@ -504,16 +513,20 @@ outputSize :: Int
 outputSize = 16
 
 -- | The output at a rank of the bytes of a list of outputs, from 0. The
--- list must have it.
+-- list must have it: a list that a damaged file cut short gives zeros.
+--
+-- One check for its 16 bytes, and no slice of them: a page of unspent
+-- outputs decodes up to 200,000 (22 ns each with a slice for a number).
 outputAt :: ByteString -> Int -> Output
-outputAt bytes rank =
-  Output
-    { tx = fromIntegral (bigEndian (field 0 4)),
-      position = fromIntegral (bigEndian (field 4 4)),
-      amount = bigEndian (field 8 8)
-    }
+outputAt bytes rank
+  | at < 0 || at + outputSize > BS.length bytes = Output {tx = 0, position = 0, amount = 0}
+  | otherwise = Output {tx = word at, position = word (at + 4), amount = fromIntegral (word (at + 8)) `shiftL` 32 .|. fromIntegral (word (at + 12))}
   where
-    field at size = BS.take size (BS.drop (rank * outputSize + at) bytes)
+    at = rank * outputSize
+    word :: Int -> Word32
+    word from = byte from `shiftL` 24 .|. byte (from + 1) `shiftL` 16 .|. byte (from + 2) `shiftL` 8 .|. byte (from + 3)
+    byte = fromIntegral . BS.unsafeIndex bytes
+{-# INLINE outputAt #-}
 
 -- | The number of bytes with the most significant first.
 bigEndian :: ByteString -> Word64

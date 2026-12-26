@@ -12,6 +12,7 @@
 module Haskoin.Indexer.AnswersSpec (spec) where
 
 import Control.Concurrent.Async (mapConcurrently)
+import Control.Monad (void)
 import Data.ByteString qualified as BS
 import Data.ByteString.Short (toShort)
 import Data.Bytewise (encode, getLE, putLE, runGet, runPut)
@@ -30,6 +31,7 @@ import Haskoin.Indexer.Hex (blockHash, hex, txHash)
 import Haskoin.Indexer.Layers (Layers (..), coinsOf, setMempool, settledLayers)
 import Haskoin.Indexer.Layers.Mempool (Coin (..), emptyMempool)
 import Haskoin.Indexer.MempoolTxs (Pooled (..), child, fan, fanA, fanC, mempoolOf, mh5c, mh5cScript, mqxiScript, outputsAmong, spend)
+import Haskoin.Indexer.RegtestAnswers (bestData, dataAtHeights, latestData)
 import Haskoin.Indexer.RegtestAddresses (NodeAddress (..), addressAs, addressOf, named, namedAs, nodeAddresses)
 import Haskoin.Indexer.RegtestData (NodeBlock (..), NodeInput (..), NodeOutput (..), NodePrevout (..), NodeTx (..), changeByte, stale40)
 import Haskoin.Indexer.RegtestIndex
@@ -61,36 +63,36 @@ spec = do
 blockSpec :: SpecWith (Regtest 'BtcRegTest)
 blockSpec = describe "blocks" $ do
   it "gives block 240, the last settled block, as the best block, with the id of its coinbase only" $ \regtest -> do
-    best <- bestBlock regtest.layers CoinbaseOnly
+    best <- bestData regtest.layers CoinbaseOnly
     (\block -> (block.height, headerHash block.header, block.txs)) <$> best
       `shouldBe` Right (240, blockHash "612cbab6a6daba43b63cd2e85eedb12afb4521941ea8a4131f6308b7136ffeb0", [txHash "61cbe72c4f3cc9e66fd6ae6c00ca0d646050409588381f4ee595cc697f1d43c0"])
   it "gives block 240 the work of the 241 blocks of the chain, 2 each on regtest: 482" $ \regtest ->
-    fmap (.work) <$> bestBlock regtest.layers CoinbaseOnly `shouldReturn` Right 482
+    fmap (.work) <$> bestData regtest.layers CoinbaseOnly `shouldReturn` Right 482
   it "gives block 240 a subsidy of 25 coins, past the halving at height 150" $ \regtest ->
-    fmap (.subsidy.get) <$> bestBlock regtest.layers CoinbaseOnly `shouldReturn` Right 2500000000
+    fmap (.subsidy.get) <$> bestData regtest.layers CoinbaseOnly `shouldReturn` Right 2500000000
   it "gives block 240 the size and the weight that the node gives: 252 bytes and 900" $ \regtest ->
-    fmap (\block -> (block.size, block.weight)) <$> bestBlock regtest.layers CoinbaseOnly `shouldReturn` Right (252, 900)
+    fmap (\block -> (block.size, block.weight)) <$> bestData regtest.layers CoinbaseOnly `shouldReturn` Right (252, 900)
   it "gives the blocks at heights in the order of the heights, each once, and none above block 240" $ \regtest -> do
-    blocks <- blocksAtHeights regtest.layers CoinbaseOnly [129, 1, 129, 241]
+    blocks <- dataAtHeights regtest.layers CoinbaseOnly [129, 1, 129, 241]
     map (\block -> headerHash block.header) <$> blocks
       `shouldBe` Right [blockHash "77cecbb66ace601489c444475e2373b25bf7b9b1d4f5dfc7459b58fe63f0772b", blockHash "2dba52008200fd5f30ad31a6ec597d0bb73ee541efab11d58ccfe543b4cc2a9d"]
   it "gives block 0, which has no undo data, with the id of its coinbase" $ \regtest ->
-    fmap (map (.txs)) <$> blocksAtHeights regtest.layers CoinbaseOnly [0]
+    fmap (map (.txs)) <$> dataAtHeights regtest.layers CoinbaseOnly [0]
       `shouldReturn` Right [[txHash "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b"]]
   it "gives block 132 the fees of its transactions: 117,345 satoshis, which its coinbase claims" $ \regtest ->
-    fmap (map (.fee.get)) <$> blocksAtHeights regtest.layers CoinbaseOnly [132] `shouldReturn` Right [117345]
+    fmap (map (.fee.get)) <$> dataAtHeights regtest.layers CoinbaseOnly [132] `shouldReturn` Right [117345]
   it "leaves the outputs of the coinbase out of the sum of the outputs of block 132, as haskoin-store does" $ \regtest ->
     -- 11,199,990,000 of all its outputs, less the 5,000,117,345 of its coinbase
-    fmap (map (.outputs.get)) <$> blocksAtHeights regtest.layers CoinbaseOnly [132] `shouldReturn` Right [6199872655]
+    fmap (map (.outputs.get)) <$> dataAtHeights regtest.layers CoinbaseOnly [132] `shouldReturn` Right [6199872655]
   it "lists the ids of the 256 transactions of block 131, in their order, when it is asked for every transaction" $ \regtest ->
-    fmap (map (.txs)) <$> blocksAtHeights regtest.layers EveryTx [131]
+    fmap (map (.txs)) <$> dataAtHeights regtest.layers EveryTx [131]
       `shouldReturn` Right [[txHash tx.txid | tx <- (regtest.chain !! 131).transactions]]
   it "gives a block with every transaction as it gives it with its coinbase only, but for the list of ids" $ \regtest -> do
-    every <- blocksAtHeights regtest.layers EveryTx [130]
-    coinbase <- blocksAtHeights regtest.layers CoinbaseOnly [130]
+    every <- dataAtHeights regtest.layers EveryTx [130]
+    coinbase <- dataAtHeights regtest.layers CoinbaseOnly [130]
     map withoutTxs <$> every `shouldBe` map withoutTxs <$> coinbase
   it "gives the 100 latest blocks, newest first: 240 down to 141" $ \regtest ->
-    fmap (map (.height)) <$> latestBlocks regtest.layers CoinbaseOnly `shouldReturn` Right [240, 239 .. 141]
+    fmap (map (.height)) <$> latestData regtest.layers CoinbaseOnly `shouldReturn` Right [240, 239 .. 141]
   where
     withoutTxs (block :: BlockData 'BtcRegTest) =
       (block.height, block.header, block.work, block.size, block.weight, block.outputs, block.fee, block.subsidy)
@@ -341,11 +343,12 @@ readsSpec = describe "the reads of a question" $ do
     (index, readsSoFar) <- countedIndex regtest.index
     _ <- balances (settledLayers index) [mqxi]
     shape <$> readsSoFar `shouldReturn` (0, 0, 0, 0, 1, 0, 0, 0, 0)
-  it "reads a block without its transactions with one read of two records of the file of transactions and one of its block file" $ \regtest -> do
+  it "reads a block without its transactions with one read of the record of its coinbase in the table of ids, and nothing else" $ \regtest -> do
     (index, readsSoFar) <- countedIndex regtest.index
     _ <- blocksAtHeights (settledLayers index) CoinbaseOnly [132]
-    -- Two records of 8 bytes: the coinbase and the transaction after it
-    (\noted -> (map snd noted.txs, shape noted)) <$> readsSoFar `shouldReturn` ([16], (1, 0, 0, 0, 0, 0, 1, 0, 0))
+    -- The coinbase of block 132 is transaction 406: 32 bytes from byte
+    -- 406 × 32
+    (\noted -> (noted.ids, shape noted)) <$> readsSoFar `shouldReturn` ([(12992, 32)], (0, 1, 0, 0, 0, 0, 0, 0, 0))
   it "reads a raw transaction with one read of the file of ids, one of the file of transactions and one of a block file" $ \regtest -> do
     (index, readsSoFar) <- countedIndex regtest.index
     _ <- rawTransactions (settledLayers index) [txHash "97f612f2be1b6a6055a1ecfbbb1faa15258a69eb809a8e5bfff561301cd3dd81"]
@@ -375,23 +378,21 @@ readsSpec = describe "the reads of a question" $ do
     _ <- addressTxs (settledLayers index) mqxi allOf
     -- Records 122 to 494: 373 × 32 bytes from byte 122 × 32
     (\noted -> (noted.ids, length noted.txs, length noted.blocks)) <$> readsSoFar `shouldReturn` ([(3904, 11936)], 0, 0)
-  it "reads the unspent outputs of an address from a block with one read of the table of ids and one of the file of transactions for each run of numbers near each other, and no block file" $ \regtest -> do
+  it "reads the unspent outputs of an address from a block with one read of the table of ids for each run of numbers near each other, and nothing of the transactions: its record gives the index of each output" $ \regtest -> do
     (index, readsSoFar) <- countedIndex regtest.index
     -- The outputs of transactions 411, 132 and 122, tx 1 of blocks 133,
     -- 124 and 121: 411 is 279 records from 132, past the gap of a run.
     -- Ids: 32 bytes from 411 × 32 = 13,152, and 132 - 122 + 1 = 11
-    -- records, 352 bytes, from 122 × 32 = 3,904. Places: 2 records of 8
-    -- bytes from 411 × 8 = 3,288, and 132 - 122 + 2 = 12 records, 96
-    -- bytes, from 122 × 8 = 976: each run with the record after it
+    -- records, 352 bytes, from 122 × 32 = 3,904
     _ <- unspents (settledLayers index) [mqxi] allOf {start = Just (AtBlock 133)}
     (\noted -> (sort noted.ids, sort noted.txs, noted.blocks)) <$> readsSoFar
-      `shouldReturn` ([(3904, 352), (13152, 32)], [(976, 96), (3288, 16)], [])
-  it "reads a block with every id with one read of the table of ids, beside the records of its coinbase and its bytes" $ \regtest -> do
+      `shouldReturn` ([(3904, 352), (13152, 32)], [], [])
+  it "reads a block with every id with one read of the table of ids, and nothing else" $ \regtest -> do
     (index, readsSoFar) <- countedIndex regtest.index
     -- Block 132 has 4 transactions, from number 406: 4 × 32 bytes from
     -- byte 406 × 32
     _ <- blocksAtHeights (settledLayers index) EveryTx [132]
-    (\noted -> (noted.ids, shape noted)) <$> readsSoFar `shouldReturn` ([(12992, 128)], (1, 1, 0, 0, 0, 0, 1, 0, 0))
+    (\noted -> (noted.ids, shape noted)) <$> readsSoFar `shouldReturn` ([(12992, 128)], (0, 1, 0, 0, 0, 0, 0, 0, 0))
   where
     -- The count of the reads of each file: transactions, the table of
     -- ids, spenders, the file of ids, addresses, undo groups, blocks,
@@ -402,12 +403,12 @@ defectSpec :: SpecWith (Regtest 'BtcRegTest)
 defectSpec = describe "a damaged file" $ do
   it "ends with a defect of the node's files, and gives no answer, when the record of a transaction is one byte off" $ \regtest -> do
     -- The record of tx 1 of block 121, transaction 122, at byte 8 × 122
-    answer <- damaged regtest (\index -> plusOne (index </> "txs.dat") 976) noChange (\index -> transactions (settledLayers index) [tx97f6])
+    answer <- damaged regtest (\index -> plusOne (index </> "txs.dat") 976) noChange (\index -> askedBoth index tx97f6)
     answer `shouldSatisfy` \case
       Right (Left (NodeDefect _ _)) -> True
       _ -> False
   it "ends with a defect of the file of ids when it gives a transaction whose id starts with other bytes" $ \regtest -> do
-    answer <- damaged regtest (\index -> pointToGenesis (index </> "txids") tx97f6) noChange (\index -> transactions (settledLayers index) [tx97f6])
+    answer <- damaged regtest (\index -> pointToGenesis (index </> "txids") tx97f6) noChange (\index -> askedBoth index tx97f6)
     answer `shouldSatisfy` \case
       Right (Left (IndexDefect TxidsFile _)) -> True
       _ -> False
@@ -416,7 +417,7 @@ defectSpec = describe "a damaged file" $ do
     -- count of entries is the byte at 5,192, and the entry of
     -- transaction 1 starts at 5,193.
     answer <- damaged regtest noChange (\node -> changeByte (node </> "rev00000.dat") 5193) $ \index ->
-      transactions (settledLayers index) [tx6526]
+      askedBoth index tx6526
     answer `shouldSatisfy` \case
       Right (Left (NodeDefect _ _)) -> True
       _ -> False
@@ -424,7 +425,7 @@ defectSpec = describe "a damaged file" $ do
     -- Blocks 121 and 122 have the groups 0 and 1, and block 123 the
     -- group 2, whose record is at byte 2 × 8 = 16, and its CRC at 20
     answer <- damaged regtest (\index -> changeByte (index </> "undo-groups.dat") 20) noChange $ \index ->
-      transactions (settledLayers index) [tx6526]
+      askedBoth index tx6526
     answer `shouldSatisfy` \case
       Right (Left (NodeDefect _ _)) -> True
       _ -> False
@@ -432,20 +433,36 @@ defectSpec = describe "a damaged file" $ do
     -- The offset of group 2 is 1, at byte 16: one bit less is 0, the
     -- place of the count of entries
     answer <- damaged regtest (\index -> changeByte (index </> "undo-groups.dat") 16) noChange $ \index ->
-      transactions (settledLayers index) [tx6526]
+      askedBoth index tx6526
     answer `shouldSatisfy` \case
       Right (Left (IndexDefect UndoGroupsFile _)) -> True
       _ -> False
-  it "ends with a defect of the node's files when a block is not the one that the table of blocks names" $ \regtest -> do
+  it "ends with a defect of the node's files when a block whose transactions are asked is not the one that the table of blocks names" $ \regtest -> do
     -- Block 129 is at byte 50,828 of blk00002.dat: files.json
     answer <- damaged regtest noChange (\node -> changeByte (node </> "blk00002.dat") 50828) $ \index ->
-      blocksAtHeights (settledLayers index) CoinbaseOnly [129]
+      blockTransactions (settledLayers index) (blockHash "77cecbb66ace601489c444475e2373b25bf7b9b1d4f5dfc7459b58fe63f0772b")
     answer `shouldSatisfy` \case
       Right (Left (NodeDefect _ _)) -> True
+      _ -> False
+  it "ends with a defect of the table of blocks when it gives a coinbase that pays more than all the outputs of its block" $ \regtest -> do
+    -- What the coinbase of block 129 pays is at byte 172 of its record,
+    -- which is at 129 × 180: its byte 7 is at 23,399, and any bit set
+    -- there is more than all the coins
+    answer <- damaged regtest (\index -> changeByte (index </> "blocks.dat") 23399) noChange $ \index ->
+      blocksAtHeights (settledLayers index) CoinbaseOnly [129]
+    answer `shouldSatisfy` \case
+      Right (Left (IndexDefect TableOfBlocks _)) -> True
       _ -> False
   where
     damaged regtest = withChangedCopy regtest.folder
     noChange _ = pure ()
+    -- The transaction by the readers in Haskell, once the answer of the
+    -- server, which the kernel starts, ends in the same way
+    askedBoth index txid = do
+      answer <- transactions (settledLayers index) [txid]
+      served <- answerByIds (settledLayers index) [txid]
+      void served `shouldBe` void answer
+      pure answer
     tx97f6 = txHash "97f612f2be1b6a6055a1ecfbbb1faa15258a69eb809a8e5bfff561301cd3dd81"
     -- Transaction 1 of block 123, the first of its 3 undo entries
     tx6526 = txHash "6526c3211ff679e93643f066f9d42acc7d661c2b3a0378773231cc5403881d1f"

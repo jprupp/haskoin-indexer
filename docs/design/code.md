@@ -40,6 +40,14 @@ src/Haskoin/Indexer/
     Ids          the count of the ids of each bucket and the records of step 5
     Mark         the mark of the funding records whose output is unspent
     Crc32c       the CRC-32C of the groups of undo entries
+    Hex          hashes in hex as the answers print them, reversed
+    Gzip         the gzip of the answers
+    Lookup       the record of a key in a sorted file, for a question
+    Fetch        a settled transaction from its id to the raw bytes or the JSON of an answer
+    SegWit       the witness program of an address from its text
+    BytesHex     bytes in hex, for the raw transactions and the witnesses of the answers
+    Descriptors  a file of the index opened once more for each core, for the kernels
+    Rows         the rows of a page of an address: their ids and blocks, their order, and their JSON
   Scan/        the scan of a block
     Record       what a scan gives: a record for each transaction, the totals
     BuildRecord  the records of step 2 of the first build, as C lays them out
@@ -50,6 +58,7 @@ src/Haskoin/Indexer/
     Chain        input/output: every file of the chain, several at once
     Summary      pure: what one block changes
     Tokens       pure: the outputs that hold tokens on Bitcoin Cash, marked in an address record
+    OutputIndex  pure: the index of an output in its transaction, in the amount of an address record
   Build/       the first build
     ScanPlan     pure: tasks, buckets and ranges from the machine and the map
     ScanFiles    the files of step 2, their records and the marker
@@ -66,6 +75,7 @@ src/Haskoin/Indexer/
     BlocksFile   pure: the records of blocks.dat from the map and the totals
     Twins        which of two transactions with the same start of id is meant
     Spenders     input/output: step 3, from the files of step 2 to its own
+    PartsFile    input/output: a file that several tasks write, and its checksum from their memory
     TxidsPlan    pure: the buckets and the groups of step 5 from the machine, the first id of a bucket
     TxidsFiles   the files of step 5 and the marker
     Txids        input/output: step 5, from txids.dat to the file of ids
@@ -81,12 +91,17 @@ src/Haskoin/Indexer/
   Settled/     the answers of the settled files: what the tip and the mempool join
     Index        input/output: the open index, its checks, its reads at a place, its failures
     Confirmed    the facts of the chain that the readers take, from one layer or two
+    CachedTxs    the settled transactions of an answer, through one kernel
     Txs          a transaction by number or by id, the outputs it spends, its spenders
     Blocks       a block as haskoin-store gives it, and its transactions
     Addresses    the record of an address, its history, its unspent outputs
+    Rows         the rows of a page of an address, read and made JSON by parts
   Answers      the questions of the wallet, as values of Haskoin.Store.Data
   Networks     pure: the facts of each network, its files, its node and the blocks that prove its chain
   Options      the command line of the program
+  Cores        input/output: the cores of the runtime that work for a question
+  FanOut       input/output: the items of a question on the cores that have nothing to do, again after each wait for the bytes that they miss
+  Cold         input/output: the reads whose bytes are not in memory, and one wait for many of them
   FolderLock   input/output: one indexer at a time on a folder, by the lock of the system in two places
   CheckDatabase  the check of the files of an index (`--check-database`)
   Exceptions   input/output: the failures that the program catches, apart from its stops
@@ -129,7 +144,7 @@ src/Haskoin/Indexer/
     Json         pure: the JSON of the large answers, the bytes of Haskoin.Store.Data written at once
     Gate         input/output: the questions admitted and the turns of those that run, in order of arrival
     Application  the application of WAI: turns, bodies, encoding, failures to the log
-    Compress     the compression of haskoin-store, for a client of another machine
+    Compress     which answers are compressed, by the rules of haskoin-store, for a client of another machine
   Wallet/      wallet mode (its design: `wallet/README.md`)
     Mode/
       File       pure: the mode file, its fields, its frame and its refusals
@@ -170,8 +185,9 @@ src/Haskoin/Indexer/
 app/           the program: its options, its terminal, its exit code
   Main           the settings of a run from the options and the home folder, the run, its exit code (`exitCodeOf`: 78 for an index that must be built again, else 1)
   Lines          the lines that it says, warns, logs and asks, each written within a second or given up
-cbits/         the C files, `haskoin_indexer_*.c`: sha256, crc32c, scan (the scanner), route (the router), spend (the join), ids, mark, match, seen, walk, memory, signal, spawn (the start of the node)
+cbits/         the C files, `haskoin_indexer_*.c`: sha256, crc32c, scan (the scanner), json (the JSON of transactions), route (the router), spend (the join), ids, gzip (the encoder of the answers), mark, match, seen, walk, lookup, cold (the wait for the drive), segwit, bytes_hex, memory, open_file, signal, spawn (the start of the node)
 bench/         tools of the developers: the scans, the steps of the build and the answers, measured
+  standard.py    the standard benchmark, which compares two builds ("The standard benchmark" of tests.md)
 vendor/        packages with a fix that no release has yet, linked by stack.yaml: recv
 ```
 
@@ -203,6 +219,16 @@ haskoin-store does for its own.
   an output script, takes about 33 ns on the development machine, of which
   14 ns are the instructions of the compression. The header of the kernel
   says what was tried to make it shorter, and why it was not kept.
+  A caller with many messages, as the scanner is, gives them to a *pair*,
+  which keeps two of them running at once, of any lengths: the rounds of
+  one message wait for each other, and the processor runs those of the
+  other meanwhile. The scanner hashes the ids, the address keys, the merkle
+  tree and the undo checksums so. The scan with records of 60 recent block
+  files of mainnet, in memory (2026-12-25, middle of 4 runs each, before
+  and after): 11.3 and 9.3 seconds on 1 performance core, 3.2 and 2.6 on 4,
+  1.85 and 1.6 on 8, and 3.0 and 2.7 on 4 efficiency cores, with the same
+  memory. A processor without the SHA instructions runs one message after
+  the other, as before.
 - **CRC-32C.** The check of each group of undo entries ("The settled
   files"). As for SHA-256, the kernel asks the processor once whether it
   has the instruction of SSE 4.2 for it, compiled with an attribute of
@@ -266,25 +292,72 @@ haskoin-store does for its own.
   knows the first transaction number and the first output number of each
   block, and no format of the index.
 
+Five kernels work for the questions, not for the first build:
+
+- **The JSON of transactions.** The answers of `/transactions` and
+  `/transactions/block/HASH` write the confirmed transactions from the
+  bytes of the node's files ("A transaction written from the bytes of
+  the node", in [Through HTTP](http.md)). It is the only kernel of the
+  answers that writes text. It walks a transaction with the functions of
+  the scanner (`haskoin_indexer_parse.h`, a header of the two C files
+  only), so that the format has one reader in C. An eighth of the
+  processor time of a wallet's sync went to the text of the addresses. So
+  it takes six groups of five bits at a time into the checksum of a SegWit
+  address (`haskoin_indexer_bech32.h`), where BIP 173 takes one, and writes
+  such an address in 41 to 62 ns in place of 101 to 150.
+- **The lookup of a key.** It finds an address, or the start of an id, in
+  a sorted file of the index, in one call: it searches the table of first
+  keys, reads the page into its stack and gives the few numbers that the
+  question wants. In Haskell a lookup allocated 4 kB, under the lock of
+  the storage of the runtime, and walked about 39 records. The keys are
+  hashes, evenly spread, so the search guesses the place of a key from its
+  value, and goes by halves only when 8 guesses did not find it: 0.27 µs
+  instead of 0.87 on a table of 12 million keys, the size of the one of
+  the addresses of mainnet, made at random, and 0.07 instead of 0.23 to
+  0.46 on one of a million. The kernel answers only when the page is in
+  memory and all is well. Else the path in Haskell runs: it waits for the
+  drive, and names each defect.
+- **The fetch of a transaction.** It takes the id of a settled transaction
+  to its raw bytes or to its JSON in the buffer of the answer, in two
+  calls, when all that it reads is in memory ("A transaction read by the
+  kernel", in [The cost of each question](cost-of-questions.md)). It is
+  made of the other kernels: the lookup, the scan of one transaction, the
+  CRC-32C and the JSON. What it leaves goes to the path in Haskell.
+- **The reader of SegWit addresses.** It reads the witness program of an
+  address in one pass over its text, in the form that haskoin-core writes.
+  haskoin-core reads any other text.
+- **Bytes in hex.** It writes the raw transactions and the witnesses of an
+  answer in one call a buffer: 0.06 to 0.16 ns a byte.
+
 Four rules keep the C small and safe:
 
 1. **One call does a lot of work.** Haskell calls a kernel once for a file
    or a bucket, never once for a transaction. The cost of a call then does
    not count, and the data stays in memory that the garbage collector does
-   not manage.
+   not manage. An answer is the exception: a transaction asked by its id
+   has a call of its own, `unsafe` when it writes 128 kB at most.
 2. **A kernel knows no format of the index.** It reads the node's formats
    and writes plain fixed-size records. Haskell alone reads and writes the
-   settled files, so each format has one implementation.
+   settled files, so each format has one implementation. The lookup and the
+   fetch are the exceptions: the first reads the start of an address
+   record, the second the records of the flat files, whose layouts are in
+   one small header (`haskoin_indexer_files.h`). A test compares each with
+   the Haskell on every address and every transaction of the regtest chains
+   of both nodes.
 3. **A kernel does no input or output and keeps no state.** It works on the
    buffers it is given. Haskell opens the files, runs the threads and
-   decides the order of the work.
+   decides the order of the work. The lookup and the fetch are the
+   exceptions here too: they read small parts of files that Haskell opened,
+   with a function that they are given, and never wait for a drive.
 4. **Haskell says what each kernel must do.** A slow, pure Haskell function
    does the same work with the decoder of haskoin-core. A test compares both
    on the same blocks, and the C is also run under the address and
    undefined-behaviour checkers of the compiler.
 
-The kernels read only the files of the user's own node. The code that reads
-requests from the network is Haskell.
+The kernels read only the files of the user's own node and of the index.
+The code that reads requests from the network is Haskell, except for the
+text of a SegWit address: that kernel reads at most 90 characters, and its
+check changes and cuts them under the sanitizers.
 
 Wallet mode has two kernels of its own, described with it: the coder of
 the seen set ("The seen set") and the match of a block against the keys
@@ -304,7 +377,11 @@ in C", "The confinement"). Its check under the sanitizers runs real
 children. Nor is `haskoin_indexer_signal.c`, which asks the system the
 action of a signal (`sigaction`), so that a run for a program that
 embeds the indexer puts GHC's handler of SIGINT back as the runtime
-installed it ("The program in wallet mode").
+installed it ("The program in wallet mode"). Nor is
+`haskoin_indexer_open_file.c`, which asks the system the size of an open
+file of the node and whether a name still names it (`fstat`), at each read
+of one by a reader in Haskell: the `unix` package gives both at more than
+twice the cost.
 
 The encoding of the address records in step 4 is Haskell, as rule 2 asks.
 It was measured: 13 to 18% of the time of the threads of step 4, once it

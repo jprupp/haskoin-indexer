@@ -99,7 +99,7 @@ kernel run at each width.
   never taken out: its keys stay "seen", which can refuse an address for
   nothing, where a key taken out that another block paid would be a
   wrong answer.
-- Four runs of one tier merge into one of the next tier.
+- Four runs of one tier or more merge into one of the next tier.
 - The base is one large run, cut in parts by the first bits of the
   fingerprint, each a file of 64 MiB at most. When the fresh runs, those
   of the tiers, pass half of the base, they merge with it into a new
@@ -111,6 +111,15 @@ kernel run at each width.
   part, whatever the size of the set: the drive holds at most the base,
   the fresh runs and one part. The fresh runs hold mostly keys that the
   base does not, so the peak is little above the set.
+- When the caller has to wait for the steps (the follower that is over
+  the bound of its pile, or level with its node), it writes the next
+  parts of the merge at once, each in a thread of its own: 4 at most, and
+  one for each core that `--cores` gives. The parts do not overlap and
+  their inputs do not change, so the files are those that one step after
+  the other writes, byte for byte. One rename commits them all
+  (`planParts`, `settleParts`). The price is up to 30 MB of memory for
+  each part more, and room on the drive for 3 parts more, 192 MiB, until
+  the commit.
 - At most one merge of several steps runs at a time. A merge into one
   file, such as that of four small runs of tier 0, is done in one step,
   and goes first: it can come between two steps of the merge that runs,
@@ -121,6 +130,15 @@ kernel run at each width.
   wallet mode", "The merges of the seen set"). The merge still ends
   after its own steps, whatever folds and merges of one step come
   between them.
+- Beside a merge of several steps, a merge of one step takes the oldest
+  runs of its tier that fit in a part, not all or none. More may wait:
+  the first step of a flush compares the whole set with its checksums, 5
+  s or so on Bitcoin, and the folds go on. All of them together would be
+  a second merge of several steps, which waits for the end of the flush.
+  Before this rule, they then passed the bound of the follower, and its
+  thread of the steps did the rest of the flush in line: 40 s with every
+  reader of the node idle, at block 838,179 of a first sync of Bitcoin
+  (2026-12-24).
 - One step at a time, and each name given once. A step and a fold take
   the name of their file and the number of their run from the same
   counters of the state (`next-file`, `next-run`). So the plan of a step
@@ -153,9 +171,9 @@ fall in it.
 **Crash.** A change of the set writes new files under new names, and has
 the system put them on the drive. The caller then commits the new state in
 its manifest, by one rename, and only then are the files that the new
-state no longer names deleted. A crash before the commit leaves files that
-no manifest names; a crash after it leaves files that the new state
-dropped. The start deletes both: every file of the folder with the name of
+state no longer names deleted, with no wait for the drive. A crash before
+the commit leaves files that no manifest names; a crash after it leaves
+files that the new state dropped. The start deletes both: every file of the folder with the name of
 a file of the set that the manifest does not name. A step whose file
 another thread wrote, and that never commits (its range of blocks ends by
 a failure or a stop first), leaves a file that no state names: the

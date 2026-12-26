@@ -4,8 +4,8 @@ The program `haskoin-indexer` has one command. With no option, it runs a
 node of mainnet of Bitcoin for itself, and the first start waits until that node has
 downloaded the chain: [The node that the indexer runs](managed-node.md). The first start
 then builds the
-index from the files of the node. For mainnet this took about 8
-minutes on a machine of 24 cores with a drive of flash, and 12 minutes
+index from the files of the node. For mainnet this took about 6.5
+minutes on a machine of 24 cores with a drive of flash, and 11 minutes
 inside 4 cores and 8 GB of the same machine. A drive of flash that
 receives no TRIM, such as one under disk encryption without discards,
 gets slower from one build to the next.
@@ -135,6 +135,16 @@ of 5,000 addresses took about a second in all, inside 4 cores and 8 GB:
 [Through HTTP](design/http.md) of the design gives each measure. One full
 transaction took 0.06 to 0.07 ms when the system had its files in
 memory, and 1.5 to 1.7 ms when it read them from the drive.
+
+## Who can reach the server
+
+The server listens on `127.0.0.1` by default, so only the programs of
+this machine reach it; `--host` changes that ([Options](options.md)). The
+server does not limit how many finished answers wait for slow clients. A
+large answer takes much memory while it waits: a page of 200,000 unspent
+outputs takes about 57 MiB. So put a server that clients you do not
+trust can reach behind a reverse proxy that buffers the answers and
+limits the connections.
 
 ## Check the database
 

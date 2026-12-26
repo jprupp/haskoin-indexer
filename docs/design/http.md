@@ -62,6 +62,11 @@ processor: 0.36 µs for an address in Base58 and 0.23 µs in Bech32, on
 the 20,476 addresses of the 6 latest blocks. haskoin-core 5 took that
 encoder (`addrJson`, `addrJsonBytes` of `Haskoin.Address`), and the
 indexer calls it and has none of its own.
+The addresses of `/address/balances` are not written at all, since
+2026-12-24: the text of the request, when it is the one that haskoin-core
+would write, is the text of the answer
+(`Haskoin.Indexer.Web.AddressText`), and a SegWit address in that form is
+read by a kernel in C ("The kernels in C").
 The bytes are those of haskoin-core's encoders (haskoin-store-data
 until haskoin-core 4.0.0): the tests compare them on
 generated values of every network, the trial `store-compare`
@@ -104,6 +109,64 @@ runtime, the new encoders allocated 18% less (38.6 GB against 47.3 GB).
 µs in place of 2.68: see [The mempool and the node](mempool-and-node.md).
 The errors and the answer of a publication keep the encoders of
 haskoin-core: they are small and rare.
+
+### A transaction written from the bytes of the node
+
+The confirmed transactions of `/transactions` and
+`/transactions/block/HASH` are not made into values since 2026-12-24. A
+transaction was decoded, its spent outputs restored from the undo data
+into a map, its spenders put into another, and the value of haskoin-client
+built from them, only to be written as JSON. A block of 9.5 MB of JSON
+allocated 84 MiB so, and the collector took a third of its time.
+
+The readers (`Settled.FullTxs`) now give the bytes of the node's files,
+checked as before: the transactions, their undo entries, and an array of
+the spenders, those of the mempool included. A kernel in C
+(`cbits/haskoin_indexer_json.h`, bound by `Kernel.Json`) writes the JSON
+from them, many transactions in one buffer of 64 kB (`Web.TxsJson`). It
+walks a transaction twice: the first walk refuses what the kernel does not
+write and gives the most room that the JSON can take, and the second
+writes with no test of the room.
+
+The encoder in Haskell (`Web.Json`) stays, for four cases:
+
+- the transactions of the mempool, and those of wallet mode;
+- a transaction that spends an output of an uncompressed public key: the
+  undo data holds the key compressed, and only the curve gives the rest;
+- on Bitcoin Cash, a transaction with a script field that starts as one
+  with tokens does;
+- any transaction that the kernel refuses. The Haskell path then finds
+  the defect and gives the failure, so a damaged file has one report.
+
+The tests hold the kernel to this encoder on every transaction of both
+regtest chains, settled and in the tip layer, and on made transactions
+with scripts of every kind; each names the transactions that the kernel
+must leave, so that the encoder cannot hide a fault of the kernel.
+
+The standard benchmark on testnet4, before and after:
+
+| Questions | Clients | Answers a second | Processor time of one | Allocated for one |
+|---|---|---|---|---|
+| One transaction | 4 | 116,960 and 115,110 | 29.7 and 29.2 µs | 72 and 55 KiB |
+| One transaction | 64 | 147,120 and 163,559 | 26.1 and 23.0 µs | 70 and 53 KiB |
+| 100 transactions | 1 | 1,344 and 1,686 | 1.48 and 1.31 ms | 4.7 and 3.5 MiB |
+| 100 transactions | 4 | 2,146 and 2,365 | 1.54 and 1.39 ms | 4.7 and 3.5 MiB |
+| The sync of a wallet | 4 | 9,150 and 11,178 | 0.35 and 0.28 ms | 1.16 and 0.76 MiB |
+| The transactions of a block | 1 | 49 and 161 | 21.3 and 8.9 ms | 84 and 24 MiB |
+| The transactions of a block | 4 | 109 and 308 | 23.6 and 9.2 ms | 85 and 24 MiB |
+
+What was left of `/transactions` was the seven reads of each transaction.
+Since the same day, a kernel makes them and calls the writer ("A
+transaction read by the kernel", in
+[The cost of each question](cost-of-questions.md)).
+
+The transactions of a block are written 256 at a time, on several cores at
+once: one client gets 158 blocks a second, and 119 when one thread writes
+them all; 4 and 16 clients, which fill the cores, get the same with both.
+
+Tried and not kept: the spenders of a block read 4,096 outputs at a time,
+so that the lists of each part are garbage early. It made 60% more reads
+for the same time and memory.
 
 ## Against haskoin-store
 
@@ -214,9 +277,9 @@ inside 4 cores, with the same bytes from both: the raw transaction of
 first 50,000 took 13 ms, against 309 ms before and 27 ms on
 haskoin-store. A first version made the pages of 200,000 slower: it
 tagged each output with its address, sorted all of them again, grouped
-them by transaction, and grouped the page again by address. The code of
-now keeps the list of each address in the order of its records and cuts
-it at the transaction numbers of the page (`pageOutputs`): in one
+them by transaction, and grouped the page again by address. The second
+kept the list of each address in the order of its records and cut
+it at the transaction numbers of the page: in one
 process, the page of 200,000 outputs allocates 15 MB more than before the
 change, against 217 MB for the first version, and 100 outputs after
 50,000 take 5.2 ms, against 289 ms before.
@@ -369,27 +432,123 @@ a held thread. A page ran on the held thread of its connection, so a
 light request that came on that core waited until the slice of the page
 ended. Now a huge question, about more than 5,000 items, runs its turn,
 its reads and the encoding of its answer, on a thread of its own that no
-core holds (`apart` of `Haskoin.Indexer.Web.Gate`), and the thread of
+core holds (`startApart` of `Haskoin.Indexer.Web.Gate`), and the thread of
 its connection waits for it. A light or heavy question keeps the thread
-of its connection: it ends within milliseconds, and a thread of its own
+of its connection (a heavy one only when its core is free, since
+2026-12-24: see below): it ends within milliseconds, and a thread of its own
 for the heavy ones too cost the balances of 100 addresses 1.3 to 2.3 %
 of their answers a second with 1 and 4 clients. With 1,000 light
 requests a second beside 4 clients that ask pages of 200,000
 transactions back to back (testnet4, 4 cores), the median of the light
 requests fell from 5.28 ms to 3.85 ms and the 99th percentile from 51.3
 to 27.9 ms; with a slice of 1 ms, 1.74 and 11.9 ms ("Why the runtime
-keeps its default options, all but the slice"). In the mix of "The turns
+keeps its default options, all but three"). In the mix of "The turns
 of the questions", where no core is free for a light request, held or
 not, until a slice ends, the median of the light requests fell from 7.2
 to 7.6 ms to 3.2 to 4.3, and with a slice of 1 ms to 1.1 to 1.3.
+
+**A core for each heavy question, since 2026-12-24.** The runtime moves
+no held thread, and a heavy question ran on the thread of its
+connection. With more clients than cores, several of the 4 turns so fell
+on the same core, while other cores had nothing to run: 64 clients that
+asked the transactions of a block kept 1.8 of 4 cores busy, and got
+fewer answers a second than 4 clients. Now each core has a mark
+(`Haskoin.Indexer.Cores`), which one heavy question holds at a time. A
+heavy question whose own core is free runs there, on the thread of its
+connection as before; another one runs on a thread of its own, held on a
+core that is free. A question that waits for its turn is started by the
+question that gives it the turn, on the core that this one leaves: the
+thread that asked it may have to wait behind another question on its own
+core, until a slice of 1 ms ends, and the core that came free did nothing
+meanwhile. On testnet4 inside 4 cores, answers a second before and after,
+from before the kernels of the same day that made each of these answers
+cheaper, as in the next two tables:
+
+| Question | Clients | Before | After |
+|---|---|---|---|
+| Transactions of a block | 4 | 106 | 109 |
+| Transactions of a block | 64 | 68 to 77 | 137 to 139 |
+| The sync of a wallet | 4 | 8,983 | 9,285 |
+| The sync of a wallet | 64 | 6,657 to 7,690 | 9,271 to 9,281 |
+| The sync of a wallet | 128 | 7,617 | 9,058 |
+| 100 full transactions | 64 | 1,961 to 1,988 | 2,245 to 2,279 |
+| 100 raw transactions | 64 | 4,687 | 5,089 |
+| Transactions of an address | 64 | 46,772 | 53,347 |
+
+With 1 client nothing changed, nor did the balance of one address.
+Two simpler ways gave less. A thread of its own that no core holds, for
+every heavy question, gave the same with 64 clients, but cost 2 to 3 % of
+the balances of 100 addresses, of 100 full transactions and of the sync
+with 1 and 4 clients. A free core taken by the thread that asked, once it
+was woken, gave 7 % fewer answers of the sync with 64 clients, and 15 %
+fewer with 128.
+
+**A huge page starts behind those that leave, since 2026-12-24.** Only a
+heavy question is started by the one that gives it its turn. A huge
+question, a page of up to 200,000 items and 15 to 50 MB, is started by the
+thread of its own connection, as before that change. This thread waits on
+its core behind the threads that send the answers made before, so pages
+are made only as fast as they leave. When huge questions too were started
+by the question before them, the pages were made faster than the 4 cores
+could send them, and waited in memory. With 256 clients that asked one
+page after another for 3 s, on testnet4 inside 4 cores:
+
+| Pages of 200,000 | | Started by the question before | Started by its own connection |
+|---|---|---|---|
+| Transactions | most memory | 985 MiB | 298 MiB |
+| Transactions | sent a second | 4.2 GB | 6.2 GB |
+| Unspent outputs | most memory | 2,007 MiB | 560 MiB |
+| Unspent outputs | sent a second | 4.8 GB | 7.1 GB |
+
+With 64 clients the memory halves too (524 and 270 MiB, 930 and 540), for 3
+to 6 % fewer bytes a second. This is no bound: pages that wait for clients
+which read slowly stay in memory, as before.
+
+**The items on the free cores only, since 2026-12-24.** A question with
+more than 8 items shared them between a thread for each core, whatever
+the cores did. With many clients every core had work already: the threads
+gained nothing, and cost 25 to 45 µs a question. Now a question shares its
+items only with the cores that no question works on, which it claims as a
+heavy question claims its own, and starts no thread when none is free
+(`Haskoin.Indexer.FanOut`). A light question claims its core too while it
+runs, which costs the balance of one address 1 to 2 %. With 1 client the
+unspent outputs of 100 addresses give 4 to 5 % fewer answers a second:
+the parts of an address with many outputs find the cores taken by the
+other addresses. The other questions stay as they were with 1 client, and
+all of them stay or gain up to 6 % with 4. With 64 clients, on testnet4
+inside 4 cores, before and after:
+
+| Question | Before | After |
+|---|---|---|
+| The 100 latest blocks | 42,809 | 50,361 |
+| Transactions of an address | 41,143 | 51,331 |
+| Balances of 100 addresses | 7,748 | 8,733 |
+| Unspent outputs of 100 addresses | 586 | 628 |
+| The sync of a wallet | 7,229 | 7,731 |
+
+Light requests beside 2 clients of pages of 200,000 transactions wait 10 %
+less than before (0.81 ms on average instead of 0.89 to 0.94), and beside
+4 clients of 100 full transactions 0.1 ms more (0.74 ms instead of 0.63).
+The two builds were measured in turns, on a machine with more other work
+than for the table above: compare inside a line only. The head of the
+module has three other ways that were measured and gave less.
+
+**Warp's own send is kept.** Warp 3.4.21 and later ask the system with
+`poll` whether the socket has room, before each send, for the sake of
+Windows. A plain send in its place, with buffers of up to 256 kB for the
+body, was measured on 2026-12-24 and left out: `/health` gained 7 % with 64
+clients and the largest answers 2 to 5 %, but the mean of the standard
+benchmark did not move (+0.1 %). It took functions of
+`Network.Wai.Handler.Warp.Internal`, which may change in any release of the
+range that `package.yaml` allows.
 
 **A page run by run, since 2026-12-05.** The thread of its own did not
 free the light requests of the mix: a page read its ids on every core
 while it worked out its places on one more thread, at once
 (`togetherFor`). Now a page cuts its numbers into runs of near
 numbers, as the reads of its ids did, and each run reads its ids and
-works out its places on the threads of `inParallel` (`txRefs` of
-`Haskoin.Indexer.Settled.Addresses`): the threads of a page share all
+works out its places on the threads of `inParallel` (now `txParts` of
+`Haskoin.Indexer.Settled.Rows`): the threads of a page share all
 its work, from one counter, and end together. Why the light requests then
 wait less was not measured. In the mix, their median fell from 3.2 to 3.4
 ms to 1.2 to 1.5 ms with 2 clients of pages, and a page of 200,000
@@ -411,9 +570,9 @@ outputs of the busiest address of testnet4, whose 100 outputs from a
 height took 27 ms, where haskoin-store took 1.1 ms. The record keeps
 the unspent outputs by falling transaction number, so a search finds
 the start (`unspentRank` of `Haskoin.Indexer.Files.Address.Lookup`):
-no read when the start falls in the 4,096 bytes that the lookup of the
-record read, else one read of 256 outputs, 4,096 bytes, for each step,
-which halves the outputs left. With 1, 4 and 16 clients that asked 100
+no read when the start falls in the first 3,072 bytes, which the lookup
+of the record keeps, else one read of 256 outputs, 4,096 bytes, for each
+step, which halves the outputs left. With 1, 4 and 16 clients that asked 100
 outputs of the two busy addresses from 100 heights each (testnet4,
 4 cores), the indexer answered 1,942, 2,728 and 2,826 requests a
 second instead of 48, 62 and 61. On mainnet, 100 outputs of the largest
@@ -428,7 +587,7 @@ the record. The record gives the transaction, the place in the block
 and the amount of each output. The table of ids gives the id, and
 `txs.dat` where the outputs of the transaction start, with one read of
 each for a run of numbers near each other, a run at a time
-(`unspentsOf` of `Haskoin.Indexer.Settled.Addresses`); the script is
+(now `unspentParts` of `Haskoin.Indexer.Settled.Rows`); the script is
 the one of the address asked ("Why these choices"). On testnet4 inside
 4 cores and 8 GiB, all the unspent outputs of 100 used addresses took 3.7
 ms instead of 11.1 (haskoin-store: 11), and 200,000 unspent outputs of
@@ -442,6 +601,112 @@ P2PKH), and those of the comparison with haskoin-store on regtest. On
 mainnet, the newest 200,000 unspent outputs of the largest record take
 0.23 to 0.24 s instead of 0.76 to 0.82, and all its 1.5 million 1.2 to
 1.5 s instead of 6.1 to 9.9 ("Measured").
+
+**The rows of a page in arrays, since 2026-12-24.** Each row of a page of
+an address went through values of the heap: tuples, a `TxRef` or an
+`Unspent`, then the steps of a `Builder`. That was 0.8 kB of garbage for a
+transaction, 3 kB for an unspent output, and a third of the time of a page
+of 200,000 outputs in the collector. A row is now 64 bytes of an array,
+filled from the bytes that the reads give, by parts of some hundred rows,
+and a kernel in C writes the JSON of a part on the thread that read it
+(`Haskoin.Indexer.Settled.Rows`, `cbits/haskoin_indexer_rows.h`). The
+address and the script of the unspent outputs of an address are written
+once for the question. The outputs of several addresses are merged by the
+kernel before the offset and the limit cut them, so near transactions of
+two addresses share a read. With the standard benchmark's index of
+testnet4 (4 cores, 4 clients), an answer cost:
+
+| Answer | Processor time | Allocated | Answers a second |
+|---|---|---|---|
+| 100 transactions of an address (12 kB) | 73 to 59 µs | 194 to 146 KiB | 45,500 to 56,600 |
+| Unspent outputs of 100 addresses (557 kB) | 5.1 to 2.7 ms | 19.8 to 7.0 MiB | 700 to 1,300 |
+| 200,000 transactions (23 MB) | 36.9 to 15.3 ms | 165 to 66 MiB | 66 to 224 |
+| 200,000 unspent outputs (59 MB) | 116 to 32 ms | 618 to 133 MiB | 21 to 101 |
+
+The reads are the same: they are now most of the time of the unspent
+outputs of 100 addresses. A part of a page tries its reads from memory on
+its own thread first, one after the other, and several at once only when
+one waits for the drive.
+A page of 100 transactions in one part took less processor time still
+(51 µs) and gave 70,300 answers a second to 4 clients, but it kept one
+core: a single client got 12 % fewer answers than before the change. So a
+small page was cut into about 12 parts, and a single client got 27 % more,
+until the kernel read the ids (below).
+
+**The index of an output in its record, since 2026-12-24.** Half of the
+reads of the unspent outputs were those of `txs.dat`, for the index of each
+output in its transaction alone. The amount of an output in the address
+file now holds that index in bits that no amount reaches ("The settled
+files"). The unspent outputs of 100 addresses then took 2.0 ms of processor
+time instead of 2.8, with 1,408 reads instead of 2,711 and 1,730 answers a
+second instead of 1,300; 200,000 unspent outputs took 30 ms instead of 32.
+A position outside its transaction was refused by those reads. A record
+with the index is refused when the position is outside the block, or below
+the index.
+
+**The ids of a page read by the kernel, since 2026-12-24.** A page reads the
+id of each transaction in `ids.dat`, 32 bytes, mostly one by one: an address
+seldom has two transactions near each other. The system gives one that is in
+memory in 0.32 µs, and the path in Haskell around that call took four times
+as long. The kernel of the rows now takes the numbers of a part of a page,
+reads their ids from the memory of the system, finds their blocks in the
+table of blocks, and writes the rows. It never waits for the drive: it names
+the ids of a part that are not in memory, and runs again once they are
+("Cold reads in rounds" in [cost-of-questions.md](cost-of-questions.md)). A
+part with anything that the kernel does not decide takes the path in Haskell,
+which names each defect. The same
+index, 4 clients:
+
+| Answer | Processor time | Allocated | Answers a second |
+|---|---|---|---|
+| 100 transactions of an address | 54 to 38 µs | 144 to 60 KiB | 61,500 to 91,100 |
+| Unspent outputs of 100 addresses | 1.80 to 1.34 ms | 5.5 to 2.8 MiB | 1,950 to 2,700 |
+| 200,000 transactions | 14.9 to 12.5 ms | 66 to 42 MiB | 230 to 280 |
+| 200,000 unspent outputs | 29.6 to 25.3 ms | 129 to 90 MiB | 107 to 126 |
+
+A part has 64 rows or more, since the kernel takes less time for them than a
+thread costs. So a page of 100 transactions keeps one core, and a single
+client gets 11 % fewer of them a second (24,400 in place of 27,400), for a
+third less processor time.
+
+The reads are the same as before. Two numbers share a read when they are 128
+or less apart, and a read has 1,024 ids at most: a call costs as much as the
+copy of 140 ids more. With 32 in place of 128, the pages took 3 to 5 % more
+processor time. Reads handed to the system in groups (io_uring, 64 at once)
+took 287 ns each in place of 315: too little for a second way to read.
+
+**The memory of the unspent outputs of many addresses, since 2026-12-24.**
+Of the 2.8 MiB that this answer still allocated, 0.45 went to memory that
+held little: a pinned block for the first bytes of each record, a buffer of
+2 kB for each of the two texts of an address, and copies of the columns that
+the kernel merges. The bytes of a record are now read into the young heap
+and only the ones kept are copied, a text is joined from its pieces, and the
+kernel reads the columns where they are. The address of an output is the one
+of the question, and is no longer found again from the script. The unspent
+outputs of 100 addresses take 1.27 ms of processor time in place of 1.34,
+and 4 clients get 2,930 a second in place of 2,670.
+
+**A descriptor for each core, since 2026-12-24.** A program with threads
+counts each read as a use of its open file, and takes it back after. The
+count is one number for all the cores that read through a descriptor, and it
+moves from core to core. A read of an id in memory took 0.32 µs on one core,
+and 0.45 µs on each of 4 cores at once; with the file opened for each core,
+0.32 µs on each. The files of the index, which the kernels read, are now
+opened once for each core, 8 times at most
+(`Haskoin.Indexer.Kernel.Descriptors`). An index with a recent file of each
+kind then holds 8 files more for each core after the first: 56 at most, and
+twice that while a fold ends. After the two changes above:
+
+| Answer | Processor time | Answers a second |
+|---|---|---|
+| 100 transactions of an address, 4 clients | 38.5 to 35.8 µs | 89,700 to 95,500 |
+| 100 transactions of an address, 64 clients | 37.3 to 34.8 µs | 82,400 to 89,700 |
+| Unspent outputs of 100 addresses, 4 clients | 1.33 to 1.21 ms | 2,730 to 3,060 |
+| 100 balances, 4 clients | 215 to 208 µs | 16,300 to 16,700 |
+
+With the three changes, a single client got 24,000 pages of 100
+transactions a second. Before them it got 27,400 in one run and 23,500 in
+another: this figure moves more between runs than the others.
 
 **The turns of the questions, since 2026-12-04.** The gate of the
 server admitted 100 questions, and all of them ran at once. A timer for
@@ -632,7 +897,7 @@ of its own, made 131 major collections with 32,256 transactions in the
 mempool, and the collector took 20 % of the processor time; the same
 transactions read one by one in each thread made 26, and the collector
 took 6 % (the table of "Why the runtime keeps its default options, all
-but the slice").
+but three").
 
 Two ways cut the pause, and neither is done. The non-moving collector
 (`+RTS -xn`) paused 0.2 to 0.7 ms, but its heap held 3,228 MiB in place
@@ -648,24 +913,24 @@ compresses with the middleware `Warpy.Compression` of the package
 warpy-server: zstd for a client whose `Accept-Encoding` weighs zstd as
 much as gzip or more, else gzip, each at level 1, for every answer of
 JSON of 860 bytes or more, as a stream, and `Vary: Accept-Encoding` on
-every answer of JSON. The indexer runs the same middleware
-(`Haskoin.Indexer.Web.Compress`): the rules and the bytes are the
-store's by construction, with no copy of the rules to keep in step. Its
-source is the commit that the store pins, with five changes of its
-buffers and compressors that touch no rule and no byte ("The buffers and
-the compressors of the middleware", below). What stays the indexer's
-own:
+every answer of JSON. The indexer runs the same middleware for a client
+that reads zstd (`Haskoin.Indexer.Web.Compress`). For gzip it takes the
+rules alone from that module, so that there is no copy of them to keep in
+step, and compresses with a kernel of its own ("The gzip of the indexer",
+below): since 2026-12-24 the bytes of a gzip answer are no longer the
+store's, and open to the same JSON. What else is the indexer's own:
 
 - A client on the loopback gets every answer plain, headers and all,
   and never reaches the middleware.
-- A request without `Accept-Encoding` gets the answer plain with `Vary`,
+- A request that names neither coding gets the answer plain with `Vary`,
   without the middleware: what the middleware gives every answer of the
   routes. Through the middleware, such a client got 2 % fewer answers of
   `/health` a second.
-- A `HEAD` is shown to the middleware as a `GET`, so that it gets the
-  headers of the `GET`, its coding included, as from the store, whose
-  handling of HEAD requests runs outside its middleware. The middleware
-  alone leaves a `HEAD` as it is.
+- A `HEAD` gets the headers of the `GET`, its coding included, as from the
+  store, whose handling of HEAD requests runs outside its middleware. The
+  middleware alone leaves a `HEAD` as it is, so it is shown a `GET`. In
+  gzip, a `HEAD` does not say the length of the compressed body, which only
+  its compression would tell.
 
 The store's rules replaced three rules of the indexer's earlier gzip:
 answers are compressed from 860 bytes, where they were from 1 KiB;
@@ -676,7 +941,7 @@ its own copy of the C library), websockets, wai-websockets and
 wai-app-static to the build; Warp and time-manager stayed 3.4.17 and
 0.4.2 then.
 
-The processor time of the middleware, measured on 2026-12-12 with a
+The processor time of the middleware of then, measured on 2026-12-12 with a
 release build, on the testnet4 index at block 165,880, on one core: the
 page of 200,000 transactions (23.2 MB) takes 114 ms with gzip, to
 8,982,889 B, and 28 ms with zstd, to 7,104,339 B; `/health` 7.6 µs with
@@ -694,81 +959,85 @@ answers a second plain to 60,100 with gzip and 75,800 with zstd; the page
 of 200,000 transactions from 47 ms plain to 159 ms with gzip and 72 ms
 with zstd.
 
-**The buffers and the compressors of the middleware, since 2026-12-13.**
-The build of `stack.yaml` links commit 4eb6fc9 of warpy-server, which
-has five changes of `Warpy.Compression` that the indexer made first, in
-a copy in `vendor/`. The store pinned b8ecab1 before them. A check of
-the indexer against the build before the middleware found two costs under
-a load from another machine that asks a coding, on testnet4 inside 4
-cores.
+**The gzip of the indexer, since 2026-12-24.** The gzip that `hw` asks cost
+more than the answer: a sync took 349 µs of a core plain and 794 with gzip,
+which was zlib at level 1. The indexer now makes it with a kernel in C of
+its own (`cbits/haskoin_indexer_gzip.c`, bound by
+`Haskoin.Indexer.Kernel.Gzip`), and a sync takes 428 µs.
 
-The first cost was memory. With 4 clients that asked `/health`, the
-server held 176 to 194 MB with gzip and 207 to 216 MB with zstd, against
-119 MB before the middleware. The live data was the same 44 MB: the
-memory was free blocks of GHC's heap that could not be used again, which
-the runtime reports as lost to fragmentation. The middleware took large
-pinned buffers for each compressed answer, however short: 132 kB for the
-output of zstd, 32 kB for the output of zlib, and 32 kB for the end of
-the body, which is run into a buffer of 860 bytes, to know whether it is
-short, and then into buffers of 32 kB. The small objects that survive a
-minor collection land between such buffers, and the freed buffers do not
-join again until a major collection. With gzip, 30 MB more were dead
-compressors of zlib, 270 kB each, which streaming-commons frees by a
-finalizer.
+The kernel is made for the answers, which are hex for the most part. It
+looks for repeats of 6 bytes or more only: 4 digits of hex are 16 bits as
+literals and some 20 as a repeat, so the short repeats of a general encoder
+make hex longer. It steps faster through bytes without repeats, and its
+table holds 16 bits of each hash beside the place, so that almost no old
+place, out of the first cache, is read in vain: that alone took a third
+off the time of a sync. It makes prefix codes for each block of 64 kB, and
+stores a block that does not shrink.
 
-The second cost was time. The report of `/health` is 1,093 bytes in the
-format of Haskoin Store 3, above the 860 bytes of the store's rule, so a
-client of another machine that asks a coding gets it compressed, where
-it got the 978 bytes of before plain. An answer took 16 to 31 µs more
-than a plain one: the large buffers force a minor collection for every 4
-MiB of them, zstd prepares 1.4 MB of tables for each new compressor, and
-the freed 270 kB compressor of zlib makes glibc give the top of its heap
-back to the system, so that the next answer faults the pages in again.
+One core, bodies of the pools of the standard benchmark on testnet4 of 860
+bytes or more; in brackets the size against zlib at level 1:
 
-The five changes, which warpy-server took as commits 1d2b12f, 4c009e4,
-d559819, 7cf789c and 7c66a9d:
+| Answer | zlib 1 | zlib-ng 1 | libdeflate 1 | libdeflate 2 | the kernel | zstd 1 |
+|---|---|---|---|---|---|---|
+| sync, 138 kB on average | 743 µs | 329 µs (0.93) | 432 µs (0.91) | 529 µs (0.88) | 124 µs (0.88) | 151 µs (0.79) |
+| 1 transaction, 2 kB | 17.3 µs | 7.6 µs (0.97) | 8.3 µs (0.96) | 12.0 µs (0.95) | 4.9 µs (1.02) | 4.2 µs (0.96) |
+| 100 transactions, 306 kB | 1.54 ms | 0.94 ms (0.93) | 1.12 ms (0.92) | 1.53 ms (0.86) | 0.26 ms (0.88) | 0.33 ms (0.82) |
+| 100 balances, 14 kB | 73.9 µs | 22.5 µs (0.96) | 29.4 µs (0.95) | 40.6 µs (0.94) | 20.7 µs (0.96) | 23.2 µs (0.93) |
+| the transactions of a block, 7.0 MB | 24.1 ms | 10.5 ms (0.91) | 14.9 ms (0.89) | 20.4 ms (0.84) | 4.7 ms (0.86) | 5.1 ms (0.76) |
+| 200,000 transactions, 23.2 MB | 114 ms | 71 ms (0.93) | 86 ms (0.92) | 100 ms (0.86) | 20 ms (0.83) | 28 ms (0.79) |
+| 200,000 unspent outputs, 59.4 MB | 146 ms | 59 ms (0.87) | 88 ms (0.86) | 106 ms (0.81) | 24 ms (0.81) | 34 ms (0.76) |
 
-- **a.** The room for the output of zstd is the most that the body can
-  compress to, when its length is known: 1,160 bytes for `/health`.
-- **b.** One compressor of zstd is kept for each capability of the
-  runtime, and started again for the next answer (`ZSTD_initCStream`).
-- **c.** The compressor of gzip is called through the low level of
-  streaming-commons, with a room sized for the body, and no finalizer.
-- **d.** The buffers of a body double from 860 bytes to 32 kB.
-- **e.** One compressor of gzip is kept for each capability, started
-  again with `deflateReset`.
+`/health`, 1.1 kB, takes 3.0 µs in place of 4.8 and is 5 % longer: below
+some 2 kB the longer steps miss repeats, and the answer is one packet
+either way.
 
-Changes a, c and d bring the memory under `/health` back to 118 MB, that
-of the build before the middleware. Change c alone made gzip slower,
-since each answer then frees its compressor at once, where the
-finalizers freed them in batches; change e removes that cost. Against
-commit b8ecab1, the five changes give `/health` 34 and 37 % more answers
-a second with gzip and 58 and 84 % more with zstd (with 4 and 16
-clients), and leave the other workloads inside the noise. With gzip,
-which haskoin-wallet asks, every workload is faster than before the
-middleware but `/health`, whose body that build sent plain (138,334
-answers a second with 4 clients, against 167,838). A compressed `/health`
-is 659 bytes on the wire with gzip and 669 with zstd, headers included,
-in place of 1,278, one packet either way. The rule of the store is kept,
-so that the two servers answer alike: a `/health` left plain would differ
-from the store on the wire. With zstd, the transactions of an address and
-the page cost 11 to 37 % more than plain on this machine, where the bytes
-travel for nothing: zstd is what the client asked, for a link where the
-bytes cost.
+Through the server, on 4 cores, 4 clients of another machine if nothing
+else is said, processor time an answer and answers a second:
 
-No change touches a rule of the middleware or a byte of an answer: 84
-answers from 126 bytes to 9.5 MB, asked with gzip and with zstd, were the
-same bytes on the wire before and after, but the two of `/health`, which
-hold the time. The kept compressors hold 1.4 MB (zstd) and 270
-kB (gzip) for each capability that has compressed an answer. Three other
-ways were set aside. `-F1.2` in the runtime options of the program brings
-the memory back too, but it makes two to three times more major
-collections for every load, and each copies the tip layer and the
-mempool. A coder of the indexer's own for a short body would write the
-rules of the store a second time. And a higher trim threshold of malloc
-(`mallopt`) would change how the whole program gives memory back, the
-first build included. On 2026-12-13 warpy-server took the five changes
-with the same code, and the build links its commit in place of the copy.
+| Load | Before | With the kernel |
+|---|---|---|
+| sync, gzip | 794 µs, 4,171 | 428 µs, 7,122 |
+| sync, gzip, 64 clients | 836 µs, 3,671 | 459 µs, 6,325 |
+| 100 transactions, gzip | 3.15 ms, 1,150 | 1.81 ms, 1,838 |
+| the transactions of a block, gzip | 47.6 ms, 62 | 27.5 ms, 95 |
+| sync, zstd | 440 µs, 7,311 | 442 µs, 7,292 |
+| sync, plain | 349 µs, 9,164 | 349 µs, 9,198 |
+
+An answer of up to 1 MiB is compressed whole before its first byte is sent,
+and says its `Content-Length`; a longer one is compressed as it is sent, as
+before, so that the memory of a huge page stays that of its plain bytes. No
+foreign call works on more than 64 kB. An encoder is 330 kB, kept for each
+capability, in the heap of GHC. Resident memory, on 4 cores, after 4 s
+of each load, with zlib and with the kernel: 93 and 92 MiB for `/health`
+with 4 clients, 173 and 164 for the sync with 16, 282 and 270 for the page
+of 200,000 unspent outputs. Compression runs after the turn of the
+question, on no count of the gate.
+
+What was set aside:
+
+- libdeflate 1.25 and zlib-ng of 2026-12: two to four times slower than the
+  kernel on the longer answers, and no smaller at a like time. ISA-L needs
+  an assembler to be fast, and was not measured.
+- zstd told the length of the body: up to a quarter less time for the
+  compression of an answer of 14 kB, but 435 µs in place of 443 for a sync
+  through the server, which is noise. The coder of the middleware stays.
+- The levels of zstd below 0: a third less time, and answers a third to a
+  half longer than in gzip.
+- A larger table (14 bits in place of 13) finds 0.3 % more and takes 8 %
+  more time. Repeats of 5 bytes take more time and make the answers longer.
+
+**The coders of the middleware, since 2026-12-13.** The middleware first
+took 132 kB of pinned buffers for each answer in zstd and 64 kB in gzip,
+and a new compressor. Under 4 clients that asked `/health`, the server
+held 176 to 216 MB, against 119 without compression, for 44 MB of live
+data: small objects that survive a minor collection land between such
+buffers and keep the freed ones from joining. A new compressor each time
+also cost 16 to 31 µs an answer. warpy-server took five changes that the
+indexer made first (commits 1d2b12f, 4c009e4, d559819, 7cf789c and
+7c66a9d): rooms of the size of the body, and compressors kept for each
+capability. They brought the memory back to 118 MB, and `/health` 58 to 84
+% more answers a second in zstd. The gzip kernel follows the same rule: its
+encoder and its room are kept.
 
 **Compression with gzip, from 2026-12-05 to 2026-12-12.** `hw` asks every question
 with `Accept-Encoding: gzip`. The indexer then compressed an answer of

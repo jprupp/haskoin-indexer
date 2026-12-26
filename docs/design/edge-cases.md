@@ -112,8 +112,8 @@
     output in the summary of a block of the tip layer ("The settled
     files"). `/address/unspent` gives the whole script field of an output,
     as haskoin-store does. For an output with no mark, that is the script
-    of the address, with no read. For a marked output, `unspentsOf` of
-    `Haskoin.Indexer.Settled.Addresses` reads its transaction from the
+    of the address, with no read. For a marked output, `unspentParts` of
+    `Haskoin.Indexer.Settled.Rows` reads its transaction from the
     node's block, one read for the outputs of one transaction, and checks
     that the field holds tokens and the script of the address. A page of
     200,000 outputs with no tokens reads no block. The JSON of an output
@@ -217,10 +217,14 @@
     entries or the checksum, is found by the questions that read the
     whole undo data: the transactions of a block, and the tip layer.
 23. A file of the node is deleted or replaced while the indexer keeps it
-    open for its reads ("The node's files kept open"): each read asks the
-    count of its names, and a file with none is closed once no read uses
-    it, and opened again by its name, as if it had never been kept. A
-    sweep closes in turn such files that no question reads any more. A
+    open for its reads ("The node's files kept open"): each reader in
+    Haskell asks the count of its names, and a file with none is closed
+    once no read uses it, and opened again by its name, as if it had never
+    been kept. The kernel that answers the settled transactions in memory
+    does not ask: until a sweep closes the file, after 23 seconds of reads
+    at most on mainnet, it reads the old bytes, which give the right
+    transaction, or fail its hash or checksum and are left to a reader
+    that asks. The sweep closes in turn all such files. A
     file that the node rewrites in place, as a reindex rewrites its undo
     files, is the same file: its new bytes are read, and the checks of
     edge case 22 apply.

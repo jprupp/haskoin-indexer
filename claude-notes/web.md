@@ -21,43 +21,39 @@ comparison of the trial `store-compare`: `compare.md`.
   the header, with the new commit (`Web.StoreWireSpec` says what `*` is).
 - Compression: the header of `Warpy.Compression` has the rules (source:
   `../warpy-server`, at the commit of `stack.yaml`), its
-  `CompressionSpec.hs` and the store's `askEncoded` the cases.
-  `autohead` runs outside it: HEAD has GET's headers.
+  `CompressionSpec.hs` and the store's `askEncoded` the cases. Its
+  coder makes our zstd; our gzip is a kernel of our own (`compression.md`).
 - A built Haskoin Store 3.0.0 is in the pod images of haskoin-store
   (`--entrypoint /bin/haskoin-store`, `compare.md`): it compresses for the
-  loopback too. Store 2.0.0, of the timings below, is in
-  `localhost/hw-regtest-services`; it ignores SIGTERM: `podman kill`.
+  loopback too.
 
 ## Measures
 
 - `answers BLOCKS INDEX show-wallet 5000 500 22` prints the wallet of the
   library's measures; `bench/http_load.py` asks it over HTTP, with curl's
   time of each request (the 4 to 5 ms of curl's start left out).
-- An answer is encoded inside its turn (`ok` in `reply` of
-  `Application`). A lazy body is encoded by Warp after the turn: 200
-  answers of blocks at once took 7 GB, and an error in it had no log line.
-- Many pages of 200,000 at once: flat memory, each takes 2 turns of 4.
+- A field of a transaction's JSON is in `Web.Json` and in `cbits/haskoin_indexer_json.c`
+  (its `_ROOM` bounds too). `KernelTxs.kernelJson` tests the C alone.
+- An answer is encoded inside its turn (`ok` in `reply` of `Application`), not
+  lazily by Warp after it: 200 blocks at once took 7 GB, and errors no log line.
 - Memory that grows under small requests, in `[heap]`: the 16 KiB blocks
   of the recv of Hackage, not of `vendor/`, wait for a major collection:
   an `LD_PRELOAD` counter of `malloc(16384)` and `+RTS -S` show it.
 - The program folds into its index once its tip layer holds 244 blocks:
-  to time HTTP on a shared index, serve `application` with `fixedSource`
-  of `layerAnswers (noNode ...)` over `settledLayers` of `withIndex`,
-  under Warp, in a throwaway program: it writes nothing.
+  to time HTTP on a shared index, use `bench/ServeIndex.hs`, which writes
+  nothing (`followedSource` over `noNode`).
 
 ## Timing against haskoin-store
 
 - `store_timing.py` times the servers (`--server NAME URL` each, the first
   the reference) on real data, or on a WORK of `store-compare --keep`
   with `--depth 0`. `--publish WALLET` spends 90 coins: mine between runs.
-- haskoin-store on testnet4: one container with Valkey inside, `--peer
-  127.0.0.1:48333 --node-rpc http://COOKIE@127.0.0.1:48332
-  --no-blockchain-info`. Synced in 15 minutes to 17 GB; until then it
-  answers from block 0 (`/health` `blocks.blocks` gives its height).
+- Store 3 on testnet4 for a benchmark: the flake's programs from testbed's
+  volume (paths in `~/.cache/testbed/flakes/*`), Valkey and the store in one
+  busybox container (`Trial.Servers.storeGroup` gives the options). Its
+  bootstrap from the node's files took 2 minutes to 4.2 GB (2026-12-21).
 - Rootless podman has no cpuset controller: `taskset -c CPUS podman run`
   (inherited), limit with `--memory M --memory-swap M`.
-- `store_timing.py` gives a request no time limit and prints a case only
-  when it ends: watch that its output grows, or a stuck request is silent.
 
 ## Load against haskoin-store
 
@@ -71,14 +67,15 @@ comparison of the trial `store-compare`: `compare.md`.
   a run: `--max-other 100 --max-load 1000` let the quick trial run.
 - The indexer compresses nothing for a loopback client: measure it from
   another address of this machine to 127.0.0.1 (`store_load.py --source`).
-  `store_load.c` asks gzip alone: for zstd, change its header in a copy.
+  `--encoding gzip|zstd` of the three tools; the sizes of each coding are
+  files of their own (`files/WORKLOAD-SERVER-CODING.tsv`).
 - A knee past as many clients as cores, even on `/health`: time-manager
   0.3 in the binary (`strings` shows it), or a `registerDelay` a request.
 - haskoin-store answers 429 in 0.1 ms past about 112 long requests at
   once: such a point gives no capacity. It loads the node's mempool in
   its first minute: until then its balances differ from the indexer's.
 - The runtime hands a waiting thread to an idle core, never a held one
-  (`connectionsInTurn`, `apart` of `Web.Gate`; `-qm` stops all moves). Light
+  (`connectionsInTurn`, `startApart` of `Web.Gate`; `-qm` stops all moves). Light
   requests beside pages wait for a slice (`+RTS -C`; `-V` alone does nothing).
   Waits: `+RTS -l`; reads: `syscr` of `/proc/PID/io`; `/proc/PID/task/*/sched`.
 - `ptrace_scope` is 1 and `perf_event_paranoid` 4: no perf, and strace
@@ -88,6 +85,12 @@ comparison of the trial `store-compare`: `compare.md`.
 
 - The p99 of the sync is that of its heavy requests. When the light ones
   run at once, it rises, and the mean, clients / answers a second, stays.
+- A held thread woken on a busy core waits for the slice to end: the question
+  that gives a turn starts the next heavy one (`leaving`). A test of the cores
+  takes a `freeCore` first: the marks of `Cores` are those of the whole process.
+- After a change of the gate, read `VmHWM` with 256 clients of `heavyunspent`:
+  huge pages started too early wait unsent, up to 3 GB. The standard
+  benchmark misses that: 128 clients at most, and live data only.
 - `killThread` returns before the stopped thread runs its handlers: a
   test that stops a question in the gate then waits for its counts
   (`waitAdmitted` of `GateSpec`).
@@ -103,9 +106,6 @@ comparison of the trial `store-compare`: `compare.md`.
 - A literal of a `Builder` (`OverloadedStrings`) writes one byte at a
   time: `lit` (`byteString` of a `ByteString`) in `Web.Json` wrote objects
   2.4 times as fast, and `char7` a list of hashes 3.7 times.
-- Slower (2026-12-05): the fields of an object as one step of a builder
-  (`ensureFree` and pokes), 10-20% for a transaction; `groupWith` over a
-  page of unspent outputs, 11-17%. Find rows by comparing with the next.
 - A property of `JsonSpec` whose values hold lists of lists made with
   `listOf` took 134 s: `fewOf` of `StoreValues` bounds each list to 6.
 - `/health` is `Health` of haskoin-core's `Haskoin.Store.Data`: build each

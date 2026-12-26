@@ -31,8 +31,8 @@
 -- records and the same totals. The undo data, decoded here, gives the
 -- amount and the address of each spent output, which a balance needs and
 -- a spend record does not hold. The address key of each spent output is
--- checked against the history record of the kernel for the same input,
--- so that the two never disagree.
+-- checked against the history records of the kernel for the same
+-- transaction, so that the two never disagree.
 --
 -- A spend record names the output that it spends by the first 8 bytes of
 -- the id of its transaction, the height of its block and its index. The
@@ -74,6 +74,7 @@ module Haskoin.Indexer.Scan.Summary
 
     -- * Its records
     storedBytes,
+    sharedBytes,
     storedRecords,
     spenderSize,
     spenderRecord,
@@ -94,6 +95,7 @@ import Data.ByteString.Internal qualified as BI
 import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Short (toShort)
 import Data.Bytewise (getBE, runGet)
+import Data.Set qualified as Set
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word16, Word32, Word64)
 import Foreign.ForeignPtr (castForeignPtr)
@@ -108,6 +110,7 @@ import Haskoin.Indexer.Node.BlockFiles (Place (..))
 import Haskoin.Indexer.Node.UndoFiles (StoredOutput (..), StoredScript (..), checksumSize, decodeStored, restoreScript)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), addressKeySize)
 import Haskoin.Indexer.Scan.BuildRecord (BlockRecords (..), BlockResult (..), HistoryRecord (..), SpendRecord (..), TxPlace (..), UndoGroup, WholeId)
+import Haskoin.Indexer.Scan.OutputIndex (withIndex)
 import Haskoin.Indexer.Scan.Tokens (marked)
 import Text.Printf (printf)
 
@@ -150,7 +153,8 @@ data Scanned = Scanned
 data SpentOutput = SpentOutput
   { -- | its amount, in satoshis, with the mark of
     -- 'Haskoin.Indexer.Scan.Tokens.tokenMark' when it holds tokens and
-    -- has an address: the amount of its funding record
+    -- has an address, and with its index: the amount of its funding
+    -- record
     amount :: !Word64,
     -- | its address key, or 'Nothing' for a script that has no address
     key :: !(Maybe AddressKey)
@@ -167,12 +171,13 @@ scanSummary kinds groupSize at bytes undo = do
   stored <- case at.undo of
     Nothing -> pure []
     Just _ -> concat <$> decodeStored (BS.take (BS.length undo - checksumSize) undo)
-  let spent = map spentOutput stored
-  unless (length spent == VS.length records.spends) $
-    Left (printf "the undo data has %d spent outputs, and the block %d inputs that spend" (length spent) (VS.length records.spends))
-  -- The keys of the kernel are those of the address file: each spent
-  -- output with a key here has the history record of its input there
-  unless ([(key, spend.spender) | (SpentOutput {key = Just key}, spend) <- zip spent (VS.toList records.spends)] == [(history.key, history.tx) | history <- VS.toList records.histories]) $
+  let spent = zipWith spentOutput stored (VS.toList records.spends)
+  unless (length stored == VS.length records.spends) $
+    Left (printf "the undo data has %d spent outputs, and the block %d inputs that spend" (length stored) (VS.length records.spends))
+  -- The keys of the kernel are those of the address file: a spent
+  -- output with a key here has a history record of its transaction
+  -- there, and no other key has one. The kernel leaves out repeats.
+  unless (Set.fromList [(key, spend.spender) | (SpentOutput {key = Just key}, spend) <- zip spent (VS.toList records.spends)] == Set.fromList [(history.key, history.tx) | history <- VS.toList records.histories]) $
     Left "the address keys of the spent outputs are not those of the scan"
   pure Scanned {at, records, spent, bytes}
   where
@@ -186,8 +191,8 @@ scanSummary kinds groupSize at bytes undo = do
           merkleRoot = at.header.merkle
         }
     refused failure = printf "the scan refuses the block: %s at byte %d" (show failure.refusal) failure.offset
-    spentOutput output = case keyOf output.script of
-      Just (key, tokens) -> SpentOutput {amount = marked tokens output.amount, key = Just key}
+    spentOutput output spend = case keyOf output.script of
+      Just (key, tokens) -> SpentOutput {amount = withIndex spend.output (marked tokens output.amount), key = Just key}
       Nothing -> SpentOutput {amount = output.amount, key = Nothing}
     -- A script in the form of a public key has no address, and is not
     -- built again: that costs a square root on the curve
@@ -271,7 +276,11 @@ run = BL.toStrict . toLazyByteString
 -- | The bytes of a storable vector of records, as they are in memory: the
 -- records of the kernel are the records of the files.
 storedBytes :: forall a. (Storable a) => VS.Vector a -> ByteString
-storedBytes records = BS.copy (BI.fromForeignPtr0 (castForeignPtr pointer) (count * sizeOf (undefined :: a)))
+storedBytes = BS.copy . sharedBytes
+
+-- | The same with no copy: the bytes keep the whole vector alive.
+sharedBytes :: forall a. (Storable a) => VS.Vector a -> ByteString
+sharedBytes records = BI.fromForeignPtr0 (castForeignPtr pointer) (count * sizeOf (undefined :: a))
   where
     (pointer, count) = VS.unsafeToForeignPtr0 records
 

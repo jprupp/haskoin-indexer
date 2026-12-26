@@ -156,7 +156,7 @@ spent output whether the window watches its key, and of each input
 whether a table of ids holds the first 12 bytes of its outpoint: about
 30,000 lookups for a late block of Bitcoin, nearly all of them no. One
 by one in Haskell they took 1.65 ms a block of mainnet in the thread
-that applies the blocks, the limit of a first sync. So a pass first asks
+that applies the blocks, the limit of a first sync then. So a pass first asks
 the same lookups of a kernel in C, for the whole block in one call. When
 no key and no id is in a table, and the kinds before hold no wallet
 transaction, the pass gives back the kinds before: the pass in Haskell
@@ -214,19 +214,35 @@ of 243 such blocks held 2.65 GB of memory ("Measured"), against
 some tens of megabytes for the rest of the index, and the layer holds up
 to 531 blocks far behind the node. They are read only when keys enter
 the window, a search of a few pages in each block, and by a fold, once,
-in order. So the sets of a block are written to a file of the folder,
-which is mapped into memory, read only, and whose name is deleted at
-once: they read as any bytes, the system keeps their pages in memory or
-drops them as it does for any file, and the room of the file on the
-drive goes when the collector unmaps the sets of a block that left the
-layer. The cost: a search reads back from the drive the pages that the
-system dropped, 338 ms instead of 94 for 1,000 keys in 100 blocks of
-32 MB ("Measured"). A full drive or a mapping that fails
+in order. So the sets are written to files of the folder, which are
+mapped into memory, read only, and whose names are deleted at once: they
+read as any bytes, and the system keeps their pages in memory or drops
+them as it does for any file. The cost: a search reads back from the
+drive the pages that the system dropped, 338 ms instead of 94 for 1,000
+keys in 100 blocks of 32 MB ("Measured").
+
+The blocks share these files. A file holds 16 MiB, the sets of 110 to
+160 late blocks of Bitcoin; each block takes its next bytes, and a block
+that does not fit starts a new file, as large as its sets when they are
+larger than that. The sets of a block are a slice of the mapping of its
+file: the room of a file on the drive goes when the collector finds the
+last of its slices unused, once all its blocks left the layer, so the
+layer takes up to one file more than its sets. A write never touches the
+bytes of one before it, so a slice never changes. Rejected: a file for
+each block, made, mapped and deleted 900,000 times in a first sync of
+Bitcoin, which took 44 s of the thread that applies the blocks, beside
+22 s for the writes themselves (2026-12-25). For 9,500 blocks from height
+836,000, the sets took 1.8 and 2.2 s with a file for each block, and 0.9 s
+in each of four runs with the shared files.
+
+A full drive or a mapping that fails
 throws before the step that connects the block writes anything; an error
 of the drive on a mapped page ends the program (`SIGBUS`), and a start
 reads the tip layer again from the node. A stop leaves no file; a stop
-between the write and the deletion of the name leaves a file whose name
-ends with `.new`, which a start of the store deletes. Rejected: a file
+between the creation of a file and the deletion of its name leaves a
+file whose name ends with `.new`, which a start of the store deletes.
+Rejected: the sets of small blocks in memory, outside the heap (53 MB
+more at the peak of a first sync of Bitcoin); a file
 kept open for each block, read at a place (up to 532 descriptors,
 against a limit of 1,024 on many systems); a filter in memory that may
 answer yes for a key that the block does not hold (still 531 MB at 1
@@ -437,6 +453,35 @@ start must not take an unknown key for a whole one. So:
 4. A disconnect: `left-ids` first, then the block leaves, then its ids
    leave `recent-ids`.
 
+**The recent ids during a sync.** Until the first sync, or a new first
+sync, has ended, no step writes `recent-ids`: the recent ids change in
+memory only. The answers refuse every question about addresses and
+transactions meanwhile ([answers.md](answers.md), "During a sync"), so
+`hw` learns no id that the file would have to keep. Each write costs two
+waits for the drive, one for the file and one for its folder, in the one
+thread that applies the blocks; a first sync made one for each block
+that holds a transaction of the wallet, and one for each fold of such
+blocks. Without them the sync of testnet4 took 26.4 s in place of 33.4 (four
+syncs each), and that of mainnet 887 s in place of 966 (one each,
+2026-12-25). The end of the sync writes the file whole, then deletes the mark
+of the sync (`first-sync`, or `carried-ids`), then gives the wallet to
+the answers. So:
+
+- In a folder without a mark, `recent-ids` holds every id that a client
+  can have learnt. After a stop between the write and the deletion, the
+  next start ends the sync again. So does the follower itself, after a
+  pause, when a write of the end fails, on a full drive for example.
+- A start during a sync finds the file missing or old. It reads the
+  blocks above the store again, which brings their ids back. The id of a
+  block that left the chain during the stop does not come back, and is
+  not named left: no client can have learnt it from the index.
+- The ids that `hw` holds from before a new first sync are in
+  `carried-ids` or in `left-ids`, which are written as ever.
+- The deletion of a mark is not synced. A loss of power soon after may
+  bring the mark back, when `hw` has learnt ids. They are in the file, so
+  a start reads it during a sync too, and the sync that goes on does not
+  change it before its end.
+
 After a start, the ids of a block of the tip layer that left the chain
 while the indexer was stopped stay in `recent-ids`, in no record: the
 node never gives that block again. The follower gives them to
@@ -457,7 +502,8 @@ written from, and only when no commit came between ("The tree of runs"
 of "The seen set").
 
 The head of `Haskoin.Indexer.Wallet.Index` gives this order for the
-follower. The spec of the cases stops a run at each of its writes, on a
+follower. One function there, `withRecent`, decides whether the recent
+ids are written. The spec of the cases stops a run at each of its writes, on a
 chain with folds, an unknown key, a spender and a reorganisation below
 the fold, also with larger folds and a fold at the switch: each start
 finds the store as before the step or after it, and goes on to the same

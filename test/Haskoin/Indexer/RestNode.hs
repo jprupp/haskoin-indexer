@@ -28,9 +28,13 @@ module Haskoin.Indexer.RestNode
     Server (..),
     withServer,
     withNodeOf,
+    withResettingNode,
   )
 where
 
+import Control.Concurrent.Async (withAsync)
+import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
+import Control.Exception (bracket)
 import Control.Monad (unless)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
@@ -48,13 +52,16 @@ import Data.Text qualified as T
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Data.Vector qualified as V
 import Haskoin.Block.Common (BlockHash, blockHashToHex)
+import Haskoin.Indexer.Backoff (backstop, hang)
 import Haskoin.Indexer.Hex (blockHash, hex, txHash)
 import Haskoin.Indexer.RegtestData
 import Haskoin.Network.Data (Net)
 import Haskoin.Transaction.Common (OutPoint (..), TxHash, txHashToHex)
 import Network.HTTP.Types (mkStatus)
+import Network.Socket (Family (AF_INET), SockAddr (SockAddrInet), SocketOption (Linger), SocketType (Stream), StructLinger (..), accept, bind, close, defaultProtocol, listen, setSockOpt, socket, socketPort, tupleToHostAddress)
+import Network.Socket.ByteString (recv, sendAll)
 import Network.Wai (Response, rawPathInfo, responseLBS, responseRaw)
-import Network.Wai.Handler.Warp (defaultSettings, setOnOpen, testWithApplicationSettings)
+import Network.Wai.Handler.Warp (defaultSettings, setOnClose, setOnOpen, testWithApplicationSettings)
 import Text.Read (readMaybe)
 
 -- | What the recorded node answered for the chain of a fixture.
@@ -193,39 +200,77 @@ nodeAnswer rest view path
 unspentPathOf :: RestChain n -> ByteString
 unspentPathOf rest = "/rest/getutxos" <> BS.concat ["/" <> encodeUtf8 (txHashToHex outpoint.hash) <> "-" <> C.pack (show outpoint.index) | outpoint <- rest.unspentAsked] <> ".bin"
 
--- | A server that runs: its port, and the count of the connections that
--- it took so far.
+-- | A server that runs: its port, the count of the connections that it
+-- took so far, and of those that are open now.
 data Server = Server
   { port :: Int,
-    connections :: IO Int
+    connections :: IO Int,
+    open :: IO Int
   }
 
 -- | Runs an action with a server that answers each path as told.
 withServer :: (ByteString -> IO Answer) -> (Server -> IO a) -> IO a
 withServer answerOf action = do
-  count <- newIORef (0 :: Int)
-  let settings = setOnOpen (\_ -> atomicModifyIORef' count (\n -> (n + 1, True))) defaultSettings
-  testWithApplicationSettings settings (pure application) $ \port -> action Server {port, connections = readIORef count}
+  opened <- newIORef (0 :: Int)
+  closed <- newIORef (0 :: Int)
+  let settings = setOnOpen (\_ -> True <$ countOne opened) (setOnClose (\_ -> countOne closed) defaultSettings)
+  testWithApplicationSettings settings (pure application) $ \port ->
+    action Server {port, connections = readIORef opened, open = (-) <$> readIORef opened <*> readIORef closed}
   where
+    countOne count = atomicModifyIORef' count (\n -> (n + 1, ()))
     application request respond = answerOf (rawPathInfo request) >>= respond . response
     response :: Answer -> Response
     response = \case
       Answer status body -> responseLBS (mkStatus status "Status") [("Content-Type", "application/octet-stream"), ("Content-Length", C.pack (show (BS.length body)))] (BL.fromStrict body)
       ClosingAfter answer -> raw (bytesOf answer)
-      CutAfter count answer -> raw (BS.take (headSize answer + count) (bytesOf answer))
+      CutAfter count answer -> raw (cutAfter count answer)
       Silent -> raw ""
       Stalled -> responseRaw (\receive _ -> let drain = receive >>= \bytes -> unless (BS.null bytes) drain in drain) (responseLBS (mkStatus 500 "Raw") [] "")
     -- Sends these bytes and ends the connection, as Warp does after a raw
     -- answer
     raw bytes = responseRaw (\_ send -> if BS.null bytes then pure () else send bytes) (responseLBS (mkStatus 500 "Raw") [] "")
-    bytesOf answer = headOf answer <> bodyOf answer
-    headSize = BS.length . headOf
-    headOf = \case
-      Answer status body -> "HTTP/1.1 " <> C.pack (show status) <> " Status\r\nContent-Type: application/octet-stream\r\nContent-Length: " <> C.pack (show (BS.length body)) <> "\r\n\r\n"
-      _ -> ""
+
+-- | The bytes of an answer: its head and its body.
+bytesOf :: Answer -> ByteString
+bytesOf answer = headOf answer <> bodyOf answer
+  where
     bodyOf = \case
       Answer _ body -> body
       _ -> ""
+
+-- | The head of an answer and so many bytes of its body.
+cutAfter :: Int -> Answer -> ByteString
+cutAfter count answer = BS.take (BS.length (headOf answer) + count) (bytesOf answer)
+
+headOf :: Answer -> ByteString
+headOf = \case
+  Answer status body -> "HTTP/1.1 " <> C.pack (show status) <> " Status\r\nContent-Type: application/octet-stream\r\nContent-Length: " <> C.pack (show (BS.length body)) <> "\r\n\r\n"
+  _ -> ""
+
+-- | Runs an action with a node that resets its first connection after the
+-- head of this answer and so many bytes of its body, and gives the whole
+-- answer on the second one. The action gets the port, and an action that
+-- waits for the reset. The node has sockets of its own: Warp ends a
+-- connection, and cannot reset it.
+withResettingNode :: Int -> Answer -> (Int -> IO () -> IO a) -> IO a
+withResettingNode count answer action = do
+  reset <- newEmptyMVar
+  bracket (socket AF_INET Stream defaultProtocol) close $ \listening -> do
+    bind listening (SockAddrInet 0 (tupleToHostAddress (127, 0, 0, 1)))
+    listen listening 2
+    port <- fromIntegral <$> socketPort listening
+    let answering bytes = do
+          (connection, _) <- accept listening
+          _ <- recv connection 4096
+          connection <$ sendAll connection bytes
+        node = do
+          first' <- answering (cutAfter count answer)
+          -- A close with a linger of 0 seconds is a reset
+          setSockOpt first' Linger (StructLinger 1 0)
+          close first'
+          putMVar reset ()
+          bracket (answering (bytesOf answer)) close (const hang)
+    withAsync node $ \_ -> action port (backstop "the reset of the connection" (takeMVar reset))
 
 -- | Runs an action with a server that answers as the node of a chain with
 -- the view that it reads at each request: a test may change the view

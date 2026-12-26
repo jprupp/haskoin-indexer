@@ -6,13 +6,17 @@ cabal-version: 1.18
 
 name:           haskoin-indexer
 version:        0.1.0
-synopsis:       Indexer of the Bitcoin and Bitcoin Cash chains for haskoin-wallet, without a database
+synopsis:       Indexer of Bitcoin and Bitcoin Cash for haskoin-wallet, without a database
 description:    An indexer that answers the questions haskoin-wallet asks its server, with
                 the routes and the JSON of Haskoin Store. It has no database and keeps no
                 copy of the chain: it reads the block and undo files of a node of Bitcoin
                 Core or of Bitcoin Cash Node on the same machine, and keeps flat arrays and
                 sorted files that say where things are. The design is in docs/design.
 category:       Bitcoin, Finance, Network
+homepage:       https://github.com/tzwierzbicki/haskoin-indexer#readme
+bug-reports:    https://github.com/tzwierzbicki/haskoin-indexer/issues
+author:         JP Rupp, Claude (Anthropic)
+maintainer:     jprupp@protonmail.ch
 copyright:      (c) Haskoin Developers
 license:        MIT
 license-file:   LICENSE
@@ -20,14 +24,28 @@ build-type:     Simple
 tested-with:
     GHC == 9.12.5
 extra-source-files:
+    cbits/haskoin_indexer_bech32.h
+    cbits/haskoin_indexer_bytes_hex.h
+    cbits/haskoin_indexer_chunk.h
+    cbits/haskoin_indexer_cold.h
     cbits/haskoin_indexer_crc32c.h
+    cbits/haskoin_indexer_fetch.h
+    cbits/haskoin_indexer_files.h
+    cbits/haskoin_indexer_gzip.h
+    cbits/haskoin_indexer_hex.h
     cbits/haskoin_indexer_ids.h
+    cbits/haskoin_indexer_json.h
+    cbits/haskoin_indexer_lookup.h
     cbits/haskoin_indexer_mark.h
     cbits/haskoin_indexer_match.h
     cbits/haskoin_indexer_memory.h
+    cbits/haskoin_indexer_open_file.h
+    cbits/haskoin_indexer_parse.h
     cbits/haskoin_indexer_route.h
+    cbits/haskoin_indexer_rows.h
     cbits/haskoin_indexer_scan.h
     cbits/haskoin_indexer_seen.h
+    cbits/haskoin_indexer_segwit.h
     cbits/haskoin_indexer_sha256.h
     cbits/haskoin_indexer_signal.h
     cbits/haskoin_indexer_spawn.h
@@ -122,6 +140,10 @@ extra-doc-files:
     docs/design/wallet/seen-set.md
     docs/design/wallet/wallet-index.md
 
+source-repository head
+  type: git
+  location: https://github.com/tzwierzbicki/haskoin-indexer
+
 library
   exposed-modules:
       Haskoin.Indexer
@@ -131,10 +153,12 @@ library
       Haskoin.Indexer.Build.AddressesFiles
       Haskoin.Indexer.Build.AddressesPlan
       Haskoin.Indexer.Build.BlocksFile
+      Haskoin.Indexer.Build.BucketRecords
       Haskoin.Indexer.Build.Doubt
       Haskoin.Indexer.Build.FirstBuild
       Haskoin.Indexer.Build.Machine
       Haskoin.Indexer.Build.Marker
+      Haskoin.Indexer.Build.PartsFile
       Haskoin.Indexer.Build.Replaced
       Haskoin.Indexer.Build.Scan
       Haskoin.Indexer.Build.ScanFiles
@@ -152,8 +176,11 @@ library
       Haskoin.Indexer.Build.UnspentBits
       Haskoin.Indexer.Build.UnspentMark
       Haskoin.Indexer.CheckDatabase
+      Haskoin.Indexer.Cold
+      Haskoin.Indexer.Cores
       Haskoin.Indexer.Embedded
       Haskoin.Indexer.Exceptions
+      Haskoin.Indexer.FanOut
       Haskoin.Indexer.FasterBlocks
       Haskoin.Indexer.Files.Address.Build
       Haskoin.Indexer.Files.Address.Fold
@@ -179,12 +206,22 @@ library
       Haskoin.Indexer.Follow.Remembered
       Haskoin.Indexer.Follow.Summaries
       Haskoin.Indexer.Follow.Watch
+      Haskoin.Indexer.Kernel.BytesHex
+      Haskoin.Indexer.Kernel.Chunk
       Haskoin.Indexer.Kernel.Crc32c
+      Haskoin.Indexer.Kernel.Descriptors
+      Haskoin.Indexer.Kernel.Fetch
+      Haskoin.Indexer.Kernel.Gzip
+      Haskoin.Indexer.Kernel.Hex
       Haskoin.Indexer.Kernel.Ids
+      Haskoin.Indexer.Kernel.Json
+      Haskoin.Indexer.Kernel.Lookup
       Haskoin.Indexer.Kernel.Mark
       Haskoin.Indexer.Kernel.Route
+      Haskoin.Indexer.Kernel.Rows
       Haskoin.Indexer.Kernel.Scan
       Haskoin.Indexer.Kernel.ScanRecords
+      Haskoin.Indexer.Kernel.SegWit
       Haskoin.Indexer.Kernel.Sha256
       Haskoin.Indexer.Kernel.Spend
       Haskoin.Indexer.Layers
@@ -236,6 +273,7 @@ library
       Haskoin.Indexer.Scan.AddressKey
       Haskoin.Indexer.Scan.BuildRecord
       Haskoin.Indexer.Scan.Chain
+      Haskoin.Indexer.Scan.OutputIndex
       Haskoin.Indexer.Scan.Plan
       Haskoin.Indexer.Scan.Record
       Haskoin.Indexer.Scan.Reference
@@ -244,8 +282,11 @@ library
       Haskoin.Indexer.Scan.Totals
       Haskoin.Indexer.Settled.Addresses
       Haskoin.Indexer.Settled.Blocks
+      Haskoin.Indexer.Settled.CachedTxs
       Haskoin.Indexer.Settled.Confirmed
+      Haskoin.Indexer.Settled.FullTxs
       Haskoin.Indexer.Settled.Index
+      Haskoin.Indexer.Settled.Rows
       Haskoin.Indexer.Settled.Txs
       Haskoin.Indexer.Wallet.Account
       Haskoin.Indexer.Wallet.Added
@@ -282,8 +323,11 @@ library
       Haskoin.Indexer.Wallet.Node.Prune
       Haskoin.Indexer.Wallet.Record
       Haskoin.Indexer.Wallet.Rest.Block
+      Haskoin.Indexer.Wallet.Rest.HandOver
+      Haskoin.Indexer.Wallet.Rest.Lent
       Haskoin.Indexer.Wallet.Rest.Range
       Haskoin.Indexer.Wallet.Rest.Reference
+      Haskoin.Indexer.Wallet.Rest.Room
       Haskoin.Indexer.Wallet.Seen.Coder
       Haskoin.Indexer.Wallet.Seen.Gather
       Haskoin.Indexer.Wallet.Seen.Snapshot
@@ -300,6 +344,7 @@ library
       Haskoin.Indexer.Wallet.Web.Published
       Haskoin.Indexer.Wallet.Web.Refusals
       Haskoin.Indexer.Wallet.Window
+      Haskoin.Indexer.Web.AddressText
       Haskoin.Indexer.Web.Answers
       Haskoin.Indexer.Web.Application
       Haskoin.Indexer.Web.Compress
@@ -308,6 +353,7 @@ library
       Haskoin.Indexer.Web.Json
       Haskoin.Indexer.Web.Limits
       Haskoin.Indexer.Web.Routes
+      Haskoin.Indexer.Web.TxsJson
       Haskoin.Indexer.Work
   other-modules:
       Paths_haskoin_indexer
@@ -318,14 +364,25 @@ library
   include-dirs:
       cbits
   c-sources:
+      cbits/haskoin_indexer_bytes_hex.c
+      cbits/haskoin_indexer_chunk.c
+      cbits/haskoin_indexer_cold.c
       cbits/haskoin_indexer_crc32c.c
+      cbits/haskoin_indexer_fetch.c
+      cbits/haskoin_indexer_hex.c
+      cbits/haskoin_indexer_gzip.c
       cbits/haskoin_indexer_ids.c
+      cbits/haskoin_indexer_json.c
+      cbits/haskoin_indexer_lookup.c
       cbits/haskoin_indexer_mark.c
       cbits/haskoin_indexer_match.c
       cbits/haskoin_indexer_memory.c
+      cbits/haskoin_indexer_open_file.c
       cbits/haskoin_indexer_route.c
+      cbits/haskoin_indexer_rows.c
       cbits/haskoin_indexer_scan.c
       cbits/haskoin_indexer_seen.c
+      cbits/haskoin_indexer_segwit.c
       cbits/haskoin_indexer_signal.c
       cbits/haskoin_indexer_sha256.c
       cbits/haskoin_indexer_spawn.c
@@ -371,7 +428,7 @@ executable haskoin-indexer
       Paths_haskoin_indexer
   hs-source-dirs:
       app
-  ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts "-with-rtsopts=-N -C0.001"
+  ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts "-with-rtsopts=-N -C0.001 -n256k --disable-delayed-os-memory-return"
   build-depends:
       async >=2.2.6 && <2.3
     , base >=4.21.2.0 && <4.22
@@ -417,10 +474,12 @@ test-suite spec
       Haskoin.Indexer.Build.AddressesPlanSpec
       Haskoin.Indexer.Build.AddressesSpec
       Haskoin.Indexer.Build.BlocksFileSpec
+      Haskoin.Indexer.Build.BucketRecordsSpec
       Haskoin.Indexer.Build.DoubtSpec
       Haskoin.Indexer.Build.FirstBuildSpec
       Haskoin.Indexer.Build.MachineSpec
       Haskoin.Indexer.Build.MarkCases
+      Haskoin.Indexer.Build.PartsFileSpec
       Haskoin.Indexer.Build.ReplacedSpec
       Haskoin.Indexer.Build.Runs
       Haskoin.Indexer.Build.ScanFilesSpec
@@ -440,9 +499,11 @@ test-suite spec
       Haskoin.Indexer.Build.UnspentMarkSpec
       Haskoin.Indexer.CheckDatabaseSpec
       Haskoin.Indexer.CommandLine
+      Haskoin.Indexer.CoresSpec
       Haskoin.Indexer.CountedFile
       Haskoin.Indexer.EmbeddedSpec
       Haskoin.Indexer.ExceptionsSpec
+      Haskoin.Indexer.FanOutSpec
       Haskoin.Indexer.FasterBlocksSpec
       Haskoin.Indexer.Files.Address.BuildSpec
       Haskoin.Indexer.Files.Address.Cases
@@ -468,14 +529,23 @@ test-suite spec
       Haskoin.Indexer.Hex
       Haskoin.Indexer.IdOrderSpec
       Haskoin.Indexer.JsonRecordSpec
+      Haskoin.Indexer.Kernel.BytesHexSpec
+      Haskoin.Indexer.Kernel.ChunkSpec
       Haskoin.Indexer.Kernel.Crc32cSpec
+      Haskoin.Indexer.Kernel.DescriptorsSpec
+      Haskoin.Indexer.Kernel.GzipSpec
+      Haskoin.Indexer.Kernel.HexSpec
       Haskoin.Indexer.Kernel.IdsSpec
+      Haskoin.Indexer.Kernel.JsonSpec
+      Haskoin.Indexer.Kernel.LookupSpec
       Haskoin.Indexer.Kernel.MarkSpec
       Haskoin.Indexer.Kernel.RouteSpec
+      Haskoin.Indexer.Kernel.RowsSpec
       Haskoin.Indexer.Kernel.ScanRecordsSpec
       Haskoin.Indexer.Kernel.ScanSpec
       Haskoin.Indexer.Kernel.Sha256Spec
       Haskoin.Indexer.Kernel.SpendSpec
+      Haskoin.Indexer.KernelTxs
       Haskoin.Indexer.Layers.MempoolSpec
       Haskoin.Indexer.Layers.OutputsSpec
       Haskoin.Indexer.LeftBlocksSpec
@@ -529,6 +599,7 @@ test-suite spec
       Haskoin.Indexer.Scan.ByHand
       Haskoin.Indexer.Scan.ChainSpec
       Haskoin.Indexer.Scan.KeyCases
+      Haskoin.Indexer.Scan.MadeBlocks
       Haskoin.Indexer.Scan.NodeCases
       Haskoin.Indexer.Scan.PlanSpec
       Haskoin.Indexer.Scan.RecordCases
@@ -539,8 +610,11 @@ test-suite spec
       Haskoin.Indexer.SequenceData
       Haskoin.Indexer.Settled.AddressesSpec
       Haskoin.Indexer.Settled.BlocksSpec
+      Haskoin.Indexer.Settled.CachedTxsSpec
+      Haskoin.Indexer.Settled.ColdSpec
       Haskoin.Indexer.Settled.ConfirmedSpec
       Haskoin.Indexer.Settled.IndexSpec
+      Haskoin.Indexer.Settled.RowsSpec
       Haskoin.Indexer.Settled.TxsSpec
       Haskoin.Indexer.Started
       Haskoin.Indexer.StopSpec
@@ -588,7 +662,9 @@ test-suite spec
       Haskoin.Indexer.Wallet.Node.PruneSpec
       Haskoin.Indexer.Wallet.RefusalsSpec
       Haskoin.Indexer.Wallet.Rest.BlockSpec
+      Haskoin.Indexer.Wallet.Rest.HandOverSpec
       Haskoin.Indexer.Wallet.Rest.RangeSpec
+      Haskoin.Indexer.Wallet.Rest.RoomSpec
       Haskoin.Indexer.Wallet.Seen.CoderSpec
       Haskoin.Indexer.Wallet.Seen.StateSpec
       Haskoin.Indexer.Wallet.Seen.WriterSpec
@@ -600,10 +676,12 @@ test-suite spec
       Haskoin.Indexer.Wallet.WebSpec
       Haskoin.Indexer.Wallet.WindowSpec
       Haskoin.Indexer.WalletModeSpec
+      Haskoin.Indexer.Web.AddressTextSpec
       Haskoin.Indexer.Web.CompressSpec
       Haskoin.Indexer.Web.GateSpec
       Haskoin.Indexer.Web.JsonSpec
       Haskoin.Indexer.Web.StoreWireSpec
+      Haskoin.Indexer.Web.TxsJsonSpec
       Haskoin.Indexer.WebCalls
       Haskoin.Indexer.WebSpec
       Haskoin.Indexer.WorkSpec
@@ -659,7 +737,7 @@ benchmark answers
       Measure
   hs-source-dirs:
       bench
-  ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts "-with-rtsopts=-N -T -C0.001"
+  ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts "-with-rtsopts=-N -T -C0.001 -n256k --disable-delayed-os-memory-return"
   build-depends:
       async >=2.2.6 && <2.3
     , base >=4.21.2.0 && <4.22
@@ -761,7 +839,7 @@ benchmark first-build
       Measure
   hs-source-dirs:
       bench
-  ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts "-with-rtsopts=-N -T -C0.001"
+  ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts "-with-rtsopts=-N -T -C0.001 -n256k --disable-delayed-os-memory-return"
   build-depends:
       async >=2.2.6 && <2.3
     , base >=4.21.2.0 && <4.22
@@ -803,7 +881,7 @@ benchmark follow
       Measure
   hs-source-dirs:
       bench
-  ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts "-with-rtsopts=-N -T -C0.001"
+  ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts "-with-rtsopts=-N -T -C0.001 -n256k --disable-delayed-os-memory-return"
   build-depends:
       async >=2.2.6 && <2.3
     , base >=4.21.2.0 && <4.22
@@ -845,7 +923,7 @@ benchmark scan-chain
       Measure
   hs-source-dirs:
       bench
-  ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts "-with-rtsopts=-N -T -C0.001"
+  ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts "-with-rtsopts=-N -T -C0.001 -n256k --disable-delayed-os-memory-return"
   build-depends:
       async >=2.2.6 && <2.3
     , base >=4.21.2.0 && <4.22
@@ -887,7 +965,47 @@ benchmark seen-set
       Measure
   hs-source-dirs:
       bench
-  ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts "-with-rtsopts=-N -T -C0.001"
+  ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts "-with-rtsopts=-N -T -C0.001 -n256k --disable-delayed-os-memory-return"
+  build-depends:
+      async >=2.2.6 && <2.3
+    , base >=4.21.2.0 && <4.22
+    , bytestring >=0.12.2.0 && <0.13
+    , bytewise ==0.1.*
+    , containers ==0.7.*
+    , deepseq >=1.5.1.0 && <1.6
+    , directory >=1.3.10.1 && <1.4
+    , filepath >=1.5.5.0 && <1.6
+    , haskoin-client >=1.0.0 && <1.1
+    , haskoin-core >=5.0.0 && <5.1
+    , haskoin-indexer
+    , http-client >=0.7.19 && <0.8
+    , http-client-tls >=0.4.0 && <0.5
+    , http-types >=0.12.6 && <0.13
+    , network >=3.2.9.0 && <3.3
+    , optparse-applicative >=0.19.0.0 && <0.20
+    , process >=1.6.26.1 && <1.7
+    , secp256k1-haskell >=3.3.0 && <3.4
+    , sediment ==0.1.*
+    , stm >=2.5.3.1 && <2.6
+    , streaming-commons >=0.2.3.1 && <0.3
+    , text >=2.1.4 && <2.2
+    , time ==1.14.*
+    , time-manager >=0.4.2 && <0.6
+    , transformers >=0.6.3.0 && <0.7
+    , unix >=2.8.8.0 && <2.9
+    , vector >=0.13.2.0 && <0.14
+    , wai >=3.2.5 && <3.3
+    , warp >=3.4.17 && <3.5
+    , warpy-server >=0.2.0 && <0.3
+    , zlib >=0.7.1.1 && <0.8
+  default-language: GHC2024
+
+benchmark serve-index
+  type: exitcode-stdio-1.0
+  main-is: ServeIndex.hs
+  hs-source-dirs:
+      bench
+  ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts "-with-rtsopts=-N -T -C0.001 -n256k --disable-delayed-os-memory-return"
   build-depends:
       async >=2.2.6 && <2.3
     , base >=4.21.2.0 && <4.22
@@ -1007,7 +1125,7 @@ benchmark wallet-index
   hs-source-dirs:
       bench
       test
-  ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts "-with-rtsopts=-N -T -C0.001"
+  ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts "-with-rtsopts=-N -T -C0.001 -n256k --disable-delayed-os-memory-return"
   build-depends:
       QuickCheck >=2.16 && <2.18
     , async >=2.2.6 && <2.3

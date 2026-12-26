@@ -17,10 +17,24 @@ release build is the one to time (`## Build and test` of `CLAUDE.md`).
   from a cool drive (whole builds: 475 to 777 s in 2 hours): run A B B A.
   One whole build just after the user's `fstrim` (root), drive at 45 °C,
   compares with another such run: 475 s at 40249c2, 488.5 s at 5a066b2.
+- Before each whole build of mainnet, which writes 330 GB, trim the drive:
+  `sudo -n /usr/local/sbin/trim-as-root` (maintainer's machine only, no
+  argument, 42 s or more). Never during a timed run: take the lock of the runs.
+- A first build with no `--memory` plans with half of the memory that is free
+  then, so its peak and its speed change from run to run (13.8 and 15.5 GiB
+  on 2026-12-25): compare two programs with the same `--memory`.
+- The room of a first build at its peak: add the sizes of the files (the index
+  and the bucket files of step 4). Samples of the free room every 3 s missed
+  the end of a step by 3 GB.
+- Whole builds and whole wallet syncs of mainnet, with their memory and the
+  checksums of their files: `whole.py`; a sync from a kept index: `stretch.py`,
+  in `where-time-goes-syncs/tools` of the maintainer's benchmark reports. From
+  block 875,000 it repeats within 1 %, from 850,000 only within 7 %.
 - On a processor of performance and efficiency cores, a run's threads land
   on either (a call: 28 or 33 ms): `taskset -c` to `/sys/devices/cpu_core/cpus`.
 - The program and the benchmarks run with a time slice of 1 ms (`-C0.001`);
   measures before 2026-12-06 ran with 20 ms: compare under `+RTS -C0.02`.
+  Since 2026-12-24 also with `-n256k`: `+RTS -n4m` compares with one before.
   A running program's tick: `it_interval` of its timerfd, `/proc/PID/fdinfo`.
 - What code allocates: `GHC.Conc.getAllocationCounter` of the thread, exact
   (`getRTSStats` counts at collections only); the heap by type: `+RTS -hT`.
@@ -40,9 +54,9 @@ release build is the one to time (`## Build and test` of `CLAUDE.md`).
   release program, `--net btctest4 --node ~/.bitcoin --dir DIR` (11 s,
   node stopped), and stop it once it says "Serving".
 - The cost of a middleware alone: run it in a throwaway over the bytes of
-  an answer and drain its stream, one case a process. The old gzip of
-  zlib took 35 to 40 µs an answer of 1 KiB in a process of its own (as in
-  the server), 8 µs after another compressor ran in the same process.
+  an answer and drain its stream, one case a process. zlib took 35 to 40
+  µs an answer of 1 KiB in a process of its own (as in the server), 8 µs
+  after another compressor ran in the same process.
 - Light answers a second on 4 cores follow the bytes allocated an answer:
   420 bytes more (of a middleware) took 2 % of `/health`. A middleware
   written with two arguments, returning a function, allocated 280 bytes
@@ -77,7 +91,23 @@ release build is the one to time (`## Build and test` of `CLAUDE.md`).
   program with `+RTS -hT -i5 -SFILE -RTS` (run from a scratch folder: the
   `.hp` goes to the current one; its times are processor seconds). Live data
   of `-S` counts a pinned block whole: queued 33-byte ZeroMQ bodies held 2 kB each.
+- A peak of resident memory that the live data do not explain: `LazyFree` of
+  `/proc/PID/smaps_rollup` is memory that the runtime gave back (150 MiB of a
+  first sync); `+RTS --disable-delayed-os-memory-return` shows the rest. Heap,
+  live data and memory returned at each collection: the event log, `+RTS -l-ag`.
 - Wallet mode behind its own downloading node (step P) in 4 minutes:
   testnet4, `--node-data DIR --bitcoind ~/.local/bin/bitcoind`, and
   `[testnet4]` `connect=127.0.0.1:48333` in `DIR/bitcoin.conf`. Compare its
   peak with `--node ~/.bitcoin` (292 MB on 2026-12-14).
+- Where the time of a request goes, by function, library, step and call:
+  GHC keeps its stack at `rbp`, so `perf` shows no Haskell callers. The
+  profiler `tools/` of `where-time-goes/`, in the maintainer's folder of
+  benchmark reports, walks it: its `README.md` says how to run it.
+- `sudo -n /usr/local/sbin/profile-as-root WHAT PID SECONDS`, on the maintainer's
+  machine only, for a process of the user and 60 s at most. To its output: `cpu`
+  (perf.data), `counters` (text), `calls`, `waits`, `drive` (JSON). It takes 0.5
+  to 1.2 s to start: the load must outlast it. Source: `where-time-goes/as-root/`.
+- `fstat` calls counted over a request: `Node.OpenFiles` also sweeps up to 32
+  kept files 16 times a second, so the count varies with time and with the
+  files open. Only the readers in Haskell ask one for each record: a settled
+  transaction in memory, read by the fetch kernel, asks none.

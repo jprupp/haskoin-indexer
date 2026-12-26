@@ -21,7 +21,8 @@ What to know before work on a file of the index or on the modules of
 - An unspent output holds its position in its block. `Txs.outputIndex`
   gives its index in the transaction, and `Blocks.outputNumber` its output
   number. Bit 63 of a funding amount is the unspent mark of step 4, bit 62
-  the token mark (`Scan.Tokens`): `Record.sumOf` drops it, `Output` keeps it.
+  the token mark, bits 51 to 61 the index plus one (`Scan.OutputIndex`):
+  `Tokens.withoutMark` drops them in every sum, `Output` keeps them.
 - The table of first keys of a sorted file: `Sorted.fixedKeys` takes one
   sorted part in memory, and `concatKeys` joins the tables of the parts.
 - The records of one key are never in two blocks of a sorted file.
@@ -44,6 +45,9 @@ What to know before work on a file of the index or on the modules of
   spenders.dat 6`), `decodeSummary` refuses stored parts of another
   length, and the marker of step 2 (`ScanFiles`) holds the spend record's
   size, so that files of an older build are never joined.
+- A new field in a record of the same size (`minted` of `blocks.dat`): a
+  word on its line, a new magic in `Follow.Summaries` (kept summaries hold
+  the old record), and the size of `BlockResult` in the marker of step 2.
 - Code that knows the record of `spenders.dat`, beside `spenderSize`:
   the spend kernel in C with `Kernel.Spend`, `Build.UnspentBits`,
   `Follow.Fold`, `FirstBuild.indexSizes`, `SpendersPlan`, `ScanPlan` and
@@ -77,6 +81,14 @@ What to know before work on a file of the index or on the modules of
 - Hand-written address records are in `test/.../Files/Address/Cases.hs`.
 - `test/Haskoin/Indexer/CountedFile.hs` is a file that counts its reads:
   use it to pin the cost of a lookup.
+- A lookup has two paths: the kernel (`Kernel.Lookup`, by `kernelOr` of
+  `Settled.Index`) when the page is in memory, else `findAddress` or
+  `candidates`. A counted index has `direct = Nothing` and takes the second
+  one only.
+- A kernel reads through a descriptor of its core (`Kernel.Descriptors`): one
+  for all cost 40 % more a read on 4 cores. A `dup` shares the count.
+- A change of the start of an address record changes `findAddress` and
+  `cbits/haskoin_indexer_lookup.c`: `Kernel.LookupSpec` compares them.
 - The outputs of `addressDatas` (fewer than 100) all fit in the 4,096 bytes
   that `findAddress` reads: a lookup of them never reads the list. A test
   that must reach the reads of `unspentRank` takes `longUnspentDatas` or

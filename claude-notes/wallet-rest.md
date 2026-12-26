@@ -17,6 +17,10 @@ through REST"; the answers and the words of the nodes are in
   mempool only: 404 `TXID not found` for a transaction of the chain.
 - A coin of `/rest/getutxos` is 4 bytes of 0, the height in 4 bytes, then
   the output: `unspentFrom` skips 8 bytes.
+- An answer that nobody reads is cut after 30 s only if it is larger than the
+  buffers of the system (2.6 MB of it came from Bitcoin Core, 1.9 MB from
+  Bitcoin Cash Node). To see a cut: testnet4 from height 100,000 on, or a
+  regtest block of data outputs (`-acceptnonstdtxn=1 -datacarriersize=N`).
 - Both nodes close a connection idle for 30 s, and Bitcoin Cash Node
   waits for an open one before it stops: `closeConnection` before a stop.
 
@@ -35,9 +39,14 @@ through REST"; the answers and the words of the nodes are in
 - The node in the test process: `Haskoin.Indexer.RestNode` (Warp).
   `nodeAnswer` answers as the recorded node for a `View`; `withServer`
   takes any answer, `ClosingAfter`, `CutAfter`, `Silent`, `Stalled`.
-  A raw answer of Warp (`responseRaw`) ends the connection after it.
+  A raw answer of Warp (`responseRaw`) ends the connection after it; for a
+  reset, which Warp cannot give, `withResettingNode`.
 - A change of view between two requests is deterministic with one
-  connection only: with more, the readers fetch ahead.
+  connection only: it asks hash, block, spent outputs, one height after the
+  other. While the action has block H, block H+2 is asked: the action can
+  wait for that request (`RangeSpec.readingWith`).
+- A node that ends in a spec: `cancel` the thread of `withServer` closes its
+  port, but its open connections still answer: also answer `Silent`.
 - The whole index's facts of a block for a comparison: `scanSummary` with
   `firstTx = 0` (`RangeSpec.wholeFacts`). The record update of `spent` of
   `RestChain` is ambiguous in a spec: use `withoutSpent`.
@@ -48,12 +57,17 @@ through REST"; the answers and the words of the nodes are in
 
 ## The code
 
-- `checkBytes` and `checkSpent` give an `Either` whose `Right` is built
-  lazily: `readBlock` evaluates each, or the giver of `readRange` would
-  check every block in one thread (and `Map.Strict.insert` would run the
-  checks inside `atomically`). The caller's function of `readRange` is
-  `force`d in the reader the same way: its `NFData` must reach every byte
+- The caller's function of `readRange` is `force`d in the reader, or the
+  thread of the action would do that work: its `NFData` must reach every byte
   (`Steps.BlockSorts`: `rwhnf` on strict fields of strict bytes).
+- The memory of a block of `readRange` is the one of a later block
+  (`Rest.Room`): what the reader's function or `look` of `Rest.Lent` gives
+  must hold no part of the block, lazily neither. A failure shows only when
+  records are read after the action: `RangeSpec`'s `readKept`.
+- The hand-over of `readRange` (`Rest.HandOver`) uses `MVar`s, not STM:
+  with small blocks STM took half of the processor time
+  (`remove_watch_queue_entries_for_trec` in a profile). A stretch of large
+  blocks hides such a cost: time a change of the sync with `--area wallet` too.
 - The work for each output and input must not allocate: with the old
   cereal and lists, testnet4 with 4 connections took 66 s and 117 s of processor (46 s
   in the collector); loops into arrays, 41 s and 53 s. Since then it is the
@@ -69,6 +83,10 @@ through REST"; the answers and the words of the nodes are in
 
 - A throwaway against the release library (working notes, "For a
   timing"); the node's CPU is `utime + stime` of `/proc/PID/stat`.
+- The readers alone (is the reader or the action the limit of a sync?):
+  `readRange` with `Follow.Steps.blockSorts` and an action that does nothing.
+  First put the node's `blk` and `rev` files out of the page cache
+  (`posix_fadvise`, DONTNEED), or a second reading is a third faster.
 - Mainnet ranges: `blocks.dat` of a whole index gives the size and the
   counts of each block (`Files.Blocks`), to pick the heaviest 500 blocks
   and to check the counts that a reading gives.

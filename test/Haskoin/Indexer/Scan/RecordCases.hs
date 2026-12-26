@@ -16,6 +16,7 @@
 -- @test\/data\/regtest\/README.md@ says where each case is.
 module Haskoin.Indexer.Scan.RecordCases
   ( Asked (..),
+    atIndex,
     RecordScanner,
     recordGroupSize,
     recordsAgainstTheNode,
@@ -34,6 +35,8 @@ import Crypto.Hash (SHA256 (..), hashWith)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Short (toShort)
+import Data.Function ((&))
+import Data.List (nub)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
@@ -41,7 +44,7 @@ import Data.String (fromString)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Vector.Storable qualified as VS
-import Data.Word (Word32)
+import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Crypto.Hash (Hash256)
 import Haskoin.Indexer.Hex (blockHash, hex)
@@ -135,23 +138,29 @@ recordsAgainstTheNode scan = do
                      | (number, tx) <- numbered asked node,
                        (input, NodeInput {txid = Just txid, vout = Just vout, prevout = Just spent}) <- zip [0 ..] tx.inputs
                      ]
-    it "gives a funding record to each output that the node gives an address, and to no other, with its rank among the outputs of its block" $
+    it "gives a funding record to each output that the node gives an address, and to no other, with its rank among the outputs of its block, and its index in its transaction in its amount" $
       everyBlock scan $ \node asked scanned ->
         VS.toList scanned.fundings
-          `shouldBe` [ FundingRecord (keyOf output.script) number position output.amount
-                     | (position, (number, output)) <- zip [0 ..] [(number, output) | (number, tx) <- numbered asked node, output <- tx.outputs],
+          `shouldBe` [ FundingRecord (keyOf output.script) number position (output.amount & atIndex index)
+                     | (position, (number, index, output)) <- zip [0 ..] [(number, index, output) | (number, tx) <- numbered asked node, (index, output) <- zip [0 ..] tx.outputs],
                        Just _ <- [output.address]
                      ]
-    it "gives a history record to each input that spends an output that the node gives an address, and to no other" $ do
+    it "gives a transaction a history record for each address that it spends from, as the node gives them, in the order of its inputs, and for no other" $ do
       outputs <- loadOutputs
       everyBlock scan $ \node asked scanned ->
-        VS.toList scanned.histories
-          `shouldBe` [ HistoryRecord (keyOf spent.script) number
-                     | (number, tx) <- numbered asked node,
-                       NodeInput {txid = Just txid, vout = Just vout} <- tx.inputs,
-                       let spent = outputs Map.! (txid, vout),
-                       Just _ <- [spent.address]
-                     ]
+        -- An address that comes back after many others has another record
+        nub (VS.toList scanned.histories)
+          `shouldBe` nub
+            [ HistoryRecord (keyOf spent.script) number
+            | (number, tx) <- numbered asked node,
+              NodeInput {txid = Just txid, vout = Just vout} <- tx.inputs,
+              let spent = outputs Map.! (txid, vout),
+              Just _ <- [spent.address]
+            ]
+    it "never gives a transaction a history record that is one of the 8 before it" $
+      everyBlock scan $ \_ _ scanned -> do
+        let histories = VS.toList scanned.histories
+        [history | (rank, history) <- zip [0 ..] histories, history `elem` take 8 (drop (rank - 8) (take rank histories))] `shouldBe` []
     it "gives each block the sum of the fees that the node gives for its transactions" $
       everyBlock scan $ \node _ scanned ->
         scanned.totals.fees `shouldBe` sum [fee | NodeTx {fee = Just fee} <- node.transactions]
@@ -184,7 +193,7 @@ recordsAgainstTheNode scan = do
         `shouldBe` Just
           BlockRecords
             { -- 80 bytes of header, 1 of count, 204 of transaction
-              totals = BlockResult {amount = 5000000000, fees = 0, baseSize = 285, txCount = 1, witnessTxCount = 0, inputCount = 1, outputCount = 1, spendCount = 0, fundingCount = 0, historyCount = 0},
+              totals = BlockResult {amount = 5000000000, fees = 0, baseSize = 285, txCount = 1, witnessTxCount = 0, inputCount = 1, outputCount = 1, spendCount = 0, fundingCount = 0, historyCount = 0, minted = 5000000000},
               txPlaces = VS.fromList [TxPlace 81 0],
               -- The id is 4a5e1e4b...4b1e5e4a as the node prints it,
               -- which is the reverse of its bytes
@@ -202,7 +211,7 @@ recordsAgainstTheNode scan = do
           BlockRecords
             { -- The amount is 50 coins of the coinbase, and 50 coins less
               -- a fee of 10,000. The size is 81 + 87 + 407.
-              totals = BlockResult {amount = 9999990000, fees = 10000, baseSize = 575, txCount = 2, witnessTxCount = 0, inputCount = 2, outputCount = 7, spendCount = 1, fundingCount = 4, historyCount = 1},
+              totals = BlockResult {amount = 9999990000, fees = 10000, baseSize = 575, txCount = 2, witnessTxCount = 0, inputCount = 2, outputCount = 7, spendCount = 1, fundingCount = 4, historyCount = 1, minted = 5000000000},
               -- The coinbase has 87 bytes and one output
               txPlaces = VS.fromList [TxPlace 81 0, TxPlace 168 1],
               txIds = VS.fromList ["e2338321079e23a5", "81ddd31c3061f5ff"],
@@ -222,10 +231,10 @@ recordsAgainstTheNode scan = do
               -- 1, 5 and 6.
               fundings =
                 VS.fromList
-                  [ FundingRecord "25789d94d149e1744e764691" 121 0 5000000000,
-                    FundingRecord "046351c919a81ecf8b96ffc8" 122 1 1000000000,
-                    FundingRecord "baf3e6018197507338ce2272" 122 5 200000000,
-                    FundingRecord "25789d94d149e1744e764691" 122 6 3549990000
+                  [ FundingRecord "25789d94d149e1744e764691" 121 0 (5000000000 & atIndex 0),
+                    FundingRecord "046351c919a81ecf8b96ffc8" 122 1 (1000000000 & atIndex 0),
+                    FundingRecord "baf3e6018197507338ce2272" 122 5 (200000000 & atIndex 4),
+                    FundingRecord "25789d94d149e1744e764691" 122 6 (3549990000 & atIndex 5)
                   ],
               histories = VS.fromList [HistoryRecord "25789d94d149e1744e764691" 122],
               -- Its one entry, after the count of 1 byte, to the end of
@@ -279,21 +288,24 @@ recordsAgainstTheNode scan = do
       -- of the block, and the first 19 outputs end before position 21.
       Just scanned <- scan <$> askedAt 126
       [funding | funding <- VS.toList scanned.fundings, funding.tx == 140, funding.position < 21]
-        `shouldBe` [ FundingRecord "25789d94d149e1744e764691" 140 2 0,
-                     FundingRecord "7958612b3d0f7ce16857014c" 140 3 1,
-                     FundingRecord "baf3e6018197507338ce2272" 140 4 10,
-                     FundingRecord "208bacab984bfad4563a3242" 140 5 100,
-                     FundingRecord "81b2b2708d8abf16b0fb9ac7" 140 10 10000000,
-                     FundingRecord "d348adb1a5aab5aa8c20b815" 140 11 100000000,
-                     FundingRecord "5d323a2d04f7e73e5df2df98" 140 12 1000000000,
-                     FundingRecord "a6fe0f77b8f1ea889782e640" 140 16 546,
-                     FundingRecord "a1ef8cda689170360426a97d" 140 17 200000000,
-                     FundingRecord "4a2b680cbe48804e84277348" 140 19 2500000000,
-                     FundingRecord "eb0aa8f67bbe40a743e0ece8" 140 20 123456789
+        `shouldBe` [ FundingRecord "25789d94d149e1744e764691" 140 2 (0 & atIndex 0),
+                     FundingRecord "7958612b3d0f7ce16857014c" 140 3 (1 & atIndex 1),
+                     FundingRecord "baf3e6018197507338ce2272" 140 4 (10 & atIndex 2),
+                     FundingRecord "208bacab984bfad4563a3242" 140 5 (100 & atIndex 3),
+                     FundingRecord "81b2b2708d8abf16b0fb9ac7" 140 10 (10000000 & atIndex 8),
+                     FundingRecord "d348adb1a5aab5aa8c20b815" 140 11 (100000000 & atIndex 9),
+                     FundingRecord "5d323a2d04f7e73e5df2df98" 140 12 (1000000000 & atIndex 10),
+                     FundingRecord "a6fe0f77b8f1ea889782e640" 140 16 (546 & atIndex 14),
+                     FundingRecord "a1ef8cda689170360426a97d" 140 17 (200000000 & atIndex 15),
+                     FundingRecord "4a2b680cbe48804e84277348" 140 19 (2500000000 & atIndex 17),
+                     FundingRecord "eb0aa8f67bbe40a743e0ece8" 140 20 (123456789 & atIndex 18)
                    ]
-    it "gives 161 history records for the 280 inputs of tx 1 of block 130, and its fee of 54,321 satoshis" $ do
+    it "gives 161 history records for the 280 inputs of tx 1 of block 130, which spend from 11 addresses in turn, and its fee of 54,321 satoshis" $ do
       Just scanned <- scan <$> askedAt 130
       (scanned.totals.spendCount, scanned.totals.historyCount, scanned.totals.fees) `shouldBe` (280, 161, 54321)
+    it "gives one history record for the 255 inputs of tx 1 of block 209, which spend from one address" $ do
+      Just scanned <- scan <$> askedAt 209
+      (scanned.totals.spendCount, scanned.totals.historyCount) `shouldBe` (255, 1)
     it "gives the last of the 280 inputs of tx 1 of block 130, transaction 149, the index 279, past what 1 byte holds" $ do
       -- It spends output 280 of fd2fe552...8fd87402, of block 126
       Just scanned <- scan <$> askedAt 130
@@ -316,23 +328,24 @@ idPrefix = IdPrefix . toShort . BS.take 8 . BS.reverse . hex
 tokensAgainstTheNode :: RecordScanner -> Spec
 tokensAgainstTheNode scan = do
   describe "on each of the 134 blocks of the Bitcoin Cash regtest node that are, or were, in the chain" $ do
-    it "gives a funding record to each output whose locking script pays to a key hash or to a script hash, with tokens or without, and to no other, with the key of the locking script, and with the mark of bit 62 in the amount of an output that holds tokens" $
+    it "gives a funding record to each output whose locking script pays to a key hash or to a script hash, with tokens or without, and to no other, with the key of the locking script, with its index in its transaction in its amount, and with the mark of bit 62 there when it holds tokens" $
       everyCashBlock scan $ \node asked scanned ->
         VS.toList scanned.fundings
-          `shouldBe` [ FundingRecord (keyOf output.script) number position (maybe output.amount (const (output.amount + tokenMark)) output.tokenPrefix)
-                     | (position, (number, output)) <- zip [0 ..] [(number, output) | (number, tx) <- numbered asked node, output <- tx.outputs],
+          `shouldBe` [ FundingRecord (keyOf output.script) number position (maybe output.amount (const (output.amount + tokenMark)) output.tokenPrefix & atIndex index)
+                     | (position, (number, index, output)) <- zip [0 ..] [(number, index, output) | (number, tx) <- numbered asked node, (index, output) <- zip [0 ..] tx.outputs],
                        hasAddress output.kind
                      ]
-    it "gives a history record with the key of the locking script to each input that spends an output whose locking script pays to a key hash or to a script hash, with tokens or without, and to no other" $ do
+    it "gives a transaction a history record for each locking script that it spends from and that pays to a key hash or to a script hash, with tokens or without, and for no other" $ do
       outputs <- loadOutputsFrom cashRegtest
       everyCashBlock scan $ \node asked scanned ->
-        VS.toList scanned.histories
-          `shouldBe` [ HistoryRecord (keyOf spent.script) number
-                     | (number, tx) <- numbered asked node,
-                       NodeInput {txid = Just txid, vout = Just vout} <- tx.inputs,
-                       let spent = outputs Map.! (txid, vout),
-                       hasAddress spent.kind
-                     ]
+        nub (VS.toList scanned.histories)
+          `shouldBe` nub
+            [ HistoryRecord (keyOf spent.script) number
+            | (number, tx) <- numbered asked node,
+              NodeInput {txid = Just txid, vout = Just vout} <- tx.inputs,
+              let spent = outputs Map.! (txid, vout),
+              hasAddress spent.kind
+            ]
   describe "on the cases of the tokens" $ do
     it "gives tx 1 of block 111, transaction 112, a marked funding record for its output of 1 token on a key hash, one for its change, and none for the fields ef00 and ef, nor for the forms of witness programs" $ do
       -- Block 111 has 111 blocks of one transaction below it. Its
@@ -342,8 +355,8 @@ tokensAgainstTheNode scan = do
       Just scanned <- scan . snd . (!! 111) <$> loadAskedFrom cashRegtest
       [funding | funding <- VS.toList scanned.fundings, funding.tx == 112]
         `shouldBe` [ -- 1,000 + 2^62 = 1,000 + 4,611,686,018,427,387,904
-                     FundingRecord "3d66ea2c9b71fd4d3261e519" 112 3 4611686018427388904,
-                     FundingRecord "3d66ea2c9b71fd4d3261e519" 112 8 14999984000
+                     FundingRecord "3d66ea2c9b71fd4d3261e519" 112 3 (4611686018427388904 & atIndex 2),
+                     FundingRecord "3d66ea2c9b71fd4d3261e519" 112 8 (14999984000 & atIndex 7)
                    ]
     it "gives block 118 the history records of the locking scripts of the outputs of tokens that it spends, on key hashes, on a script hash and on P2SH32 scripts, and none for the one on OP_TRUE" $ do
       -- Transactions 134 to 139. Every input of the block spends an
@@ -368,6 +381,12 @@ tokensAgainstTheNode scan = do
     -- The mark of an output with tokens in the amount of its funding
     -- record: bit 62, 2^62
     tokenMark = 4611686018427387904
+
+-- | The amount of a record of an output, from the amount and the index of
+-- the output in its transaction, which is below 2,047: the index plus one
+-- is in bits 51 to 61, and 2^51 = 2,251,799,813,685,248.
+atIndex :: Word32 -> Word64 -> Word64
+atIndex index amount = amount + (fromIntegral index + 1) * 2251799813685248
 
 -- | The address key of a script from its hex: the first 12 bytes of its
 -- SHA-256 by crypton, which shows a digest as its hex.

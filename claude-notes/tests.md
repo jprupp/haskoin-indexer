@@ -13,7 +13,7 @@ of the kernels in C, and a spec that fails on CI alone.
   `Scan.ScriptFields` makes script fields of every kind and changes a byte.
 - Waits: `Backoff` holds the pauses of the tests (CI's `check-test-timing`
   warns on one elsewhere). `waitFor`/`eventually` poll 20 to 250 ms under a
-  300 s backstop; `blockedOnStm` sees a thread wait in STM (a room, a
+  300 s backstop; `blockedOnStm` (`blockedOnMVar`) sees a thread wait in STM (a room, a
   reader's hold, the loop's next message); `newChildOf` sees the stand-in
   `fake-node.sh` start a new `sleep` (it has passed a trap point, so it
   lives); `asleep` sees a `sleep` program past its start; `hang` is the
@@ -75,3 +75,7 @@ of the kernels in C, and a spec that fails on CI alone.
   `JsonRecordSpec`, which compares the code with `test/data/json/*.txt`. Its
   header says how to make the files again; the difference in git is the
   change that a client or the reader of the node sees.
+- CI does not build `flake.nix`; its `nix build` runs the specs one after the
+  other, in a sandbox with no network and only `sh` in `/bin`: a spec finds a
+  program with `Programs.onPath`. Fast check: the package with `testFlags =
+  [ "--match" WORD ]` (`overrideCabal`). An `extra-doc-files` goes in the flake too.

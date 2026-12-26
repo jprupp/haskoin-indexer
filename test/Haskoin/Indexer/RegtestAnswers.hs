@@ -10,17 +10,33 @@ module Haskoin.Indexer.RegtestAnswers
     Starts (..),
     everyAnswerOf,
     differences,
+    bestData,
+    dataAtHeights,
+    latestData,
+    addressTxsFrom,
+    unspentsFrom,
+    transactionsFrom,
   )
 where
 
+import Data.ByteString.Builder (toLazyByteString)
+import Data.Bytewise.Json (decode)
+import Data.Maybe (fromMaybe)
+import Haskoin.Address (Address)
 import Haskoin.Block.Common (BlockHeight)
 import Haskoin.Indexer.Answers
 import Haskoin.Indexer.Hex (blockHash, txHash)
-import Haskoin.Indexer.Layers (Layers)
+import Haskoin.Indexer.Layers (Layers (..))
 import Haskoin.Indexer.RegtestAddresses (addressAs, nodeAddresses)
 import Haskoin.Indexer.RegtestData (Fixture (..), NodeBlock (..), NodeTx (..), bitcoinRegtest, loadChainFrom, loadStaleFrom)
-import Haskoin.Network.Constants (KnownNetwork)
+import Haskoin.Indexer.Settled.Blocks (storeBlock)
+import Haskoin.Indexer.Settled.Index (Failure, Index (..))
+import Haskoin.Indexer.Web.Answers qualified as Web
+import Haskoin.Indexer.Web.TxsJson (answerTxsJson)
+import Haskoin.Network.Constants (KnownNetwork (..))
 import Haskoin.Network.Data (Net (..))
+import Haskoin.Store.Data (BlockData, Transaction, TxRef, Unspent)
+import Haskoin.Transaction.Common (TxHash)
 
 -- | The answers of the layers to every question about the blocks and the
 -- transactions of the chain and of the stale blocks, and about the
@@ -55,9 +71,9 @@ everyAnswerOf fixture at layers = do
       starts = Nothing : map (Just . AtBlock) at.heights <> [Just (AtTx (txHash tx.txid)) | height <- at.txsOf, tx <- (chain !! height).transactions]
       limits = [Limits {limit, offset, start} | (limit, offset) <- [(0, 0), (2, 1)], start <- starts]
   sequence $
-    [ask ("best block " <> show list) (bestBlock layers list) | list <- [CoinbaseOnly, EveryTx]]
-      <> [ask "latest blocks" (latestBlocks layers EveryTx)]
-      <> [ask ("blocks at " <> show height) (blocksAtHeights layers EveryTx [height]) | height <- [0 .. fromIntegral (length chain) + 9]]
+    [ask ("best block " <> show list) (bestData layers list) | list <- [CoinbaseOnly, EveryTx]]
+      <> [ask "latest blocks" (latestData layers EveryTx)]
+      <> [ask ("blocks at " <> show height) (dataAtHeights layers EveryTx [height]) | height <- [0 .. fromIntegral (length chain) + 9]]
       <> [ask ("transactions of " <> show block.hash) (blockTransactions layers (blockHash block.hash)) | block <- blocks]
       <> [ask ("transaction " <> show txid) (transactions layers [txid]) | txid <- txids]
       <> [ask ("raw transaction " <> show txid) (rawTransactions layers [txid]) | txid <- txids]
@@ -69,6 +85,18 @@ everyAnswerOf fixture at layers = do
     ask :: (Show a) => String -> IO a -> IO (String, String)
     ask question answer = (question,) . show <$> answer
 
+-- | The best block of the layers, in the type of haskoin-core.
+bestData :: (KnownNetwork n) => Layers n -> TxList -> IO (Either Failure (BlockData n))
+bestData layers list = fmap (storeBlock layers.settled.network) <$> bestBlock layers list
+
+-- | The blocks at heights, the same.
+dataAtHeights :: (KnownNetwork n) => Layers n -> TxList -> [BlockHeight] -> IO (Either Failure [BlockData n])
+dataAtHeights layers list heights = fmap (map (storeBlock layers.settled.network)) <$> blocksAtHeights layers list heights
+
+-- | The latest blocks, the same.
+latestData :: (KnownNetwork n) => Layers n -> TxList -> IO (Either Failure [BlockData n])
+latestData layers list = fmap (map (storeBlock layers.settled.network)) <$> latestBlocks layers list
+
 -- | The questions whose answers differ in two lists of answers to the
 -- same questions, with both answers, and a line for each question that
 -- one list asks and the other does not.
@@ -76,3 +104,24 @@ differences :: [(String, String)] -> [(String, String)] -> [(String, String, Str
 differences ours theirs =
   [(question, answer, other) | ((question, answer), (_, other)) <- zip ours theirs, answer /= other]
     <> [("the questions of the lists differ", show (map fst ours), show (map fst theirs)) | map fst ours /= map fst theirs]
+
+-- | The transactions of an address that the routes give, read from their
+-- JSON as a client reads them.
+addressTxsFrom :: Web.Answers n -> Address n -> Limits -> IO (Either Failure [TxRef])
+addressTxsFrom answers address = fmap (fmap (entriesOf . toLazyByteString)) . answers.addressTxs address
+  where
+    entriesOf = fromMaybe (error "the transactions of an address are not a list in JSON") . decode
+
+-- | The unspent outputs of addresses that the routes give, read from their
+-- JSON as a client reads them.
+unspentsFrom :: (KnownNetwork n) => Web.Answers n -> [Address n] -> Limits -> IO (Either Failure [Unspent n])
+unspentsFrom answers addresses = fmap (fmap (entriesOf . toLazyByteString)) . answers.unspents addresses
+  where
+    entriesOf = fromMaybe (error "the unspent outputs are not a list in JSON") . decode
+
+-- | The transactions of ids that the routes give, the same.
+transactionsFrom :: forall n. (KnownNetwork n) => Web.Answers n -> [TxHash] -> IO (Either Failure [Transaction n])
+transactionsFrom answers txids =
+  answers.transactions txids >>= either (pure . Left) (fmap (fmap entriesOf) . answerTxsJson (network @n))
+  where
+    entriesOf = fromMaybe (error "the transactions are not a list in JSON") . decode

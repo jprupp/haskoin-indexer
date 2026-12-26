@@ -44,7 +44,8 @@
 -- == The memory of step 2
 --
 -- A file that is scanned holds its block file, its undo file, the arrays
--- of the scanner, and one buffer for each bucket. A file that is read
+-- of the scanner, one buffer for each bucket, and the memory in which the
+-- records of a full buffer are made smaller. A file that is read
 -- ahead holds its two files. 'planScan' gives each processor a scan,
 -- then as many files read ahead as scans, then the largest buffers that
 -- fit, up to 'largestBuffer'. With less memory it gives up the reads
@@ -52,6 +53,15 @@
 -- 'smallestBuffer'. 'planMemory' is what a plan holds: on the smallest
 -- memory, with one scan, it can be above the budget, and the caller
 -- sees it.
+--
+-- Less memory asks for more buckets, as a later task can then hold less,
+-- and each bucket takes a buffer of step 2 and an open file. When the
+-- later steps are left with next to nothing, their count has no end: a
+-- budget of 2 MB asked for 524,000 bucket files on mainnet, which is
+-- all that the process may open, and 8.6 GB of the smallest buffers. So
+-- the smallest buffers of a scan take one part in 'margin' of the memory
+-- at most, and the buckets are then larger than a later task wants, which
+-- makes that step slower, or has it refuse the bucket.
 --
 -- == Reading ahead
 --
@@ -279,9 +289,10 @@ bucketFiles plan = 2 * plan.keyBuckets + VU.length plan.heightRanges
 -- the tasks of a later step, one for each processor, end at about the
 -- same time. The bucket files are open all at once, so their count is
 -- then cut down to what the process may open, less 4 files for each
--- processor and 64 for the rest of the program. The files that are scanned and read at once
--- and the buffers then come from the memory: see the head of the
--- module.
+-- processor and 64 for the rest of the program, and to the count whose
+-- smallest buffers one scan has the memory for. The files that are scanned
+-- and read at once and the buffers then come from the memory: see the
+-- head of the module.
 planScan :: Machine -> ChainSize -> VU.Vector Int -> Plan
 planScan machine size firstTxs =
   Plan
@@ -291,7 +302,7 @@ planScan machine size firstTxs =
       keyBuckets,
       heightRanges = ranges,
       idBuckets = bucketsFor (12 * size.transactions),
-      bufferBytes = max smallestBuffer (min largestBuffer (spare `div` (scanners * files)))
+      bufferBytes = max smallestBuffer (min largestBuffer (spare `div` (scanners * buffers)))
     }
   where
     processors = max 1 machine.processors
@@ -299,8 +310,10 @@ planScan machine size firstTxs =
     -- What one task of a later step may hold
     share = max 1 ((machine.memory - estimate.outputs `div` 8 - 256 * size.blocks) `div` processors)
     bucketsFor bytes = max (tasksApart * processors) (ceilDiv (margin * bytes) share)
-    -- Cut down to the files that may be open
-    allowed = max 3 (machine.openFiles - 4 * processors - 64)
+    -- Cut down to the files that may be open, and to those whose smallest
+    -- buffers the memory holds. The buckets of three kinds that each task
+    -- wants are kept: they take 0.4 MB for each processor
+    allowed = max 3 (min (machine.openFiles - 4 * processors - 64) (max (3 * tasksApart * processors) (machine.memory `div` margin `div` smallestBuffer)))
     wantedKeys = bucketsFor (28 * estimate.fundings + 16 * estimate.histories)
     wantedRanges = bucketsFor (16 * size.transactions + spenderSize * estimate.outputs + sizeOf (undefined :: SpendRecord) * estimate.spends)
     cut wanted
@@ -309,30 +322,38 @@ planScan machine size firstTxs =
     keyBuckets = cut wantedKeys
     ranges = heightRanges (cut wantedRanges) firstTxs
     files = 2 * keyBuckets + VU.length ranges
+    buffers = files + codingBuffers
     -- The memory of so many scans with so many files in memory, with the
     -- smallest buffers
-    needs scans held = fixedMemory size + scans * (size.largestScan + files * smallestBuffer) + (held - scans) * size.largestFile
+    needs scans held = fixedMemory size + scans * (size.largestScan + buffers * smallestBuffer) + (held - scans) * size.largestFile
     (scanners, filesInMemory) =
       case [(scans, held) | scans <- [processors, processors - 1 .. 1], held <- [2 * scans, 2 * scans - 1 .. scans], needs scans held <= machine.memory] of
         fitting : _ -> fitting
         [] -> (1, 1)
-    spare = machine.memory - needs scanners filesInMemory + scanners * files * smallestBuffer
+    spare = machine.memory - needs scanners filesInMemory + scanners * buffers * smallestBuffer
 
 -- | The memory, in bytes, that step 2 holds with a plan: for each scan
 -- its two files, the arrays of the scanner and its buffers, for each
--- other file in memory its two files, and what is held once: 52 bytes
+-- other file in memory its two files, and what is held once: 60 bytes
 -- for each block, and 256 MiB for the collector of the runtime.
 planMemory :: Plan -> ChainSize -> Int
 planMemory plan size =
   fixedMemory size
-    + plan.scanners * (size.largestScan + bucketFiles plan * plan.bufferBytes)
+    + plan.scanners * (size.largestScan + (bucketFiles plan + codingBuffers) * plan.bufferBytes)
     + (plan.filesInMemory - plan.scanners) * size.largestFile
 
--- | What step 2 holds once, in bytes: for each block, 48 bytes of totals
+-- | The buffers that a scan holds besides one for each bucket: 2, for the
+-- memory in which the records of a full buffer are made smaller, which is
+-- 1.2 times the bytes of a buffer
+-- ('Haskoin.Indexer.Build.BucketRecords.chunkMemory').
+codingBuffers :: Int
+codingBuffers = 2
+
+-- | What step 2 holds once, in bytes: for each block, 56 bytes of totals
 -- and the 4 bytes of the table of the ranges of heights, and
 -- 'collectorMemory'.
 fixedMemory :: ChainSize -> Int
-fixedMemory size = 52 * size.blocks + collectorMemory
+fixedMemory size = 60 * size.blocks + collectorMemory
 
 -- | What the collector of the runtime holds during step 2 beside the
 -- map, in bytes: 256 MiB. The large arrays of the step are memory of the

@@ -41,12 +41,24 @@
 -- in hex as bytestring writes it. The unspent outputs of one address in
 -- a row share the string of their address, made once ('unspentsJson').
 --
+-- The transactions and the unspent outputs of an address, up to 200,000
+-- rows, are written by a kernel in C, from the bytes of the files and not
+-- from values ('txRefsPage', 'unspentsPage', "Haskoin.Indexer.Kernel.Rows").
+-- The encoders of lists here write the same rows of the mempool, of
+-- wallet mode, and of the outputs that hold tokens.
+--
 -- Each field is a step of the 'Builder', which checks the room left in
 -- the buffer. The fields of an object written as one step instead, after
 -- one check of the room for them all, were tried for the transactions
 -- and rejected (2026-12-05): they allocated 14% less but took 10 to 20%
 -- longer. A transaction of testnet4 took 3.0 µs, of which 1.1 µs for the
 -- text of its addresses.
+--
+-- The confirmed transactions are written by a kernel in C from the bytes
+-- of the node's files, and not here ("Haskoin.Indexer.Web.TxsJson"). The
+-- encoder of a transaction here writes those of the mempool and of wallet
+-- mode, and the rare ones that the kernel leaves, and is the definition
+-- that the tests hold the kernel to.
 --
 -- == The report of @\/health@
 --
@@ -91,74 +103,101 @@ module Haskoin.Indexer.Web.Json
     transactionsJson,
     balancesJson,
     txRefsJson,
+    txRefsPage,
     unspentsJson,
+    unspentsPart,
+    unspentsPage,
     rawTxsJson,
     healthJson,
+
+    -- * For "Haskoin.Indexer.Web.TxsJson" and the application
+    transactionJson,
+    rendered,
   )
 where
 
 import Control.Monad ((>=>))
 import Data.ByteString (ByteString)
+import Data.ByteString qualified as BS
 import Data.ByteString.Builder (Builder, byteString, byteStringHex, char7, int64Dec, intDec, integerDec, word32Dec, word64Dec)
+import Data.ByteString.Builder.Extra (defaultChunkSize, toLazyByteStringWith, untrimmedStrategy)
 import Data.ByteString.Builder.Prim qualified as P
 import Data.ByteString.Builder.Prim.Internal qualified as PI
 import Data.ByteString.Internal qualified as BI
+import Data.ByteString.Lazy qualified as L
 import Data.ByteString.Short (ShortByteString)
 import Data.ByteString.Short qualified as SBS
+import Data.ByteString.Unsafe qualified as BU
 import Data.Bytewise.Json (ToJSON, fromEncoding, toEncoding)
 import Data.Bytewise.Json qualified as Json (text)
+import Data.IntMap.Strict qualified as IntMap
 import Data.Maybe (isJust)
 import Data.Text (Text)
+import Data.Text.Encoding (encodeUtf8)
 import Data.Time.Calendar (Day (ModifiedJulianDay), toGregorian)
+import Data.Vector qualified as V
 import Data.Word (Word32, Word64, Word8)
 import Foreign.Marshal.Utils (copyBytes)
 import Foreign.Ptr (Ptr, plusPtr)
 import Foreign.Storable (pokeByteOff)
 import GHC.ForeignPtr (unsafeWithForeignPtr)
 import Haskoin.Address (Address, addrJson, addrJsonBytes)
-import Haskoin.Block.Common (BlockHash (..), BlockHeader (..), headerHash)
+import Haskoin.Block.Common (BlockHash (..), BlockHeader (..))
+import Haskoin.Indexer.Answers (Listed (..))
+import Haskoin.Indexer.Files.Blocks (BlockEntry (..))
+import Haskoin.Indexer.Kernel.BytesHex (bytesHex, hexOf)
+import Haskoin.Indexer.Kernel.Hex (hashesHexSize, pokeHashHex, pokeHashesHex)
+import Haskoin.Indexer.Kernel.Rows (ownerTexts, unspentRowsJson)
+import Haskoin.Indexer.Node.BlockFiles (Place (..))
+import Haskoin.Indexer.Settled.Blocks (ChainBlock (..))
+import Haskoin.Indexer.Settled.Rows (OutputRows (..), Owner (..), unspentValues)
 import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Network.Data (Network)
-import Haskoin.Store.Data (Balance (..), BlockData (..), BlockRef (..), BlocksHealth (..), Check (..), Detail (..), Health (..), MempoolHealth (..), NodeHealth (..), PreparationHealth (..), PreparePhase (..), ServiceHealth (..), Spender (..), StoreInput (..), StoreOutput (..), Transaction (..), TxRef (..), Unspent (..), blocksLag, checkType, following, scriptTokens)
+import Haskoin.Store.Data (Balance (..), BlockRef (..), BlocksHealth (..), Check (..), Detail (..), Health (..), MempoolHealth (..), NodeHealth (..), PreparationHealth (..), PreparePhase (..), ServiceHealth (..), Spender (..), StoreInput (..), StoreOutput (..), Transaction (..), TxRef (..), Unspent (..), blocksLag, checkType, following, scriptTokens)
 import Haskoin.Transaction.Common (LockTime (..), OutPoint (..), Satoshi (..), Sequence (..), TxHash (..))
-import Haskoin.Util (hexEncodingReversed)
 
 -- | A block, as @\/block\/best@ gives it: its weight only on a network
--- with SegWit.
-blockJson :: Network n -> BlockData n -> Builder
+-- with SegWit. It is written in three steps, one for all before its work,
+-- its ids included, so that the list of the ids of a large block is
+-- written in place by one call of a kernel ("Haskoin.Indexer.Kernel.Hex").
+-- The work has no bound of its own in the type.
+blockJson :: Network n -> ChainBlock -> Builder
 blockJson network b =
-  lit "{\"hash\":"
-    <> blockHashJson (headerHash b.header)
-    <> lit ",\"height\":"
-    <> word32Dec b.height
-    <> lit ",\"mainchain\":"
-    <> boolJson b.main
-    <> lit ",\"previous\":"
-    <> blockHashJson b.header.prev
-    <> lit ",\"time\":"
-    <> word32Dec b.header.timestamp
-    <> lit ",\"version\":"
-    <> word32Dec b.header.version
-    <> lit ",\"bits\":"
-    <> word32Dec b.header.bits
-    <> lit ",\"nonce\":"
-    <> word32Dec b.header.nonce
-    <> lit ",\"size\":"
-    <> word32Dec b.size
-    <> lit ",\"tx\":"
-    <> txidsJson b.txs
-    <> lit ",\"merkle\":"
-    <> hashJson b.header.merkle.get
-    <> lit ",\"subsidy\":"
-    <> word64Dec b.subsidy.get
-    <> lit ",\"fees\":"
-    <> word64Dec b.fee.get
-    <> lit ",\"outputs\":"
-    <> word64Dec b.outputs.get
-    <> lit ",\"work\":"
-    <> integerDec b.work
-    <> (if network.segWit then lit ",\"weight\":" <> word32Dec b.weight else mempty)
+  pokes
+    (640 + hashesHexSize (BS.length b.ids `div` 32))
+    ( pokeLit "{\"hash\":"
+        >=> pokeHashHex b.hash.get.get
+        >=> pokeLit ",\"height\":"
+        >=> pokeW32 b.height
+        >=> pokeLit ",\"mainchain\":true,\"previous\":"
+        >=> pokeHashHex header.prev.get.get
+        >=> pokeLit ",\"time\":"
+        >=> pokeW32 header.timestamp
+        >=> pokeLit ",\"version\":"
+        >=> pokeW32 header.version
+        >=> pokeLit ",\"bits\":"
+        >=> pokeW32 header.bits
+        >=> pokeLit ",\"nonce\":"
+        >=> pokeW32 header.nonce
+        >=> pokeLit ",\"size\":"
+        >=> pokeW32 (fromIntegral b.entry.block.size)
+        >=> pokeLit ",\"tx\":["
+        >=> pokeHashesHex b.ids
+        >=> pokeLit "],\"merkle\":"
+        >=> pokeHashHex header.merkle.get
+        >=> pokeLit ",\"subsidy\":"
+        >=> pokeW64 b.subsidy
+        >=> pokeLit ",\"fees\":"
+        >=> pokeW64 b.entry.fees
+        >=> pokeLit ",\"outputs\":"
+        >=> pokeW64 b.outputs
+        >=> pokeLit ",\"work\":"
+    )
+    <> integerDec b.entry.work
+    <> (if network.segWit then lit ",\"weight\":" <> word32Dec b.entry.weight else mempty)
     <> lit "}"
+  where
+    header = b.entry.header
 
 -- | Raw transactions, as @\/transactions\/raw@ gives them: the hex of
 -- the bytes of each. haskoin-core writes each transaction again
@@ -168,7 +207,7 @@ rawTxsJson :: [ByteString] -> Builder
 rawTxsJson = listJson hexJson
 
 -- | Blocks, as @\/block\/heights@ and @\/block\/latest@ give them.
-blocksJson :: Network n -> [BlockData n] -> Builder
+blocksJson :: Network n -> [ChainBlock] -> Builder
 blocksJson network = listJson (blockJson network)
 
 -- | Transactions, as @\/transactions@ and @\/transactions\/block\/HASH@
@@ -178,7 +217,7 @@ transactionsJson network = listJson (transactionJson network)
 {-# INLINEABLE transactionsJson #-}
 
 -- | A transaction with what the indexer knows of it. The fixed fields
--- around the lists are written each run in one step ('pokes').
+-- around the lists are written each run in one step (@pokes@).
 transactionJson :: (KnownNetwork n) => Network n -> Transaction n -> Builder
 transactionJson network t =
   pokes 192 (pokeLit "{\"txid\":" >=> pokeHash t.txid.get.get >=> pokeLit ",\"size\":" >=> pokeW32 t.size >=> pokeLit ",\"version\":" >=> pokeW32 t.version >=> pokeLit ",\"locktime\":" >=> pokeW32 t.locktime.get >=> pokeLit ",\"fee\":" >=> pokeW64 t.fee.get >=> pokeLit ",\"inputs\":")
@@ -228,23 +267,14 @@ outputJson network o =
       Just sp -> pokeLit "{\"txid\":" >=> pokeHash sp.txid.get.get >=> pokeLit ",\"input\":" >=> pokeW32 sp.index >=> pokeLit "}"
 {-# INLINEABLE outputJson #-}
 
--- | Balances, as @\/address\/balances@ gives them.
-balancesJson :: (KnownNetwork n) => [Balance n] -> Builder
-balancesJson = listJson $ \b ->
-  lit "{\"address\":"
-    <> addrJson b.address
-    <> lit ",\"confirmed\":"
-    <> word64Dec b.confirmed.get
-    <> lit ",\"unconfirmed\":"
-    <> word64Dec b.unconfirmed.get
-    <> lit ",\"utxo\":"
-    <> word64Dec b.utxo
-    <> lit ",\"txs\":"
-    <> word64Dec b.txs
-    <> lit ",\"received\":"
-    <> word64Dec b.received.get
-    <> lit "}"
-{-# INLINEABLE balancesJson #-}
+-- | Balances, as @\/address\/balances@ gives them, each with the text of
+-- its address, which the request gave ("Haskoin.Indexer.Web.AddressText").
+-- The text is one that haskoin-core writes: it needs no escape.
+balancesJson :: [(Text, Balance n)] -> Builder
+balancesJson = listJson $ \(address, b) ->
+  let text = encodeUtf8 address
+   in pokes (192 + BS.length text) $
+        pokeLit "{\"address\":\"" >=> pokeLit text >=> pokeLit "\",\"confirmed\":" >=> pokeW64 b.confirmed.get >=> pokeLit ",\"unconfirmed\":" >=> pokeW64 b.unconfirmed.get >=> pokeLit ",\"utxo\":" >=> pokeW64 b.utxo >=> pokeLit ",\"txs\":" >=> pokeW64 b.txs >=> pokeLit ",\"received\":" >=> pokeW64 b.received.get >=> pokeLit "}"
 
 -- | The transactions of an address, as
 -- @\/address\/ADDRESS\/transactions@ lists them.
@@ -285,10 +315,6 @@ pokeBool :: Bool -> Ptr Word8 -> IO (Ptr Word8)
 pokeBool b = pokeLit (if b then "true" else "false")
 {-# INLINE pokeBool #-}
 
--- | Ids of transactions in a list, each written in one step.
-txidsJson :: [TxHash] -> Builder
-txidsJson = primListJson (PI.boundedPrim 66 (\txid -> pokeHash txid.get.get))
-
 -- | A list of items that a primitive writes, each after one check of the
 -- room.
 primListJson :: PI.BoundedPrim a -> [a] -> Builder
@@ -307,7 +333,7 @@ pokeLit (BI.BS bytes count) place = do
   pure (place `plusPtr` count)
 {-# INLINE pokeLit #-}
 
--- | A hash between quotes, in hex, last byte first, as 'hashJson' writes
+-- | A hash between quotes, in hex, last byte first, as Bitcoin shows
 -- it: at most 66 bytes (a hash has at most 32).
 pokeHash :: ShortByteString -> Ptr Word8 -> IO (Ptr Word8)
 pokeHash hash place = do
@@ -354,6 +380,47 @@ unspentsJson network = listJson id . outputs
       others -> outputs others
     madeOnce = maybeJson (\a -> let bytes = addrJsonBytes a in byteString bytes)
 {-# INLINEABLE unspentsJson #-}
+
+-- | A page of the transactions of an address: those of the mempool, then
+-- the parts of the chain, which the row kernel wrote
+-- ('Haskoin.Indexer.Kernel.Rows.txRowsJson').
+txRefsPage :: Listed TxRef ByteString -> Builder
+txRefsPage = pageJson (P.primBounded txRefPrim)
+
+-- | A page of unspent outputs: those of the mempool, then the parts of the
+-- chain, each written by 'unspentsPart'.
+unspentsPage :: (KnownNetwork n) => Network n -> Listed (Unspent n) ByteString -> Builder
+unspentsPage network = pageJson (\u -> unspentJson network (maybeAddressJson u.address) u)
+{-# INLINEABLE unspentsPage #-}
+
+-- | A page whose parts are written, each entry of a part with a comma
+-- before it: the first comma of the page is left out.
+pageJson :: (a -> Builder) -> Listed a ByteString -> Builder
+pageJson item page = case page.pooled of
+  first : rest -> lit "[" <> item first <> foldMap (\x -> lit "," <> item x) rest <> foldMap byteString page.chain <> lit "]"
+  [] -> case page.chain of
+    first : rest -> lit "[" <> byteString (BU.unsafeDrop 1 first) <> foldMap byteString rest <> lit "]"
+    [] -> lit "[]"
+
+-- | The unspent outputs of the chain of a part of a page, each with a
+-- comma before it, given the owners of the outputs: the bytes that
+-- 'unspentsJson' writes for the same outputs, by the row kernel.
+--
+-- The address and the hex of the script of each owner, and what follows
+-- an amount, are written once for the question. A part with an output that
+-- holds tokens, on Bitcoin Cash, has a script field and a token member
+-- that no other output has: it is written by the encoder of a list.
+unspentsPart :: (KnownNetwork n) => Network n -> V.Vector (Owner n) -> OutputRows -> ByteString
+unspentsPart network owners = \part ->
+  if IntMap.null part.fields
+    then unspentRowsJson texts part.rows
+    else strict (foldMap (\u -> lit "," <> unspentJson network (maybeAddressJson u.address) u) (unspentValues owners part))
+  where
+    texts = ownerTexts [(beforeHeight owner, afterIndex owner) | owner <- V.toList owners] (strict (tokenJson network mempty <> lit "}"))
+    beforeHeight owner = BS.concat ["{\"address\":", maybe "null" addrJsonBytes owner.address, ",\"block\":{\"height\":"]
+    afterIndex owner = BS.concat [",\"pkscript\":\"", hexOf owner.script, "\",\"value\":"]
+    strict = L.toStrict . rendered
+{-# INLINEABLE unspentsPart #-}
 
 -- | An unspent output, with the JSON of its address.
 unspentJson :: (KnownNetwork n) => Network n -> Builder -> Unspent n -> Builder
@@ -596,15 +663,12 @@ boolJson b = if b then lit "true" else lit "false"
 
 -- | Bytes in hex, between quotes.
 hexJson :: ByteString -> Builder
-hexJson bytes = lit "\"" <> byteStringHex bytes <> lit "\""
+hexJson bytes = lit "\"" <> bytesHex bytes <> lit "\""
 
--- | The hash of a block, as it is shown.
-blockHashJson :: BlockHash -> Builder
-blockHashJson (BlockHash h) = hashJson h.get
-
--- | The bytes of a hash between quotes, in hex, last byte first, as
--- Bitcoin shows the ids of transactions and the hashes of blocks: the
--- writer of haskoin-core, which puts the 66 bytes of a hash of 32 bytes
--- straight into the buffer.
-hashJson :: ShortByteString -> Builder
-hashJson = fromEncoding . hexEncodingReversed
+-- | The bytes of an answer. The first buffer is of 2 kB, under the size
+-- (some 3.2 kB) from which the garbage collector takes a buffer of pinned
+-- memory under the lock of its storage manager, as the 4 kB of
+-- 'Data.ByteString.Builder.toLazyByteString' are; the next ones are of 32 kB. The buffers are not
+-- trimmed: the body lives only until it is sent.
+rendered :: Builder -> L.ByteString
+rendered = toLazyByteStringWith (untrimmedStrategy 2048 defaultChunkSize) L.empty

@@ -176,7 +176,7 @@ struct haskoin_indexer_scan_tx {
 };
 
 /*
- * The result for one block. 88 bytes, with no gap between the fields.
+ * The result for one block. 96 bytes, with no gap between the fields.
  * When status is not HASKOIN_INDEXER_SCAN_OK, every other field but
  * stopped_at is 0, and the block has no record in any array of
  * haskoin_indexer_scan_records. The records of its transactions in the
@@ -220,11 +220,15 @@ struct haskoin_indexer_scan_block {
      * HASKOIN_INDEXER_SCAN_ROOT. The count of an
      * entry of the undo data for HASKOIN_INDEXER_SCAN_UNDO_INPUT_COUNT,
      * and the spent output for the statuses of a height and of
-     * HASKOIN_INDEXER_SCAN_UNDO_AMOUNT. 0 when the block was not read: a
-     * place outside the buffer, no room for its records, a tx_count that
-     * no block of this size has, numbers of transactions above 32 bits,
-     * and a wrong checksum. */
+     * HASKOIN_INDEXER_SCAN_UNDO_AMOUNT. 0 for a wrong checksum, and when
+     * the block was not read: a place outside the buffer, no room for its
+     * records, a tx_count that no block of this size has, and numbers of
+     * transactions above 32 bits. */
     uint32_t stopped_at;
+    /* The part of "amount" that the first transaction pays: what the
+     * coinbase mints. haskoin-store leaves it out of the sum of the
+     * outputs of a block. */
+    uint64_t minted;
 };
 
 /*
@@ -278,7 +282,8 @@ uint32_t haskoin_indexer_scan_tx(const uint8_t *bytes, uint32_t size,
  *   - for each input but the one of the coinbase, a spend record;
  *   - for each output whose script has an address, a funding record;
  *   - for each input but the one of the coinbase that spends an output
- *     whose script has an address, a history record;
+ *     whose script has an address, a history record, but for a repeat of
+ *     one of the last HASKOIN_INDEXER_SCAN_REPEATS of its transaction;
  *   - for each group of undo entries, where the group starts in the undo
  *     data and the CRC-32C of its bytes (struct
  *     haskoin_indexer_scan_undo_group);
@@ -329,8 +334,9 @@ uint32_t haskoin_indexer_scan_tx(const uint8_t *bytes, uint32_t size,
  * finds a byte that changed since the build by the CRC of the group
  * (Haskoin.Indexer.Files.UndoGroups). The scan computes the CRC of a
  * group when it has walked its entries, while their bytes are in the
- * cache of the processor, and after it checked the checksum of the whole
- * undo record: the CRC covers bytes that were proven right.
+ * cache of the processor. A block whose undo record has a wrong checksum
+ * is refused and leaves no group: the CRC covers bytes that were proven
+ * right.
  *
  * The spend, funding and history records go to bucket files, and each
  * bucket is sorted later by the sort kernel, which compares keys as
@@ -393,6 +399,15 @@ enum haskoin_indexer_scan_address_found {
 #define HASKOIN_INDEXER_SCAN_TOKEN_MARK 0x4000000000000000u
 
 /*
+ * The index of an output in its transaction, plus one, in bits 51 to 61 of
+ * the amount of its funding record, for an index below 2,047, and 0 there
+ * for the others. The address file keeps it, so that an answer needs no
+ * read for the index of an unspent output (Haskoin.Indexer.Scan.OutputIndex).
+ */
+#define HASKOIN_INDEXER_SCAN_INDEX_SHIFT 51
+#define HASKOIN_INDEXER_SCAN_INDEXES 2047u
+
+/*
  * The address key of the script field of an output: the first 12 bytes
  * of the SHA-256 of the script of its address, when it has an address on
  * a network with these kinds. Writes the key and gives
@@ -427,6 +442,18 @@ enum haskoin_indexer_scan_address_found {
  */
 int haskoin_indexer_scan_address_key(
     const uint8_t *script, size_t size, uint32_t kinds,
+    uint8_t key[HASKOIN_INDEXER_SCAN_ADDRESS_KEY]);
+
+/*
+ * The same for a caller with many scripts: gives the script to a pair
+ * (haskoin_indexer_sha256.h), which hashes two at once and writes the key
+ * later, by haskoin_indexer_sha256_pair_finish at the latest. "script" can
+ * go when the call returns, and "key" must stay.
+ */
+struct haskoin_indexer_sha256_pair;
+int haskoin_indexer_scan_add_address_key(
+    struct haskoin_indexer_sha256_pair *hashes, const uint8_t *script,
+    size_t size, uint32_t kinds,
     uint8_t key[HASKOIN_INDEXER_SCAN_ADDRESS_KEY]);
 
 /*
@@ -538,15 +565,31 @@ struct haskoin_indexer_scan_funding {
      * it is the number of the output in the chain. */
     uint8_t position[HASKOIN_INDEXER_SCAN_NUMBER];
     /* the amount in satoshis, a number of 64 bits, with
-     * HASKOIN_INDEXER_SCAN_TOKEN_MARK when the output holds tokens */
+     * HASKOIN_INDEXER_SCAN_TOKEN_MARK when the output holds tokens, and
+     * its index at HASKOIN_INDEXER_SCAN_INDEX_SHIFT */
     uint8_t amount[8];
 };
+
+/*
+ * How many history records of a transaction an input is compared with
+ * before it gets one: the last ones. A transaction often spends several
+ * outputs of one address, whose records would be the same bytes, and the
+ * history of an address holds each transaction once. A record that is not
+ * written is not routed, not written to the drive, not read back and not
+ * sorted.
+ *
+ * Only the last ones are compared, so that a transaction of thousands of
+ * inputs costs no more an input than another. Step 4 of the first build
+ * drops the repeats that are left.
+ */
+#define HASKOIN_INDEXER_SCAN_REPEATS 8
 
 /*
  * A transaction that spends an output of an address. 16 bytes, with no
  * gap between the fields: the first 16 bytes of a funding record, and a
  * sort key as they are. An address that a transaction spends from with
- * several inputs has one record for each input.
+ * several inputs has one record or more, and fewer than inputs when they
+ * are near each other (HASKOIN_INDEXER_SCAN_REPEATS).
  */
 struct haskoin_indexer_scan_history {
     uint8_t key[HASKOIN_INDEXER_SCAN_ADDRESS_KEY];

@@ -6,7 +6,8 @@
  * answers keep their size.
  *
  *   store_load run URL FILE [--connections N] [--threads N] [--rate R]
- *       [--duration S] [--warmup S] [--timeout S] [--seed N] [--gzip]
+ *       [--duration S] [--warmup S] [--timeout S] [--seed N]
+ *       [--encoding gzip|zstd] [--gzip]
  *       [--source ADDRESS] [--once] [--max-queue N] [--samples FILE]
  *       [--histogram FILE] [--seconds FILE]
  *   store_load serve PORT [--threads N] [--size BYTES] [--chunked]
@@ -45,7 +46,10 @@
  * is the one order of the tool before 2026-12-05, so that a run shorter
  * than a pass asks what it asked then. With --once, each request is
  * asked once instead, in the order of the file, and the run ends there:
- * its samples give the size of each answer, for the EXPECTED of a file.
+ * its samples give the size of each answer, for the EXPECTED of a file,
+ * and a digest of its body (FNV-1a of 64 bits), which tells two answers of
+ * one size apart. A run without --once takes no digest, and its samples say
+ * 0: the time of a digest would count in the load of the client.
  *
  * Without --rate the load is a closed loop: each of the --connections
  * (1 by default) sends its next request as soon as its answer is
@@ -78,8 +82,9 @@
  * the most that the client can ask.
  *
  * The answers are read with a Content-Length or in chunks, and the body
- * is not kept: with --gzip, each request says Accept-Encoding: gzip, as
- * hw does, and the size counted is that of the compressed body.
+ * is not kept: with --encoding CODING, each request says
+ * Accept-Encoding: CODING (gzip, as hw does, or zstd), and the size
+ * counted is that of the compressed body; --gzip is --encoding gzip.
  *
  * --source gives the IPv4 address of this machine that the connections
  * come from. The indexer compresses no answer for a client on the
@@ -90,7 +95,8 @@
  * Output: a JSON object on standard output, with the counts, the
  * latencies (min, mean, percentiles, max), the statuses, the errors, the
  * time-outs, the mismatches, the dropped and queued requests, the same for
- * each CLASS, and the processor time of the client. --samples writes a
+ * each CLASS, the requests in all ("in all", the warm-up included), and
+ * the processor time of the client. --samples writes a
  * line for each request (CSV), --histogram the counts of latencies in
  * buckets of a twentieth of a decade, --seconds the answers, bytes and
  * latencies of each second of the run.
@@ -222,7 +228,7 @@ static int split_tabs(char *line, char **fields, int most)
     return n;
 }
 
-static void read_requests(const char *path, const char *host_header, int gzip)
+static void read_requests(const char *path, const char *host_header, const char *encoding)
 {
     FILE *in = fopen(path, "r");
     if (!in)
@@ -258,8 +264,9 @@ static void read_requests(const char *path, const char *host_header, int gzip)
         size_t body_length = strlen(body);
         size_t most = strlen(f[1]) + strlen(f[2]) + strlen(host_header) + body_length + 256;
         r->bytes = grow(NULL, most);
-        int w = snprintf(r->bytes, most, "%s %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: store_load\r\n%s", f[1], f[2], host_header,
-                         gzip ? "Accept-Encoding: gzip\r\n" : "");
+        int w = snprintf(r->bytes, most, "%s %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: store_load\r\n", f[1], f[2], host_header);
+        if (encoding)
+            w += snprintf(r->bytes + w, most - (size_t)w, "Accept-Encoding: %s\r\n", encoding);
         if (type || !strcmp(f[1], "POST"))
             w += snprintf(r->bytes + w, most - (size_t)w, "Content-Type: %s\r\nContent-Length: %zu\r\n",
                           type ? type : "application/octet-stream", body_length);
@@ -282,7 +289,7 @@ static const char *outcome_names[] = {"answered", "timeout", "error", "dropped"}
  * the warm-up; start is the sending (closed loop) or the time due (open
  * loop). */
 typedef struct {
-    uint64_t start, end, bytes;
+    uint64_t start, end, bytes, digest;
     uint32_t request;
     uint16_t status;
     uint8_t outcome, class;
@@ -304,7 +311,7 @@ typedef struct {
     size_t written;
     /* its answer */
     int part, status, close_after;
-    uint64_t remaining, body;
+    uint64_t remaining, body, digest;
     char head[16384];
     size_t head_length;
     char line[256];
@@ -335,11 +342,11 @@ struct Thread {
 
 static struct {
     char host[256], port[16], host_header[300];
-    int connections, threads, gzip, once;
+    int connections, threads, once;
     double rate, duration, warmup, timeout;
     uint64_t seed;
     size_t max_queue;
-    const char *samples, *histogram, *seconds, *source;
+    const char *samples, *histogram, *seconds, *source, *encoding;
 } options = {.connections = 1, .threads = 8, .duration = 10, .warmup = 2, .timeout = 60, .seed = 1, .max_queue = 100000};
 
 static struct sockaddr_storage server;
@@ -447,7 +454,7 @@ static void record(Thread *t, Sample s)
  * that holds the end of the answer, which would shorten the latency. */
 static void record_request(Connection *c, int outcome)
 {
-    record(c->thread, (Sample){.start = c->start, .end = since_origin(), .bytes = c->body, .request = c->request, .status = (uint16_t)c->status,
+    record(c->thread, (Sample){.start = c->start, .end = since_origin(), .bytes = c->body, .digest = c->digest, .request = c->request, .status = (uint16_t)c->status,
                                .outcome = (uint8_t)outcome});
 }
 
@@ -495,6 +502,7 @@ static void start_request(Connection *c, uint32_t request, uint64_t due)
     c->status = 0;
     c->close_after = 0;
     c->body = 0;
+    c->digest = options.once ? 0xcbf29ce484222325ull : 0;
     c->head_length = 0;
     c->line_length = 0;
     send_rest(c, now);
@@ -561,6 +569,15 @@ static int read_head(Connection *c, size_t length)
     return 0;
 }
 
+/* Counts bytes of a body and, with --once, takes them in its digest. */
+static void take_body(Connection *c, const char *p, uint64_t n)
+{
+    c->body += n;
+    if (options.once)
+        for (uint64_t i = 0; i < n; i++)
+            c->digest = (c->digest ^ (uint8_t)p[i]) * 0x100000001b3ull;
+}
+
 /* Reads one line of the chunks; gives 1 when it is whole, 0 when more is
  * needed, -1 when it is too long. */
 static int read_line(Connection *c, const char *p, size_t n, size_t *i)
@@ -609,7 +626,7 @@ static int feed(Connection *c, const char *p, size_t n)
         case LENGTH:
         case CHUNK_DATA: {
             uint64_t take = n - i < c->remaining ? n - i : c->remaining;
-            c->body += take;
+            take_body(c, p + i, take);
             c->remaining -= take;
             i += take;
             if (!c->remaining) {
@@ -640,7 +657,7 @@ static int feed(Connection *c, const char *p, size_t n)
             break;
         }
         case UNTIL_CLOSE:
-            c->body += n - i;
+            take_body(c, p + i, n - i);
             i = n;
             break;
         }
@@ -962,12 +979,13 @@ static void write_samples(const char *path, Thread *threads)
     FILE *out = fopen(path, "w");
     if (!out)
         die("cannot write %s", path);
-    fprintf(out, "start ms,latency ms,status,bytes,class,outcome,request,inside\n");
+    fprintf(out, "start ms,latency ms,status,bytes,class,outcome,request,inside,digest\n");
     for (int k = 0; k < options.threads; k++)
         for (size_t i = 0; i < threads[k].sample_count; i++) {
             const Sample *s = &threads[k].samples[i];
-            fprintf(out, "%.4f,%.4f,%u,%llu,%s,%s,%u,%d\n", s->start / 1e6, (s->end - s->start) / 1e6, s->status, (unsigned long long)s->bytes,
-                    class_names[s->class], outcome_names[s->outcome], s->request, s->start >= measure_start && s->start < measure_end);
+            /* the name of a class may hold a comma */
+            fprintf(out, "%.4f,%.4f,%u,%llu,\"%s\",%s,%u,%d,%016llx\n", s->start / 1e6, (s->end - s->start) / 1e6, s->status, (unsigned long long)s->bytes,
+                    class_names[s->class], outcome_names[s->outcome], s->request, s->start >= measure_start && s->start < measure_end, (unsigned long long)s->digest);
         }
     fclose(out);
 }
@@ -993,7 +1011,7 @@ static void write_histogram(const char *path, Thread *threads)
     for (int c = 0; c < class_count; c++)
         for (int b = 0; b < BUCKETS; b++)
             if (counts[c][b])
-                fprintf(out, "%s,%.6g,%.6g,%llu\n", class_names[c], pow(10, b / 20.0) / 1e3, pow(10, (b + 1) / 20.0) / 1e3,
+                fprintf(out, "\"%s\",%.6g,%.6g,%llu\n", class_names[c], pow(10, b / 20.0) / 1e3, pow(10, (b + 1) / 20.0) / 1e3,
                         (unsigned long long)counts[c][b]);
     fclose(out);
     free(counts);
@@ -1080,7 +1098,7 @@ static int run_main(int argc, char **argv)
     for (int i = 2; i < argc; i++) {
         const char *o = argv[i], *value = i + 1 < argc ? argv[i + 1] : NULL;
         if (!strcmp(o, "--gzip"))
-            options.gzip = 1;
+            options.encoding = "gzip";
         else if (!strcmp(o, "--once"))
             options.once = 1;
         else if (!value)
@@ -1109,6 +1127,10 @@ static int run_main(int argc, char **argv)
             options.seconds = value, i++;
         else if (!strcmp(o, "--source"))
             options.source = value, i++;
+        else if (!strcmp(o, "--encoding") && (!strcmp(value, "gzip") || !strcmp(value, "zstd")))
+            options.encoding = value, i++;
+        else if (!strcmp(o, "--encoding"))
+            die("--encoding takes gzip or zstd, not %s", value);
         else
             die("unknown option %s", o);
     }
@@ -1120,7 +1142,7 @@ static int run_main(int argc, char **argv)
     source.sin_family = AF_INET;
     if (options.source && inet_pton(AF_INET, options.source, &source.sin_addr) != 1)
         die("--source takes an IPv4 address, not %s", options.source);
-    read_requests(file, options.host_header, options.gzip);
+    read_requests(file, options.host_header, options.encoding);
     timeout_ns = (uint64_t)(options.timeout * 1e9);
     measure_start = options.once ? 0 : (uint64_t)(options.warmup * 1e9);
     uint64_t planned_end = options.once ? UINT64_MAX : measure_start + (uint64_t)(options.duration * 1e9);
@@ -1187,13 +1209,13 @@ static int run_main(int argc, char **argv)
     cpu_set_t allowed;
     sched_getaffinity(0, sizeof allowed, &allowed);
     printf("{\"url\": \"%s\", \"file\": \"%s\", \"mode\": \"%s\", \"connections\": %d, \"threads\": %d, \"rate\": %.3f, \"warmup s\": %.3f, "
-           "\"duration s\": %.3f, \"timeout s\": %.3f, \"seed\": %llu, \"gzip\": %s, \"requests in file\": %zu, ",
+           "\"duration s\": %.3f, \"timeout s\": %.3f, \"seed\": %llu, \"encoding\": %s%s%s, \"requests in file\": %zu, ",
            url, file, options.once ? "once" : options.rate > 0 ? "open" : "closed", options.connections, options.threads, options.rate, options.warmup,
-           seconds, options.timeout, (unsigned long long)options.seed, options.gzip ? "true" : "false", request_count);
+           seconds, options.timeout, (unsigned long long)options.seed, options.encoding ? "\"" : "", options.encoding ? options.encoding : "null", options.encoding ? "\"" : "", request_count);
     print_tally(&all, seconds);
-    printf(", \"queued\": %llu, \"connect errors\": %llu, \"closed while idle\": %llu, \"client cpu s\": %.3f, \"client wall s\": %.3f, "
+    printf(", \"in all\": %zu, \"queued\": %llu, \"connect errors\": %llu, \"closed while idle\": %llu, \"client cpu s\": %.3f, \"client wall s\": %.3f, "
            "\"busiest thread cpu s\": %.3f, \"client cores\": %d, \"classes\": {",
-           (unsigned long long)queued, (unsigned long long)connect_errors, (unsigned long long)idle_closes, cpu, wall, busiest, CPU_COUNT(&allowed));
+           total, (unsigned long long)queued, (unsigned long long)connect_errors, (unsigned long long)idle_closes, cpu, wall, busiest, CPU_COUNT(&allowed));
     for (int c = 0; c < class_count; c++) {
         printf("%s\"%s\": {", c ? ", " : "", class_names[c]);
         print_tally(&classes[c], seconds);

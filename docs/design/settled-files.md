@@ -2,7 +2,7 @@
 
 | File | One record for each | Record | Size |
 |---|---|---|---|
-| `blocks.dat` | block of the main chain | header, place of the block and of its undo data in the node's files, first transaction number, first output number, counts of transactions, inputs and outputs, totals (weight, fees, output value), chain work (180 bytes) | 0.2 GB, held in memory |
+| `blocks.dat` | block of the main chain | header, place of the block and of its undo data in the node's files, first transaction number, first output number, counts of transactions, inputs and outputs, totals (weight, fees, output value), chain work, sum of the outputs of the coinbase (180 bytes) | 0.2 GB, held in memory |
 | `txs.dat` | transaction, by transaction number | offset of the transaction in its block (4 bytes), position of its first output in the block (4 bytes) | 11.9 GB |
 | `ids.dat`, the table of ids | transaction, by transaction number | its whole id (32 bytes) | 47.7 GB |
 | `spenders.dat` | output, by output number | transaction number of the spender (4 bytes) and the index of its input that spends the output (2 bytes), or "none" | 24.2 GB |
@@ -22,7 +22,17 @@ of blocks of whole records, of 4 kB at most, and a record that is larger is
 a block alone. A small table holds the first key of each block and its
 offset. It is a file of its own, held in memory: about 0.3 GB for both
 files. A search in that table gives the place to read, so a lookup is one
-disk read. No format depends on the machine.
+disk read, in one call of a kernel when the page is in memory ("The
+kernels in C"). No format depends on the machine.
+
+**The record of a block** ends with the chain work in 24 bytes and what the
+coinbase pays in 8. The answer of a block needs that sum, because
+haskoin-store leaves the coinbase out of the outputs of a block; without it
+each answer read the coinbase from the node's file. The work had 32 bytes
+before 2026-12-24, and the high 8 were always zero: the work of the main chain is
+near 2^97, and a build refuses 2^192. The record so keeps its 180 bytes. The line
+of the file in the manifest ends with the word `minted`. An index of before
+has no such word, so it does not open, and the program builds it again.
 
 **Checksums.** A sorted file and its table never change once written, and
 the manifest holds the XXH64 of each. The build, the fold or the join that
@@ -57,18 +67,19 @@ address that was paid once and spent once takes about 26 bytes.
 An unspent output is named by its position in its block, as in the funding
 record of step 2 of the first build. Its index in its transaction is that
 position less the position of the first output of the transaction, which
-`txs.dat` holds. A listing reads `txs.dat` for each output anyway, to find
-the transaction.
+`txs.dat` holds. So that a listing does not read `txs.dat` for that alone,
+bits 51 to 61 of the amount hold the index plus one since 2026-12-24
+(`Haskoin.Indexer.Scan.OutputIndex`). An output past the first 2,047 of its
+transaction has 0 there, and its listing reads `txs.dat`. No amount reaches
+bit 51: 21 million coins are less than 2^51 satoshis.
 
 On Bitcoin Cash, the amount of an unspent output that holds tokens has
-bit 62 set, the mark of the tokens. No amount reaches bit 51 (21 million
-coins are less than 2^51 satoshis), so the mark leaves the amount whole,
-and the record keeps its size and its format, version 1. Every sum of the
+bit 62 set, the mark of the tokens. The mark and the index leave the
+amount whole, and the record keeps its size. Every sum of the
 record (received, balance, the sum of the spent outputs of the base) and
-every answer leaves the mark out. The mark tells a listing which outputs
+every answer leaves both out. The mark tells a listing which outputs
 need their whole script field, token prefix and locking script, which
-only the node's block holds (edge case 11). A Bitcoin index has no mark:
-its files keep their bytes.
+only the node's block holds (edge case 11). A Bitcoin index has no mark.
 
 **Base and recent.** Each sorted file exists twice: a large base, and a small
 recent file that holds what changed since the base was written. A record of

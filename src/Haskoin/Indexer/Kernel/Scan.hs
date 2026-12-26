@@ -63,7 +63,7 @@
 -- During a @safe@ call the collector can run, and it moves the memory
 -- that is not pinned. Every pointer given to the kernel is to pinned
 -- memory: the bytes of a strict 'ByteString', memory from
--- 'mallocForeignPtrArray', 'alloca', 'allocaArray' and 'withArrayLen', and memory
+-- 'mallocForeignPtrArray', 'allocaBytesAligned', 'allocaArray' and 'withArrayLen', and memory
 -- of the C heap from 'mallocArray', which the collector never moves.
 -- Never give
 -- these calls the bytes of an unpinned array, such as a
@@ -71,6 +71,7 @@
 module Haskoin.Indexer.Kernel.Scan
   ( -- * Scanning blocks
     scanBlock,
+    scanBlockIn,
     scanBlocks,
     withBlockScans,
     scanTx,
@@ -103,10 +104,10 @@ import Data.Vector.Storable qualified as VS
 import Data.Word (Word32, Word64, Word8)
 import Foreign.C.Types (CSize (..))
 import Foreign.ForeignPtr (ForeignPtr, mallocForeignPtrArray, newForeignPtr_, withForeignPtr)
-import Foreign.Marshal.Alloc (alloca, free)
+import Foreign.Marshal.Alloc (allocaBytesAligned, free)
 import Foreign.Marshal.Array (allocaArray, mallocArray, peekArray, withArrayLen)
 import Foreign.Marshal.Utils (copyBytes)
-import Foreign.Ptr (Ptr, castPtr)
+import Foreign.Ptr (Ptr, castPtr, plusPtr)
 import Foreign.Storable (Storable (..))
 import Haskoin.Crypto.Hash (Hash256)
 import Haskoin.Indexer.Node.BlockFiles (XorKey)
@@ -136,8 +137,8 @@ data ScanError = ScanError
   { refusal :: !Refusal,
     -- | The offset of the field that is wrong or cut: in the block, or in
     -- the undo data for a refusal that names the undo data. The size of
-    -- the block for 'Mutated' and 'WrongRoot', and 0 for a block that
-    -- was not read: 'OutsideBuffer', 'UndoOutsideBuffer', 'UndoChecksum',
+    -- the block for 'Mutated' and 'WrongRoot', 0 for 'UndoChecksum', and 0
+    -- for a block that was not read: 'OutsideBuffer', 'UndoOutsideBuffer',
     -- 'TxNumberOverflow', and 'WrongTxCount' for a count that no block of
     -- this size can have.
     offset :: !Int
@@ -226,10 +227,18 @@ data Refusal
 -- | The scan of the bytes of one block that must have this count of
 -- transactions.
 scanBlock :: Int -> ByteString -> Either ScanError BlockScan
-scanBlock txCount bytes = case scanBlocks bytes [BlockPlace 0 (BS.length bytes) txCount] of
-  result : _ -> result
-  -- Never: one place gives one result
-  [] -> Left (ScanError OutsideBuffer 0)
+scanBlock txCount bytes = unsafePerformIO (scanBlockIn mallocForeignPtrArray txCount bytes)
+
+-- | 'scanBlock' with its records in the memory that an action gives for a
+-- count of them, pinned: the reader of a first sync of wallet mode uses
+-- the same memory for one block after another
+-- ("Haskoin.Indexer.Wallet.Rest.Room"). The scan holds that memory.
+scanBlockIn :: (Int -> IO (ForeignPtr TxRecord)) -> Int -> ByteString -> IO (Either ScanError BlockScan)
+scanBlockIn memory txCount bytes =
+  scanBlocksIn memory bytes [BlockPlace 0 (BS.length bytes) txCount] >>= \case
+    result : _ -> pure result
+    -- Never: one place gives one result
+    [] -> pure (Left (ScanError OutsideBuffer 0))
 
 -- | The scans of blocks of one buffer, in one call of the kernel: the
 -- bytes of a block file, unmasked, and the blocks to scan. The results
@@ -238,10 +247,16 @@ scanBlock txCount bytes = case scanBlocks bytes [BlockPlace 0 (BS.length bytes) 
 -- The records of all the blocks are in one array, and each t'BlockScan'
 -- has a part of it: see 'txs'.
 scanBlocks :: ByteString -> [BlockPlace] -> [Either ScanError BlockScan]
-scanBlocks bytes places = unsafePerformIO $ do
+scanBlocks bytes places =
   -- Pinned, as the call is safe, and freed with the last scan that
   -- shares it
-  records <- mallocForeignPtrArray (capacity asked)
+  unsafePerformIO (scanBlocksIn mallocForeignPtrArray bytes places)
+
+-- | 'scanBlocks' with the records in the memory that an action gives for a
+-- count of them.
+scanBlocksIn :: (Int -> IO (ForeignPtr TxRecord)) -> ByteString -> [BlockPlace] -> IO [Either ScanError BlockScan]
+scanBlocksIn memory bytes places = do
+  records <- memory (capacity asked)
   scanInto records bytes asked
   where
     asked = map kernelPlace places
@@ -254,18 +269,26 @@ scanBlocks bytes places = unsafePerformIO $ do
 -- of a scan of the block: a raw transaction is checked and its id is
 -- found without a value for each input and output, which haskoin-core
 -- builds to decode it (@docs\/design\/http.md@, "Against haskoin-store").
+--
+-- Up to 64 kB, the call is @unsafe@, for the reason of 'unmaskInPlace': a
+-- transaction of 64 kB takes some 60 µs, and one of 400 bytes less than
+-- the handing over of the core.
 scanTx :: ByteString -> Either ScanError TxRecord
 scanTx bytes
   -- No transaction has 4 GB: its count of bytes would not fit the kernel
   | BS.length bytes > fromIntegral (maxBound :: Word32) = Left (ScanError TrailingBytes 0)
   | otherwise = unsafePerformIO $
       unsafeUseAsCStringLen bytes $ \(dat, size) ->
-        alloca $ \record ->
-          alloca $ \stopped -> do
-            status <- c_scanTx (castPtr dat) (fromIntegral size) record stopped
-            if status == 0
-              then Right <$> peek record
-              else Left . ScanError (refusalOf status) . fromIntegral <$> peek stopped
+        -- The record, then the place where the scan stopped
+        allocaBytesAligned (recordSize + 4) (alignment (undefined :: TxRecord)) $ \record -> do
+          let stopped = record `plusPtr` recordSize
+              scan = if size <= 65536 then c_scanTxSmall else c_scanTx
+          status <- scan (castPtr dat) (fromIntegral size) record stopped
+          if status == 0
+            then Right <$> peek record
+            else Left . ScanError (refusalOf status) . fromIntegral <$> peek stopped
+  where
+    recordSize = sizeOf (undefined :: TxRecord)
 
 -- | 'scanBlocks' for the scan of a whole block file: the records are in
 -- memory that the garbage collector does not manage, which is freed as
@@ -390,7 +413,7 @@ instance Storable KernelPlace where
     pokeByteOff p 8 place.size
     pokeByteOff p 12 place.txCount
 
--- | @struct haskoin_indexer_scan_block@, 88 bytes: the totals of a block,
+-- | @struct haskoin_indexer_scan_block@, 96 bytes: the totals of a block,
 -- or the status that refuses it and the place where the scan stopped.
 data KernelBlock = KernelBlock
   { merkleRoot :: !Hash256,
@@ -406,14 +429,15 @@ data KernelBlock = KernelBlock
     fundingCount :: !Word32,
     historyCount :: !Word32,
     status :: !Word32,
-    stoppedAt :: !Word32
+    stoppedAt :: !Word32,
+    minted :: !Word64
   }
 
 -- | The layout of the C structure, which the C compiler checks against
 -- the same numbers. Only the kernel writes one, so nothing is written
 -- here.
 instance Storable KernelBlock where
-  sizeOf _ = 88
+  sizeOf _ = 96
   alignment _ = 8
   peek p =
     KernelBlock
@@ -430,6 +454,7 @@ instance Storable KernelBlock where
       <*> peekByteOff p 76
       <*> peekByteOff p 80
       <*> peekByteOff p 84
+      <*> peekByteOff p 88
   poke _ _ = pure ()
 
 -- | The true bytes, from bytes as they are in a block or undo file: byte
@@ -486,6 +511,10 @@ foreign import ccall safe "haskoin_indexer_scan_blocks"
 -- status.
 foreign import ccall safe "haskoin_indexer_scan_tx"
   c_scanTx :: Ptr Word8 -> Word32 -> Ptr TxRecord -> Ptr Word32 -> IO Word32
+
+-- | The same, for a small transaction.
+foreign import ccall unsafe "haskoin_indexer_scan_tx"
+  c_scanTxSmall :: Ptr Word8 -> Word32 -> Ptr TxRecord -> Ptr Word32 -> IO Word32
 
 -- | @haskoin_indexer_scan_unmask@: unmasks bytes in place with a key of 8
 -- bytes, from an offset in the file.

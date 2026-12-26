@@ -25,6 +25,10 @@ kernel does and what it refuses.
   significant first, read and written byte by byte (`Scan/BuildRecord.hs`).
   A funding record holds the position of the output in its block, not its
   index in the transaction.
+- A history record that is one of the last 8 of its transaction is left out:
+  `HASKOIN_INDEXER_SCAN_REPEATS` in C and `withoutRepeats` of the reference
+  hold the same 8. A spec that compares with the node takes `nub`. The C
+  compares the scripts: the keys are written only when the walk has ended.
 - `scanChainRecords` reports a refused undo record as a failed block. The
   doubts are settled one level up, in `Build.Scan` (`Build/Doubt.hs`).
 - `withBlockScans` frees the records when its action ends: the action must
@@ -39,6 +43,10 @@ kernel does and what it refuses.
 
 ## Changing the kernel
 
+- The walk computes no hash: ids and keys are given to a pair
+  (`haskoin_indexer_sha256_pair_add`) and written later. Read one only after
+  `haskoin_indexer_sha256_pair_finish`, which `scan_block` calls after its
+  walk. The merkle tree and the comparison of the undo checksum follow it.
 - A field added to a record changes three places together: the struct, its
   `_Static_assert` in the C file and the `Storable` instance.
 - An array added to the records of the scan touches: the C header and its
@@ -47,6 +55,9 @@ kernel does and what it refuses.
   `capacityBytes`), `BlockRecords`, `Scan.Reference`, and the literals of
   `PlanSpec`, `ScanPlanSpec` and `ScanRecordsSpec`.
 - `Refusal` is in the order of the C enum, from 1. Add to both at the end.
+- The functions that read bytes are in `haskoin_indexer_parse.h`, which
+  the writer of JSON (`haskoin_indexer_json.c`) includes too: a change of
+  a rule there changes both. Its tests: `Kernel/JsonSpec`, `Web/TxsJsonSpec`.
 - Inputs and outputs are stepped over in `skip_inputs` and `skip_outputs`
   only, and the records are written there when they get an emitter.
 - A `Refusal` constructor must not share its name with a `Failure`

@@ -336,12 +336,12 @@ fromBitcoin = Split {height = 478559, block = "000000000000000000651ef99cb9fcbe0
 -- The room of the networks of Bitcoin, as measured:
 --
 -- * Mainnet in December 2026, at height 978,160: 897 GB of block and
---   undo files and 13 GB for the set of unspent outputs; 338 GB at the
---   peak of the first build, at height 978,084, the table of ids and
+--   undo files and 13 GB for the set of unspent outputs; 265 GB at the
+--   peak of the first build, at height 980,205, the table of ids and
 --   the inputs of the spenders included (@docs\/design\/first-build.md@, "Room on
 --   the drive").
 -- * testnet4 in December 2026, at height 164,707: 15 GB for the node;
---   3.7 GB at the peak of the first build, at height 164,538, whose
+--   2.8 GB at the peak of the first build, at height 167,856, whose
 --   index has 1.6 GB, the table of ids and the inputs of the spenders
 --   included.
 -- * A regtest chain is what the user mines.
@@ -349,10 +349,8 @@ fromBitcoin = Split {height = 478559, block = "000000000000000000651ef99cb9fcbe0
 -- The room of the networks of Bitcoin Cash, as measured:
 --
 -- * Mainnet in December 2026, at height 980,580: 249 GB of block and
---   undo files and 5 GB for the set of unspent outputs; 113 GB at the
---   peak of the first build, at height 980,550, whose index has 41 GB
---   (@docs\/design\/decisions.md@, decision 3). That build kept its temporary files
---   to its end, so a build that deletes them as it goes takes less.
+--   undo files and 5 GB for the set of unspent outputs; 76 GB at the
+--   peak of the first build, at height 981,658, whose index has 41 GB.
 -- * testnet4 in December 2026, at height 335,506: 0.5 GB for the node,
 --   counted as 1 GB; 1 GB for the first build.
 --
@@ -380,8 +378,12 @@ fromBitcoin = Split {height = 478559, block = "000000000000000000651ef99cb9fcbe0
 --   the peak, its block index 0.19 GB, 3.4 GB of blocks kept at the
 --   peak, 0.3 GB of other files), the wallet index 9 GB (its seen set
 --   7.33 GB at the peak, @blocks.dat@ 0.18 GB, up to 0.75 GB for the
---   rest, 0.72 GB of key sets: 8.98 GB). The folder of a first sync of
---   three accounts ended at 7.42 GB, 7.11 GB of it the seen set.
+--   rest, 0.72 GB of key sets: 8.98 GB). A merge of the seen set that the
+--   follower waits for writes up to 4 parts at once
+--   ('Haskoin.Indexer.Wallet.Index.mergeSeenStep'), 0.2 GB more for some
+--   seconds: not counted, as the key sets of the blocks of today take less
+--   than 0.1 GB of their 0.72. The folder of a first sync of three
+--   accounts ended at 7.42 GB, 7.11 GB of it the seen set.
 --   Measured on 2026-12-14, a whole first sync of the node that the
 --   indexer runs, to height 980,124: the node's folder 19.32 GB at its
 --   peak, the wallet index 7.42 GB, 26.67 GB together.
@@ -413,7 +415,7 @@ allFacts =
         chainName = "main",
         client = bitcoinCore,
         regtest = False,
-        ownNode = OwnNode {arguments = ["-chain=main"], room = Need {node = 910, build = 338}},
+        ownNode = OwnNode {arguments = ["-chain=main"], room = Need {node = 910, build = 265}},
         walletNode = pruneLimits Need {node = 22, build = 9} 788931813183,
         proofs = [Lacks fromBitcoin]
       },
@@ -425,7 +427,7 @@ allFacts =
         chainName = "testnet4",
         client = bitcoinCore,
         regtest = False,
-        ownNode = OwnNode {arguments = ["-chain=testnet4"], room = Need {node = 15, build = 4}},
+        ownNode = OwnNode {arguments = ["-chain=testnet4"], room = Need {node = 15, build = 3}},
         walletNode = pruneLimits Need {node = 2, build = 1} 12523031142,
         proofs = []
       },
@@ -449,7 +451,7 @@ allFacts =
         chainName = "main",
         client = bitcoinCashNode,
         regtest = False,
-        ownNode = OwnNode {arguments = cashChain "main" <> ["-nowallet"], room = Need {node = 254, build = 113}},
+        ownNode = OwnNode {arguments = cashChain "main" <> ["-nowallet"], room = Need {node = 254, build = 76}},
         walletNode = pruneLimits Need {node = 10, build = 6} 218205011274,
         proofs = map Holds bitcoinCashSplits
       },

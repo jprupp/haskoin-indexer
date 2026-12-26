@@ -222,9 +222,11 @@ import Haskoin.Indexer.Layers.Tip (tipHeight)
 import Haskoin.Indexer.MempoolTxs (Pooled (..), child, fan, fanA, fanB, fanC, fanD, fromChainOf, mempoolOn, mh5c, spend, sweep)
 import Haskoin.Indexer.Node.BlocksFolder (BlocksFolder, openBlocksFolder)
 import Haskoin.Indexer.RegtestAddresses (named, namedAs)
+import Haskoin.Indexer.RegtestAnswers (addressTxsFrom, transactionsFrom, unspentsFrom)
 import Haskoin.Indexer.RegtestData (Fixture (..), bitcoinRegtest, blocksFolder, blocksFolderOf, cashRegtest, grownTo, grownToFrom, hashAt, loadChain, loadChainFrom, loadStale, regtestFiles, stale210, withFolderFrom, withFolderOf)
 import Haskoin.Indexer.RegtestIndex (Regtest (..), followerSettings, settledAt, withIndexAt, withIndexCopy, withRegtestIndex)
 import Haskoin.Indexer.RestNode (loadRestChain)
+import Haskoin.Indexer.Settled.FullTxs (foundTransactions)
 import Haskoin.Indexer.Settled.Index (Failure, Index (..), SortedPair (..))
 import Haskoin.Indexer.Wallet.Followed (followedWhere, sourceOfFollowed)
 import Haskoin.Indexer.Wallet.Index (closeWallet, newestHeight, walletStore)
@@ -668,7 +670,7 @@ cashHoldings =
   ]
 
 -- | A holding of either chain.
-data AnyHolding = forall n. AnyHolding (Holding n)
+data AnyHolding = forall n. (KnownNetwork n) => AnyHolding (Holding n)
 
 -- | Every holding, open, by its name: those of each chain apart, as their
 -- types say.
@@ -869,7 +871,7 @@ forCells ::
   Rule ->
   [AnyHolding] ->
   String ->
-  (forall n. Truth n -> Answers n -> Expectation) ->
+  (forall n. (KnownNetwork n) => Truth n -> Answers n -> Expectation) ->
   SpecWith Opened
 forCells rule rows asks check =
   forM_ rows $ \(AnyHolding row) ->
@@ -951,7 +953,7 @@ unspentSumSpec =
   describe "The balance of an address is its unspent outputs: confirmed is the sum of those of blocks, unconfirmed the sum of those of the mempool, and utxo their count" $
     forCells UnspentSum holdings "" $ \facts answers -> do
       balances <- got (answers.balances [facts.subject])
-      outputs <- got (answers.unspents [facts.subject] everything)
+      outputs <- got (unspentsFrom answers [facts.subject] everything)
       let ofBlocks = sum [output.value.get | output <- outputs, isJust (heightOf output.block)]
           ofMempool = sum [output.value.get | output <- outputs, heightOf output.block == Nothing]
           expected = (facts.balance.confirmed.get, facts.balance.unconfirmed.get, facts.balance.utxo)
@@ -967,7 +969,7 @@ txCountSpec =
   describe "The count txs of a balance is the count of the transactions that the list of the address gives" $
     forCells TxCount holdings "" $ \facts answers -> do
       balances <- got (answers.balances [facts.subject])
-      history <- got (answers.addressTxs facts.subject everything)
+      history <- got (addressTxsFrom answers facts.subject everything)
       (map (.txs) balances, fromIntegral (length history)) `shouldBe` ([facts.balance.txs], facts.balance.txs)
 
 {- Rule 4 -}
@@ -976,10 +978,10 @@ newestFirstSpec :: SpecWith Opened
 newestFirstSpec =
   describe "In a list, the entries of the mempool come first, newest first, then those of the blocks, newest first" $ do
     forCells NewestTxs holdings ": the three newest transactions of the address" $ \facts answers ->
-      take 3 <$> got (answers.addressTxs facts.subject everything) `shouldReturn` facts.newestTxs
+      take 3 <$> got (addressTxsFrom answers facts.subject everything) `shouldReturn` facts.newestTxs
     forCells NewestUnspent holdings ": the three newest unspent outputs of the address" $ \facts answers ->
       map (\output -> (output.block, output.outpoint, output.value.get)) . take 3
-        <$> got (answers.unspents [facts.subject] everything)
+        <$> got (unspentsFrom answers [facts.subject] everything)
         `shouldReturn` facts.newestUnspent
 
 {- Rule 5 -}
@@ -989,8 +991,8 @@ spentSpec =
   describe "An output that an input of a block or of the mempool spends is not unspent, and its transaction names that input as its spender" $
     forCells Spent holdings "" $ \facts answers -> do
       found <- forM facts.spent $ \(address, outpoint, _) -> do
-        txs <- got (answers.transactions [outpoint.hash])
-        outputs <- got (answers.unspents [address] everything)
+        txs <- got (transactionsFrom answers [outpoint.hash])
+        outputs <- got (unspentsFrom answers [address] everything)
         pure ([(tx.outputs !! fromIntegral outpoint.index).spender | tx <- txs], outpoint `elem` map (.outpoint) outputs)
       found `shouldBe` [([Just spender], False) | (_, _, spender) <- facts.spent]
 
@@ -1004,7 +1006,7 @@ inputsSpec =
   describe "An unconfirmed transaction is answered with its fee and, for each input, the address and the amount of the output that it spends, wherever the index holds that output" $
     forCells Inputs (wholeIndex holdings) "" $ \facts answers -> do
       let (txid, inputs, fee) = facts.unconfirmed
-      txs <- got (answers.transactions [txid])
+      txs <- got (transactionsFrom answers [txid])
       [(tx.fee.get, [(address, value.get) | StoreInput {address, value} <- tx.inputs]) | tx <- txs]
         `shouldBe` [(fee, inputs)]
 
@@ -1019,8 +1021,8 @@ sameTxSpec :: SpecWith Opened
 sameTxSpec =
   describe "A transaction is the same in the transactions of its block and by its id, with the inputs of the mempool that spend its outputs" $
     forCells SameTx (wholeIndex holdings) "" $ \facts answers -> do
-      inBlock <- got (answers.blockTransactions facts.spentIn)
-      byId <- got (answers.transactions (maybe [] (map (.txid)) inBlock))
+      inBlock <- got ((>>= traverse foundTransactions) <$> answers.blockTransactions facts.spentIn)
+      byId <- got (transactionsFrom answers (maybe [] (map (.txid)) inBlock))
       (inBlock, [(tx.outputs !! fromIntegral outpoint.index).spender | (_, outpoint, _) <- take 1 facts.spent, tx <- byId, tx.txid == outpoint.hash])
         `shouldBe` (Just byId, [Just spender | (_, _, spender) <- take 1 facts.spent])
 
@@ -1034,8 +1036,8 @@ listSpec =
       each <- concat <$> mapM (\address -> got (answers.balances [address])) facts.listed
       (together, facts.balance `elem` together) `shouldBe` (each, True)
     forCells ListUnspent holdings ": the unspent outputs" $ \facts answers -> do
-      together <- got (answers.unspents facts.listed everything)
-      each <- concat <$> mapM (\address -> got (answers.unspents [address] everything)) facts.listed
+      together <- got (unspentsFrom answers facts.listed everything)
+      each <- concat <$> mapM (\address -> got (unspentsFrom answers [address] everything)) facts.listed
       (length together, map (.block) together, sort (map (.outpoint) together))
         `shouldBe` (facts.listedUnspent, sortOn (Down . age) (map (.block) each), sort (map (.outpoint) each))
 
@@ -1045,14 +1047,14 @@ pageSpec :: SpecWith Opened
 pageSpec =
   describe "A page of a list is that part of the whole list: the entries after offset entries, limit of them, at any offset" $ do
     forCells TxPages holdings ": three transactions of the address at each offset" $ \facts answers -> do
-      whole <- got (answers.addressTxs facts.subject everything)
+      whole <- got (addressTxsFrom answers facts.subject everything)
       pages <- forM [0 .. length whole] $ \offset ->
-        (offset,,take 3 (drop offset whole)) <$> got (answers.addressTxs facts.subject (pageAt Nothing offset))
+        (offset,,take 3 (drop offset whole)) <$> got (addressTxsFrom answers facts.subject (pageAt Nothing offset))
       (fromIntegral (length whole), firstWrong pages) `shouldBe` (facts.balance.txs, [])
     forCells UnspentPages holdings ": three unspent outputs of the list of addresses at each offset" $ \facts answers -> do
-      whole <- got (answers.unspents facts.listed everything)
+      whole <- got (unspentsFrom answers facts.listed everything)
       pages <- forM [0 .. length whole] $ \offset ->
-        (offset,,take 3 (drop offset whole)) <$> got (answers.unspents facts.listed (pageAt Nothing offset))
+        (offset,,take 3 (drop offset whole)) <$> got (unspentsFrom answers facts.listed (pageAt Nothing offset))
       (length whole, firstWrong pages) `shouldBe` (facts.listedUnspent, [])
 
 {- Rule 10 -}
@@ -1061,19 +1063,19 @@ startSpec :: SpecWith Opened
 startSpec =
   describe "A list that starts at a transaction is the whole list from that transaction on, and a list that starts at a block is the whole list from the last transaction of that block on, with no unconfirmed entry; an offset counts from the start" $ do
     forCells StartAtTx holdings ": the transactions of the address from each of them" $ \facts answers -> do
-      whole <- got (answers.addressTxs facts.subject everything)
+      whole <- got (addressTxsFrom answers facts.subject everything)
       pages <- forM (zip [0 ..] whole) $ \(rank, entry) ->
-        (entry.txid,,twoPages (drop rank whole)) <$> fromStart answers (answers.addressTxs facts.subject) (StartParamHash entry.txid.get)
+        (entry.txid,,twoPages (drop rank whole)) <$> fromStart answers (addressTxsFrom answers facts.subject) (StartParamHash entry.txid.get)
       (fromIntegral (length whole), firstWrong pages) `shouldBe` (facts.balance.txs, [])
     forCells StartAtBlock holdings ": the transactions of the address from each height that has one, and from above the chain" $ \facts answers -> do
-      whole <- got (answers.addressTxs facts.subject everything)
+      whole <- got (addressTxsFrom answers facts.subject everything)
       pages <- forM (heightsOf (map (.block) whole)) $ \height ->
-        (height,,twoPages [entry | entry <- whole, maybe False (<= height) (heightOf entry.block)]) <$> fromStart answers (answers.addressTxs facts.subject) (StartParamHeight (fromIntegral height))
+        (height,,twoPages [entry | entry <- whole, maybe False (<= height) (heightOf entry.block)]) <$> fromStart answers (addressTxsFrom answers facts.subject) (StartParamHeight (fromIntegral height))
       (fromIntegral (length whole), firstWrong pages) `shouldBe` (facts.balance.txs, [])
     forCells StartAtBlock holdings ": the unspent outputs of the list of addresses from each height that has one, and from above the chain" $ \facts answers -> do
-      whole <- got (answers.unspents facts.listed everything)
+      whole <- got (unspentsFrom answers facts.listed everything)
       pages <- forM (heightsOf (map (.block) whole)) $ \height ->
-        (height,,twoPages [output | output <- whole, maybe False (<= height) (heightOf output.block)]) <$> fromStart answers (answers.unspents facts.listed) (StartParamHeight (fromIntegral height))
+        (height,,twoPages [output | output <- whole, maybe False (<= height) (heightOf output.block)]) <$> fromStart answers (unspentsFrom answers facts.listed) (StartParamHeight (fromIntegral height))
       (length whole, firstWrong pages) `shouldBe` (facts.listedUnspent, [])
   where
     -- Each height of the entries of a list, and a height that no chain
@@ -1090,6 +1092,6 @@ absentIdSpec =
       -- every holding has, asked between two ids of no transaction
       let known = [outpoint.hash | (_, outpoint, _) <- take 1 facts.spent]
           asked = [txHash "1111111111111111111111111111111111111111111111111111111111111111"] <> known <> [txHash "2222222222222222222222222222222222222222222222222222222222222222"]
-      txs <- got (answers.transactions asked)
+      txs <- got (transactionsFrom answers asked)
       raw <- got (answers.rawTransactions asked)
       (map (.txid) txs, length raw) `shouldBe` (known, 1)

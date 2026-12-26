@@ -49,6 +49,8 @@ module Haskoin.Indexer.Settled.Confirmed
     settledOnly,
     switchOfBlocks,
     settledIds,
+    settledIdBytes,
+    settledPlaceRecords,
     settledTxids,
     settledTxidsAt,
   )
@@ -56,16 +58,18 @@ where
 
 import Control.Monad (join)
 import Control.Monad.Trans.Class (lift)
+import Data.ByteString (ByteString)
 import Data.Maybe (fromMaybe)
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash, BlockHeader (..), BlockHeight)
 import Haskoin.Indexer.FasterBlocks (switchAfter)
-import Haskoin.Indexer.Files.Blocks (BlockEntry (..), blockAt, heightOfHash, heightOfTx, holdsTx)
-import Haskoin.Indexer.Files.IdTable (readIds)
+import Haskoin.Indexer.Files.Blocks (BlockEntry (..), TxSpan, blockAt, blockHashAt, heightOfHash, heightOfTx, holdsTx, spanOfTx)
+import Haskoin.Indexer.Files.IdTable (readIdBytes, readIds)
 import Haskoin.Indexer.Files.Manifest (Manifest (..), SortedFile (..), SortedFiles (..))
 import Haskoin.Indexer.Files.Spenders (SpendingInput, readSpenders)
 import Haskoin.Indexer.Files.Txids (candidates, txidSize)
-import Haskoin.Indexer.Files.Txs (readTxPlaces)
+import Haskoin.Indexer.Files.Txs (readTxPlaces, readTxRecords)
+import Haskoin.Indexer.Kernel.Lookup (DirectFile, numbersIn)
 import Haskoin.Indexer.Scan.BuildRecord (IdPrefix, TxPlace)
 import Haskoin.Indexer.Settled.Index
 import Haskoin.Network.Data (Net, Network)
@@ -93,8 +97,17 @@ data Confirmed (n :: Net) = Confirmed
     entryAt :: BlockHeight -> Maybe BlockEntry,
     -- | the height of a block of the chain
     heightOfHash :: BlockHash -> Maybe BlockHeight,
+    -- | the hash of the block at a height of the chain
+    hashAt :: BlockHeight -> Maybe BlockHash,
     -- | the height of the block of a transaction, by its number
     heightOfTx :: Word32 -> Maybe BlockHeight,
+    -- | The block of a transaction, by its number: its height, and which
+    -- transactions and how many outputs it has.
+    blockOfTx :: Word32 -> Maybe TxSpan,
+    -- | The records of the file of transactions, 8 bytes each, of
+    -- transactions of the chain that follow each other, from the one of
+    -- this number, so many of them: fewer at the end of the chain.
+    placeRecords :: Word32 -> Int -> Lookup ByteString,
     -- | The places of transactions, from the one of this number, so many
     -- of them at most, in one block: the two fields of @txs.dat@.
     txPlaces :: Word32 -> Int -> Lookup [TxPlace],
@@ -103,6 +116,11 @@ data Confirmed (n :: Net) = Confirmed
     -- read of the settled ones ("Haskoin.Indexer.Files.IdTable"). The
     -- caller gives numbers of the chain only.
     ids :: [Word32] -> Lookup [TxHash],
+    -- | The ids of so many transactions that follow each other, from the
+    -- one of this number: 32 bytes each, in the order of the hash, with one
+    -- read of the settled ones. The ids of a block and those of the rows of
+    -- a list ("Haskoin.Indexer.Settled.Rows") are written from these bytes.
+    idBytes :: Word32 -> Int -> Lookup ByteString,
     -- | The spenders of outputs, from the one of this output number, so
     -- many of them: the number of the transaction and the index of its
     -- input, or 'Nothing' for an output that no transaction of the chain
@@ -113,7 +131,15 @@ data Confirmed (n :: Net) = Confirmed
     txids :: IdPrefix -> Lookup [Word32],
     -- | The same, in the block at this height only, from the one place
     -- that holds the block.
-    txidsAt :: IdPrefix -> BlockHeight -> Lookup [Word32]
+    txidsAt :: IdPrefix -> BlockHeight -> Lookup [Word32],
+    -- | Whether the blocks above the settled ones have a transaction whose
+    -- id starts with these 8 bytes.
+    heldAbove :: IdPrefix -> Bool,
+    -- | Whether those blocks spend one of so many outputs, from the one of
+    -- this output number. With the field before, it says whether the settled
+    -- files alone know a transaction
+    -- ("Haskoin.Indexer.Settled.CachedTxs").
+    spentAbove :: Word64 -> Int -> Bool
   }
 
 -- | The confirmed chain of the settled files alone.
@@ -126,12 +152,18 @@ settledOnly index =
       switched = switchOfBlocks index.network (blockAt index.blocks) Nothing index.manifest.height,
       entryAt = blockAt index.blocks,
       heightOfHash = heightOfHash index.blocks,
+      hashAt = blockHashAt index.blocks,
       heightOfTx = heightOfTx index.blocks,
       txPlaces = \first count -> orDefect TxsFile =<< lift (readTxPlaces index.txs index.manifest.txCount first count),
+      blockOfTx = spanOfTx index.blocks,
+      placeRecords = settledPlaceRecords index,
       ids = settledIds index,
+      idBytes = settledIdBytes index,
       spenders = \first count -> orDefect SpendersFile =<< lift (readSpenders index.spenders index.manifest.txCount first count),
       txids = settledTxids index,
-      txidsAt = settledTxidsAt index
+      txidsAt = settledTxidsAt index,
+      heldAbove = const False,
+      spentAbove = \_ _ -> False
     }
 
 -- | Where a chain whose blocks are in memory switched to one-minute
@@ -157,6 +189,16 @@ switchOfBlocks network entryAt before best = join (switchAfter network timeAt kn
 settledIds :: Index n -> [Word32] -> Lookup [TxHash]
 settledIds index numbers = orDefect TableOfIds =<< lift (readIds index.ids index.manifest.txCount numbers)
 
+-- | The ids of so many settled transactions that follow each other, from
+-- a number, as the records of the table of ids, with one read.
+settledIdBytes :: Index n -> Word32 -> Int -> Lookup ByteString
+settledIdBytes index first count = orDefect TableOfIds =<< lift (readIdBytes index.ids index.manifest.txCount first count)
+
+-- | The records of the file of transactions of settled transactions that
+-- follow each other, with one read: fewer past the last one.
+settledPlaceRecords :: Index n -> Word32 -> Int -> Lookup ByteString
+settledPlaceRecords index first count = orDefect TxsFile =<< lift (readTxRecords index.txs index.manifest.txCount first count)
+
 -- | The settled transactions whose id starts with these 8 bytes, newest
 -- first: those of the recent file, then those of the base file. The two
 -- files are read one after the other: read at once, a question about one
@@ -164,8 +206,8 @@ settledIds index numbers = orDefect TableOfIds =<< lift (readIds index.ids index
 -- 0.7 ms more, as these reads already run side by side.
 settledTxids :: Index n -> IdPrefix -> Lookup [Word32]
 settledTxids index prefix = do
-  recent <- maybe (pure []) (inTxidFile prefix) index.txids.recent
-  (recent <>) <$> inTxidFile prefix index.txids.base
+  recent <- inRecentTxids index prefix
+  (recent <>) <$> inBaseTxids index prefix
 
 -- | The settled transactions of the block at a height whose id starts
 -- with these 8 bytes, newest first, from the one file of ids that holds
@@ -175,14 +217,19 @@ settledTxids index prefix = do
 settledTxidsAt :: Index n -> IdPrefix -> BlockHeight -> Lookup [Word32]
 settledTxidsAt index prefix height = case blockAt index.blocks height of
   Nothing -> pure []
-  Just entry -> filter (holdsTx entry) <$> maybe (pure []) (inTxidFile prefix) (fileOf entry)
+  Just entry -> filter (holdsTx entry) <$> (if entry.firstTx < baseTxCount then inBaseTxids else inRecentTxids) index prefix
   where
-    fileOf entry
-      | entry.firstTx < baseTxCount = Just index.txids.base
-      | otherwise = index.txids.recent
     baseTxCount = fromIntegral (index.manifest.txids.base.size `div` txidSize)
 
+-- | The transactions of the base file of ids, and of the recent file,
+-- whose id starts with these 8 bytes, newest first.
+inBaseTxids, inRecentTxids :: Index n -> IdPrefix -> Lookup [Word32]
+inBaseTxids index = inTxidFile ((\direct -> direct.txids.base) <$> index.direct) index.txids.base
+inRecentTxids index prefix = maybe (pure []) (\sorted -> inTxidFile ((\direct -> direct.txids.recent) =<< index.direct) sorted prefix) index.txids.recent
+
 -- | The transactions of one file of ids whose id starts with these 8
--- bytes, newest first.
-inTxidFile :: IdPrefix -> Sorted -> Lookup [Word32]
-inTxidFile prefix sorted = orDefect TxidsFile =<< lift (candidates sorted.keys sorted.file prefix)
+-- bytes, newest first: from the kernel, or through the file.
+inTxidFile :: Maybe DirectFile -> Sorted -> IdPrefix -> Lookup [Word32]
+inTxidFile direct sorted prefix =
+  kernelOr direct (`numbersIn` prefix) $
+    orDefect TxidsFile =<< lift (candidates sorted.keys sorted.file prefix)

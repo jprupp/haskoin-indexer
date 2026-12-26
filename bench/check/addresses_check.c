@@ -10,13 +10,19 @@
  *                                first
  *   BUILD/spenders/unspent       bit N modulo 8 of byte N / 8 is set when
  *                                no input spends output number N
- *   BUILD/scan/fundings/B.dat    28 bytes: key 12, transaction 4, position
+ *   BUILD/scan/fundings/B.dat    chunks, by the layout at the head of
+ *                                cbits/haskoin_indexer_chunk.h, of records
+ *                                of 28 bytes: key 12, transaction 4, position
  *                                in the block 4, amount 8, most
- *                                significant byte first; on Bitcoin Cash
+ *                                significant byte first; bits 51 to 61
+ *                                of the amount are the index of the
+ *                                output in its transaction plus one, or 0
+ *                                past the first 2,047; on Bitcoin Cash
  *                                bit 62 of the amount marks an output
  *                                that holds tokens, and stays in the
  *                                unspent outputs of the address file
- *   BUILD/scan/histories/B.dat   16 bytes: key 12, transaction 4
+ *   BUILD/scan/histories/B.dat   chunks too, of records of 16 bytes: key
+ *                                12, transaction 4
  *   INDEX/addresses              the records of Files/Address/Record.hs
  *   INDEX/addresses.keys         18 bytes for each block of 4,096 bytes:
  *                                first key 12, offset 6
@@ -163,6 +169,73 @@ static const uint8_t *vlq(const uint8_t *p, const uint8_t *end, uint64_t *value)
 }
 
 /* ---- the chain ---- */
+
+static uint32_t le16(const uint8_t *p)
+{
+    return (uint32_t)p[1] << 8 | p[0];
+}
+
+static void put_be32(uint8_t *p, uint32_t x)
+{
+    for (int i = 0; i < 4; i++)
+        p[i] = (uint8_t)(x >> (24 - 8 * i));
+}
+
+/* The records of a bucket file, of funding records (kind 1, 28 bytes) or
+ * history records (kind 2, 16 bytes), one after the other: the file is
+ * chunks. The checksums are not read. */
+static uint8_t *read_records(const char *path, int kind, size_t *count)
+{
+    size_t size, record_size = kind == 1 ? 28 : 16;
+    uint8_t *file = read_file(path, &size);
+    *count = 0;
+    for (size_t at = 0; at < size; at += le32(file + at)) {
+        if (size - at < 17 || le32(file + at) < 17 || le32(file + at) > size - at)
+            die("not whole chunks", path);
+        *count += le32(file + at + 4);
+    }
+    uint8_t *records = malloc(*count * record_size + 1), *to = records;
+    if (records == NULL)
+        die("no memory for", path);
+    for (size_t at = 0; at < size; at += le32(file + at)) {
+        const uint8_t *chunk = file + at, *p = chunk + 13;
+        const uint8_t *end = chunk + le32(chunk) - 4;
+        uint32_t width = chunk[12] & 15, tx = 0;
+        if (chunk[12] >> 4 != kind)
+            die("a chunk of another kind", path);
+        for (uint32_t i = 0; i < le32(chunk + 4); i++, to += record_size) {
+            uint32_t head = kind == 1 ? *p++ : 0, first = 0;
+            for (uint32_t b = 0; b < width; b++)
+                first |= (uint32_t)*p++ << 8 * b;
+            put_be32(to, le32(chunk + 8) + first);
+            memcpy(to + 4, p, 8);
+            p += 8;
+            uint32_t more = le16(p);
+            tx = more == 0xffff ? le32(p + 2) : tx + more;
+            p += more == 0xffff ? 6 : 2;
+            put_be32(to + 12, tx);
+            if (kind == 2)
+                continue;
+            uint32_t position = le16(p);
+            put_be32(to + 16, position == 0xffff ? le32(p + 2) : position);
+            p += position == 0xffff ? 6 : 2;
+            uint64_t mark = head >> 3, amount = 0;
+            if (mark == 31) {
+                mark = le16(p);
+                p += 2;
+            }
+            for (uint32_t b = 0; b < (head & 7); b++)
+                amount |= (uint64_t)*p++ << 8 * b;
+            amount |= mark << 51;
+            put_be32(to + 20, (uint32_t)(amount >> 32));
+            put_be32(to + 24, (uint32_t)amount);
+        }
+        if (p != end)
+            die("a chunk whose records do not end with it", path);
+    }
+    free(file);
+    return records;
+}
 
 static size_t block_count;
 static uint32_t *first_tx, *block_outputs;
@@ -432,6 +505,10 @@ static struct totals pass_file(void)
  * record: bit 62. Every sum is without it. */
 #define TOKEN_MARK (UINT64_C(1) << 62)
 
+/* The index of an output in its transaction plus one, or 0 past the first
+ * 2,047 outputs: bits 51 to 61. Every sum is without it. */
+#define INDEX_BITS (UINT64_C(2047) << 51)
+
 struct plain {
     uint64_t fundings, histories, amounts, unspent, balance, tokens;
     uint64_t replaced_records, replaced_unspent, replaced_amounts;
@@ -463,21 +540,18 @@ static uint64_t asked_fundings[3], asked_histories[3];
 static void check_bucket(const char *build, size_t bucket, struct plain *p)
 {
     char path[4096], name[25];
-    size_t fundings_size, histories_size;
+    size_t nf, nh;
     snprintf(path, sizeof path, "%s/scan/fundings/%05zu.dat", build, bucket);
-    uint8_t *fundings = read_file(path, &fundings_size);
+    uint8_t *fundings = read_records(path, 1, &nf);
     snprintf(path, sizeof path, "%s/scan/histories/%05zu.dat", build, bucket);
-    uint8_t *histories = read_file(path, &histories_size);
-    if (fundings_size % 28 != 0 || histories_size % 16 != 0)
-        die("a bucket file is not whole records", path);
-    size_t nf = fundings_size / 28, nh = histories_size / 16;
+    uint8_t *histories = read_records(path, 2, &nh);
     p->fundings += nf;
     p->histories += nh;
 
     /* Pass 2: plain, in the order of the file */
     for (size_t i = 0; i < nf; i++) {
         const uint8_t *r = fundings + 28 * i;
-        uint64_t marked = be64(r + 20), amount = marked & ~TOKEN_MARK;
+        uint64_t marked = be64(r + 20), amount = marked & ~(TOKEN_MARK | INDEX_BITS);
         uint64_t output = output_number(be32(r + 12), be32(r + 16));
         if (bucket_of(r) != bucket)
             FAIL("a funding record of bucket %zu has a key of another bucket", bucket);
@@ -486,7 +560,7 @@ static void check_bucket(const char *build, size_t bucket, struct plain *p)
             continue;
         }
         if (amount >> 51)
-            FAIL("funding record %zu of bucket %zu has an amount of 2^51 or more besides the mark of the tokens", i, bucket);
+            FAIL("funding record %zu of bucket %zu has an amount of 2^51 or more besides its marks", i, bucket);
         p->amounts += amount;
         p->tokens += (marked & TOKEN_MARK) != 0;
         int unspent = bit_of(output);
@@ -555,7 +629,7 @@ static void check_bucket(const char *build, size_t bucket, struct plain *p)
             const uint8_t *f = fundings + 28 * fj;
             if (fj > fi && memcmp(f + 12, f - 28 + 12, 8) == 0)
                 FAIL("bucket %zu: two funding records of one output of key %s", bucket, name);
-            uint64_t amount = be64(f + 20) & ~TOKEN_MARK;
+            uint64_t amount = be64(f + 20) & ~(TOKEN_MARK | INDEX_BITS);
             uint64_t output = output_number(be32(f + 12), be32(f + 16));
             received += amount;
             if (output == UINT64_MAX || !bit_of(output) || is_replaced(output))

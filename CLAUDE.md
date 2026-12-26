@@ -88,12 +88,13 @@ Read a file before any work on what its line names.
 
 - `claude-notes/node-files.md`: the node's block and undo files, their readers in `Node`.
 - `claude-notes/scanner.md`: scanning blocks, the scanner kernel in C and its binding.
-- `claude-notes/files.md`: a file of the index, `Haskoin.Indexer.Files`.
+- `claude-notes/files.md`: a file of the index, `Haskoin.Indexer.Files`, `Kernel.Lookup`.
 - `claude-notes/first-build.md`: the first build, `Build`, the router kernel, benchmark `first-build`.
-- `claude-notes/answers.md`: the answers, `Settled`, benchmark `answers`.
+- `claude-notes/answers.md`: the answers, `Settled`, reads not in memory (`Cold`, `FanOut`), benchmark `answers`.
 - `claude-notes/tip.md`: the tip layer, folds, base and recent joined, `Layers`, `Follow`, benchmark `follow`.
 - `claude-notes/faster-blocks.md`: the one-minute blocks of Bitcoin Cash, the subsidy of a block, `FasterBlocks`, `switched`.
 - `claude-notes/web.md`: routes, `Web`, the gate, compression, `app/` and `Run`, timing and load against haskoin-store.
+- `claude-notes/compression.md`: the gzip kernel, `Kernel.Gzip`, `Web.Compress`.
 - `claude-notes/compare.md`: the trial `store-compare` (`bench/trials`), its stage `--hw`, and their runs; `cash-test-data`, the maker of `test/data/bch-regtest`.
 - `claude-notes/hw.md`: a trial of `hw` against the indexer.
 - `claude-notes/embedded.md`: `Haskoin.Indexer.Embedded`, the entries of `Run` for a caller that goes on, the deletion of a wallet index (`Run.Delete`), the early bind of the port, `EmbeddedSpec`.
@@ -107,6 +108,7 @@ Read a file before any work on what its line names.
 - `claude-notes/seen-set-benchmark.md`: a run of the benchmark `seen-set`, a check of a seen set, "same bytes".
 - `claude-notes/wallet-web.md`: the answers of wallet mode, `Wallet.Web`, their specs.
 - `claude-notes/measuring.md`: a timing, a measure of speed or of allocation.
+- `claude-notes/standard-benchmark.md`: is a build faster or slower than another, `bench/standard.py`, `bench/standard_parts`, `ServeIndex`; the time of a first sync of wallet mode.
 - `claude-notes/tests.md`: a spec and its data, a kernel check, a failure on CI alone.
 
 ## Working notes
@@ -131,10 +133,13 @@ Read a file before any work on what its line names.
   `stack.yaml` names (TEMPORARY, until they are on Hackage); `../haskoin-core`
   and `../haskoin-client` are their masters, which may be ahead
   (`git -C ../haskoin-core show COMMIT:PATH`).
-- `haskoin-indexer.cabal` is in git on purpose (the owner wants it committed):
-  hpack writes it from `package.yaml`; regenerate it with
-  `nix develop --accept-flake-config -c hpack --force` and commit it.
-  Binary serialisation is `Data.Bytewise` (package bytewise), never cereal or persist.
+- `haskoin-indexer.cabal` is in git on purpose, and hpack writes it from
+  `package.yaml`: change `package.yaml`, build, and commit both.
+- Binary serialisation is `Data.Bytewise` (package bytewise), never cereal or
+  persist, and JSON is `Data.Bytewise.Json`, never aeson.
+- The sort, the sorted files, the safe writes and the reads from the page
+  cache are `Sediment.*`, the library that `stack.yaml` pins: a fix there
+  is a change to jprupp/sediment, then a new pin.
 
 ### Traps
 
@@ -184,5 +189,5 @@ Read a file before any work on what its line names.
   not from local `master`: the agent runs `git merge --ff-only COMMIT` first.
 - A `haskell-dev build` while `haskell-dev test` runs replaces the program
   that the specs start: `posix_spawnp: permission denied`. Wait for its end.
-- A timing or a measure of speed: `claude-notes/measuring.md`. A spec, its
-  data, a kernel check, or a failure on CI alone: `claude-notes/tests.md`.
+- As root, no password (`claude-notes/measuring.md`): `sudo -n /usr/local/sbin/trim-as-root`
+  trims the drive between long runs; `… /profile-as-root WHAT PID SECONDS`: perf, bpftrace.

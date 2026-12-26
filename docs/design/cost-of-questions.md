@@ -11,11 +11,11 @@ ids and its spenders.
 | Balance of an address | 1 | Its record in the address file |
 | Balance of an address never used | 1 | The same read, which finds no record |
 | Listing of an address | 1, then 1 for each run of transactions near each other | The record, and 1 or 2 reads more when the history is long; then the ids in `ids.dat`, one read for the records from one number to another when the gaps between them are 128 records at most. The table of blocks, in memory, gives the place of each transaction |
-| Unspent outputs of an address | 1, then 2 for each run of transactions near each other; from a height, 1 more for each step of a search | The record, then for the transactions of the page their ids in `ids.dat` and their records in `txs.dat`, which say where the outputs of each start among those of its block: one read of each file for a run of numbers near each other, as for a listing. The record gives the amount and the place of each output; the script is the one of the address asked. No transaction is read from the node's files. An offset is passed over with no read: the record gives the transaction of each output, and the offset leaves out whole transactions by their counts. A start at a height or a transaction is found by a search of the unspent outputs, which the record keeps by falling transaction number: none when it falls in the 4,096 bytes that the first read took, else each step reads 256 outputs, 4,096 bytes, and halves the outputs left, 14 steps at most for 2.2 million outputs |
+| Unspent outputs of an address | 1, then 1 for each run of transactions near each other; from a height, 1 more for each step of a search | The record, then for the transactions of the page their ids in `ids.dat`: one read for a run of numbers near each other, as for a listing. The record gives the amount, the place and the index of each output (a run with an output past the first 2,047 of its transaction reads `txs.dat` too, for its index); the script is the one of the address asked. No transaction is read from the node's files. An offset is passed over with no read: the record gives the transaction of each output, and the offset leaves out whole transactions by their counts. A start at a height or a transaction is found by a search of the unspent outputs, which the record keeps by falling transaction number: none when it falls in the 4,096 bytes that the first read took, else each step reads 256 outputs, 4,096 bytes, and halves the outputs left, 14 steps at most for 2.2 million outputs |
 | Raw transaction by id | 3 | `txids`, `txs.dat`, the `blk` file. The scanner kernel checks the bytes of the transaction and hashes them, with nothing decoded, and the id is compared with the id asked |
 | Full transaction by id | 6, then 1 for each run of spenders near each other | The 3 reads above, the records of its group of undo entries in `undo-groups.dat` and the group in the `rev` file (none for a coinbase), its part of `spenders.dat`, which names the input of each spender; then the ids of the spenders in `ids.dat`. Nothing of a spender is read, since 2026-12-05 |
 | Transactions of a block | 3, then 1 for each run of spenders outside the block near each other | The block, its undo record, its part of `spenders.dat`, then the ids of the spenders outside the block in `ids.dat` |
-| Best block, block at a height, latest blocks | 2 for each block, 3 with the ids | The table of blocks is in memory, but haskoin-store gives the id of the coinbase: `txs.dat` and the start of the block. The ids of all its transactions are one read of `ids.dat`, and the id of the coinbase, hashed, is compared with its record |
+| Best block, block at a height, latest blocks | 1 for each block, none for a block of the tip layer | The table of blocks, in memory, has every number of the answer. haskoin-store gives the id of the coinbase, or all the ids of the block: one read of `ids.dat`. The node's files are not read, since 2026-12-24 |
 
 
 ## Measured
@@ -67,7 +67,7 @@ hashes and their index, and the two tables of first keys. It is 556 MB
 resident. The warm runs of the questions of a sync stayed under 0.75 GB,
 and the pages of 200,000 items under 0.95 GB. All the unspent outputs of
 the largest record took 1.9 to 2.0 GB, with 0.82 GB of live data, as they
-are taken a run of transactions at a time (`unspentsOf`). Its newest
+are taken a run of transactions at a time (`unspentParts`). Its newest
 200,000 unspent outputs reached 1.09 to 1.10 GB, with 0.55 to 0.56 GB of
 live data: the answer itself is most of what the page adds to the open
 index. The estimate of 10,000 reads in well under a second for the
@@ -77,7 +77,7 @@ balances of a wallet holds: 5,000 balances took 38 ms with nothing cached.
 undo record of its block, 248 kB on average in the last weeks of
 mainnet, checks its checksum, and steps over the entries of the
 transactions before it to reach its own. A loop on the bytes steps over
-them (`Node.UndoFiles.storedOutputsOf`). The decoder of the whole record
+them (`Node.UndoFiles.entryOfBlock`). The decoder of the whole record
 (`decodeStored`) made values of the heap for each number and was
 rejected. On 4 cores and 8 GB, 2026-12-01, in turn A B B A: the step to
 the middle entry of 300 blocks took 106 and 104 µs instead of 405 and 426;
@@ -184,15 +184,14 @@ thread. Now each read asks the system first for its bytes from the page
 cache only (`preadv2` with `RWF_NOWAIT`, Linux 4.14), in an `unsafe`
 call, which never waits (`Sediment.CacheFirst`). Each part of a
 question first runs in an attempt, in the thread of its caller: a read
-whose bytes are not in memory ends the attempt instead of waiting. The
-part that ended, and those after it, which skip their attempt since the
-next reads are mostly cold too, then run on threads of their own, with
-reads that wait for the drive as before. Warm, a question starts no
-thread, but for its items when it has more than 8, which share the cores,
-each core with one attempt for all its items: an attempt costs a few
-hundred nanoseconds, as much as a small item, and a page of 200,000
-transactions has tens of thousands of them. Cold, the first part stops at
-its first read, and the parts then run as they did. A lone item, such as
+whose bytes are not in memory ends the attempt instead of waiting. What
+happened next until 2026-12-24 was a thread for each part, whose reads
+waited; "Cold reads in rounds" below has what replaced it. Warm, a question starts no
+thread, but for its items when it has more than 8, which share the cores
+that no other question works on ("The items on the free cores only" in
+[http.md](http.md)), each thread with one attempt for all its items: an
+attempt costs a few hundred nanoseconds, as much as a small item, and a page of 200,000
+transactions has tens of thousands of them. A lone item, such as
 the one transaction of a question, runs once, with no attempt: it has no
 other part to wait with. Two halves about more than 1,000 transactions,
 which take milliseconds each, still run at once on two threads
@@ -219,6 +218,53 @@ core ("Each connection held on a core"): one transaction with 1 client,
 time costs a little more cold, as each part first tries memory: one
 transaction 0.59 to 0.60 ms against 0.51 to 0.54.
 
+**Cold reads in rounds, since 2026-12-24.** The files of mainnet take
+1,060 GB, so most requests there read the drive. A thread for each part whose
+bytes were not in memory ("cold") was dear: 100 full transactions made some
+700 `safe` calls that waited, each of which handed the core of the runtime
+from one thread of the system to another, 8 to 15 µs of processor time a
+read. The system itself needs 3 µs to bring 4 KiB from the drive, and a read
+from memory takes 0.3 µs.
+
+A read that misses its bytes now ends its item and says which bytes it needs,
+in the kernels and in Haskell (`Haskoin.Indexer.Cold`). The thread goes on
+with the other items, then waits for what all of them miss in one `safe`
+call: the system is told of each read first (`posix_fadvise`), so that the
+drive has them all at once, then each is waited for. The items then run
+again (`Haskoin.Indexer.FanOut`). Their first reads now come from memory, and
+each item ends one read further, until it has its answer: a full transaction
+waits 4 times for its 7 reads, since those that do not depend on each other
+are named together. A thread collects 128 reads before it waits, and an
+answer of thousands of reads has at most some 128 on the drive for each core
+that works for it.
+
+The bytes can leave the memory again before their item reads them. After 6
+rounds an item runs on a thread that waits, as before, so every question
+ends. So do the items on a file system that cannot say what is in memory.
+
+The area `cold` of the standard benchmark ([tests.md](tests.md)), on testnet4
+with 4 cores, before and after. Every answer kept its bytes, and the drive
+gave the same or up to 14 % less:
+
+| Answer | Time, 1 client | Processor time, 1 client | Answers a second, 64 clients | Processor time, 64 clients |
+|---|---|---|---|---|
+| One full transaction | 0.33 to 0.29 ms | 0.081 to 0.063 ms | 42,300 to 50,000 | 0.081 to 0.069 ms |
+| 100 full transactions | 2.86 to 1.89 ms | 8.51 to 4.73 ms | 1,050 to 1,690 | 3.01 to 2.02 ms |
+| 100 raw transactions | 1.24 to 1.08 ms | 3.15 to 2.07 ms | 2,850 to 3,750 | 1.08 to 0.86 ms |
+| Balances of 100 addresses | 0.61 to 0.49 ms | 1.61 to 0.88 ms | 2,700 to 4,460 | 1.23 to 0.71 ms |
+| Unspent outputs of 100 addresses | 5.35 to 2.77 ms | 17.4 to 7.3 ms | 530 to 950 | 6.16 to 3.46 ms |
+| 100 transactions of an address | 0.34 to 0.30 ms | 0.65 to 0.21 ms | 9,050 to 19,900 | 0.37 to 0.17 ms |
+| The sync of a wallet | 0.64 to 0.51 ms | 1.31 to 0.77 ms | 4,060 to 6,220 | 0.79 to 0.52 ms |
+
+The figures of 64 clients count the reads of the drive less: the files leave
+the memory once, before a series of requests. With all bytes in memory, the
+lists of 100 kept their speed and their processor time within 0.4 %.
+
+Rejected: to tell the system of a read in the kernel itself, which saves a
+call, as `posix_fadvise` can wait for the queue of the drive or for the file
+system, and a collection of the memory waits for an `unsafe` call; and
+`io_uring`, which many containers forbid.
+
 **The node's files kept open, since 2026-12-05.** A full transaction
 reads 4.3 places of the node's block and undo files on testnet4 and 5.0
 on mainnet, and a question of 100 transactions 479 and 551 (counted with
@@ -227,7 +273,10 @@ name, asked its size and closed it. Warm, a read of 300 bytes took 2.6
 µs, of which the opening and the closing took 1.7 µs and the read 0.45
 µs. Now a file is kept open between reads
 (`Haskoin.Indexer.Node.OpenFiles`), and its bytes are unmasked where they
-were read: 0.45 µs a read, and 0.18 µs for the size. A process may open
+were read: 0.45 µs a read, and 0.18 µs for the size. (The library that
+asks the size cost more than that around its call; since 2026-12-24 one C
+function asks it, `haskoin_indexer_open_file.h`, and 100 raw transactions
+take 5 % less processor time.) A process may open
 only so many files, and a mainnet node has 11,800. A bound of 1,024 files
 saved only 3 opens of 10 on mainnet, whose questions read its files at
 random. So the process raises its limit of open files to the most that
@@ -263,18 +312,26 @@ on threads of their own did not remove the loss.
 
 The node only appends to its files, also in a reorganisation, whose blocks
 go at the end of the last files: a file kept open reads the bytes that a
-file opened again would read, and the size asked at each read covers a
-file that grew. A name that names another file, or none, is the one change
-that an open file would not see: a node that prunes deletes files, which
-the indexer refuses at its start but cannot stop later. So each read asks
-the count of names of its file with its size; a file that has none is let
-go, and its name is opened again, which fails as before when the file is
-gone. A sweep looks at the next 32 files kept, 16 times a second at most,
-at a read, and lets go those that have no name, so that no file that the
-node deleted stays held on the drive: the 11,800 files of mainnet within
-23 seconds of reads. A sweep of a sixteenth of the files once a second
-cost the read that made it 0.6 to 1.8 ms on mainnet; 32 files cost nothing
-that shows.
+file opened again would read. A name that names another file, or none, is
+the one change that an open file would not see: a node that prunes deletes
+files, which the indexer refuses at its start but cannot stop later. So
+each reader in Haskell asks the count of names of its file with its size;
+a file that has none is let go, and its name is opened again, which fails
+as before when the file is gone. The fetch kernel, which answers the
+settled transactions in memory, does not ask since 2026-12-24: it gives a
+transaction only when its bytes hash to the id asked and its undo entries
+have the checksum of the index, so the bytes of a file deleted since give
+the right answer or none. The witness of a transaction is under neither
+check, and is then that of the old file. 100 transactions ask the state of
+2 files instead of 202, all of them in the sweep, and on testnet4, warm,
+with 4 clients, take 4.4 % less processor time, 100 raw ones 4.6 %, the
+sync of a wallet 1.9 % and one transaction 0.9 % (medians of 8 runs, in
+turn A B B A). A sweep looks at the next 32 files kept, 16 times a second
+at most, at a read, and lets go those that have no name, so that no file
+that the node deleted stays held on the drive: the 11,800 files of mainnet
+within 23 seconds of reads. A sweep of a sixteenth of the files once a
+second cost the read that made it 0.6 to 1.8 ms on mainnet; 32 files cost
+nothing that shows.
 
 The system holds the descriptors of a process in a table that it makes
 twice as large when a descriptor gets a number past its end, at 64, 128,
@@ -310,7 +367,7 @@ of an address takes the id of each transaction from the table of ids,
 with one read for each run of numbers near each other (`idsOf` of
 `Haskoin.Indexer.Settled.Txs`), and its place from the table of blocks in
 memory: no transaction is read. A block with every id reads the table
-once, beside its coinbase, and no longer reads the block whole. Of each
+once, and no longer reads the block whole. Of each
 spender of an output, the id comes from the table, and the inputs are
 walked in its bytes with nothing decoded and no hash. Three more changes
 came with these, each timed apart and kept because it was faster: the
@@ -436,3 +493,116 @@ transaction, 1,000 of 100, 13,130 of the sync and 1,000 of the
 transactions of a block, 8.0 GB; and against haskoin-store on the chain of
 the trial `store-compare` (`bench/trials/StoreCompare.hs`), 56,035 requests, none with a new
 difference.
+
+**The block answers from the table of blocks, 2026-12-24.** A block answer
+read the first bytes of its block in the node's file, decoded and hashed
+the coinbase, wrote its header again and hashed it, for facts that the
+index can hold: the sum of the outputs of the coinbase is now in the record
+of the block (`settled-files.md`), its id is in `ids.dat`, and the hash of
+each block is in memory. The ids of a block go from the bytes of the table
+to the answer in one call of a kernel in C (`haskoin_indexer_hex_list`),
+with no value for each. Blocks of the tip layer alone, as `/block/latest`
+asks, start no thread. The height of a transaction number is found in two
+arrays in memory with two misses of the processor's cache, not 20.
+
+On testnet4, workload `blocks` of the standard benchmark (the best block
+and 10 heights, each with and without the ids), one server on each index:
+
+| Clients | Answers a second | Processor time of an answer | Allocated |
+|---|---|---|---|
+| 1 | 19,531, now 34,795 | 70.9 µs, now 32.0 | 273 KiB, now 81 |
+| 4 | 43,591, now 85,715 | 66.9 µs, now 31.9 | 238 KiB, now 80 |
+| 64 | 37,547, now 77,620 | 73.4 µs, now 33.4 | 242 KiB, now 80 |
+
+The reads of an answer fall from 13 to 5. A page of the history of an
+address, which asks a height for each transaction, takes 61.2 µs and not
+73.0. A block answer no longer compares the id of the coinbase in `ids.dat`
+with the bytes of the block, nor finds a node's file that changed: the
+answers that read transactions still do.
+
+**The lookup of a key in one call, since 2026-12-24.** Of the 3.1 µs that
+each address of a question of 100 balances took, the read of its page was
+0.8. The rest was around it: the text of the address read and written
+again, its script made through a list of operations, its key copied to
+pinned memory three times, a buffer of 4 kB allocated, and the page walked
+in Haskell. Now the script is written at once from the bytes of the
+address (`keyOfAddress`), a kernel looks the key up in one call
+(`Haskoin.Indexer.Kernel.Lookup`), and the text of the request is the text
+of the answer (`Haskoin.Indexer.Web.AddressText`). A transaction finds its
+number by the same kernel. On testnet4, through HTTP, the server on 4
+cores, in turn A B B A, before and after:
+
+| Requests | Clients | Answers a second | Processor time of one | Allocated for one |
+|---|---|---|---|---|
+| One balance | 4 | 253,205; 281,690 | 11.9 µs; 10.3 µs | 27.5 kB; 21.5 kB |
+| One balance | 64 | 434,354; 539,213 | 8.8 µs; 7.2 µs | 25.3 kB; 19.4 kB |
+| 100 balances | 4 | 10,684; 16,424 | 328 µs; 213 µs | 1,031 kB; 395 kB |
+| 100 balances | 64 | 9,179; 13,774 | 362 µs; 242 µs | 1,042 kB; 395 kB |
+| 100 raw transactions | 4 | 5,336; 6,174 | 651 µs; 571 µs | 1,508 kB; 1,029 kB |
+| One full transaction | 4 | 116,295; 120,482 | 30.0 µs; 28.9 µs | 72 kB; 68 kB |
+
+A request with no lookup (`/health`) takes 7.1 µs with 4 clients. Kept as
+they were: the layout of the table of first keys, since the guess of the
+place of a key gains with no change of format; and the reader of CashAddr,
+which stays the one of haskoin-core.
+
+**Less around each read of a raw transaction, since 2026-12-24.** The scan
+of a transaction of up to 64 kB keeps the core of the runtime, where each
+scan handed it over; the hex is written by a kernel in one call a buffer
+(`Haskoin.Indexer.Kernel.BytesHex`); and a read of the node's files asks
+the clock once, not twice. After the change above:
+
+| Requests | Clients | Answers a second | Processor time of one |
+|---|---|---|---|
+| 100 raw transactions | 4 | 6,249; 7,498 | 568 µs; 481 µs |
+| 100 raw transactions | 64 | 5,437; 6,515 | 615 µs; 510 µs |
+
+Both changes together took 100 raw transactions with 4 clients from 649 to
+478 µs.
+
+Tried and not kept:
+
+- The place of a transaction in `txs.dat` read by the lookup kernel: it
+  gained 0.7 %, less than the noise.
+- The size of an open file kept for a second, so that most reads ask the
+  system for their bytes only. It took 8.6 % off 100 raw transactions and
+  5.3 % off a full transaction. But a file deleted, or replaced by another
+  of its name, was then read by its old descriptor for up to a second. The
+  tests of the node's files pin that the next read sees it, and a test of a
+  follower whose node's files are replaced failed.
+
+**A transaction read by the kernel, since 2026-12-24.** A settled
+transaction takes about 7 reads, each of a place that the one before gives:
+its number in the file of ids, its record in `txs.dat`, its bytes in the
+block file, the record of its undo group, the group in the undo file, its
+spenders in `spenders.dat`, and their ids in `ids.dat`. In Haskell each read
+took a buffer, a value for each record and a call. Now two calls of a
+kernel (`Haskoin.Indexer.Kernel.Fetch`) make them, and write the JSON or the
+raw bytes into the buffer of the answer
+(`Haskoin.Indexer.Settled.CachedTxs`). Haskell opens the files of the node
+between the two calls, so a file that was deleted or replaced is noticed as
+before.
+
+The kernel reads from memory only and makes every check of the path in
+Haskell. It leaves to that path a page that is not in memory, damage, a
+transaction that the tip layer or the mempool may hold or spend from, one
+that the writer of the JSON leaves, and one of more than 16 KiB, of a group
+of undo entries of more than 16 KiB, or of more than 128 outputs: 1 in 200
+on testnet4. On testnet4, through HTTP, the server on 4 cores, before and
+after:
+
+| Requests | Clients | Answers a second | Processor time of one | Allocated for one |
+|---|---|---|---|---|
+| One transaction | 1 | 33,618; 44,444 | 23.5 µs; 16.9 µs | 50 KiB; 34 KiB |
+| One transaction | 4 | 141,846; 181,407 | 23.8 µs; 17.7 µs | 50 KiB; 34 KiB |
+| One transaction | 64 | 191,760; 254,356 | 20.1 µs; 14.7 µs | 48 KiB; 32 KiB |
+| 100 transactions | 4 | 3,006; 4,257 | 1,150 µs; 825 µs | 3.0 MiB; 1.4 MiB |
+| 100 transactions | 64 | 2,582; 3,710 | 1,213 µs; 879 µs | 3.0 MiB; 1.4 MiB |
+| 100 raw transactions | 4 | 7,900; 8,832 | 452 µs; 397 µs | 945 KiB; 721 KiB |
+| The sync of a wallet | 4 | 13,234; 15,561 | 238 µs; 204 µs | 675 KiB; 555 KiB |
+
+With the pages dropped before, 100 transactions with one client take 2.0 ms
+at the median instead of 2.3, and one transaction the same 0.3 ms.
+
+Of the 825 µs of 100 transactions, 433 are the system's, for 740 reads and
+the size of each file of the node: a smaller cost needs fewer reads.

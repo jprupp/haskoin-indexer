@@ -10,44 +10,37 @@
 module Haskoin.Indexer.Kernel.ScanRecordsSpec (spec) where
 
 import Control.Monad (forM, forM_)
-import Data.Bits (shiftR, (.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Bytewise (encode)
 import Data.Either (isLeft, isRight)
-import Data.Maybe (fromMaybe, isJust)
+import Data.Function ((&))
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Vector.Storable qualified as VS
-import Data.Word (Word64)
-import Haskoin.Block.Common (BlockHash, BlockHeight)
-import Haskoin.Block.Merkle (buildMerkleRoot)
+import Haskoin.Block.Common (BlockHash)
 import Haskoin.Indexer.Hex (blockHash, hex)
 import Haskoin.Indexer.Kernel.Scan (BlockPlace (..), Refusal (..), ScanError (..))
 import Haskoin.Indexer.Kernel.ScanRecords
 import Haskoin.Indexer.Node.ChainMap (ChainMap)
-import Haskoin.Indexer.Node.UndoFiles (StoredOutput (..), StoredScript (..), decodeStored, undoChecksum)
+import Haskoin.Indexer.Node.UndoFiles (decodeStored)
 import Haskoin.Indexer.RegtestData
 import Haskoin.Indexer.RegtestReads (chainOf, filesOf)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey)
 import Haskoin.Indexer.Scan.AddressKey qualified as AddressKey
 import Haskoin.Indexer.Scan.BuildRecord
-import Haskoin.Indexer.Scan.ByHand (block, plainTx, txWith)
+import Haskoin.Indexer.Scan.ByHand (block, input, plainTx, txWith)
 import Haskoin.Indexer.Scan.KeyCases
+import Haskoin.Indexer.Scan.MadeBlocks
 import Haskoin.Indexer.Scan.Plan (FileBlocks (..), fileJobs, firstTxNumbers)
 import Haskoin.Indexer.Scan.RecordCases
-import Haskoin.Indexer.Scan.ScriptFields (anyField, anyScript, bytes, changed)
-import Haskoin.Network.Common (VarInt (..))
+import Haskoin.Indexer.Scan.ScriptFields (anyField, anyScript, changed)
 import Haskoin.Network.Constants (bch, bchRegTest, btc, btcRegTest)
-import Haskoin.Network.Data (Net (..))
 import Haskoin.Script.CashToken (splitTokenData)
-import Haskoin.Transaction.Common (Satoshi (..), Tx (..), TxOut (..), encodeTx, txHash)
 import Haskoin.Util (eitherToMaybe)
-import Haskoin.Util.Arbitrary.Block (arbitraryBlockHash)
-import Haskoin.Util.Arbitrary.Transaction (arbitraryTx)
 import Test.Hspec
 import Test.Hspec.QuickCheck (modifyMaxSuccess, prop)
-import Test.QuickCheck (Gen, arbitrary, choose, counterexample, discard, elements, forAll, frequency, oneof, property, vectorOf, (.&&.), (===))
+import Test.QuickCheck (counterexample, forAll, property, (.&&.), (===))
 
 spec :: Spec
 spec = do
@@ -75,7 +68,9 @@ spec = do
                       outputCount = 2,
                       spendCount = 1,
                       fundingCount = 1,
-                      historyCount = 1
+                      historyCount = 1,
+                      -- the 50 coins of the first transaction
+                      minted = 5000000000
                     },
                 -- The first transaction has 60 bytes and one output
                 txPlaces = VS.fromList [TxPlace 81 0, TxPlace 141 1],
@@ -88,7 +83,7 @@ spec = do
                 -- The SHA-256 of a914 bb...bb 87. The first transaction
                 -- has the output at position 0 of the block, so this one
                 -- is at position 1.
-                fundings = VS.fromList [FundingRecord "bf6a7cd8fa4429337460836d" 11 1 3000000000],
+                fundings = VS.fromList [FundingRecord "bf6a7cd8fa4429337460836d" 11 1 (3000000000 & atIndex 0)],
                 -- The SHA-256 of 76a914 aa...aa 88ac, which the undo data
                 -- has as form 0 and 20 bytes
                 histories = VS.fromList [HistoryRecord "0ea5aa996d9cffea9ddd4202" 11],
@@ -111,11 +106,16 @@ spec = do
         -- input 0
         fmap (bytesOf . (.spends)) (kernelRecords btc (spending spentOutput))
           `shouldBe` Right (hex ("00000003" <> "1122334455667788" <> "00000002" <> "0000000b" <> "0000"))
-      it "writes a funding record as 28 bytes: the address key, the transaction, the position in the block and the amount, each number most significant byte first" $
+      it "writes a funding record as 28 bytes: the address key, the transaction, the position in the block and the amount with the index of the output, each number most significant byte first" $
         -- Transaction 11, position 1, and 3,000,000,000 satoshis, which
-        -- is b2d05e00 in hex
+        -- is b2d05e00 in hex. Its index is 0, so bit 51 is set, for 1:
+        -- 2^51 is 0008000000000000 in hex
         fmap (bytesOf . (.fundings)) (kernelRecords btc (spending spentOutput))
-          `shouldBe` Right (hex ("bf6a7cd8fa4429337460836d" <> "0000000b" <> "00000001" <> "00000000b2d05e00"))
+          `shouldBe` Right (hex ("bf6a7cd8fa4429337460836d" <> "0000000b" <> "00000001" <> "00080000b2d05e00"))
+      it "gives the amount of output 2,046 of a transaction its index, the last that 11 bits hold, and that of output 2,047 none" $
+        -- 3,000,000,000 + 2,047 × 2^51, and 3,000,000,000
+        fmap (map (\funding -> (funding.position, funding.amount)) . drop 2046 . VS.toList . (.fundings)) (kernelRecords btc manyPayments)
+          `shouldBe` Right [(2046, 4609434221613702656), (2047, 3000000000)]
       it "writes a history record as 16 bytes: the address key, then the transaction, most significant byte first" $
         fmap (bytesOf . (.histories)) (kernelRecords btc (spending spentOutput))
           `shouldBe` Right (hex ("0ea5aa996d9cffea9ddd4202" <> "0000000b"))
@@ -126,6 +126,14 @@ spec = do
         it ("gives " <> what) $
           fmap (map (.key) . VS.toList . (.histories)) (kernelRecords btc (spending ("06" <> "00" <> "32" <> stored)))
             `shouldBe` Right keys
+      it "gives one history record to a transaction whose inputs 0, 1 and 3 spend from one address and input 2 from another, for each of the two" $
+        fmap (map (\history -> (history.key, history.tx)) . VS.toList . (.histories)) (kernelRecords btc (spendingFrom ["aa", "aa", "bb", "aa"]))
+          `shouldBe` Right [("0ea5aa996d9cffea9ddd4202", 11), ("eb2f5c94dedce91ecba6c798", 11)]
+      it "gives no second history record to an address that comes back after 7 others, and gives one after 8 others" $ do
+        let count others = fmap (VS.length . (.histories)) (kernelRecords btc (spendingFrom (["aa"] <> take others ["01", "02", "03", "04", "05", "06", "07", "08"] <> ["aa"])))
+        -- The address and the 7 others, then the address twice and the 8
+        -- others
+        (count 7, count 8) `shouldBe` (Right 8, Right 10)
       it "takes an output of the block itself: height 5 for a block of height 5" $
         -- 5 × 2 = 10
         fmap (VS.toList . (.spends)) (kernelRecords btc (spending ("0a" <> "00" <> "32" <> keyHash)))
@@ -310,11 +318,6 @@ bytesOf records = BS.pack (VS.toList (VS.unsafeCast records))
 parent :: BlockHash
 parent = blockHash "00000000000000000000000000000000000000000000000000000000000000aa"
 
--- | An undo record: undo data, then its checksum for the block before.
--- The checksum is an input of the scan, which a test does not check.
-withChecksum :: BlockHash -> ByteString -> ByteString
-withChecksum previous undo = undo <> undoChecksum previous undo
-
 -- | An input of 41 bytes that spends output 2 of the transaction whose id
 -- starts with this byte, then 22 33 ... ff 00 and 16 zero bytes.
 spendingInput :: Text -> Text
@@ -353,6 +356,22 @@ keyHash = "00" <> T.replicate 40 "a"
 spending :: Text -> Asked
 spending stored = withUndo ("01" <> "01" <> stored)
 
+-- | The block of these tests with one input for each of these bytes, 4, 9
+-- or 10 of them: each spends 50 coins of the key hash of that byte, 20
+-- times. All the inputs spend the same output, which no scan compares.
+spendingFrom :: [Text] -> Asked
+spendingFrom hashes =
+  (withUndo ("01" <> count <> foldMap (\byte -> "06" <> "00" <> "32" <> "00" <> T.replicate 20 byte) hashes))
+    { headerRoot = root,
+      blockBytes = block [plainTx "00000000", txWith (count <> T.replicate (length hashes) (spendingInput "11")) ("01" <> payment) "00000000"]
+    }
+  where
+    -- The double SHA-256 of the two ids, from Python's hashlib
+    (count, root) = case length hashes of
+      4 -> ("04", "d9d90d332113cb0ee8c9743bf5c48109fa6b5ed18ad390c28fedbbe01b973d2e")
+      9 -> ("09", "9f9f377d338badf2229df06284c9b6168b97cbbca42b77394571f4fcce9be1d0")
+      _ -> ("0a", "c51d6cc6a79dbe23d1c984e744199342cbf878a6ed9e81105d3bad2359801bd1")
+
 -- | The block of these tests with this undo data.
 withUndo :: Text -> Asked
 withUndo undo =
@@ -375,6 +394,15 @@ coinbaseOnly =
     { expectedTxs = 1,
       headerRoot = "eb12242ee6d807b6e54219b77158edb4628886571373681cef94d4570a67d912",
       blockBytes = block [plainTx "00000000"]
+    }
+
+-- | A block of one transaction with 2,048 outputs, a count of fd0008.
+-- The root is its id, from Python's hashlib.
+manyPayments :: Asked
+manyPayments =
+  coinbaseOnly
+    { headerRoot = "f443f5ca72ecd25a957561a69ff9d03d74183ba41cd00da9fb4a4411d40b4f8d",
+      blockBytes = block [txWith ("01" <> input) ("fd0008" <> T.replicate 2048 payment) "00000000"]
     }
 
 -- | The job of the block of these tests, alone in its bytes, with undo
@@ -417,12 +445,17 @@ storedForms =
 -- refusal.
 refusals :: [(String, Asked, ScanError)]
 refusals =
-  [ ( "an undo record whose checksum has one bit wrong, before any read",
+  [ ( "an undo record whose checksum has one bit wrong",
       let asked = spending spentOutput in asked {undoRecord = changed 57 0x01 <$> asked.undoRecord},
       ScanError UndoChecksum 0
     ),
-    ( "an undo record whose checksum is right for another block before, before any read",
+    ( "an undo record whose checksum is right for another block before",
       (spending spentOutput) {parentHash = blockHash "00000000000000000000000000000000000000000000000000000000000000ab"},
+      ScanError UndoChecksum 0
+    ),
+    ( "an undo record that is cut short and has a wrong checksum, for its checksum",
+      -- The data is one byte, so byte 5 is one of the checksum
+      let asked = withUndo "01" in asked {undoRecord = changed 5 0x01 <$> asked.undoRecord},
       ScanError UndoChecksum 0
     ),
     ( "a block of two transactions with no undo record",
@@ -559,126 +592,6 @@ refusesTheUndo :: Either ScanError BlockRecords -> Bool
 refusesTheUndo = \case
   Left refused -> refused.refusal `elem` [UndoTruncated, UndoTxCount, UndoInputCount, UndoBadNumber]
   Right _ -> False
-
--- | A generated block with its undo record: what a scan is asked, and the
--- outputs that the undo data was written from.
-data Made = Made
-  { asked :: Asked,
-    spent :: [[StoredOutput]]
-  }
-  deriving (Show)
-
--- | A block of 1 to 10 transactions of the generators of haskoin-core,
--- with and without a witness, and undo data with a spent output for each
--- input of each transaction but the first.
---
--- A fair block is one that a scan must take: each spent output has a
--- height from 1 to the height of the block, and each transaction spends
--- at least what it pays. Else the heights start at 0 and pass the height
--- of the block, and the amounts are any.
-madeBlock :: Bool -> Gen Made
-madeBlock = madeBlockWith Nothing
-
--- | A block as 'madeBlock' makes it, whose outputs and spent outputs get
--- their script fields from a generator, when one is given: about half of
--- the outputs, and the spent outputs that the undo data stores whole.
-madeBlockWith :: Maybe (Gen ByteString) -> Bool -> Gen Made
-madeBlockWith fields fair = do
-  count <- choose (1, 10)
-  txs <- vectorOf count (arbitraryTx @'Btc >>= maybe pure withFields fields)
-  blockHeight <- choose (1, 1000000)
-  firstNumber <- choose (0, 4000000000)
-  parentHash <- arbitraryBlockHash
-  spent <- forM (drop 1 txs) $ \tx -> do
-    outputs <- vectorOf (length tx.inputs) (storedOutput (fromMaybe anyScript fields) fair blockHeight)
-    pure (if fair then paying tx outputs else outputs)
-  -- Two equal transactions make a tree that is refused: another case
-  headerRoot <- either (const discard) pure (buildMerkleRoot (map txHash txs))
-  let asked =
-        Asked
-          { expectedTxs = count,
-            blockHeight,
-            firstNumber,
-            parentHash,
-            headerRoot,
-            blockBytes = BS.replicate 80 0 <> encode (VarInt (fromIntegral count)) <> foldMap encodeTx txs,
-            undoRecord = Just (withChecksum parentHash (undoData spent))
-          }
-  pure Made {asked, spent}
-  where
-    -- The first output gets what the transaction pays on top of its own
-    -- amount, so the fee is never negative
-    paying :: Tx n -> [StoredOutput] -> [StoredOutput]
-    paying tx = \case
-      first : rest ->
-        let paid = sum [output.value.get | output <- tx.outputs]
-         in StoredOutput first.height first.coinbase (first.amount + paid) first.script : rest
-      [] -> []
-    withFields field tx = do
-      outputs <- forM tx.outputs $ \output -> oneof [pure output, TxOut output.value <$> field]
-      pure Tx {version = tx.version, inputs = tx.inputs, outputs, witness = tx.witness, locktime = tx.locktime}
-
--- | A spent output of the undo data of a block of this height, with a
--- script in any of its stored forms, and a whole one from a generator.
-storedOutput :: Gen ByteString -> Bool -> BlockHeight -> Gen StoredOutput
-storedOutput whole fair height = do
-  made <- if fair then choose (1, height) else frequency [(8, choose (1, height)), (1, pure 0), (1, choose (height + 1, height + 10))]
-  coinbase <- arbitrary
-  -- 21 million coins at most, as an amount of the chain
-  amount <- if fair then choose (0, 2100000000000000) else oneof [choose (0, 2100000000000000), arbitrary]
-  script <-
-    oneof
-      [ KeyHashForm <$> bytes 20,
-        ScriptHashForm <$> bytes 20,
-        PublicKeyForm <$> elements [2, 3, 4, 5] <*> bytes 32,
-        WholeScript <$> whole
-      ]
-  pure StoredOutput {height = made, coinbase, amount, script}
-
--- | Undo data as Bitcoin Core writes it, from the outputs that each
--- transaction but the first spends: the count of entries, then for each
--- entry the count of its outputs and the outputs.
-undoData :: [[StoredOutput]] -> ByteString
-undoData entries = compactSize (length entries) <> foldMap entry entries
-  where
-    entry outputs = compactSize (length outputs) <> foldMap output outputs
-    output :: StoredOutput -> ByteString
-    output stored =
-      varIntBytes (2 * fromIntegral stored.height + (if stored.coinbase then 1 else 0))
-        -- A byte that means nothing follows a height that is not 0
-        <> (if stored.height > 0 then BS.singleton 0 else BS.empty)
-        <> varIntBytes (compressAmount stored.amount)
-        <> script stored.script
-    script = \case
-      KeyHashForm hash -> BS.singleton 0 <> hash
-      ScriptHashForm hash -> BS.singleton 1 <> hash
-      PublicKeyForm form x -> BS.singleton form <> x
-      WholeScript whole -> varIntBytes (fromIntegral (BS.length whole) + 6) <> whole
-    compactSize :: Int -> ByteString
-    compactSize = encode . VarInt . fromIntegral
-
--- | A number as a VARINT of Bitcoin Core: WriteVarInt of serialize.h.
--- Base 128, the most significant byte first, each byte but the last with
--- its high bit set, and one taken off before each byte but the last.
-varIntBytes :: Word64 -> ByteString
-varIntBytes number = BS.pack (go (number `shiftR` 7) [fromIntegral (number .&. 0x7f)])
-  where
-    go 0 written = written
-    go left written = go ((left - 1) `shiftR` 7) ((fromIntegral ((left - 1) .&. 0x7f) .|. 0x80) : written)
-
--- | An amount in the compressed form of Bitcoin Core: CompressAmount of
--- compressor.cpp.
-compressAmount :: Word64 -> Word64
-compressAmount 0 = 0
-compressAmount amount
-  | zeros < 9 = 1 + (digits `div` 10 * 9 + digits `mod` 10 - 1) * 10 + zeros
-  | otherwise = 1 + (digits - 1) * 10 + 9
-  where
-    (digits, zeros) = strip amount 0
-    -- The amount without the zeros at its end, 9 at most, and their count
-    strip left count
-      | left `mod` 10 == 0 && count < 9 = strip (left `div` 10) (count + 1)
-      | otherwise = (left, count)
 
 -- | The map of the regtest chain and the blocks of each of its files.
 loadPlan :: IO (ChainMap, [FileBlocks])

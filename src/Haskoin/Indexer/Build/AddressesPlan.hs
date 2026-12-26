@@ -8,8 +8,8 @@
 -- Portability : POSIX
 --
 -- The memory of step 4 of the first build, the address file: what the
--- step holds once, what the task of a bucket takes, and how many tasks
--- run at once.
+-- step holds once, what the task of a bucket takes, how many tasks run
+-- at once, and how many of them read at once.
 --
 -- == The problem
 --
@@ -26,10 +26,10 @@
 -- of the unspent outputs of the chain and two numbers for each block
 -- ('heldOnce'). The rest of the budget is shared by the tasks
 -- ('sharedMemory'). The task of a bucket takes the bytes of its two
--- files, which the marker of step 2 gives exactly, in the memory of
--- their readers past the cache of the system
--- ('Sediment.Drive.partReaderMemory', a few kB more), and
--- room for its address records ('bucketNeed'). So as many buckets run at once as fit
+-- files as records in memory, whose count the marker of step 2 gives,
+-- the reader of the files, which holds a part of one at a time
+-- ("Haskoin.Indexer.Build.BucketRecords", 1.4 MB), and room for its
+-- address records ('bucketNeed'). So as many buckets run at once as fit
 -- by their true sizes, up to the processors. A bucket that needs more
 -- than an even share of the memory runs with fewer others beside it,
 -- and one that needs nearly all of it runs alone.
@@ -85,10 +85,12 @@ module Haskoin.Indexer.Build.AddressesPlan
 
     -- * The tasks
     taskCount,
+    readersAtOnce,
   )
 where
 
 import Data.Vector.Unboxed qualified as VU
+import Haskoin.Indexer.Build.BucketRecords (partBytes)
 import Haskoin.Indexer.Build.ScanPlan (Machine (..))
 import Haskoin.Indexer.Build.SpendersFiles (unspentBytes)
 import Haskoin.Indexer.Files.Address.Build (fundingSize, historySize)
@@ -113,26 +115,26 @@ heldOnce outputs chainBlocks = partReaderMemory (unspentBytes outputs) + 12 * ch
 sharedMemory :: Machine -> Int -> Int -> Int
 sharedMemory machine outputs chainBlocks = max 0 (machine.memory - heldOnce outputs chainBlocks)
 
--- | The bytes of the two files of a bucket, from the counts of its
--- funding records and of its history records.
+-- | The bytes that the records of the two files of a bucket have in
+-- memory, from the counts of its funding records and of its history
+-- records.
 bucketInputs :: Int -> Int -> Int
 bucketInputs fundings histories = fundingSize * fundings + historySize * histories
 
 -- | The room, in bytes, that a task takes for the address records of a
--- bucket whose files have this count of bytes: half of them.
+-- bucket whose records have this count of bytes: half of them.
 recordsRoom :: Int -> Int
 recordsRoom inputs = inputs `div` 2
 
 -- | What the task of a bucket takes of the shared memory, from the
--- counts of its funding records and of its history records: the readers
--- of its two files, and the room of its address records, which the
--- function gives from the bytes of the files. The step gives
+-- counts of its funding records and of its history records: these
+-- records, the reader of its files, and the room of its address records,
+-- which the function gives from the bytes of the records. The step gives
 -- 'recordsRoom', and a test another room.
 bucketNeed :: (Int -> Int) -> Int -> Int -> Int
-bucketNeed room fundings histories =
-  partReaderMemory (fundingSize * fundings)
-    + partReaderMemory (historySize * histories)
-    + room (bucketInputs fundings histories)
+bucketNeed room fundings histories = inputs + partReaderMemory partBytes + room inputs
+  where
+    inputs = bucketInputs fundings histories
 
 -- | The room for the address records of a bucket whose room was too
 -- small: from the room that it had, the bytes that are written, and the
@@ -176,3 +178,26 @@ tooLarge room shared fundings histories =
 -- many of them have a bucket at once.
 taskCount :: Machine -> Int -> Int
 taskCount machine buckets = max 1 (min machine.processors buckets)
+
+-- | How many of this count of tasks read their files at once: a third of
+-- them, rounded up, and three at least. The others have their records and
+-- work on them, or wait
+-- ("Haskoin.Indexer.Build.Addresses", "Reads beside the work").
+--
+-- Too many readers bring back the waves, in which all the tasks read and
+-- then all of them work. Too few leave the drive idle while a reader
+-- decodes its records, and tasks without records. The work on a bucket
+-- takes the time of a processor several times as long as its reads take
+-- when the drive is not the limit: the reads were a fifth of the time
+-- of the threads inside 4 cores. So a third of the tasks bring records
+-- faster than the others use them, and the gate holds a task back only
+-- when the drive is the limit. A slower drive is busy with fewer
+-- readers, and no reader more would make it faster.
+--
+-- Three at least. With 4 cores the processors are the limit, and the gate
+-- has nothing to win. A gate of two there took as long as no gate, 159 s
+-- on mainnet, but 0.5 GB more of memory at the peak; one of three took
+-- neither more time nor more memory. So with three tasks or fewer the
+-- gate is always open.
+readersAtOnce :: Int -> Int
+readersAtOnce tasks = max 3 ((tasks + 2) `div` 3)

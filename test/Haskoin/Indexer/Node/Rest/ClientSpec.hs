@@ -6,13 +6,18 @@
 -- each way that a connection can end.
 module Haskoin.Indexer.Node.Rest.ClientSpec (spec) where
 
+import Control.Concurrent.Async (cancel, withAsync)
+import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (bracket)
+import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.IORef (atomicModifyIORef', newIORef)
+import Data.ByteString.Internal (mallocByteString)
+import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef)
 import Data.Text.Encoding (encodeUtf8)
+import Haskoin.Indexer.Backoff (hang, waitUntil)
 import Haskoin.Indexer.Node.Rest.Client
 import Haskoin.Indexer.Programs (freePort)
-import Haskoin.Indexer.RestNode (Answer (..), Server (..), withServer)
+import Haskoin.Indexer.RestNode (Answer (..), Server (..), withResettingNode, withServer)
 import Test.Hspec
 
 spec :: Spec
@@ -83,7 +88,110 @@ spec = do
       port <- freePort
       connection <- newConnection defaultSettings "127.0.0.1" port
       get connection 1000 "/rest/a.bin" `shouldReturn` Left (Unreachable "Connection refused")
+
+  describe "getWhile" $ do
+    it "runs the action once the node has the request, and gives what the action made with the answer" $ do
+      asked <- newIORef []
+      let answers path = Answer 200 "the spent outputs" <$ modifyIORef' asked (path :)
+      withServer answers $ \server ->
+        withConnection server $ \connection ->
+          getting connection "/rest/a.bin" (Right "made" <$ waitUntil "the request to reach the node" (elem "/rest/a.bin" <$> readIORef asked))
+            `shouldReturn` Right ("made", Right "the spent outputs")
+    it "gives the refusal of the action, and the next request gets its own answer, on a new connection" $
+      withServer (pure . Answer 200) $ \server -> do
+        withConnection server $ \connection -> do
+          getting connection "/rest/a.bin" (pure (Left "refused")) `shouldReturn` Left "refused"
+          get connection 1000 "/rest/b.bin" `shouldReturn` Right "/rest/b.bin"
+        server.connections `shouldReturn` 2
+    it "gives the refusal of the action, not the failure of the request, when nothing listens at the port" $ do
+      port <- freePort
+      connection <- newConnection defaultSettings "127.0.0.1" port
+      getting connection "/rest/a.bin" (pure (Left "refused")) `shouldReturn` Left "refused"
+    it "sends the request again, on a new connection, but runs the action once, when the node closed the connection after the answer before" $ do
+      answers <- answersInTurn [ClosingAfter (Answer 200 "first"), Answer 200 "second"]
+      runs <- newIORef (0 :: Int)
+      withServer answers $ \server -> do
+        withConnection server $ \connection -> do
+          get connection 1000 "/rest/a.bin" `shouldReturn` Right "first"
+          getting connection "/rest/b.bin" (Right "made" <$ modifyIORef' runs (+ 1)) `shouldReturn` Right ("made", Right "second")
+        server.connections `shouldReturn` 2
+      readIORef runs `shouldReturn` 1
+    it "fails when the node closes the new connection too" $ do
+      answers <- answersInTurn [ClosingAfter (Answer 200 "first"), Silent]
+      withServer answers $ \server -> do
+        withConnection server $ \connection -> do
+          get connection 1000 "/rest/a.bin" `shouldReturn` Right "first"
+          getting connection "/rest/b.bin" (pure (Right "made")) `shouldReturn` Right ("made", Left (Closed "no answer"))
+        server.connections `shouldReturn` 2
+    it "gives the next request its own answer, on a new connection, after a stop during the action" $
+      withServer (pure . Answer 200) $ \server -> do
+        withConnection server $ \connection -> do
+          running <- newEmptyMVar
+          withAsync (getting connection "/rest/a.bin" (putMVar running () >> hang)) $ \request ->
+            takeMVar running >> cancel request
+          get connection 1000 "/rest/b.bin" `shouldReturn` Right "/rest/b.bin"
+        server.connections `shouldReturn` 2
+
+  describe "askAhead" $ do
+    it "sends the request before its answer is asked, and the node gets it once" $ do
+      asked <- newIORef []
+      let answers path = Answer 200 "the bytes of a block" <$ modifyIORef' asked (path :)
+      withServer answers $ \server -> do
+        withConnection server $ \connection -> do
+          askAhead connection "/rest/a.bin"
+          waitUntil "the request to reach the node" (elem "/rest/a.bin" <$> readIORef asked)
+          get connection 1000 "/rest/a.bin" `shouldReturn` Right "the bytes of a block"
+        server.connections `shouldReturn` 1
+      readIORef asked `shouldReturn` ["/rest/a.bin"]
+    it "gives a request for another path its own answer, on a new connection, when nobody read the answer asked ahead" $
+      withServer (pure . Answer 200) $ \server -> do
+        withConnection server $ \connection -> do
+          askAhead connection "/rest/a.bin"
+          mapM (get connection 1000) ["/rest/b.bin", "/rest/a.bin"] `shouldReturn` [Right "/rest/b.bin", Right "/rest/a.bin"]
+        server.connections `shouldReturn` 2
+    it "gives each request its own answer when the same path was asked ahead twice" $
+      withServer (pure . Answer 200) $ \server ->
+        withConnection server $ \connection -> do
+          askAhead connection "/rest/a.bin"
+          askAhead connection "/rest/a.bin"
+          mapM (get connection 1000) ["/rest/a.bin", "/rest/b.bin"] `shouldReturn` [Right "/rest/a.bin", Right "/rest/b.bin"]
+    it "asks again, on a new connection, for an answer that the node cut inside its body" $
+      withAnswersInTurn [CutAfter 10 (Answer 200 (BS.replicate 285 1)), Answer 200 (BS.replicate 285 1)] $ \server -> do
+        askedAhead server `shouldReturn` Right (BS.replicate 285 1)
+        server.connections `shouldReturn` 2
+    it "asks again, on a new connection, for an answer whose connection the node reset inside its body" $
+      withResettingNode 10 (Answer 200 (BS.replicate 285 1)) $ \port waitForReset ->
+        bracket (newConnection defaultSettings "127.0.0.1" port) closeConnection $ \connection -> do
+          askAhead connection "/rest/a.bin"
+          waitForReset
+          get connection 1000 "/rest/a.bin" `shouldReturn` Right (BS.replicate 285 1)
+    it "asks again, on a new connection, for an answer of which no byte came before the node closed the connection" $
+      withAnswersInTurn [Silent, Answer 200 "the bytes"] $ \server -> do
+        askedAhead server `shouldReturn` Right "the bytes"
+        server.connections `shouldReturn` 2
+    it "asks again once only: an answer that the node cuts a second time is a failure, with the bytes that came and the size" $
+      -- The third answer is whole: nobody may ask for it
+      withAnswersInTurn [CutAfter 10 (Answer 200 (BS.replicate 285 1)), CutAfter 20 (Answer 200 (BS.replicate 285 1)), Answer 200 "a third answer"] $ \server -> do
+        askedAhead server `shouldReturn` Left (Cut 20 285)
+        server.connections `shouldReturn` 2
+    it "gives up a node that sends nothing within the wait, and does not ask it again" $ do
+      answers <- answersInTurn [Stalled, Answer 200 "a second answer"]
+      withServer answers $ \server -> do
+        withConnectionOf (defaultSettings {wait = 100000}) server (\connection -> askAhead connection "/rest/a.bin" >> get connection 1000 "/rest/a.bin") `shouldReturn` Left TimedOut
+        server.connections `shouldReturn` 1
+    it "leaves the failure to the request that reads the answer, when nothing listens at the port" $ do
+      port <- freePort
+      connection <- newConnection defaultSettings "127.0.0.1" port
+      askAhead connection "/rest/a.bin"
+      get connection 1000 "/rest/a.bin" `shouldReturn` Left (Unreachable "Connection refused")
   where
+    withAnswersInTurn answers action = answersInTurn answers >>= \inTurn -> withServer inTurn action
+    -- What a request gives that was sent ahead
+    askedAhead server = withConnection server $ \connection -> askAhead connection "/rest/a.bin" >> get connection 1000 "/rest/a.bin"
+    -- A request for at most 1000 bytes, with an action that refuses or
+    -- makes a text
+    getting :: Connection -> ByteString -> IO (Either String String) -> IO (Either String (String, Either Failure ByteString))
+    getting connection = getWhile mallocByteString connection (const 1000)
     withConnection = withConnectionOf defaultSettings
     withConnectionOf settings server = bracket (newConnection settings "127.0.0.1" server.port) closeConnection
 

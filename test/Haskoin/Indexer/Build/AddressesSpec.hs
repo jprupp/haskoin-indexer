@@ -21,6 +21,7 @@ import Control.Monad (forM_)
 import Crypto.Hash (SHA256 (..), hashWith)
 import Data.ByteString qualified as BS
 import Data.Either (isRight)
+import Data.Function ((&))
 import Data.Functor.Identity (Identity (..))
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.List (isSuffixOf, sort)
@@ -41,6 +42,7 @@ import Haskoin.Indexer.Node.BlocksFolder (openBlocksFolder)
 import Haskoin.Indexer.RegtestAddresses
 import Haskoin.Indexer.RegtestData
 import Haskoin.Indexer.Scan.AddressKey (AddressKey, addressKeySize)
+import Haskoin.Indexer.Scan.RecordCases (atIndex)
 import Haskoin.Network.Constants (btcRegTest)
 import Sediment.Checksum (Checksum (..))
 import Sediment.Run (FirstKeys, loadKeys)
@@ -68,7 +70,7 @@ fileSpec = describe "addressesToFiles, on the regtest chain" $ do
   it "writes the 4,647 bytes that a program in Python writes from chain.json: the records of 13 addresses" $
     addressed inOrder 1 ample $ \out _ -> do
       bytes <- BS.readFile (addressesFile (foldersIn out))
-      (BS.length bytes, show (hashWith SHA256 bytes)) `shouldBe` (4647, "12c24194cede057760376dc7f2dae1be0bc97e3a1162f4268fc63ee99e301090")
+      (BS.length bytes, show (hashWith SHA256 bytes)) `shouldBe` (4647, "239a41210c85a12d37c05780509c55385ee2d2e0cddfd8b8b873823fd94df0e7")
   it "writes a table of two blocks: the first keys 046351c919a81ecf8b96ffc8 at byte 0 and d348adb1a5aab5aa8c20b815 at byte 3,965" $
     addressed inOrder 1 ample $ \out _ ->
       -- The record of the second key would end its block at byte 4,468.
@@ -90,14 +92,15 @@ fileSpec = describe "addressesToFiles, on the regtest chain" $ do
             received = 989755030360,
             balance = 818748409273,
             replaced = 0,
-            checksum = Checksum 0x3a6a2f2789d578cd,
+            checksum = Checksum 0x23ec76f87f327d75,
             keysChecksum = Checksum 0x1bf5612aae2bc726
           }
       readAddressesMarker (foldersIn out) `shouldReturn` Just written.marker
-  it "reads the 922 funding records and the 705 history records, and writes the file and its table" $
+  it "reads the 922 funding records and the 450 history records, and writes the file and its table" $
     addressed inOrder 1 ample $ \_ written ->
-      -- 922 × 28 + 705 × 16 = 37,096, and 4,647 + 36
-      fmap (\cost -> (cost.bytesRead, cost.bytesWritten, cost.buckets)) written.cost `shouldBe` Just (37096, 4683, 1)
+      -- 19,686 + 6,338 bytes of bucket files, which a separate program in
+      -- Python made from chain.json, and 4,647 + 36
+      fmap (\cost -> (cost.bytesRead, cost.bytesWritten, cost.buckets)) written.cost `shouldBe` Just (26024, 4683, 1)
   it "reads the whole id of no transaction: no two transactions of the chain share the start of their id" $
     addressed inOrder 1 ample $ \_ written ->
       fmap (.idsRead) written.cost `shouldBe` Just 0
@@ -130,7 +133,7 @@ addressesSpec = describe "the address file of the regtest chain, read through Fi
       (found.start.txCount, found.start.unspentCount, found.start.received, found.start.balance)
         `shouldBe` (9, 1, 20527142640, 1999990000)
       -- Output 5 of the block of transaction 143
-      runIdentity (unspentOutputs file found (newest 10)) `shouldBe` Right [Output 143 5 1999990000]
+      runIdentity (unspentOutputs file found (newest 10)) `shouldBe` Right [Output 143 5 (1999990000 & atIndex 1)]
       runIdentity (historyNumbers file found (newest 10)) `shouldBe` Right [505, 489, 487, 409, 408, 407, 149, 143, 126]
   it "has the record of 2NEmLj56cm7ftGwxkG1TAGtgr5j5TSHE1j5, which one transaction paid 15 times: 3 transactions and 2 unspent outputs" $ \_ ->
     addressed inOrder 1 ample $ \out _ -> do
@@ -138,7 +141,7 @@ addressesSpec = describe "the address file of the regtest chain, read through Fi
       Right (Just found) <- pure (findIn keys file "4a2b680cbe48804e84277348")
       -- 6,999,990,000 + 45,102
       (found.start.txCount, found.start.unspentCount, found.start.balance) `shouldBe` (3, 2, 7000035102)
-      runIdentity (unspentOutputs file found (newest 10)) `shouldBe` Right [Output 490 3 6999990000, Output 140 286 45102]
+      runIdentity (unspentOutputs file found (newest 10)) `shouldBe` Right [Output 490 3 (6999990000 & atIndex 0), Output 140 286 (45102 & atIndex 284)]
       runIdentity (historyNumbers file found (newest 10)) `shouldBe` Right [490, 149, 140]
   it "has a record for each of the 13 addresses of chain.json, with its counts, what it received and its balance" $ \described ->
     addressed plain 2 ample $ \out _ -> do
@@ -154,7 +157,7 @@ addressesSpec = describe "the address file of the regtest chain, read through Fi
       forM_ described $ \address -> do
         Right (Just found) <- pure (findIn keys file address.key)
         (address.name, runIdentity (unspentOutputs file found (newest 1000)))
-          `shouldBe` (address.name, Right [Output tx position amount | (tx, position, amount) <- address.unspent])
+          `shouldBe` (address.name, Right [Output tx position (amount & atIndex index) | ((tx, position, amount), index) <- zip address.unspent address.unspentIndexes])
   it "has the history of each address of chain.json: each transaction that pays it or spends from it once, newest first" $ \described ->
     addressed plain 2 ample $ \out _ -> do
       (keys, file) <- lookupsIn out
@@ -188,23 +191,26 @@ plansSpec = describe "addressesToFiles, with other buckets, tasks and memory" $ 
     addressed plain 1 ample $ \one _ ->
       addressed plain 3 ample $ \three _ ->
         indexOf three `shouldReturnSame` indexOf one
+  it "writes the same file and the same table with 40 buckets and 12 tasks, of which 4 may read at once, as with 1 bucket and 1 task" $
+    addressed inOrder 1 ample $ \one _ ->
+      addressed (planWith 40 [0, 100, 200] 64) 12 ample $ \forty _ ->
+        indexOf forty `shouldReturnSame` indexOf one
   it "writes the same file when the tasks share no more memory than the largest of 4 buckets needs, which is three times an even share for 3 tasks" $
     addressed inOrder 1 ample $ \one _ ->
-      -- The buckets have 507, 95, 250 and 70 funding records and 422,
-      -- 49, 200 and 34 history records. The first one has 507 × 28 =
-      -- 14,196 and 422 × 16 = 6,752 bytes of files, whose readers take
-      -- 14,196 + 4,095 and 6,752 + 4,095 rounded up to 4,096: 20,480 and
-      -- 12,288. With half of the 20,948 bytes for its records, it takes
-      -- 43,242. The step holds once the reader of 168 bytes of bits for
+      -- The buckets have 507, 95, 250 and 70 funding records and 168,
+      -- 49, 200 and 33 history records. The first one has 507 × 28 +
+      -- 168 × 16 = 16,884 bytes of records. With half of that for its
+      -- address records, and 1,445,888 for the reader of its files, it
+      -- takes 1,471,214. The step holds once the reader of 168 bytes of bits for
       -- 1,343 outputs, 8,192, and 12 × 241 + 8 bytes for 241 blocks:
       -- 11,092.
-      addressed plain 3 (11092 + 43242) $ \tight written -> do
-        fmap (\cost -> (cost.shared, cost.largestBucket)) written.cost `shouldBe` Just (43242, 43242)
+      addressed plain 3 (11092 + 1471214) $ \tight written -> do
+        fmap (\cost -> (cost.shared, cost.largestBucket)) written.cost `shouldBe` Just (1471214, 1471214)
         indexOf tight `shouldReturnSame` indexOf one
   it "refuses a bucket that needs one byte more than the tasks share, before it writes a file" $
     withFolderOf [] $ \out -> do
       beforeAddresses plain out
-      fmap (.marker) <$> addressesInto out 3 (11092 + 43241) `shouldReturn` Left (BucketTooLarge 0 43242 43241)
+      fmap (.marker) <$> addressesInto out 3 (11092 + 1471213) `shouldReturn` Left (BucketTooLarge 0 1471214 1471213)
       doesFileExist (addressesFile (foldersIn out)) `shouldReturn` False
   it "writes the same file when each task starts with room for one byte of records, and borrows the rest" $
     addressed inOrder 1 ample $ \one _ ->
@@ -254,7 +260,7 @@ replacedSpec = describe "addressesToFiles, when two transactions share the first
       (keys, file) <- lookupsIn out
       -- bcrt1pnzjxxazf6l3u6ufjf4utdq3jgxu5avt8mrasdu6v5r48uz2r93zqpzp56v
       Right (Just found) <- pure (findIn keys file "5d323a2d04f7e73e5df2df98")
-      fmap (elem (Output 144 6 2999980000)) (runIdentity (unspentOutputs file found (newest 1000))) `shouldBe` Right True
+      fmap (elem (Output 144 6 (2999980000 & atIndex 0))) (runIdentity (unspentOutputs file found (newest 1000))) `shouldBe` Right True
   it "stops when a whole id cannot be read" $
     withPair $ \out ->
       fmap (.marker) <$> Runs.addressesWith (\custom -> custom {wholeId = \_ _ -> pure (Left "no such file")}) out 2 ample blocksFolder
@@ -333,8 +339,18 @@ failureSpec = describe "a step 4 that stops" $ do
       fmap (.marker) <$> addressesInto out 1 ample `shouldReturn` Left TxidsNotComplete
   it "stops when a file of funding records has one record less than the marker of step 2 says" $
     afterSteps $ \out -> do
-      -- 922 records of 28 bytes
-      cutFile (bucketFile (foldersIn out) Fundings 0) (921 * 28)
+      -- A record has 28 bytes
+      changeRecords (foldersIn out) Fundings 0 (BS.dropEnd 28)
+      differs =<< addressesInto out 1 ample
+  it "stops when a file of history records is one byte shorter than the marker of step 2 says" $
+    afterSteps $ \out -> do
+      let file = bucketFile (foldersIn out) Histories 0
+      size <- BS.length <$> BS.readFile file
+      cutFile file (size - 1)
+      differs =<< addressesInto out 1 ample
+  it "stops when a byte of a file of funding records changed" $
+    afterSteps $ \out -> do
+      changeByte (bucketFile (foldersIn out) Fundings 0) 3000
       differs =<< addressesInto out 1 ample
   it "stops when the bits of the unspent outputs have one byte more than the outputs of the chain need" $
     afterSteps $ \out -> do
@@ -348,15 +364,15 @@ failureSpec = describe "a step 4 that stops" $ do
   it "stops when a funding record names transaction 530, which the chain does not have" $
     afterSteps $ \out -> do
       -- The transaction number is bytes 12 to 15 of a record. 530 = 0x212
-      overwriteAt (bucketFile (foldersIn out) Fundings 0) 12 (hex "00000212")
+      overwriteRecords (foldersIn out) Fundings 0 12 (hex "00000212")
       differs =<< addressesInto out 1 ample
   it "stops when a funding record names position 1 of the first block, which has one output" $
     afterSteps $ \out -> do
-      overwriteAt (bucketFile (foldersIn out) Fundings 0) 12 (hex "0000000000000001")
+      overwriteRecords (foldersIn out) Fundings 0 12 (hex "0000000000000001")
       differs =<< addressesInto out 1 ample
   it "stops when a history record has a key that no funding record has" $
     afterSteps $ \out -> do
-      overwriteAt (bucketFile (foldersIn out) Histories 0) 0 (hex "000000000000000000000001")
+      overwriteRecords (foldersIn out) Histories 0 0 (hex "000000000000000000000001")
       differs =<< addressesInto out 1 ample
   it "stops when the file of the transactions that share the start of their id is not there" $
     afterSteps $ \out -> do

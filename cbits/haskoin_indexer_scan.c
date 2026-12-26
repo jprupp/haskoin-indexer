@@ -8,24 +8,30 @@
  * is read: a function that reads then gives 0. So the functions that step
  * over the fields need no test after each read, and the loops stop at the
  * refusal. This keeps the walk of a transaction as short as the format
- * is.
+ * is. The cursor, the spent outputs and the kinds of script are in
+ * haskoin_indexer_parse.h, which the writer of the JSON shares.
  *
- * Nothing is read through a pointer that take() did not check, and
- * take() never moves a cursor past the end of its bytes. Nothing is
- * written to an array of records without a test of its capacity.
+ * Nothing is written to an array of records without a test of its
+ * capacity.
  *
  * The two scans are one walk. The inputs and the outputs are stepped over
  * in skip_inputs and skip_outputs, which also write the records when they
  * are given an emitter.
+ *
+ * The walk computes no hash. It gives the messages of its hashes to a pair
+ * (haskoin_indexer_sha256.h), which runs two of them at once and writes
+ * each hash in its record some messages later. So nothing reads a key or
+ * an id before the walk of the block ends, and the merkle tree and the
+ * undo checksum come after it.
  */
 
 #include <string.h>
 
 #include "haskoin_indexer_crc32c.h"
+#include "haskoin_indexer_parse.h"
 #include "haskoin_indexer_scan.h"
 #include "haskoin_indexer_sha256.h"
 
-#define HASH HASKOIN_INDEXER_SCAN_HASH
 #define KEY HASKOIN_INDEXER_SCAN_KEY
 #define ID_PREFIX HASKOIN_INDEXER_SCAN_ID_PREFIX
 #define ADDRESS_KEY HASKOIN_INDEXER_SCAN_ADDRESS_KEY
@@ -42,7 +48,7 @@ _Static_assert(sizeof(struct haskoin_indexer_scan_tx) == 52 &&
                    offsetof(struct haskoin_indexer_scan_tx, input_count) == 44 &&
                    offsetof(struct haskoin_indexer_scan_tx, output_count) == 48,
                "the record of a transaction is 52 bytes with no gap");
-_Static_assert(sizeof(struct haskoin_indexer_scan_block) == 88 &&
+_Static_assert(sizeof(struct haskoin_indexer_scan_block) == 96 &&
                    offsetof(struct haskoin_indexer_scan_block, amount) == 32 &&
                    offsetof(struct haskoin_indexer_scan_block, fees) == 40 &&
                    offsetof(struct haskoin_indexer_scan_block, base_size) == 48 &&
@@ -54,8 +60,9 @@ _Static_assert(sizeof(struct haskoin_indexer_scan_block) == 88 &&
                    offsetof(struct haskoin_indexer_scan_block, funding_count) == 72 &&
                    offsetof(struct haskoin_indexer_scan_block, history_count) == 76 &&
                    offsetof(struct haskoin_indexer_scan_block, status) == 80 &&
-                   offsetof(struct haskoin_indexer_scan_block, stopped_at) == 84,
-               "the result of a block is 88 bytes with no gap");
+                   offsetof(struct haskoin_indexer_scan_block, stopped_at) == 84 &&
+                   offsetof(struct haskoin_indexer_scan_block, minted) == 88,
+               "the result of a block is 96 bytes with no gap");
 _Static_assert(sizeof(struct haskoin_indexer_scan_job) == 104 &&
                    offsetof(struct haskoin_indexer_scan_job, undo_offset) == 16 &&
                    offsetof(struct haskoin_indexer_scan_job, undo_size) == 24 &&
@@ -101,9 +108,6 @@ _Static_assert(sizeof(size_t) == sizeof(void *) &&
 /* Bytes of a block header. */
 #define HEADER_SIZE 80
 
-/* The largest size that Bitcoin Core reads as a compact size: MAX_SIZE. */
-#define MAX_COMPACT_SIZE 0x02000000u
-
 /* The fewest bytes of a transaction in a block: a version, one input, one
  * output with an empty script and a lock time. 4 + 1 + 41 + 1 + 9 + 4. */
 #define SMALLEST_TX 60
@@ -119,79 +123,7 @@ _Static_assert(sizeof(size_t) == sizeof(void *) &&
 /* Bytes of the checksum that follows the undo data of a record. */
 #define CHECKSUM_SIZE 32
 
-/* ---- The cursor ---- */
-
-/* Why a block is refused, and where. The cursors of a block share one. */
-struct refusal {
-    /* the first refusal, or HASKOIN_INDEXER_SCAN_OK */
-    uint32_t status;
-    /* the offset of what is wrong, in the bytes of the cursor that
-     * refused */
-    uint32_t at;
-};
-
-/* Where a scan is in the bytes of a block, or of its undo data. */
-struct cursor {
-    /* the next byte to read */
-    const uint8_t *at;
-    /* the end of the bytes: one past the last */
-    const uint8_t *end;
-    /* the first byte, which the place of a refusal is counted from */
-    const uint8_t *start;
-    /* the status of a read past the end */
-    uint32_t cut;
-    /* the status of a number that is not well written */
-    uint32_t bad_number;
-    /* Once its status is set, nothing more is read. */
-    struct refusal *refusal;
-};
-
-static int ok(const struct cursor *c)
-{
-    return c->refusal->status == HASKOIN_INDEXER_SCAN_OK;
-}
-
-/* A count of bytes between two places of one block or of one undo
- * record, which has fewer than 2^32 bytes. */
-static uint32_t distance(const uint8_t *from, const uint8_t *to)
-{
-    return (uint32_t)(to - from);
-}
-
-/* Refuses the block for what is at "at". Only the first refusal counts. */
-static void refuse(struct cursor *c, uint32_t status, const uint8_t *at)
-{
-    if (ok(c)) {
-        c->refusal->status = status;
-        c->refusal->at = distance(c->start, at);
-    }
-}
-
-/* Steps over "count" bytes and gives their place, or refuses the block and
- * gives NULL when the cursor has fewer bytes left. */
-static const uint8_t *take(struct cursor *c, uint64_t count)
-{
-    if (!ok(c))
-        return NULL;
-    if (count > (uint64_t)(c->end - c->at)) {
-        refuse(c, c->cut, c->at);
-        return NULL;
-    }
-    const uint8_t *bytes = c->at;
-    c->at += count;
-    return bytes;
-}
-
-/* A little-endian number of "width" bytes, 8 at most, read byte by byte:
- * right for any byte order and any alignment. Compilers make one load of
- * it where the processor allows. */
-static uint64_t little_endian(const uint8_t *bytes, unsigned width)
-{
-    uint64_t number = 0;
-    for (unsigned i = 0; i < width; i++)
-        number |= (uint64_t)bytes[i] << (8 * i);
-    return number;
-}
+/* ---- The numbers of the records ---- */
 
 /* Writes a number in "width" bytes, 8 at most, with its least significant
  * byte first: the order of the numbers of the node's files, and of the
@@ -211,92 +143,7 @@ static void write_big_endian(uint8_t *bytes, uint64_t number, unsigned width)
         bytes[i] = (uint8_t)(number >> (8 * (width - 1 - i)));
 }
 
-/* The next "width" bytes as a little-endian number, or 0 after a refusal. */
-static uint64_t read_number(struct cursor *c, unsigned width)
-{
-    const uint8_t *bytes = take(c, width);
-    return bytes ? little_endian(bytes, width) : 0;
-}
-
-/*
- * A compact size, as ReadCompactSize of Bitcoin Core reads it: one byte
- * below 253, else a byte that says how many bytes follow, 2, 4 or 8.
- * Refused when it is not in its shortest form or is above MAX_SIZE. The
- * answer is then 0, as after any refusal, so it never counts a loop.
- */
-static uint32_t read_compact_size(struct cursor *c)
-{
-    const uint8_t *start = c->at;
-    uint64_t first = read_number(c, 1);
-    uint64_t size, least;
-    switch (first) {
-    case 0xfd:
-        size = read_number(c, 2);
-        least = 0xfd;
-        break;
-    case 0xfe:
-        size = read_number(c, 4);
-        least = 0x10000;
-        break;
-    case 0xff:
-        size = read_number(c, 8);
-        least = 0x100000000;
-        break;
-    default:
-        return (uint32_t)first;
-    }
-    if (size < least || size > MAX_COMPACT_SIZE)
-        refuse(c, c->bad_number, start);
-    return ok(c) ? (uint32_t)size : 0;
-}
-
-/* Steps over bytes that start with their count, a script or an item of
- * a witness, and gives their place and their count. */
-static const uint8_t *take_sized(struct cursor *c, uint32_t *size)
-{
-    *size = read_compact_size(c);
-    return take(c, *size);
-}
-
 /* ---- The address key ---- */
-
-/* Whether a script has an address on a network with these kinds: the
- * header says which scripts have one. The first byte tells the kinds
- * apart. */
-static int has_address(const uint8_t *script, size_t size, uint32_t kinds)
-{
-    if (size < 4)
-        return 0;
-    switch (script[0]) {
-    case 0x76: /* OP_DUP OP_HASH160, 20 bytes, OP_EQUALVERIFY OP_CHECKSIG */
-        return size == 25 && script[1] == 0xa9 && script[2] == 20 &&
-               script[23] == 0x88 && script[24] == 0xac;
-    case 0xa9: /* OP_HASH160, 20 bytes, OP_EQUAL */
-        return size == 23 && script[1] == 20 && script[22] == 0x87;
-    case 0xaa: /* OP_HASH256, 32 bytes, OP_EQUAL */
-        return (kinds & HASKOIN_INDEXER_SCAN_SCRIPT32) && size == 35 &&
-               script[1] == 32 && script[34] == 0x87;
-    case 0x00: /* OP_0, 20 or 32 bytes */
-        return (kinds & HASKOIN_INDEXER_SCAN_WITNESS) &&
-               ((size == 22 && script[1] == 20) ||
-                (size == 34 && script[1] == 32));
-    default: /* OP_1 to OP_16, 2 to 40 bytes */
-        return (kinds & HASKOIN_INDEXER_SCAN_WITNESS) && script[0] >= 0x51 &&
-               script[0] <= 0x60 && size <= 42 && script[1] == size - 2;
-    }
-}
-
-/* Writes the address key of a script that has an address: the first 12
- * bytes of its SHA-256. */
-static void key_of(const uint8_t *script, size_t size, uint8_t key[ADDRESS_KEY])
-{
-    uint8_t digest[HASKOIN_INDEXER_SHA256_SIZE];
-    haskoin_indexer_sha256(digest, script, size);
-    memcpy(key, digest, ADDRESS_KEY);
-}
-
-/* The byte that starts the token prefix of a script field. */
-#define TOKEN_PREFIX 0xef
 
 /* The flags of a token prefix: a reserved bit, a commitment, a
  * non-fungible token, a fungible amount, and the capability of the
@@ -364,128 +211,81 @@ static size_t token_prefix_size(const uint8_t *field, size_t size)
     return at;
 }
 
-int haskoin_indexer_scan_address_key(const uint8_t *script, size_t size,
-                                     uint32_t kinds, uint8_t key[ADDRESS_KEY])
+/* Finds the script with an address in a script field: the field, or what
+ * follows its token prefix, and then moves "*script" and "*size" to it.
+ * Gives an enum haskoin_indexer_scan_address_found. */
+static int find_address(const uint8_t **script, size_t *size, uint32_t kinds)
 {
-    if (has_address(script, size, kinds)) {
-        key_of(script, size, key);
+    if (has_address(*script, *size, kinds))
         return HASKOIN_INDEXER_SCAN_PLAIN_ADDRESS;
-    }
     /* Only a script with no address of its own pays for this test: no
      * script that starts with ef has one */
-    if ((kinds & HASKOIN_INDEXER_SCAN_TOKENS) && size > 0 && script[0] == TOKEN_PREFIX) {
-        size_t prefix = token_prefix_size(script, size);
-        if (prefix > 0 && has_address(script + prefix, size - prefix, kinds)) {
-            key_of(script + prefix, size - prefix, key);
+    if ((kinds & HASKOIN_INDEXER_SCAN_TOKENS) && *size > 0 && **script == TOKEN_PREFIX) {
+        size_t prefix = token_prefix_size(*script, *size);
+        if (prefix > 0 && has_address(*script + prefix, *size - prefix, kinds)) {
+            *script += prefix;
+            *size -= prefix;
             return HASKOIN_INDEXER_SCAN_TOKEN_ADDRESS;
         }
     }
     return HASKOIN_INDEXER_SCAN_NO_ADDRESS;
 }
 
-/* ---- The undo data ---- */
-
-/*
- * A number in the VARINT of Bitcoin Core, as ReadVarInt reads it into a
- * field whose largest number is "most": base 128, the most significant
- * byte first, each byte but the last with its high bit set, and one added
- * after each byte but the last. Refused when it does not fit in the
- * field. The answer is then 0, as after any refusal.
- */
-static uint64_t read_varint(struct cursor *c, uint64_t most)
+int haskoin_indexer_scan_address_key(const uint8_t *script, size_t size,
+                                     uint32_t kinds, uint8_t key[ADDRESS_KEY])
 {
-    const uint8_t *start = c->at;
-    uint64_t number = 0;
-    for (;;) {
-        const uint8_t *byte = take(c, 1);
-        if (byte == NULL)
-            return 0;
-        if (number > most >> 7)
-            break;
-        number = number << 7 | (*byte & 0x7f);
-        if (!(*byte & 0x80))
-            return number;
-        if (number == most)
-            break;
-        number++;
+    int found = find_address(&script, &size, kinds);
+    if (found != HASKOIN_INDEXER_SCAN_NO_ADDRESS) {
+        uint8_t digest[HASKOIN_INDEXER_SHA256_SIZE];
+        haskoin_indexer_sha256(digest, script, size);
+        memcpy(key, digest, ADDRESS_KEY);
     }
-    refuse(c, c->bad_number, start);
-    return 0;
+    return found;
 }
 
-/* The amount in satoshis from its compressed form: DecompressAmount of
- * Bitcoin Core, with its arithmetic of 64 bits, which wraps. */
-static uint64_t decompress_amount(uint64_t compressed)
+/* Gives the pair the address key to write in a record: the first 12 bytes
+ * of the SHA-256 of a script that has an address. The script can be of a
+ * short life: one with an address has fewer than 64 bytes, which the pair
+ * copies. */
+static void add_key(struct haskoin_indexer_sha256_pair *hashes,
+                    const uint8_t *script, size_t size, uint8_t key[ADDRESS_KEY])
 {
-    if (compressed == 0)
-        return 0;
-    compressed--;
-    /* The count of zeros at the end of the amount, 9 at most, then the
-     * digits before them */
-    unsigned zeros = (unsigned)(compressed % 10);
-    compressed /= 10;
-    uint64_t amount;
-    if (zeros < 9) {
-        uint64_t last = compressed % 9 + 1;
-        amount = compressed / 9 * 10 + last;
-    } else {
-        amount = compressed + 1;
-    }
-    for (; zeros > 0; zeros--)
-        amount *= 10;
-    return amount;
+    struct haskoin_indexer_sha256_message message = {
+        .middle = {script, size}, .out = key, .out_size = ADDRESS_KEY};
+    haskoin_indexer_sha256_pair_add(hashes, &message);
 }
 
-/*
- * Steps over the script of a spent output, as ScriptCompression of
- * Bitcoin Core wrote it: a VARINT that is its form, then its bytes. Writes
- * its address key and gives 1 when the script has an address, else gives
- * 0.
- *
- * Form 0 is the 20 bytes of a key hash and form 1 those of a script hash:
- * the script is built again to be hashed. Forms 2 to 5 are the 32 bytes
- * of the x of a public key, of a script that pays to that key and has no
- * address. Any other form is the size of the script plus 6, and the
- * script follows as it is.
- */
-static int read_spent_script(struct cursor *c, uint32_t kinds,
-                             uint8_t key[ADDRESS_KEY])
+int haskoin_indexer_scan_add_address_key(struct haskoin_indexer_sha256_pair *hashes,
+                                         const uint8_t *script, size_t size,
+                                         uint32_t kinds, uint8_t key[ADDRESS_KEY])
 {
-    uint32_t form = (uint32_t)read_varint(c, UINT32_MAX);
-    const uint8_t *bytes;
-    switch (form) {
-    case 0:
-        if ((bytes = take(c, 20)) != NULL) {
-            uint8_t script[25] = {0x76, 0xa9, 20};
-            memcpy(script + 3, bytes, 20);
-            script[23] = 0x88;
-            script[24] = 0xac;
-            key_of(script, sizeof script, key);
-        }
-        return bytes != NULL;
-    case 1:
-        if ((bytes = take(c, 20)) != NULL) {
-            uint8_t script[23] = {0xa9, 20};
-            memcpy(script + 2, bytes, 20);
-            script[22] = 0x87;
-            key_of(script, sizeof script, key);
-        }
-        return bytes != NULL;
-    case 2:
-    case 3:
-    case 4:
-    case 5:
-        take(c, 32);
+    int found = find_address(&script, &size, kinds);
+    if (found != HASKOIN_INDEXER_SCAN_NO_ADDRESS)
+        add_key(hashes, script, size, key);
+    return found;
+}
+
+/* Whether the script of a spent output has an address, which a script that
+ * pays to a public key has not. Moves the script to its part with the
+ * address, as find_address does. */
+static int spent_has_address(struct spent_output *spent, uint32_t kinds)
+{
+    if (spent->script == NULL)
         return 0;
-    default:
-        bytes = take(c, form - 6);
-        return bytes != NULL &&
-               haskoin_indexer_scan_address_key(bytes, form - 6, kinds, key) !=
-                   HASKOIN_INDEXER_SCAN_NO_ADDRESS;
-    }
+    if (spent->form >= FORM_WHOLE)
+        return find_address(&spent->script, &spent->size, kinds) !=
+               HASKOIN_INDEXER_SCAN_NO_ADDRESS;
+    return spent->form < FORM_PUBLIC_KEY;
 }
 
 /* ---- The records ---- */
+
+/* A script that has an address: 42 bytes at most, for a witness program of
+ * 40 bytes (has_address). */
+struct address_script {
+    size_t size;
+    uint8_t bytes[42];
+};
 
 /*
  * What a scan with records adds to the walk of a block: the cursor of its
@@ -500,6 +300,8 @@ struct emitter {
      * only: nothing is then read from the undo data */
     int has_undo;
     struct haskoin_indexer_scan_records *out;
+    /* writes the keys of the records */
+    struct haskoin_indexer_sha256_pair *hashes;
     /* enum haskoin_indexer_scan_address_kinds */
     uint32_t kinds;
     /* the height of the block */
@@ -514,6 +316,12 @@ struct emitter {
     int coinbase;
     /* the sum of the amounts that the transaction at the cursor spends */
     uint64_t spent;
+    /* the count of the history records of the transaction at the cursor */
+    uint32_t history_count;
+    /* The scripts of the last of them: script N at N modulo the length. The
+     * records cannot be compared, as the walk ends before their keys are
+     * written. */
+    struct address_script last_scripts[HASKOIN_INDEXER_SCAN_REPEATS];
     /* the count of undo entries of a group, 0 for no group */
     uint32_t group_size;
     /* the first entry of the group of undo entries that the scan is in,
@@ -533,83 +341,106 @@ static int has_room(struct cursor *c, size_t count, size_t capacity)
     return ok(c);
 }
 
+/* Whether a script with an address is the one of one of the last history
+ * records of the transaction at the cursor. */
+static int is_repeat(const struct emitter *e, const uint8_t *script, size_t size)
+{
+    uint32_t end = e->history_count, from = 0;
+    if (end > HASKOIN_INDEXER_SCAN_REPEATS)
+        from = end - HASKOIN_INDEXER_SCAN_REPEATS;
+    /* The last one first: most repeats are of the input before */
+    for (uint32_t i = end; i > from; i--) {
+        const struct address_script *last =
+            &e->last_scripts[(i - 1) % HASKOIN_INDEXER_SCAN_REPEATS];
+        if (last->size == size && memcmp(last->bytes, script, size) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+/* Keeps the script of a history record that the transaction at the cursor
+ * just got, for is_repeat. */
+static void keep_script(struct emitter *e, const uint8_t *script, size_t size)
+{
+    struct address_script *kept =
+        &e->last_scripts[e->history_count++ % HASKOIN_INDEXER_SCAN_REPEATS];
+    kept->size = size;
+    memcpy(kept->bytes, script, size);
+}
+
 /*
  * Reads from the undo data the output that the input at "outpoint", of
- * index "input" in its transaction, spends: TxInUndoFormatter of Bitcoin
- * Core. Adds its amount to the amounts that the transaction spends, and
- * writes the spend record of the input, and its history record when the
- * output has an address.
- *
- * A spent output is its height times 2, plus 1 for an output of a
- * coinbase, as a VARINT. Then a VARINT that means nothing, when the height
- * is not 0. Then its amount, compressed, as a VARINT, and its script.
+ * index "input" in its transaction, spends (read_spent). Adds its amount
+ * to the amounts that the transaction spends, and writes the spend record
+ * of the input, and its history record when the output has an address and
+ * the record is no repeat.
  */
 static void emit_spend(struct emitter *e, const uint8_t *outpoint, uint32_t input)
 {
     struct cursor *c = &e->undo;
     struct haskoin_indexer_scan_records *out = e->out;
     const uint8_t *start = c->at;
-    uint8_t key[ADDRESS_KEY];
 
-    uint32_t height = (uint32_t)read_varint(c, UINT32_MAX) >> 1;
-    if (height > 0)
-        read_varint(c, UINT32_MAX);
-    uint64_t amount = decompress_amount(read_varint(c, UINT64_MAX));
-    int has_key = read_spent_script(c, e->kinds, key);
+    struct spent_output spent;
+    read_spent(c, &spent);
 
-    if (height == 0)
+    if (spent.height == 0)
         refuse(c, HASKOIN_INDEXER_SCAN_UNDO_NO_HEIGHT, start);
-    if (height > e->height)
+    if (spent.height > e->height)
         refuse(c, HASKOIN_INDEXER_SCAN_UNDO_HEIGHT, start);
-    if (amount > UINT64_MAX - e->spent)
+    if (spent.amount > UINT64_MAX - e->spent)
         refuse(c, HASKOIN_INDEXER_SCAN_UNDO_AMOUNT, start);
     if (!has_room(c, out->count.spends, out->capacity.spends))
         return;
-    e->spent += amount;
+    e->spent += spent.amount;
 
     struct haskoin_indexer_scan_spend *spend = &out->spends[out->count.spends++];
-    write_big_endian(spend->height, height, sizeof spend->height);
+    write_big_endian(spend->height, spent.height, sizeof spend->height);
     memcpy(spend->id, outpoint, ID_PREFIX);
     write_big_endian(spend->output, little_endian(outpoint + HASH, 4),
                      sizeof spend->output);
     write_big_endian(spend->spender, e->tx, sizeof spend->spender);
     write_big_endian(spend->input, input, sizeof spend->input);
 
-    if (has_key && has_room(c, out->count.histories, out->capacity.histories)) {
+    if (spent_has_address(&spent, e->kinds) &&
+        !is_repeat(e, spent.script, spent.size) &&
+        has_room(c, out->count.histories, out->capacity.histories)) {
         struct haskoin_indexer_scan_history *history =
             &out->histories[out->count.histories++];
-        memcpy(history->key, key, ADDRESS_KEY);
+        add_key(e->hashes, spent.script, spent.size, history->key);
+        keep_script(e, spent.script, spent.size);
         write_big_endian(history->tx, e->tx, sizeof history->tx);
     }
 }
 
 /* Writes the funding record of output "index" of the transaction at the
- * cursor, when its script has an address, with the mark of the tokens in
- * its amount when it holds tokens. The position of the output in its
+ * cursor, when its script has an address, with its index and the mark of
+ * the tokens in its amount. The position of the output in its
  * block fits in 32 bits, as the count of the outputs of a block does. */
 static void emit_funding(struct cursor *c, struct emitter *e, uint32_t index,
-                         uint64_t amount, const uint8_t *script, uint32_t size)
+                         uint64_t amount, const uint8_t *script, size_t size)
 {
     struct haskoin_indexer_scan_records *out = e->out;
-    uint8_t key[ADDRESS_KEY];
-    int found = haskoin_indexer_scan_address_key(script, size, e->kinds, key);
+    int found = find_address(&script, &size, e->kinds);
     if (found == HASKOIN_INDEXER_SCAN_NO_ADDRESS ||
         !has_room(c, out->count.fundings, out->capacity.fundings))
         return;
     if (found == HASKOIN_INDEXER_SCAN_TOKEN_ADDRESS)
         amount |= HASKOIN_INDEXER_SCAN_TOKEN_MARK;
+    if (index < HASKOIN_INDEXER_SCAN_INDEXES)
+        amount |= (uint64_t)(index + 1) << HASKOIN_INDEXER_SCAN_INDEX_SHIFT;
     struct haskoin_indexer_scan_funding *funding =
         &out->fundings[out->count.fundings++];
-    memcpy(funding->key, key, ADDRESS_KEY);
+    add_key(e->hashes, script, size, funding->key);
     write_big_endian(funding->tx, e->tx, sizeof funding->tx);
     write_big_endian(funding->position, e->first_output + index,
                      sizeof funding->position);
     write_big_endian(funding->amount, amount, sizeof funding->amount);
 }
 
-/* Writes the place, the start of the id and the whole id of a
- * transaction that was scanned. "first_output" is the count of the
- * outputs of its block before it. */
+/* Writes the place of a transaction that was scanned, whose id comes
+ * later. "first_output" is the count of the outputs of its block before
+ * it. */
 static void emit_tx(struct cursor *c, struct emitter *e,
                     const struct haskoin_indexer_scan_tx *tx,
                     uint32_t first_output)
@@ -621,9 +452,14 @@ static void emit_tx(struct cursor *c, struct emitter *e,
     write_little_endian(place->offset, tx->offset, sizeof place->offset);
     write_little_endian(place->first_output, first_output,
                         sizeof place->first_output);
-    memcpy(out->tx_ids[out->count.txs].prefix, tx->id, ID_PREFIX);
-    memcpy(out->whole_ids[out->count.txs].id, tx->id, HASH);
     out->count.txs++;
+}
+
+/* Writes the start of each of the last "count" ids that were written. */
+static void emit_id_starts(struct haskoin_indexer_scan_records *out, uint32_t count)
+{
+    for (size_t i = out->count.txs - count; i < out->count.txs; i++)
+        memcpy(out->tx_ids[i].prefix, out->whole_ids[i].id, ID_PREFIX);
 }
 
 /* Writes the group of undo entries that the emitter is in, if any: it
@@ -748,41 +584,40 @@ static int skip_witness(struct cursor *c, uint32_t input_count)
 }
 
 /*
- * Scans the transaction at the cursor, as UnserializeTransaction of
- * Bitcoin Core reads it, and fills its record. Adds the amounts of its
+ * Walks the transaction at the cursor, as UnserializeTransaction of
+ * Bitcoin Core reads it, and finds its parts. Adds the amounts of its
  * outputs to "amount". With an emitter, also writes the records of its
- * inputs and of its outputs.
+ * inputs and of its outputs. Returns 1, or 0 after a refusal.
  *
  * A transaction is a version, the inputs, the outputs and a lock time.
  * In the extended format of BIP 144, the version is followed by a marker,
  * which is the byte 00 and reads as a count of no input, and by a byte of
  * flags. The inputs and the outputs then follow, and when the flags have
- * bit 0, a witness for each input comes before the lock time. The id is
- * the hash of the transaction in the first format: here, of the bytes of
- * the block but the marker, the flags and the witness.
+ * bit 0, a witness for each input comes before the lock time.
  */
-static void scan_tx(struct cursor *c, const uint8_t *block,
-                    struct haskoin_indexer_scan_tx *tx, uint64_t *amount,
-                    struct emitter *e)
+static int walk_tx(struct cursor *c, struct tx_parts *parts, uint64_t *amount,
+                   struct emitter *e)
 {
     const uint8_t *start = c->at;
     take(c, 4);
-    /* The inputs and the outputs, with their counts */
-    const uint8_t *body = c->at;
+    parts->start = start;
+    parts->inputs = c->at;
     uint32_t input_count = skip_inputs(c, e);
     uint32_t output_count = 0;
     uint64_t flags = 0;
+    parts->outputs = c->at;
     if (input_count == 0) {
         flags = read_number(c, 1);
         if (flags != 0) {
-            body = c->at;
+            parts->inputs = c->at;
             input_count = skip_inputs(c, e);
+            parts->outputs = c->at;
             output_count = skip_outputs(c, amount, e);
         }
     } else {
         output_count = skip_outputs(c, amount, e);
     }
-    const uint8_t *body_end = c->at;
+    parts->outputs_end = c->at;
 
     /* Bitcoin Core reads flags of 0 as a transaction with no input and no
      * output, and CheckTransaction refuses it, as it refuses one without
@@ -791,37 +626,65 @@ static void scan_tx(struct cursor *c, const uint8_t *block,
         refuse(c, HASKOIN_INDEXER_SCAN_NO_INPUT, start);
     else if (output_count == 0)
         refuse(c, HASKOIN_INDEXER_SCAN_NO_OUTPUT, start);
+    parts->witness = NULL;
     if (flags & 1) {
-        const uint8_t *witness = c->at;
+        parts->witness = c->at;
         if (!skip_witness(c, input_count))
-            refuse(c, HASKOIN_INDEXER_SCAN_NO_WITNESS, witness);
+            refuse(c, HASKOIN_INDEXER_SCAN_NO_WITNESS, parts->witness);
         flags ^= 1;
     }
     if (flags != 0)
-        refuse(c, HASKOIN_INDEXER_SCAN_BAD_FLAGS, body - 1);
-    const uint8_t *lock_time = take(c, 4);
-    if (!ok(c))
-        return;
+        refuse(c, HASKOIN_INDEXER_SCAN_BAD_FLAGS, parts->inputs - 1);
+    parts->lock_time = take(c, 4);
+    parts->end = c->at;
+    parts->input_count = input_count;
+    parts->output_count = output_count;
+    return ok(c);
+}
 
-    tx->offset = distance(block, start);
-    tx->size = distance(start, c->at);
-    tx->base_size = 4 + distance(body, body_end) + 4;
-    tx->input_count = input_count;
-    tx->output_count = output_count;
-    if (tx->base_size == tx->size) {
-        haskoin_indexer_sha256d(tx->id, start, tx->size);
-    } else {
-        struct haskoin_indexer_sha256_range ranges[] = {
-            {start, 4}, {body, distance(body, body_end)}, {lock_time, 4}};
-        haskoin_indexer_sha256d_ranges(tx->id, ranges, 3);
-    }
+int haskoin_indexer_scan_parts(struct cursor *c, struct tx_parts *parts,
+                               uint64_t *amount)
+{
+    return walk_tx(c, parts, amount, NULL);
+}
+
+/* Scans the transaction at the cursor (walk_tx) and fills its record, but
+ * its id. Returns 1, or 0 after a refusal. */
+static int scan_tx(struct cursor *c, const uint8_t *block,
+                   struct haskoin_indexer_scan_tx *tx, struct tx_parts *parts,
+                   uint64_t *amount, struct emitter *e)
+{
+    if (!walk_tx(c, parts, amount, e))
+        return 0;
+    tx->offset = distance(block, parts->start);
+    tx->size = distance(parts->start, parts->end);
+    tx->base_size = parts_base_size(parts);
+    tx->input_count = parts->input_count;
+    tx->output_count = parts->output_count;
+    return 1;
+}
+
+/* Gives the pair the id to write of a transaction: the double hash of the
+ * transaction in the format without a witness, which is the bytes of the
+ * block but the marker, the flags and the witness. */
+static void add_id(struct haskoin_indexer_sha256_pair *hashes,
+                   const struct tx_parts *parts, uint8_t id[HASH])
+{
+    struct haskoin_indexer_sha256_message message = {
+        .first = {parts->start, 4},
+        .middle = {parts->inputs, distance(parts->inputs, parts->outputs_end)},
+        .last = {parts->lock_time, 4},
+        .twice = 1,
+        .out = id,
+        .out_size = HASH};
+    haskoin_indexer_sha256_pair_add(hashes, &message);
 }
 
 /* ---- The merkle root ---- */
 
 /*
- * The merkle tree of a block, built one id at a time in the memory of a
- * few hashes, as the count of ids can pass a million.
+ * The merkle tree of a block, built in the memory of a few hashes, as the
+ * count of ids can pass a million.
  *
  * A node of the tree is the double hash of its two children, and the
  * leaves are the ids. After "count" ids, pending[L] holds the root of a
@@ -829,7 +692,14 @@ static void scan_tx(struct cursor *c, const uint8_t *block,
  * other entries hold nothing. Adding an id is adding 1 to that binary
  * number, where a carry hashes two subtrees into one. A count of 32 bits
  * needs 32 entries.
+ *
+ * The parents of one level do not need each other, so a pair can hash them
+ * two at once: the ids are taken 16 at a time, as a subtree whose root is
+ * then added as one node. The few ids that are left are added alone.
  */
+#define SUBTREE_LEVEL 4
+#define SUBTREE (1 << SUBTREE_LEVEL)
+
 struct merkle {
     uint8_t pending[32][HASH];
     uint32_t count;
@@ -857,17 +727,56 @@ static void merkle_join(struct merkle *m, const uint8_t left[HASH],
     merkle_parent(left, node, node);
 }
 
-/* Adds the next id of the block to the tree. A block of fewer than 2^32
- * bytes has fewer than 2^32 transactions, so "level" stays below 32. */
-static void merkle_add(struct merkle *m, const uint8_t id[HASH])
+/* Adds the root of the next 2^level ids of the block to the tree, whose
+ * count of ids must be a multiple of 2^level. "node" is changed. A block
+ * of fewer than 2^32 bytes has fewer than 2^32 transactions, so the level
+ * stays below 32. */
+static void merkle_add(struct merkle *m, uint8_t node[HASH], unsigned level)
 {
-    uint8_t node[HASH];
-    unsigned level = 0;
-    memcpy(node, id, HASH);
+    uint32_t added = (uint32_t)1 << level;
     for (; m->count >> level & 1; level++)
         merkle_join(m, m->pending[level], node);
     memcpy(m->pending[level], node, HASH);
-    m->count++;
+    m->count += added;
+}
+
+/* Replaces nodes[0] with the root of the nodes, by levels. A parent is
+ * written over nodes that are no longer needed: messages of one length end
+ * in the order in which the pair got them. */
+static void merkle_subtree(struct merkle *m,
+                           struct haskoin_indexer_sha256_pair *hashes,
+                           uint8_t nodes[SUBTREE][HASH])
+{
+    for (unsigned parents = SUBTREE / 2; parents > 0; parents /= 2) {
+        for (unsigned i = 0; i < parents; i++) {
+            const uint8_t *children = nodes[2 * i];
+            m->mutated |= memcmp(children, children + HASH, HASH) == 0;
+            struct haskoin_indexer_sha256_message message = {
+                .middle = {children, 2 * HASH},
+                .twice = 1,
+                .out = nodes[i],
+                .out_size = HASH};
+            haskoin_indexer_sha256_pair_add(hashes, &message);
+        }
+        haskoin_indexer_sha256_pair_finish(hashes);
+    }
+}
+
+/* Adds "count" ids to an empty tree. The first is at "ids", and each next
+ * one "stride" bytes after. The pair must have no message. */
+static void merkle_add_ids(struct merkle *m,
+                           struct haskoin_indexer_sha256_pair *hashes,
+                           const uint8_t *ids, size_t stride, uint32_t count)
+{
+    uint8_t nodes[SUBTREE][HASH];
+    while (m->count < count) {
+        uint32_t taken = count - m->count < SUBTREE ? 1 : SUBTREE;
+        for (uint32_t i = 0; i < taken; i++, ids += stride)
+            memcpy(nodes[i], ids, HASH);
+        if (taken == SUBTREE)
+            merkle_subtree(m, hashes, nodes);
+        merkle_add(m, nodes[0], taken == SUBTREE ? SUBTREE_LEVEL : 0);
+    }
 }
 
 /*
@@ -922,6 +831,10 @@ static void refuse_block(struct haskoin_indexer_scan_block *result,
  * numbers of 32 bits left for the others. The caller takes back the
  * records of a block that is refused.
  *
+ * "hashes" is the pair of the hashes of the block. It can have a message
+ * of the caller, whose hash is written when this returns: the pair then
+ * has no message, also for a block that is refused.
+ *
  * A block is a header of 80 bytes, the count of its transactions and the
  * transactions. The counts of the result fit in 32 bits: every input,
  * output and transaction that is counted was stepped over, and takes more
@@ -930,6 +843,7 @@ static void refuse_block(struct haskoin_indexer_scan_block *result,
 static void scan_block(const uint8_t *block, uint32_t size, uint32_t tx_count,
                        struct haskoin_indexer_scan_tx *txs, struct emitter *e,
                        uint32_t first_tx,
+                       struct haskoin_indexer_sha256_pair *hashes,
                        struct haskoin_indexer_scan_block *result)
 {
     struct refusal refusal = {HASKOIN_INDEXER_SCAN_OK, 0};
@@ -940,7 +854,7 @@ static void scan_block(const uint8_t *block, uint32_t size, uint32_t tx_count,
                        HASKOIN_INDEXER_SCAN_BAD_SIZE,
                        &refusal};
     struct merkle tree = {.count = 0, .mutated = 0};
-    uint64_t amount = 0, fees = 0;
+    uint64_t amount = 0, minted = 0, fees = 0;
     uint32_t base_size, witness_tx_count = 0, input_count = 0, output_count = 0;
 
     take(&c, HEADER_SIZE);
@@ -956,33 +870,41 @@ static void scan_block(const uint8_t *block, uint32_t size, uint32_t tx_count,
             refuse(&e->undo, HASKOIN_INDEXER_SCAN_UNDO_TX_COUNT, entries);
     }
     base_size = distance(block, c.at);
+    /* Where the ids go: in the whole ids of the records, or in "txs" */
+    uint8_t *ids = e != NULL ? e->out->whole_ids[e->out->count.txs].id : txs->id;
+    size_t stride = e != NULL ? sizeof *e->out->whole_ids : sizeof *txs;
     for (uint32_t i = 0; i < tx_count && ok(&c); i++) {
-        /* The scan with records keeps the start of an id only */
         struct haskoin_indexer_scan_tx scanned;
         struct haskoin_indexer_scan_tx *tx = txs != NULL ? &txs[i] : &scanned;
+        struct tx_parts parts;
         uint64_t before = amount;
         if (e != NULL) {
             e->tx = first_tx + i;
             e->first_output = output_count;
             e->coinbase = i == 0;
             e->spent = 0;
+            e->history_count = 0;
             start_group(&c, e, i);
         }
-        scan_tx(&c, block, tx, &amount, e);
-        if (!ok(&c))
+        if (!scan_tx(&c, block, tx, &parts, &amount, e))
             break;
-        merkle_add(&tree, tx->id);
+        if (i == 0)
+            minted = amount;
         if (e != NULL) {
             if (!e->coinbase)
                 add_fee(&c, block + tx->offset, e->spent, amount - before,
                         &fees);
             emit_tx(&c, e, tx, output_count);
         }
+        /* The scan with records has checked the room of the id */
+        if (ok(&c))
+            add_id(hashes, &parts, ids + i * stride);
         base_size += tx->base_size;
         witness_tx_count += tx->base_size != tx->size;
         input_count += tx->input_count;
         output_count += tx->output_count;
     }
+    haskoin_indexer_sha256_pair_finish(hashes);
     if (c.at != c.end)
         refuse(&c, HASKOIN_INDEXER_SCAN_TRAILING, c.at);
     if (e != NULL && e->undo.at != e->undo.end)
@@ -995,12 +917,16 @@ static void scan_block(const uint8_t *block, uint32_t size, uint32_t tx_count,
         return;
     }
 
+    if (e != NULL)
+        emit_id_starts(e->out, tx_count);
+    merkle_add_ids(&tree, hashes, ids, stride, tx_count);
     merkle_root(&tree, result->merkle_root);
     if (tree.mutated) {
         refuse_block(result, HASKOIN_INDEXER_SCAN_MUTATED, size);
         return;
     }
     result->amount = amount;
+    result->minted = minted;
     result->fees = fees;
     result->base_size = base_size;
     result->tx_count = tx_count;
@@ -1037,6 +963,8 @@ size_t haskoin_indexer_scan_blocks(
     struct haskoin_indexer_scan_tx *txs, size_t tx_capacity,
     struct haskoin_indexer_scan_block *blocks)
 {
+    struct haskoin_indexer_sha256_pair hashes;
+    haskoin_indexer_sha256_pair_init(&hashes);
     size_t refused = 0;
     /* The records of the places so far, tx_capacity at most */
     size_t used = 0;
@@ -1054,7 +982,7 @@ size_t haskoin_indexer_scan_blocks(
         }
         if (status == HASKOIN_INDEXER_SCAN_OK)
             scan_block(data + place->offset, place->size, place->tx_count,
-                       txs + first, NULL, 0, &blocks[i]);
+                       txs + first, NULL, 0, &hashes, &blocks[i]);
         else
             refuse_block(&blocks[i], status, 0);
         refused += blocks[i].status != HASKOIN_INDEXER_SCAN_OK;
@@ -1079,7 +1007,13 @@ uint32_t haskoin_indexer_scan_tx(const uint8_t *bytes, uint32_t size,
                        &refusal};
     /* The amounts of the outputs, which must sum in 64 bits */
     uint64_t amount = 0;
-    scan_tx(&c, bytes, tx, &amount, NULL);
+    struct tx_parts parts;
+    if (scan_tx(&c, bytes, tx, &parts, &amount, NULL)) {
+        struct haskoin_indexer_sha256_pair hashes;
+        haskoin_indexer_sha256_pair_init(&hashes);
+        add_id(&hashes, &parts, tx->id);
+        haskoin_indexer_sha256_pair_finish(&hashes);
+    }
     if (ok(&c) && c.at != c.end)
         refuse(&c, HASKOIN_INDEXER_SCAN_TRAILING, c.at);
     *stopped_at = refusal.at;
@@ -1140,21 +1074,28 @@ static uint32_t job_status(const struct haskoin_indexer_scan_job *job,
     return HASKOIN_INDEXER_SCAN_OK;
 }
 
-/* Whether the checksum that follows "size" bytes of undo data is the
+/* Gives the pair the checksum to compute of "size" bytes of undo data: the
  * double SHA-256 of the hash of the block before, then the undo data. */
-static int checksum_is_right(const uint8_t previous[HASH], const uint8_t *undo,
-                             uint32_t size)
+static void add_checksum(struct haskoin_indexer_sha256_pair *hashes,
+                         const uint8_t previous[HASH], const uint8_t *undo,
+                         uint32_t size, uint8_t checksum[CHECKSUM_SIZE])
 {
-    uint8_t checksum[CHECKSUM_SIZE];
-    struct haskoin_indexer_sha256_range ranges[] = {{previous, HASH},
-                                                    {undo, size}};
-    haskoin_indexer_sha256d_ranges(checksum, ranges, 2);
-    return memcmp(checksum, undo + size, CHECKSUM_SIZE) == 0;
+    struct haskoin_indexer_sha256_message message = {.first = {previous, HASH},
+                                                     .middle = {undo, size},
+                                                     .twice = 1,
+                                                     .out = checksum,
+                                                     .out_size = CHECKSUM_SIZE};
+    haskoin_indexer_sha256_pair_add(hashes, &message);
 }
 
 /* Scans the block of a job that job_status accepted, with its undo
  * record, into arrays that have the room of the block left. A block that
- * is refused leaves the counts of the arrays as they were. */
+ * is refused leaves the counts of the arrays as they were.
+ *
+ * The checksum of the undo record is hashed beside the ids and the keys,
+ * so it is known only after the walk, which trusts no byte of the undo
+ * data. A wrong checksum is then the reason that is given, whatever else
+ * the walk refused. */
 static void scan_job(const uint8_t *block_data, const uint8_t *undo_data,
                      const struct haskoin_indexer_scan_job *job,
                      uint32_t kinds, uint32_t group_size,
@@ -1166,10 +1107,11 @@ static void scan_job(const uint8_t *block_data, const uint8_t *undo_data,
      * that is never read */
     const uint8_t *undo = job->has_undo ? undo_data + job->undo_offset : block;
     uint32_t undo_size = job->has_undo ? job->undo_size : 0;
-    if (job->has_undo && !checksum_is_right(job->previous, undo, undo_size)) {
-        refuse_block(result, HASKOIN_INDEXER_SCAN_UNDO_CHECKSUM, 0);
-        return;
-    }
+    uint8_t checksum[CHECKSUM_SIZE];
+    struct haskoin_indexer_sha256_pair hashes;
+    haskoin_indexer_sha256_pair_init(&hashes);
+    if (job->has_undo)
+        add_checksum(&hashes, job->previous, undo, undo_size, checksum);
 
     struct haskoin_indexer_scan_counts before = records->count;
     struct emitter e = {.undo = {undo,
@@ -1180,12 +1122,15 @@ static void scan_job(const uint8_t *block_data, const uint8_t *undo_data,
                                  NULL},
                         .has_undo = job->has_undo != 0,
                         .out = records,
+                        .hashes = &hashes,
                         .kinds = kinds,
                         .height = job->height,
                         .group_size = group_size,
                         .group = NULL};
     scan_block(block, job->block.size, job->block.tx_count, NULL, &e,
-               job->first_tx, result);
+               job->first_tx, &hashes, result);
+    if (job->has_undo && memcmp(checksum, undo + undo_size, CHECKSUM_SIZE) != 0)
+        refuse_block(result, HASKOIN_INDEXER_SCAN_UNDO_CHECKSUM, 0);
     if (result->status == HASKOIN_INDEXER_SCAN_OK &&
         memcmp(result->merkle_root, job->merkle_root, HASH) != 0)
         refuse_block(result, HASKOIN_INDEXER_SCAN_ROOT, job->block.size);

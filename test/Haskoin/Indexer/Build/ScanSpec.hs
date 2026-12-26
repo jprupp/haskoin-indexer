@@ -22,7 +22,6 @@ import Data.List (sort)
 import Data.Maybe (isJust)
 import Data.Vector.Storable qualified as VS
 import Data.Vector.Unboxed qualified as VU
-import Foreign.Storable (Storable)
 import Haskoin.Indexer.Build.Runs
 import Haskoin.Indexer.Build.Scan
 import Haskoin.Indexer.Build.ScanFiles
@@ -80,26 +79,29 @@ flatFilesSpec = describe "scanWithPlan, on the 241 blocks of the regtest chain" 
     scanned plain blocksFolder $ \folders _ ->
       BS.readFile (idTableFile folders)
         `shouldReturn` BS.concat [BS.reverse (hex tx.txid) | node <- reference.nodes, tx <- node.transactions]
-  it "writes to totals.dat, at 48 times its height, what chain.json gives each block: its transactions, its weight, its fees, the amount of its outputs, its inputs and its outputs" $ \reference ->
+  it "writes to totals.dat, at 56 times its height, what chain.json gives each block: its transactions, its weight, its fees, the amount of its outputs, its inputs, its outputs and what its coinbase pays" $ \reference ->
     scanned plain blocksFolder $ \folders _ -> do
       totals <- recordsOf (totalsFile folders) :: IO [BlockResult]
       -- The weight of a block is three times its size without the
       -- witness data, plus its size
-      [(block.txCount, Just (3 * block.baseSize + node.size), block.fees, block.amount, block.inputCount, block.outputCount) | (node, block) <- zip reference.nodes totals]
-        `shouldBe` [ (node.txCount, node.weight, sum [fee | NodeTx {fee = Just fee} <- node.transactions], sum [output.amount | tx <- node.transactions, output <- tx.outputs], sum [length tx.inputs | tx <- node.transactions], sum [length tx.outputs | tx <- node.transactions])
+      [(block.txCount, Just (3 * block.baseSize + node.size), block.fees, block.amount, block.inputCount, block.outputCount, block.minted) | (node, block) <- zip reference.nodes totals]
+        `shouldBe` [ (node.txCount, node.weight, sum [fee | NodeTx {fee = Just fee} <- node.transactions], sum [output.amount | tx <- node.transactions, output <- tx.outputs], sum [length tx.inputs | tx <- node.transactions], sum [length tx.outputs | tx <- node.transactions], sum [output.amount | tx <- take 1 node.transactions, output <- tx.outputs])
                    | node <- reference.nodes
                    ]
   it "writes to totals.dat the totals that the reference gives each block, with the counts of its records" $ \reference ->
     scanned plain blocksFolder $ \folders _ ->
       recordsOf (totalsFile folders) `shouldReturn` map (.totals) reference.records
-  it "reads the 239,090 bytes of the block files and the 39,525 of the undo files, and writes 55,488 bytes of records and 37,304 of flat files" $ \_ ->
-    scanned plain blocksFolder $ \_ done ->
-      -- Records: 836 × 22 + 922 × 28 + 705 × 16 = 18,392 + 25,816 +
-      -- 11,280. Flat files: 2 × 530 × 8 + 530 × 32 + 241 × 48 + 37 × 8
-      -- = 8,480 + 16,960 + 11,568 + 296: places and starts of ids,
+  it "reads the 239,090 bytes of the block files and the 39,525 of the undo files, and writes 37,135 bytes of bucket files and 39,232 of flat files" $ \_ ->
+    -- One buffer of 4,096 bytes for each kind, so the chunks do not
+    -- depend on which scan came first
+    scanned inOrder blocksFolder $ \_ done ->
+      -- Bucket files: 11,111 of spends, 19,686 of fundings and 6,338 of
+      -- histories, whose bytes a separate program in Python made from
+      -- chain.json. Flat files: 2 × 530 × 8 + 530 × 32 + 241 × 56 + 37 × 8
+      -- = 8,480 + 16,960 + 13,496 + 296: places and starts of ids,
       -- whole ids, totals, and 37 groups of undo entries.
       fmap (\cost -> (cost.blocksRead, cost.undoRead, cost.bucketsWritten, cost.flatWritten)) done.cost
-        `shouldBe` Just (239090, 39525, 55488, 37304)
+        `shouldBe` Just (239090, 39525, 37135, 39232)
   it "tells the caller each of the five block files once" $ \_ ->
     withFolderOf [] $ \out -> do
       (folder, survey) <- surveyed blocksFolder
@@ -117,7 +119,7 @@ bucketsSpec = describe "the bucket files of scanWithPlan" $ do
       -- i["prevout"]["height"] < 200 else 2 for i in ins)
       VU.toList done.marker.spendCounts `shouldBe` [24, 806, 6]
       forM_ [(0, 0, 99), (1, 100, 199), (2, 200, 240)] $ \(range, from, to) ->
-        bucketFile folders Spends range
+        bucketRecords folders Spends range
           `shouldHold` [spend | block <- reference.records, spend <- VS.toList block.spends, spend.height >= from, spend.height <= to]
   it "puts each funding record in the file of the quarter of the keys that its key is in, and no other record: 507, 95, 250 and 70" $ \reference ->
     scanned plain blocksFolder $ \folders done -> do
@@ -125,19 +127,21 @@ bucketsSpec = describe "the bucket files of scanWithPlan" $ do
       -- in txs for o in t["outputs"] if o["address"] is not None)
       VU.toList done.marker.fundingCounts `shouldBe` [507, 95, 250, 70]
       forM_ [0 .. 3] $ \quarter ->
-        bucketFile folders Fundings quarter
+        bucketRecords folders Fundings quarter
           `shouldHold` [funding | block <- reference.records, funding <- VS.toList block.fundings, firstByte funding.key `div` 64 == quarter]
-  it "puts each history record in the file of the quarter of the keys that its key is in, and no other record: 422, 49, 200 and 34" $ \reference ->
+  it "puts each history record in the file of the quarter of the keys that its key is in, and no other record: 168, 49, 200 and 33" $ \reference ->
     scanned plain blocksFolder $ \folders done -> do
       -- Counter(sha256(bytes.fromhex(outs[i["txid"], i["vout"]]["script"])).digest()[0] >> 6
-      -- for i in ins if outs[i["txid"], i["vout"]]["address"] is not None)
-      VU.toList done.marker.historyCounts `shouldBe` [422, 49, 200, 34]
+      -- for i in ins if outs[i["txid"], i["vout"]]["address"] is not None),
+      -- where an address that is one of the last 8 kept of its transaction
+      -- is left out
+      VU.toList done.marker.historyCounts `shouldBe` [168, 49, 200, 33]
       forM_ [0 .. 3] $ \quarter ->
-        bucketFile folders Histories quarter
+        bucketRecords folders Histories quarter
           `shouldHold` [history | block <- reference.records, history <- VS.toList block.histories, firstByte history.key `div` 64 == quarter]
   it "writes the records of the reference, and no other, with one bucket of each kind" $ \reference ->
     scanned (planWith 1 [0] 4096) blocksFolder $ \folders done -> do
-      (VU.toList done.marker.spendCounts, VU.toList done.marker.fundingCounts, VU.toList done.marker.historyCounts) `shouldBe` ([836], [922], [705])
+      (VU.toList done.marker.spendCounts, VU.toList done.marker.fundingCounts, VU.toList done.marker.historyCounts) `shouldBe` ([836], [922], [450])
       everyRecord folders done.marker `shouldReturn` recordsOfReference reference
   it "writes the same records with 64 buckets of keys, 25 ranges of 10 heights and buffers of one record" $ \reference ->
     -- A buffer of 28 bytes holds one record of any kind: each record is
@@ -148,13 +152,13 @@ bucketsSpec = describe "the bucket files of scanWithPlan" $ do
   it "puts in each of 64 buckets of keys only keys whose first byte, divided by 4, is the rank of the bucket" $ \_ ->
     scanned (planWith 64 [0, 10 .. 240] 28) blocksFolder $ \folders _ ->
       forM_ [0 .. 63] $ \bucket -> do
-        fundings <- recordsOf (bucketFile folders Fundings bucket) :: IO [FundingRecord]
-        histories <- recordsOf (bucketFile folders Histories bucket) :: IO [HistoryRecord]
+        fundings <- bucketRecords folders Fundings bucket :: IO [FundingRecord]
+        histories <- bucketRecords folders Histories bucket :: IO [HistoryRecord]
         [firstByte key `div` 4 | key <- map (.key) fundings <> map (.key) histories] `shouldSatisfy` all (== bucket)
   it "puts in each of 25 ranges of 10 heights only the spends of outputs of these heights" $ \_ ->
     scanned (planWith 64 [0, 10 .. 240] 28) blocksFolder $ \folders _ ->
       forM_ [0 .. 24] $ \range -> do
-        spends <- recordsOf (bucketFile folders Spends range) :: IO [SpendRecord]
+        spends <- bucketRecords folders Spends range :: IO [SpendRecord]
         [fromIntegral spend.height `div` 10 | spend <- spends] `shouldSatisfy` all (== range)
 
 -- | A run that finds a marker, and a run that finds none.
@@ -182,8 +186,9 @@ markerSpec = describe "the marker of scanWithPlan" $ do
       result <- scanInto out plain blocksFolder
       fmap (isJust . (.cost)) result `shouldBe` Right True
       mapM doesFileExist [bucketFile folders Fundings 9, scanFolder folders </> "left.over"] `shouldReturn` [False, False]
-      -- 530 transactions of 8 bytes, and 507 funding records of 28
-      mapM (fmap BS.length . BS.readFile) [txsFile folders, txIdsFile folders, bucketFile folders Fundings 0] `shouldReturn` [4240, 4240, 14196]
+      -- 530 transactions of 8 bytes, and 507 funding records
+      mapM (fmap BS.length . BS.readFile) [txsFile folders, txIdsFile folders] `shouldReturn` [4240, 4240]
+      length <$> (bucketRecords folders Fundings 0 :: IO [FundingRecord]) `shouldReturn` 507
   it "starts from nothing when the marker is the one of another chain" $
     withFolderOf [] $ \out -> do
       -- The chain of the first file alone ends at block 127: the file is
@@ -321,9 +326,9 @@ recordsOfReference reference =
 -- files are those that the marker counts.
 everyRecord :: ScanFolders -> Marker -> IO ([String], [String], [String])
 everyRecord folders marker = do
-  spends <- forM [0 .. VU.length marker.spendCounts - 1] (\range -> recordsOf (bucketFile folders Spends range) :: IO [SpendRecord])
-  fundings <- forM [0 .. VU.length marker.fundingCounts - 1] (\bucket -> recordsOf (bucketFile folders Fundings bucket) :: IO [FundingRecord])
-  histories <- forM [0 .. VU.length marker.historyCounts - 1] (\bucket -> recordsOf (bucketFile folders Histories bucket) :: IO [HistoryRecord])
+  spends <- forM [0 .. VU.length marker.spendCounts - 1] (\range -> bucketRecords folders Spends range :: IO [SpendRecord])
+  fundings <- forM [0 .. VU.length marker.fundingCounts - 1] (\bucket -> bucketRecords folders Fundings bucket :: IO [FundingRecord])
+  histories <- forM [0 .. VU.length marker.historyCounts - 1] (\bucket -> bucketRecords folders Histories bucket :: IO [HistoryRecord])
   pure (inFixedOrder (concat spends), inFixedOrder (concat fundings), inFixedOrder (concat histories))
 
 -- | Records as text, sorted: the order of the records of a bucket file
@@ -332,8 +337,8 @@ inFixedOrder :: (Show a) => [a] -> [String]
 inFixedOrder = sort . map show
 
 -- | The file holds these records and no other, in any order.
-shouldHold :: forall a. (Storable a, Show a) => FilePath -> [a] -> Expectation
-shouldHold path expected = (inFixedOrder <$> (recordsOf path :: IO [a])) `shouldReturn` inFixedOrder expected
+shouldHold :: (Show a) => IO [a] -> [a] -> Expectation
+shouldHold written expected = (inFixedOrder <$> written) `shouldReturn` inFixedOrder expected
 
 -- | The first byte of an address key, from its hex.
 firstByte :: AddressKey -> Int

@@ -111,6 +111,7 @@ import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), throwE)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
+import Data.ByteString qualified as BS
 import Data.ByteString.Short qualified as SBS
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.List (sortBy)
@@ -121,8 +122,8 @@ import Data.Set qualified as Set
 import Data.Text qualified as T
 import Data.Vector.Unboxed qualified as VU
 import Haskoin.Address (Address)
-import Haskoin.Block.Common (BlockHash (..), BlockHeader (..), BlockHeight, blockHashToHex)
-import Haskoin.Indexer.Answers (From (..), Limits (..), Start (..), TxList (..), chainSpentByMempool, keyOf, limitOf, pooledRaw, pooledTransaction, pooledTxRefs, pooledUnspents, unspentOrder, withMempool, withMempoolSpenders)
+import Haskoin.Block.Common (BlockHash (..), BlockHeader (..), BlockHeight, blockHashToHex, headerHash)
+import Haskoin.Indexer.Answers (AnswerTxs (..), From (..), Limits (..), Start (..), TxList (..), chainSpentByMempool, keyOf, limitOf, pooledRaw, pooledTransaction, pooledTxRefs, pooledUnspents, unspentOrder, withMempool, withMempoolSpenders)
 import Haskoin.Indexer.Files.Address.Join (newestOfBoth)
 import Haskoin.Indexer.Files.Address.Lookup (Page (..), pageOf)
 import Haskoin.Indexer.Files.Address.Record (AddressData (..))
@@ -130,7 +131,8 @@ import Haskoin.Indexer.Files.Blocks (BlockEntry (..))
 import Haskoin.Indexer.Layers.Mempool (AddressPool (..), Coin (..), Member (..), Mempool, addressPool, hasTx, memberOf, outputOf, spenderOf)
 import Haskoin.Indexer.Node.Rest.Client qualified as Rest
 import Haskoin.Indexer.Scan.AddressKey (AddressKey)
-import Haskoin.Indexer.Settled.Blocks (blockDataOf)
+import Haskoin.Indexer.Settled.Blocks (ChainBlock (..))
+import Haskoin.Indexer.Settled.FullTxs (FoundTxs (..))
 import Haskoin.Indexer.Settled.Index (Failure (..), Lookup, runLookup)
 import Haskoin.Indexer.Wallet.Index (Readers, Wallet, WalletSettings (..), newReaders, newestHeight, peekReaders, walletLeft, walletSettingsOf, walletWindow, withReader)
 import Haskoin.Indexer.Wallet.Record (Record (..), RecordKind (..))
@@ -141,9 +143,11 @@ import Haskoin.Indexer.Wallet.Web.Published (Published (..), Serving (..), walle
 import Haskoin.Indexer.Wallet.Web.Refusals
 import Haskoin.Indexer.Wallet.Window (isWatchedScript)
 import Haskoin.Indexer.Web.Answers (Answers (..), NodeAnswers (..), Publication (..), Source (..), reported, searchLastAtOrBefore)
+import Haskoin.Indexer.Web.Json (txRefsJson, unspentsJson)
 import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Network.Data (Network)
-import Haskoin.Store.Data (Balance, BlockData, Spender (..), Transaction, TxRef, Unspent (..), toTransactionWithId)
+import Haskoin.Network.Ticks (blockSubsidy)
+import Haskoin.Store.Data (Balance, Spender (..), Transaction, TxRef, Unspent (..), toTransactionWithId)
 import Haskoin.Store.WebCommon (StartParam (..))
 import Haskoin.Transaction.Common (OutPoint (..), Tx, TxHash (..), txHash)
 
@@ -154,12 +158,12 @@ walletAnswers serving published =
     { bestBlock = runLookup . bestOf network published,
       blocksAtHeights = \list -> runLookup . blocksAt network published list,
       latestBlocks = \list -> runLookup (blocksAt network published list (takeWhile (> 0) (take 100 [top, top - 1 ..]))),
-      blockTransactions = runLookup . synced . blockTransactionsOf serving published,
-      transactions = runLookup . synced . transactionsOf network published,
+      blockTransactions = fmap (fmap (fmap (map Decoded))) . runLookup . synced . blockTransactionsOf serving published,
+      transactions = fmap (fmap (map (Found . Decoded))) . runLookup . synced . transactionsOf network published,
       rawTransactions = runLookup . synced . rawOf published,
       balances = runLookup . synced . balancesOf serving published,
-      addressTxs = \address -> runLookup . synced . addressTxsOf serving published address,
-      unspents = \addresses -> runLookup . synced . unspentsOf serving published addresses,
+      addressTxs = \address -> runLookup . synced . fmap txRefsJson . addressTxsOf serving published address,
+      unspents = \addresses -> runLookup . synced . fmap (unspentsJson network) . unspentsOf serving published addresses,
       startOf = runLookup . synced . startOf published,
       health = walletHealth serving published,
       publish = publishOf serving published
@@ -208,7 +212,7 @@ checkSync serving published = do
   mapM_ refuse (syncRefusal serving.network published.syncing (newestHeight published.wallet) facts)
 
 -- | The newest block.
-bestOf :: (KnownNetwork n) => Network n -> Published n -> TxList -> Lookup (BlockData n)
+bestOf :: (KnownNetwork n) => Network n -> Published n -> TxList -> Lookup ChainBlock
 bestOf network published list = do
   let height = newestHeight published.wallet
   when (height < 0) (refuse noBlockYet)
@@ -216,10 +220,13 @@ bestOf network published list = do
 
 -- | The blocks at heights, in their order, each once, from their lines:
 -- see the head of the module.
-blocksAt :: (KnownNetwork n) => Network n -> Published n -> TxList -> [BlockHeight] -> Lookup [BlockData n]
+blocksAt :: (KnownNetwork n) => Network n -> Published n -> TxList -> [BlockHeight] -> Lookup [ChainBlock]
 blocksAt network published list heights = do
   when (list == EveryTx) (refuse refusedBlockIds)
-  catMaybes <$> forM (nubOrd heights) (\height -> fmap (\entry -> blockDataOf network published.switched height entry [] 0) <$> fromStore (blockLine published.wallet (fromIntegral height)))
+  catMaybes <$> forM (nubOrd heights) (\height -> fmap (blockOf height) <$> fromStore (blockLine published.wallet (fromIntegral height)))
+  where
+    blockOf height entry =
+      ChainBlock {height, hash = headerHash entry.header, entry, ids = BS.empty, outputs = 0, subsidy = blockSubsidy network published.switched height}
 
 -- | The transactions of a block of the tip layer: see the head of the
 -- module.

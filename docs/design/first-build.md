@@ -55,18 +55,20 @@ a value for it, and computes its id. It writes:
   range of height;
 - for each output with an address, a funding record of 28 bytes: address
   key, transaction number, position of the output among the outputs of its
-  block, amount. On Bitcoin Cash, the amount of an output that holds
-  tokens has bit 62 set (edge case 11). For each input that spends an
+  block, amount. Bits 51 to 61 of the amount hold the index of the output
+  in its transaction plus one, for the first 2,047 outputs. On Bitcoin Cash,
+  the amount of an output that holds tokens has bit 62 set (edge case 11). For each input that spends an
   output with an address, a history record of 16 bytes: address key and
-  transaction number. Both go to bucket files by the first bits of the
-  address key;
+  transaction number, but for a repeat ("Repeated history records" below).
+  Both go to bucket files by the first bits of the address key;
 - the totals of each block, for `blocks.dat`, in a temporary flat file by
-  height;
+  height: 56 bytes, with the sum of the outputs of its coinbase, which the
+  scanner kernel takes as it reads the first transaction;
 - for each group of 16 undo entries of a block, where it starts and the
   CRC-32C of its bytes, at its final place in `undo-groups.dat`. The
-  scanner computes the CRC as it steps over the entries, once the
-  checksum of the undo record is proven, so it covers bytes that the
-  node's checksum proved.
+  scanner computes the CRC as it steps over the entries, and a block whose
+  undo record has a wrong checksum leaves no record, so the CRC covers
+  bytes that the node's checksum proved.
 
 The script and the amount of a spent output come from the undo record, in
 the order of the inputs. No lookup is needed, so each file is independent of
@@ -76,21 +78,23 @@ A funding record holds the position of its output in the block and not its
 index in the transaction. With the first output number of the block, which
 the table of blocks holds, the position gives the output number. So step 4
 finds the bit of an output with no read of `txs.dat`, which is 12 GB and
-does not fit in the memory of a small machine. The numbers of a record of a
-bucket file have their most significant byte first, so that the first bytes
-of a record are a sort key as they are.
+does not fit in the memory of a small machine. The numbers of a record have
+their most significant byte first in memory, so that the first bytes of a
+record are a sort key as they are.
 
 The scanner fills arrays, and a fourth small kernel in C, the router,
-copies each record of an array to the buffer of its bucket. A full buffer is
-appended to the file of its bucket with one write. Each bucket has one
+copies each record of an array to the buffer of its bucket. The records of a
+full buffer are made smaller ("Smaller bucket files" below) and appended to
+the file of their bucket with one write. Each bucket has one
 file, which every task appends to. Readers load block files ahead of the
 scans, so that no core waits for the drive. This matters on a small
 machine: a task that reads, then scans, leaves its core idle while it
 reads, and 8 tasks on 4 cores were 42% faster than 4.
 
 The step writes a marker last, after its files are on the drive: the tip of
-the chain, the counts, the ranges of height, and the count of records of
-each bucket file. A run that finds the marker of the same tip does nothing.
+the chain, the counts, the ranges of height, and the count of records and
+the bytes of each bucket file. A run that finds the marker of the same tip
+does nothing.
 Any other run deletes the files of step 2 and starts the step again.
 
 Step 2 on the whole chain (height 978,170, machine idle, files written to
@@ -127,15 +131,85 @@ The chain gave 3.58 billion spend records, 3.74 billion funding records
 Over the whole chain the buckets of address keys are fairly even: the
 largest file of funding records has 448 MB and the smallest 216 MB.
 
-The plan of the step is computed from the processors, the memory budget
-and the open files that the system allows. A later task gets an equal share
-of the memory that is left after the bits of the outputs and the table of
+**Repeated history records.** A transaction often spends several outputs of
+one address. Their history records are the same 16 bytes, and the history
+of an address holds each transaction once: step 4 drops the repeats. So the
+scanner writes no record that is one of the last 8 of its transaction
+(2026-12-25), and there is less to route, to write, to read back and to
+sort. The history records that are left, of three groups of 50 block files
+of mainnet, by the count of records that an input is compared with:
+
+| Block files | None | 1 | 8 | All |
+|---|---|---|---|---|
+| 5,000 to 5,049 | 31.70 million | 23.85 | 23.44 | 23.04 |
+| 2,500 to 2,549 | 31.15 million | 28.86 | 28.29 | 27.32 |
+| 800 to 849 | 30.71 million | 27.06 | 26.25 | 25.72 |
+
+The time of the scanner did not change with 8 (7.8, 7.9 and 8.7 seconds of
+the threads, against 7.8, 7.6 and 8.6). A comparison with all of them would
+cost a transaction of thousands of inputs the square of their count. The
+counts of history records of the whole chain above and below are from
+before.
+
+**Smaller bucket files.** The bucket files are the most that a first build
+writes, and the drive limits the step. So the records of a full buffer are
+written as one chunk (2026-12-25), in which a record has fewer bytes:
+
+- the first number of a record, the height of a spend record or the first 4
+  bytes of an address key, is less the smallest one of the chunk, in the
+  bytes that the largest one needs: a bucket is a range of these numbers;
+- a transaction number is less the one of the record before, in 2 bytes: a
+  buffer has the records of one task in the order of its scan;
+- the index of the output and of the input of a spend record take 1 byte
+  each, and the position of a funding record 2;
+- the amount of a funding record has no byte for its leading zeros;
+- a number that does not fit follows in full, after a mark.
+
+The rest of a record is a hash, and stays as it is. A chunk has the size,
+the count and the kind of its records before them and a CRC-32C after them,
+and is decoded alone. `cbits/haskoin_indexer_chunk.h` has the layout byte by
+byte. On the records of 120 files of mainnet from 5,000 and from 2,500, on
+one core:
+
+| Record | In memory | In its file | Encode | Decode |
+|---|---|---|---|---|
+| Spend | 22 bytes | 14.1 and 14.6 | 4.1 ns | 3.5 ns |
+| Funding | 28 bytes | 18.7 and 19.4 | 7.1 ns | 5.2 ns |
+| History | 16 bytes | 13.0 and 13.0 | 2.7 ns | 2.6 ns |
+
+The records are the ones of before in memory, so the join, the marks and the
+sorts do not change. A reader takes a part of 1.4 MB of a file at a time and
+decodes it: step 4 to the array that it sorts, step 3 to 65,536 records that
+it joins at once, in the memory that a piece of its file took before. A
+buffer larger than 16,384 records is written as several chunks, so that a
+reader needs no more memory for the files of a machine with large buffers.
+
+The size of a file no longer says how many records it holds, so the marker
+has both. A step refuses, before it writes, a file that has not its size.
+While it reads, it refuses a chunk that is cut or whose checksum is wrong,
+and a file with another count of records. A changed byte in a bucket file
+now stops the build, where a changed key gave a wrong index before. The
+marker of a scan that wrote its records in full does not decode, so the
+build starts the scan again.
+
+Rejected without a measure: numbers of 7 bits a byte, whose lengths vary
+from one record to the next, so that the processor guesses them wrong; the
+records of a chunk in the order of their keys, for a shorter key and a sort
+in the scan; and a general compressor, which finds little in hashes.
+
+The plan of the step is computed from the processors, the memory budget and
+the open files that the system allows. A later task gets an equal share of
+the memory that is left after the bits of the outputs and the table of
 blocks. A bucket is planned at half of that share, so that the true counts
-can be twice the estimate without harm. The estimate comes from the bytes
-of the block files: 4,600 inputs and 5,200 outputs for each million bytes,
-where mainnet has 4,550 and 5,130. A scan with records holds 170 MB: its
-block file, its undo file and 16 MB of arrays, and 32 bytes more for each
-transaction for the table of ids, 2.1 MB.
+can be twice the estimate without harm. The bucket files of all kinds are
+never more than the process may open, nor more than those whose smallest
+buffers, of 16 kB, fill half of the memory budget: a budget below what a
+later step holds once (0.8 GB on mainnet) would else ask for buckets without
+end, and their buffers for more memory than the machine has. The estimate
+comes from the bytes of the block files: 4,600 inputs and 5,200 outputs for
+each million bytes, where mainnet has 4,550 and 5,130. A scan with records
+holds 170 MB: its block file, its undo file and 16 MB of arrays, and 32
+bytes more for each transaction for the table of ids, 2.1 MB.
 
 **Step 3: spenders.** An input names the transaction it spends by id, and
 `spenders.dat` needs its number. A lookup for each of 3.58 billion inputs is
@@ -185,10 +259,22 @@ follows them when the build is complete.
 
 **Step 4: addresses.** The step has one task for each bucket of address
 keys of step 2. A task loads the funding records and the history records
-of its bucket, marks the funding records whose output is unspent, sorts
+of its bucket, a part of a file at a time, marks the funding records whose
+output is unspent, sorts
 both kinds with the sort kernel, and writes one record for each address.
 The buckets are in key order, so the file is the records of the buckets
 one after the other.
+
+A third of the tasks read at once, and three at least; the others wait at a
+gate until one of them has its records. Without the gate, all the tasks
+read together and then sort together, in waves, and the drive and the
+processors take turns to wait for each other. A task holds its place at the
+gate for its reads only, and waits for no other task there, so the gate
+cannot lock the step up. It changes neither the memory that a task takes
+nor the bytes of the files. In whole builds of mainnet with 24 tasks the
+step took 58 to 64 s with a gate of 6 or 8 (five builds), and 66 to 69 s
+without it (three builds, 2026-12-25). With 4 tasks it gains nothing, as the
+processors are the limit there.
 
 The mark comes before the sort. A funding record names its output by
 transaction number and position in its block, and the bit of step 3 is by
@@ -205,8 +291,9 @@ entries to the table of first keys, then it passes the turn and writes its
 records itself. No thread writes for the others. The file and its table
 are the same bytes on every machine.
 
-A task takes the memory of its two files, and half as much for its
-records, from the memory of the step. Over the whole chain the buckets are
+A task takes the memory of the records of its two files, half as much for
+its address records, and 1.4 MB for the parts of the files, from the memory
+of the step. Over the whole chain the buckets are
 fairly even, and the largest needs 1.0 GB. A bucket that needs more than
 the memory of the step is refused before any file is written: with a
 budget of 5 GB, that is a bucket of 2.9 GB of records, 4 times the largest
@@ -257,6 +344,38 @@ This is a bucket sort on disk. The usual way to build such an index is to
 write sorted runs and merge them. Here the keys are hashes, so buckets of
 equal width hold equal amounts, and no merge is needed.
 
+**The checksum beside the writes.** The manifest holds the XXH64 of the
+file of ids and of the address file. XXH64 takes the bytes in the order of
+the file, so it cannot be put together from the checksums of the buckets.
+Steps 4 and 5 make it while they write (`Build.PartsFile`). One thread
+takes the buckets from the memory of the tasks, in the order of the file,
+and a task keeps its bytes until they are written and in the checksum.
+Before, the step read the whole file back from the drive at its end, with
+one thread: 44.8 of the 114 seconds of step 4 on mainnet, and 11.8 of the
+28.5 seconds of step 5. The alternative, a thread that reads the file
+behind the tasks through the cache of the system, copies every byte once
+more, and reads the drive again on a machine whose cache is small.
+
+Each task also has the system start at once on the writes to the drive.
+Without this, the last sync took much of the time saved: at the end of
+step 4 it left 2.6 seconds in place of 0.04.
+
+Steps 5 and 4 alone, on mainnet to block 600,000 (files of 5.6 GB and 17.6
+GB), with the files dropped from the cache before each run, in the order
+before, after, after, before (2026-12-25). The files and the markers have
+the same bytes:
+
+| Seconds | 24 cores, before | 24 cores, after | 4 cores and 8 GB, before | 4 cores and 8 GB, after |
+|---|---|---|---|---|
+| Step 5 | 5.0 and 7.1 | 4.9 and 4.2 | 8.7 and 9.1 | 7.2 and 7.2 |
+| Its end | 1.3 and 4.0 | 1.5 and 0.9 | 1.5 and 1.4 | 0.1 and 0.1 |
+| Step 4 | 26.2 and 26.2 | 17.6 and 18.2 | 68.3 and 61.2 | 51.3 and 52.8 |
+| Its end | 6.5 and 6.8 | 0.04 and 0.04 | 14.9 and 10.8 | 0.05 and 0.05 |
+
+The most memory of each step did not change beyond the spread of the runs.
+On 24 cores, step 5 still waits for the drive at its end: it sorts and
+hands over its 5.6 GB in 1.6 seconds, faster than the drive takes them.
+
 **What the build takes from the machine.** The sizes above (about 500 ranges
 of height, buckets of about 170 MB) are examples for a machine with much
 memory. The build computes them: it runs as many tasks at once as the system
@@ -282,9 +401,10 @@ holds its block file, its undo file and its arrays: 170 MB with records.
 **Steps 3, 4 and 5 past the cache.** Steps 3, 4 and 5 read the large files
 that step 2 wrote past the cache of the system too, by parts
 (`Sediment.Drive.withPartReader` and `readPart`): step 3 the spend records of
-a range, in pieces of 2.6 MB, and the starts of its ids; step 5 the chunks
+a range, in parts of 1.4 MB (2.9 MB in the measures below, of files with
+the records in full), and the starts of its ids; step 5 the parts
 of 32 MiB of `txids.dat`, in each pass; step 4 the two files of a bucket,
-whole, and the bits of the unspent outputs. A read starts at the place
+in parts of 1.4 MB too (whole in these measures), and the bits of the unspent outputs. A read starts at the place
 asked rounded down to 4 kB and ends at a multiple of 4 kB, so a reader
 holds 4 kB more than its largest part, and the plans count it. The reads of
 `txs.dat` and `blocks.dat`, files of the index, go through the cache. The
@@ -342,18 +462,22 @@ files. It reads the machine once, at the start, and every step plans with
 the same two numbers: the processors of the runtime, and a budget of half
 the memory that the system has available. Under a memory limit of the
 control group of the process (cgroup v2), the room under the limit counts
-when it is smaller. A setting replaces either number. A setting of
-memory is for the whole build, its map included: the steps get it less
-what the process grew by during the map, and a setting that the map
-takes whole stops the build before any step. What the process held
-before the build is not counted: a test process holds what the specs
-before it left, and when the setting was for the whole process, specs
-that built an index after specs that left 2 GB had a budget of nothing.
-The build reports
-through a function that it is given, with typed events: a step started, a
-part of a step is done, a step is complete with its cost, a part of the
-files of step 2 is deleted, the manifest is written. It writes no text:
-the program that calls it decides what its user reads.
+when it is smaller. The pages of files that the group holds are part of that
+room, since the system takes them back when a program needs the memory. The
+map of mainnet reads enough of them to fill a limit of 8 GB. When they
+counted as used, a build in a container of 8 GB with no `--build-memory` had
+a budget of 2 MB after its map, planned 524,177 bucket files, and was killed
+in step 2 for lack of memory. A setting replaces either number. A setting of
+memory is for the whole build, its map included: the steps get it less what
+the process grew by during the map, and a setting that the map takes whole
+stops the build before any step. What the process held before the build is
+not counted: a test process holds what the specs before it left, and when
+the setting was for the whole process, specs that built an index after specs
+that left 2 GB had a budget of nothing. The build reports through a function
+that it is given, with typed events: a step started, a part of a step is
+done, a step is complete with its cost, a part of the files of step 2 is
+deleted, the manifest is written. It writes no text: the program that calls
+it decides what its user reads.
 
 **What a start does.** A build can stop at any point: a crash, a loss of
 power, a stop by the user. Each start looks at the folders and continues:
@@ -406,8 +530,10 @@ would keep every older layout alive for files that a build deletes when
 it is complete.
 
 The markers of steps 4 and 5 also hold the checksums of the file that the
-step wrote and of its table of first keys. The step reads both back once
-for them, and the build copies them into the manifest.
+step wrote and of its table of first keys, and the build copies them into
+the manifest. The table is read back once for its checksum. The checksum
+of the file is made while the step writes it, from the memory of the
+tasks: "The checksum beside the writes", above.
 
 **The reindex check.** A reindex writes the blocks again, in an order that
 the node chooses, so a block can be at another place with the same hash.
@@ -420,35 +546,27 @@ place of the tip alone would be cheaper, but a reindex can leave the last
 block where it was and move the others.
 
 **Room on the drive.** The build deletes each temporary file as soon as no
-step needs it. A setting keeps them all, for measures. Measured on mainnet
-to height 978,084, with the files of the build and of the index on one
-drive, the room that the build took above what the drive held before. The
-rows are the first measure, before `undo-groups.dat`, `ids.dat` and the
-wider `spenders.dat`:
+step needs it. A setting keeps them all, for measures. The room that the
+build of mainnet to height 980,205 takes above what the drive held before,
+with the files of the build and of the index on one drive (2026-12-25,
+from the sizes of the files, and the free room of the drive agrees):
 
 | After | Room | What changed |
 |---|---|---|
-| Step 2 | 257.4 GB | the bucket files, `txids.dat`, `totals.dat` and `txs.dat` |
-| Step 3 | 273.7 GB, the peak | `blocks.dat`, `spenders.dat` and the bits |
-| Step 5 | 220.4 GB | the spend records deleted, 71.6 GB; the file of ids written |
-| Deletion of `txids.dat` | 208.6 GB | |
-| Step 4 | 257.6 GB | the address file and its table |
-| The manifest | 95.2 GB | the build folder deleted: the index alone |
+| Step 2 | 235.1 GB | the bucket files, 162.4 GB; `ids.dat`, 47.9 GB; `txs.dat` and `txids.dat`, 12.0 GB each; `undo-groups.dat`, 0.8 GB |
+| Step 3 | 260.6 GB | `blocks.dat`, `spenders.dat` and the bits |
+| Step 5 | 227.6 GB | the spend records deleted, 51.1 GB; the file of ids written, 18.0 GB |
+| Deletion of `txids.dat` | 215.6 GB | |
+| Step 4 | 264.7 GB, the peak | the address file and its table, 49.2 GB |
+| The manifest | 152.9 GB | the build folder deleted: the index alone |
 
-Three files grew the rows since, each from step 2 to the end:
-`undo-groups.dat` (2026-12-02), 0.75 GB; `ids.dat`, the table of ids
-(2026-12-04), 47.6 GB (1,488,907,589 transactions × 32 bytes); and
-`spenders.dat` at 6 bytes for each output in place of 4, with the index of
-the input in a spend record of 22 bytes in place of 20 (2026-12-05), 7.2 GB
-more in step 2 (3.58 billion records × 2 bytes) and 8.1 GB more in the
-index (4.04 billion outputs × 2 bytes). A build of 2026-12-05 peaked at
-337.3 GB above its start, at the end of step 3, where 322.6 + 7.2 + 8.1 =
-337.9 GB was expected. The index alone is 151.7 GB
-(151,667,219,247 bytes), of which `spenders.dat` is 24,230,952,678 bytes.
-On testnet4 at 164,538, the build peaks at 3.71 GB and the index is 1.59
-GB. A build that keeps its temporary files needs about 405 GB at its end,
-with the file of ids and the address file; with the 897 GB of the node's
-blocks folder, the build needs 1.23 TB at its peak.
+Before the chunks of "Smaller bucket files", the bucket files had 241.8 GB,
+and the peak was 338 GB, at the end of step 3. The peak is now at the end
+of step 4: the funding and the history records, 111.3 GB, are there until
+the manifest is on the drive, since a build that stops inside step 4 starts
+the step again. On testnet4 at 167,856 the build peaks at 2.8 GB, and the
+index has 1.6 GB. With the 901 GB of the node's block and undo files, the
+build needs 1.17 TB.
 
 **Measures of the whole build.** Measured on mainnet to height 978,084:
 978,085 blocks, 1,488,907,589 transactions and 4,038,492,113 outputs, each
@@ -458,7 +576,7 @@ run from an empty folder. The small machine is simulated with
 first. On 24 cores with a budget of 30 GB (2026-12-05), the whole build
 took 573.1 seconds: map 3.8, step 2 396.8, step 3 54.9, step 5 23.4,
 step 4 91.1; the first of the builds of 2026-12-06 took 475 seconds
-("Why the runtime keeps its default options, all but the slice" has the
+("Why the runtime keeps its default options, all but three" has the
 eight builds). Inside 4 cores and 8 GB (2026-12-04) it took 710 seconds,
 of which step 2 464, with 4.6 GB at most, in step 5. Every run wrote the
 same bytes, and so did a build that was stopped with SIGINT inside step 2
@@ -469,6 +587,31 @@ process: 0.83 GB after step 2 on the small machine, which is not memory of
 the collector. So each step gets the budget less what the process holds
 beyond what it held when the build read the machine. Without this, step 5
 held 5.5 GB on the small machine.
+
+**The build of 2026-12-25.** Four whole builds of mainnet to height 980,205
+on 24 cores, one after the other, each right after a trim. The program of
+before is the one of 5a2f893, and the ten files of the index have the same
+bytes in all four:
+
+| | Before | With the checksums beside the writes and two hashes at once | With the block totals and the smaller bucket files | The same, with the budget of the first |
+|---|---|---|---|---|
+| Whole build | 501.0 s | 446.3 | 400.1 | 385.0 |
+| Step 2 | 310.5 s | 319.3 | 269.1 | 253.1 |
+| Step 3 | 47.0 s | 42.6 | 44.4 | 44.0 |
+| Step 5 | 28.4 s | 16.9 | 17.4 | 17.4 |
+| Step 4 | 109.7 s | 61.9 | 64.7 | 64.9 |
+| Processor time | 2,927 s | 2,681 | 2,840 | 2,869 |
+| Budget of a step | 16.6 GB | 16.2 | 18.6 | 16.0 |
+| Most memory | 14.5 GB | 14.3 | 16.2 | 14.0 |
+| Written | 407 GB | 407 | 328 | 328 |
+
+A build with no `--build-memory` takes half of what is free, so its memory
+follows the machine: the last column is the fair comparison. The build of
+Bitcoin Cash, to height 981,658, took 102 seconds.
+
+The same program inside 4 cores and 8 GB, with no `--build-memory`, took 631
+seconds: step 2 377.0, step 3 57.6, step 5 29.2 and step 4 164.0. Its budget
+was 4.0 GB, and it held 3.9 GB at most, in step 5.
 
 **The drive decides step 2.** The same build on 24 cores took 279 to 535
 seconds in step 2, the 897 GB of the node's files read at 1.7 to 3.2 GB a
@@ -553,21 +696,20 @@ each thread, and are not measured again with one.
 | | Amount |
 |---|---|
 | Read from the node's files | 897 GB |
-| Temporary files, written then read | 257.4 GB from step 2 and 0.5 GB from step 3, measured; 7.2 GB more from step 2 since 2026-12-05 |
-| Final files written | 151.7 GB, measured |
+| Temporary files, written then read | 174.4 GB from step 2 and 0.5 GB from step 3, measured |
+| Final files written | 152.9 GB, measured |
 | Processor time | about 1 to 2 hours of one core, so a few minutes on 24 cores |
 
-The disk decides the time: about 1.5 TB of sequential reads and writes. At
+The disk decides the time: about 1.4 TB of sequential reads and writes. At
 2 to 3 GB per second this is 10 to 15 minutes, when every step keeps the
 disk busy. No build does that all the time, hence my estimate of 15 to 30
 minutes for the whole build. The measure on the development machine (24
-cores, an encrypted drive that receives TRIM) is 475 seconds, 7.9 minutes,
-for the first of the builds of 2026-12-06, with the table of ids and the
-index of the spending input; the same drive after a night of builds
-without TRIM took up to 12 minutes, and inside 4 cores and 8 GB the build
-takes 12 minutes ("The table of ids in the build"). A slower drive or fewer
-cores make the build longer in proportion, and an encrypted drive can
-lower the rate. The rate of the reads is measured: on the development
+cores, an encrypted drive that receives TRIM) is 385 seconds, 6.4 minutes
+("The build of 2026-12-25"); the same drive after a night of builds
+without TRIM took up to 12 minutes with the build of 2026-12-06. Inside 4
+cores and 8 GB the build takes 10.5 minutes. A slower drive or fewer cores
+make the build longer in proportion, and an encrypted drive can lower the
+rate. The rate of the reads is measured: on the development
 machine, whose drive is encrypted, the scan of ids read the 787 GB of the
 block files at 4.0 GB a second, with 24 tasks. The rate
 of the writes is not measured yet. The folder of the temporary files is an

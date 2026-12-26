@@ -248,7 +248,7 @@ and a step of a merge is mostly work of the processor: it reads files
 that no one changes, merges, and writes one new file. Run in line after
 each fold, the steps took 42 s of the 146 s that the thread of the
 steps worked over blocks 855,663 to 895,583 of Bitcoin, with folds of
-144 blocks (2026-12-11), and that thread is the limit of a first sync.
+144 blocks (2026-12-11), and that thread was the limit of a first sync.
 So while the follower reads a range of blocks, a worker thread writes
 the file of a step, and the thread of the steps connects the next
 blocks. The worker lives for the read of one range: every way out of it,
@@ -268,7 +268,9 @@ one step in flight, and decides by a pure function (`decide`):
 3. after a block, while the pile, the runs outside the merge of several
    steps that runs, holds more than 32 runs, it waits for the step in
    flight, commits it, and runs the steps that are due in line: a check
-   of a key reads one block of 4 kB in each run;
+   of a key reads one block of 4 kB in each run. The next blocks wait
+   for these steps, so up to 4 parts of a merge are written at once, one
+   a core, and committed together ("The seen set");
 4. for the last block of a range it gives no step: near the tip each
    block is a range of its own, and its merges run in line after it, as
    before;
@@ -412,9 +414,10 @@ address, its script or its key. During each first sync, `/health`,
 sampled every 2 ms, named a first sync short of the node's best height,
 never a height of the node below the one of its start.
 
-Specs stop the follower at each write of two scenarios, and between
-their steps, then start it again, with each of the two first mempool
-steps: the store ends as the store of a follower that never stopped, and
+Specs stop the follower at each write of several scenarios, two of
+which are the end of a first sync and of a new one, and between their
+steps, then start it again, with each of the two first mempool steps:
+the store ends as the store of a follower that never stopped, and
 every transaction that an answer showed is answered again or named among
 the left ids. They do so too for blocks read in ranges, with a small
 policy of the seen set that makes merges of one step, flushes of the
@@ -465,6 +468,33 @@ the test wallet of BIP 39 and `--yes`:
 The speed costs memory: more blocks wait for the thread of the action,
 with their sorted arrays; the tip layer is larger before a fold of 432
 blocks; and the worker writes a step while the blocks go on.
+
+On 2026-12-25 the same sync, to height 980,305 of a node with its network
+off, compared the program of 5a2f893 with the one whose readers use the
+memory of a block again ("The memory of a block"), ask earlier, and whose
+merges do not wait ("The merges of the seen set"), and whose hand-over of a
+block wakes one thread ("A range"). One run each; a run of the second program
+before its new hand-over took 991 s, with 791 MB at most:
+
+| What | Before | After |
+|---|---|---|
+| First sync | 1,245 s | 946 s (16 minutes) |
+| Processor during the sync | 2,808 s | 2,168 s |
+| Largest resident memory | 915 MB | 902 MB |
+| Mean resident memory | 687 MB | 460 MB |
+| Longest time with no new block | 40 s | 8.5 s |
+
+The files of the wallet index had the same bytes, but for the runs of the
+seen set, which merge in another order now, and the manifest that names
+them.
+
+Later that day the sync no longer wrote `recent-ids` at each block of the
+wallet ([wallet-index.md](wallet-index.md), "The recent ids during a
+sync"): 887 s (15 minutes), against 966 s for the program before it, one
+run each, one after the other. That evening the readers also asked for each
+block ahead ([rest.md](rest.md), "The next block asked ahead"): 771 and 763 s
+(13 minutes), against 909 and 907 s without it. The files outside the seen
+set had the same bytes each time.
 
 Then it followed the node for a minute, and stopped on SIGTERM with
 the exit code 0. The node kept its blocks and its network in each of

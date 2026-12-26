@@ -46,24 +46,46 @@
 -- enough for the bound once, when the files are first kept
 -- ('newOpenFiles'), for 8 to 16 bytes of the kernel a file of the bound.
 --
+-- == A file deleted or replaced
+--
 -- The node only appends to its files, also in a reorganisation, whose
 -- blocks go at the end of its last files: a descriptor kept open reads
 -- the same bytes as a file opened again by its name. A file that the
 -- node writes again in place, as a reindex does its undo files, is the
--- same file, whose new bytes the descriptor reads. Each read asks the
--- size of the file through its descriptor, as it did before: a file that
--- grew is read to its new end. The only change that a kept descriptor
--- would not see is a name that names another file: a file deleted, by a
--- node that prunes, or replaced by another. Its descriptor would keep
--- reading the old bytes, and keep them on the drive. So each read asks
--- the count of names of the file too, with its size: a file with none is
--- let go once no read uses it, and the read opens the name again, which
--- fails as before when the file is gone. A file deleted that no read
--- asks again is let go by a sweep of the files kept, 32 of them 16 times
--- a second at most, at a read. A file that has a second name, a hard link
--- made by another program, still has a name when the node deletes it:
--- the indexer then reads its old bytes, which stay on the drive in any
--- case.
+-- same file, whose new bytes the descriptor reads. The only change that a
+-- kept descriptor would not see is a name that names another file: a file
+-- deleted, by a node that prunes, or replaced by another. Its descriptor
+-- keeps reading the old bytes, and keeps them on the drive. The system
+-- says so in the count of names of the file, which 'withOpenFile' asks at
+-- each read, with its size: a file with none is let go once no read uses
+-- it, and the read opens the name again, which fails as before when the
+-- file is gone. The readers in Haskell read so, and the follower of the
+-- chain needs it: it takes a place from the new file, by its name, and
+-- must not read it in the old one.
+--
+-- The question costs a call of the system: 0.18 µs, beside 0.45 µs for a
+-- warm read of 300 bytes. The kernel that answers the settled transactions
+-- in memory ("Haskoin.Indexer.Kernel.Fetch") does not need it
+-- ('withOpenFileUnasked'). It needs no size: the memory that it takes has
+-- a bound, and a read that comes back short proves nothing. It gives a
+-- transaction only when its bytes hash to the id asked, and its undo
+-- entries only when they have the checksum of the index. So the bytes of
+-- a file deleted or replaced since give the same right answer, or none,
+-- and the readers in Haskell then ask the system. Only the witness of a
+-- transaction is under neither check: it is then that of the old file. No
+-- size is remembered, and no rule depends on the time since the last
+-- question: on mainnet 100 transactions touch 200 files, and such a rule
+-- would nearly always ask.
+--
+-- A sweep lets go the files without a name that no read asks about: 32
+-- of the files kept, 16 times a second at most, at a read. So a deleted
+-- file leaves the drive, and the kernel no longer reads it, after 23
+-- seconds of reads at most on mainnet. A file that has a second name, a
+-- hard link made by another program, still has a name when the node
+-- deletes it, and so does a file in a folder that was moved: the indexer
+-- then reads its old bytes.
+--
+-- == Reads at once
 --
 -- A read of a kept file takes no lock and builds no value that another
 -- read evaluates: it reads the map of the kept files, an evaluated value,
@@ -107,6 +129,7 @@ module Haskoin.Indexer.Node.OpenFiles
     keptBound,
     raiseOpenFiles,
     withOpenFile,
+    withOpenFileUnasked,
 
     -- * The choices, as pure functions
     oldestUnused,
@@ -116,18 +139,19 @@ module Haskoin.Indexer.Node.OpenFiles
 where
 
 import Control.Concurrent.MVar (MVar, newMVar, putMVar, tryTakeMVar, withMVar)
-import Control.Exception (IOException, bracket, finally, onException, try)
-import Control.Monad (forM, forM_, void, when)
-import Data.Bits (shiftR, xor)
+import Control.Exception (IOException, bracket, finally, onException, throwIO, try)
+import Control.Monad (forM, forM_, unless, void, when)
+import Data.Bits (shiftR, testBit, xor)
+import Data.Int (Int64)
 import Data.IORef (IORef, mkWeakIORef, newIORef, readIORef, writeIORef)
 import Data.IntMap.Strict (IntMap)
 import Data.IntMap.Strict qualified as IntMap
 import Data.Word (Word64)
+import Foreign.C.Error (throwErrnoIfMinus1)
 import Foreign.C.Types (CInt (..))
 import GHC.Clock (getMonotonicTimeNSec)
 import GHC.Exts (Int (..), MutableByteArray#, RealWorld, atomicReadIntArray#, casIntArray#, isTrue#, newByteArray#, readIntArray#, sameMutableByteArray#, writeIntArray#, (==#))
 import GHC.IO (IO (..))
-import System.Posix.Files (fileSize, getFdStatus, linkCount)
 import System.Posix.IO (OpenMode (ReadOnly), closeFd, defaultFileFlags, openFd)
 import System.Posix.Resource (Resource (ResourceOpenFiles), ResourceLimit (..), ResourceLimits (..), getResourceLimit, setResourceLimit)
 import System.Posix.Types (Fd (..))
@@ -308,32 +332,74 @@ raiseOpenFiles = do
       ResourceLimitUnknown -> 1024
 
 -- | Runs an action on the file of a key, open for reading, with its size
--- now: a kept descriptor, or the file opened by its name, then kept when
--- the bound allows. The action must not close the descriptor. A file
--- that cannot be opened throws the 'IOError' of the system, as an
--- opening by its name always did.
+-- now, which the system is asked: a kept descriptor whose file still has a
+-- name, or the file opened by its name, then kept when the bound allows.
+-- The action must not close the descriptor. A file that cannot be opened
+-- throws the 'IOError' of the system, as an opening by its name always did.
 withOpenFile :: OpenFiles -> Int -> FilePath -> (Fd -> Int -> IO a) -> IO a
-withOpenFile files key path action = do
-  sweepIfDue files
-  now <- getMonotonicTimeNSec
-  outcome <- bracket (acquire now) release $ \(descriptor, taken) -> do
-    status <- getFdStatus descriptor
-    case taken of
-      -- Its name names another file now, or none
-      Just (entry, True) | linkCount status == 0 -> Nothing <$ letGo files key entry
-      _ -> Just <$> action descriptor (fromIntegral (fileSize status))
-  maybe (withOpenFile files key path action) pure outcome
+withOpenFile files key path action =
+  taking files key path asked >>= maybe (withOpenFile files key path action) pure
   where
-    -- The descriptor, and its entry when it is kept, with whether it was
-    -- kept before this read
-    acquire now =
-      takeKept files now key >>= \case
-        Just entry -> pure (entry.descriptor, Just (entry, True))
-        Nothing -> do
-          descriptor <- openFd path ReadOnly defaultFileFlags
-          kept <- keepOpened files now key descriptor `onException` closeFd descriptor
-          pure (descriptor, (,False) <$> kept)
-    release (descriptor, taken) = maybe (closeFd descriptor) (giveBack . fst) taken
+    asked descriptor before = do
+      state <- try (stateOf descriptor)
+      case before of
+        Just entry | not (stillNamed state) -> Nothing <$ letGo files key entry
+        _ -> either throwIO (fmap Just . action descriptor . (.size)) state
+
+-- | 'withOpenFile' without the question to the system: the file may have
+-- lost its name since a sweep looked at it, and its size is not told. Only
+-- for an action that proves the bytes that it reads, and whose caller reads
+-- again through 'withOpenFile' when they are not proven (the module head).
+withOpenFileUnasked :: OpenFiles -> Int -> FilePath -> (Fd -> IO a) -> IO a
+withOpenFileUnasked files key path action = taking files key path (\descriptor _ -> action descriptor)
+
+-- | A file that a read uses.
+data Taken
+  = -- | one that was kept before the read
+    Before !Kept
+  | -- | one that the read opened, with its entry if it is now kept
+    Opened !Fd !(Maybe Kept)
+
+-- | Runs an action on the descriptor of the file of a key, with its entry
+-- when the file was kept before this read.
+taking :: OpenFiles -> Int -> FilePath -> (Fd -> Maybe Kept -> IO a) -> IO a
+taking files key path action = do
+  now <- getMonotonicTimeNSec
+  sweepIfDue files now
+  bracket (acquire now) release $ \case
+    Before entry -> action entry.descriptor (Just entry)
+    Opened descriptor _ -> action descriptor Nothing
+  where
+    acquire now = takeKept files now key >>= maybe (open now) (pure . Before)
+    open now = do
+      descriptor <- openFd path ReadOnly defaultFileFlags
+      Opened descriptor <$> keepOpened files now key descriptor `onException` closeFd descriptor
+    release = \case
+      Before entry -> giveBack entry
+      Opened descriptor kept -> maybe (closeFd descriptor) giveBack kept
+
+-- | What the system says of an open file.
+data State = State
+  { -- | whether a name names the file: not one that was deleted
+    named :: !Bool,
+    size :: !Int
+  }
+
+-- | Asks the system for the state of an open file. The accessors of
+-- 'System.Posix.Files.FileStatus' cost more than the call itself: the
+-- header of the C file has the measure.
+stateOf :: Fd -> IO State
+stateOf (Fd descriptor) = do
+  state <- throwErrnoIfMinus1 "fstat" (c_state descriptor)
+  pure State {named = testBit state 0, size = fromIntegral (state `shiftR` 1)}
+
+-- | Whether a name still names a file, from what the system said of it. A
+-- file that the system no longer knows, as after its deletion on a file
+-- system over a network, has none.
+stillNamed :: Either IOException State -> Bool
+stillNamed = either (const False) (.named)
+
+foreign import ccall unsafe "haskoin_indexer_open_file_state" c_state :: CInt -> IO Int64
 
 -- | The kept entry of a key, which the read then uses: 'Nothing' when no
 -- file of the key is kept, or when it is let go. The map may be out of
@@ -446,7 +512,7 @@ sweepEvery = 62500000
 sweepCount :: Int
 sweepCount = 32
 
--- | Looks, 16 times a second at most, at the next 32 files kept, in the
+-- | Looks, given the time, 16 times a second at most, at the next 32 files kept, in the
 -- order of their keys, and lets go those whose name names another file
 -- now, or none: 512 files a second, the 11,800 of mainnet within 23
 -- seconds of reads. The read that finds a sweep due pays for it: a sweep
@@ -456,9 +522,8 @@ sweepCount = 32
 -- The state is read and written whole, never
 -- changed in place, so that no read meets a value under evaluation; two
 -- reads that find a sweep due at once both sweep, which is harmless.
-sweepIfDue :: OpenFiles -> IO ()
-sweepIfDue files = do
-  now <- getMonotonicTimeNSec
+sweepIfDue :: OpenFiles -> Word64 -> IO ()
+sweepIfDue files now = do
   Sweep last' from <- readIORef files.swept
   when (now - last' >= sweepEvery) $ do
     entries <- (.byKey) <$> readIORef files.kept
@@ -473,5 +538,5 @@ sweepIfDue files = do
       -- stays open, and its number names it, while the system is asked
       entered <- change entry.cell Enter
       when entered $ do
-        status <- getFdStatus entry.descriptor `finally` giveBack entry
-        when (linkCount status == 0) (letGo files key entry)
+        state <- try (stateOf entry.descriptor) `finally` giveBack entry
+        unless (stillNamed state) (letGo files key entry)

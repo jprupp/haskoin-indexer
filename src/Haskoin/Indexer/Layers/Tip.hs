@@ -61,23 +61,23 @@ module Haskoin.Indexer.Layers.Tip
 
     -- * Lookups
     tipEntry,
+    tipHashAt,
     tipHeightOfHash,
     tipHeightOfTx,
     tipTxPlaces,
     tipIds,
+    tipIdBytes,
     tipSpenders,
+    tipSpendsAny,
     tipTxids,
     tipFundings,
     tipSpent,
   )
 where
 
-import Data.Bits (shiftL, (.|.))
+import Data.Bits (shiftL, shiftR, (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.ByteString.Builder (toLazyByteString, word64BE)
-import Data.ByteString.Lazy qualified as BL
-import Data.ByteString.Short (fromShort)
 import Data.List (mapAccumL)
 import Data.Maybe (fromMaybe)
 import Data.Vector qualified as V
@@ -89,10 +89,11 @@ import Haskoin.Indexer.Files.Address.Record (Output (..))
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..), holdsTx)
 import Haskoin.Indexer.Files.Spenders (SpendingInput (..))
 import Haskoin.Indexer.Files.Txids (txidSize)
+import Haskoin.Indexer.Kernel.Lookup (recordsOf)
 import Haskoin.Indexer.Scan.AddressKey (AddressKey (..))
 import Haskoin.Indexer.Scan.BuildRecord (IdPrefix (..), TxPlace, UndoGroup, WholeId)
-import Haskoin.Indexer.Scan.Summary (Spent, Summary (..), decodeSpent, spenderSize, spentSize)
-import Sediment.Packed
+import Haskoin.Indexer.Scan.Summary (Spent, Summary (..), decodeSpent, sharedBytes, spenderSize, spentSize)
+import Sediment.Packed (Packed, joinRecords, keepRecords, noRecords, recordsFrom)
 
 -- | The last settled block, which the first block of the layer extends.
 data Below = Below
@@ -279,6 +280,10 @@ tipBlockAt tip height
 tipEntry :: Tip -> BlockHeight -> Maybe BlockEntry
 tipEntry tip height = (\block -> block.entry) <$> tipBlockAt tip height
 
+-- | The hash of the block of the layer at a height.
+tipHashAt :: Tip -> BlockHeight -> Maybe BlockHash
+tipHashAt tip height = (\block -> block.hash) <$> tipBlockAt tip height
+
 -- | The height of a block of the layer.
 tipHeightOfHash :: Tip -> BlockHash -> Maybe BlockHeight
 tipHeightOfHash tip hash = (\rank -> tip.below.height + 1 + fromIntegral rank) <$> V.findIndex (\block -> block.hash == hash) tip.blocks
@@ -310,6 +315,14 @@ tipIds tip = snd . mapAccumL idOf Nothing
         Just block -> (Just block, idIn block number)
     idIn block number = block.wholeIds VS.!? fromIntegral (number - block.entry.firstTx)
 
+-- | The ids of so many transactions of one block of the layer, from the
+-- one of a number: 32 bytes each, in the memory of the block. Fewer when
+-- the block has fewer, none when no block of the layer holds the number.
+tipIdBytes :: Tip -> Word32 -> Int -> ByteString
+tipIdBytes tip first count = maybe BS.empty idsIn (V.find (\block -> holdsTx block.entry first) tip.blocks)
+  where
+    idsIn block = sharedBytes (VS.take count (VS.drop (fromIntegral (first - block.entry.firstTx)) block.wholeIds))
+
 -- | The spenders that the layer gives outputs, from the one of this
 -- number, so many of them: 'Nothing' for an output that no block of the
 -- layer spends.
@@ -319,9 +332,7 @@ tipSpenders tip first count
   | otherwise = walk first spent
   where
     end = first + fromIntegral count
-    -- The spent outputs from the first one, rising, as the records are
-    spent = [(numberAt 0 8 record, SpendingInput {tx = numberAt 8 4 record, input = numberAt 12 2 record}) | record <- recordsFrom (bigEndian first) tip.spenders]
-    bigEndian = BL.toStrict . toLazyByteString . word64BE
+    spent = spentFrom tip first
     -- Each output and the spent outputs from it, in one walk of both: a
     -- block of thousands of outputs asks for all of them at once
     walk output pairs
@@ -332,17 +343,33 @@ tipSpenders tip first count
             | spentOutput < output -> walk output rest
           _ -> Nothing : walk (output + 1) pairs
 
+-- | Whether a block of the layer spends one of so many outputs, from the
+-- one of this number: 'tipSpenders' for a caller that wants no spender, and
+-- so with no list of the outputs.
+tipSpendsAny :: Tip -> Word64 -> Int -> Bool
+tipSpendsAny tip first count = case spentFrom tip first of
+  (output, _) : _ -> output < first + fromIntegral count
+  [] -> False
+
+-- | The outputs that the layer spends, from the one of this number, rising
+-- as the records are, each with its spender.
+spentFrom :: Tip -> Word64 -> [(Word64, SpendingInput)]
+spentFrom tip first = [(numberAt 0 8 record, SpendingInput {tx = numberAt 8 4 record, input = numberAt 12 2 record}) | record <- recordsFrom (bigEndian first) tip.spenders]
+  where
+    -- No builder, which takes 4 kB for its 8 bytes
+    bigEndian = fst . BS.unfoldrN 8 (\n -> Just (fromIntegral (n `shiftR` 56), n `shiftL` 8))
+
 -- | The numbers of the transactions of the layer whose id starts with
 -- these 8 bytes, newest first.
 tipTxids :: Tip -> IdPrefix -> [Word32]
-tipTxids tip (IdPrefix prefix) = reverse [numberAt 8 4 record | record <- startingWith (fromShort prefix) tip.txids]
+tipTxids tip (IdPrefix prefix) = reverse [numberAt 8 4 record | record <- recordsOf prefix tip.txids]
 
 -- | The outputs of the layer that pay an address, oldest first.
 tipFundings :: Tip -> AddressKey -> [Output]
 tipFundings tip (AddressKey key) =
-  [Output {tx = numberAt 12 4 record, position = numberAt 16 4 record, amount = numberAt 20 8 record} | record <- startingWith (fromShort key) tip.fundings]
+  [Output {tx = numberAt 12 4 record, position = numberAt 16 4 record, amount = numberAt 20 8 record} | record <- recordsOf key tip.fundings]
 
 -- | The outputs of an address that the blocks of the layer spend, in the
 -- order of their transactions.
 tipSpent :: Tip -> AddressKey -> [Spent]
-tipSpent tip (AddressKey key) = [spent | Right spent <- map decodeSpent (startingWith (fromShort key) tip.spent)]
+tipSpent tip (AddressKey key) = [spent | Right spent <- map decodeSpent (recordsOf key tip.spent)]

@@ -8,8 +8,9 @@
 #       [--server NAME URL...] --rpc URL [--cookie FILE] [--inputs FILE]
 #       [--inputs-from NAME] [--address ADDRESS...] [--repeat N]
 #       [--clients N] [--publish WALLET] [--pid NAME=PID[,PID...]...]
-#       [--max-load LOAD] [--only WORD...] [--label TEXT] [--gzip]
-#       [--source ADDRESS] [--cold DIR...] [--depth N]
+#       [--max-load LOAD] [--only WORD...] [--label TEXT]
+#       [--encoding gzip|zstd] [--gzip] [--source ADDRESS] [--cold DIR...]
+#       [--depth N] [--list]
 #
 # OUT is a folder for the results. Each --server names a server and its
 # URL, such as --server store http://127.0.0.1:3000; all follow the same
@@ -99,16 +100,23 @@
 # --only keeps the cases whose route or input holds one of the words.
 # --label names the setting in the files.
 #
+# With --list, the script times nothing: it writes the cases, without the
+# one that publishes, as OUT/requests.tsv, the requests in the format of
+# store_load.c with the route and the input as their class. With --inputs,
+# it then asks nothing of the node. The standard benchmark
+# (bench/standard.py) takes its routes from there.
+#
 # Files of OUT: inputs.json; samples.csv, one line per timed request;
 # summary.csv, one line per case; differences.txt, the cases whose bytes
 # differ, with the first difference; concurrent.csv; memory.csv. A rerun
 # in the same OUT appends to the CSV files.
 #
-# The requests do not ask for compression, unless --gzip: then each says
-# Accept-Encoding: gzip, as http-client does by default, and so hw.
-# haskoin-store then compresses its answers; the indexer compresses those
-# of 1,024 bytes or more for a client of another machine only (since
-# d5435a0). --source ADDRESS sends the requests from that address of this
+# The requests do not ask for compression, unless --encoding CODING: then
+# each says Accept-Encoding: CODING, gzip (as http-client does by default,
+# and so hw) or zstd; --gzip is --encoding gzip. haskoin-store then
+# compresses its answers of JSON of 860 bytes or more; the indexer, with
+# the same middleware, does so for a client of another machine only.
+# --source ADDRESS sends the requests from that address of this
 # machine (curl --interface), so that a server on 127.0.0.1 sees a client
 # of another machine. A time is that of the bytes sent, without the
 # client's decompression.
@@ -169,7 +177,9 @@ PIDS = {name: pids.split(",") for name, pids in (v.split("=", 1) for v in values
 for name in PIDS:
     if name not in SERVERS:
         sys.exit(f"--pid {name}=...: no server has that name; give all the processes of a server together, such as --pid store=5678,9012")
-GZIP = "--gzip" in args
+ENCODING = option("--encoding") or ("gzip" if "--gzip" in args else None)
+if ENCODING not in (None, "gzip", "zstd"):
+    sys.exit(f"--encoding takes gzip or zstd, not {ENCODING}")
 SOURCE = option("--source")
 COLD = values("--cold")
 DEPTH = int(option("--depth", "100"))
@@ -414,8 +424,8 @@ def curl(server, requests, keep=None, parallel=0):
             out.write(f'url = "{server}{target}"\n')
             out.write(f'output = "{keep if keep and i == 0 else os.devnull}"\n')
             out.write('write-out = "%{http_code} %{size_download} %{time_total} %{url_effective}\\n"\n')
-            if GZIP:
-                out.write('header = "Accept-Encoding: gzip"\n')
+            if ENCODING:
+                out.write(f'header = "Accept-Encoding: {ENCODING}"\n')
             for body, kind in [(form, "application/x-www-form-urlencoded"), (raw, "text/plain")]:
                 if body is not None:
                     path = os.path.join(SCRATCH, f"body{i}")
@@ -544,8 +554,8 @@ def summarise(number, case, kept, warm, timed, before, after, cpu):
     # the time of the reference over that of each other server
     for name in OTHERS:
         row[f"ratio {REFERENCE}/{name}"] = round(row[f"{REFERENCE} median ms"] / row[f"{name} median ms"], 2) if row[f"{name} median ms"] else ""
-    # new transactions have new ids, and gzip changes the bytes
-    row["same bytes"] = len(set(kept.values())) == 1 if what != NEW and not GZIP else ""
+    # new transactions have new ids, and compression changes the bytes
+    row["same bytes"] = len(set(kept.values())) == 1 if what != NEW and not ENCODING else ""
     row["tip before"] = " ".join(str(before[name][0]) for name in SERVERS)
     row["tip after"] = " ".join(str(after[name][0]) for name in SERVERS)
     row["same tip"] = before == after and agree(after)
@@ -684,6 +694,12 @@ def main():
     inputs = json.load(open(given)) if given else choose_inputs()
     json.dump(inputs, open(os.path.join(OUT, "inputs.json"), "w"), indent=1)
     print(f"inputs: settled {inputs['settled']}, blocks {inputs['few'][0]}, {inputs['middle'][0]}, {inputs['many'][0]}, busy {inputs['busy']}", flush=True)
+    if "--list" in args:
+        with open(os.path.join(OUT, "requests.tsv"), "w") as out:
+            for route, what, method, target, form, raw in cases(inputs):
+                kind, body = ("form", form) if form is not None else ("text", raw) if raw is not None else ("-", "")
+                out.write("\t".join([f"{route} | {what}" if what else route, method, target, "-1", kind, body]) + "\n")
+        return
     memory("start")
     with open(os.path.join(OUT, "differences.txt"), "a") as differences:
         if COLD:
