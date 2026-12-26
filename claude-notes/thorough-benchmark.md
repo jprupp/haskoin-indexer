@@ -33,13 +33,19 @@ the standard's data folder: `standard-benchmark.md` holds for those.
   alone: its processor time and its processes hold haskoin-store and Valkey.
 - One node serves a whole run, also the first sync of wallet mode: a second
   one cannot start on the frozen copy, whose lock the first holds.
+- The drive has two speeds: 41 µs a read of a file just written, 68 µs once it
+  has moved it to slower cells. One speed holds for a whole run, so its rounds
+  do not show it: `verdict.drive_change` then drops the cold files. The standard
+  benchmark has the same trap and only prints the read of the drive.
+- "Other programs kept 0.6 cores busy" on `unspent100` alone, in some rounds of
+  a quiet night: its speeds did not move with it.
 
 ## Change
 
 - `prepare` compiles a load tool of its own, which gives its times to the
   nanosecond. That of the standard's data folder rounds them to 0.1 µs, up to
   0.9 % of a request, and stays as it is: another one starts its page again.
-- What is measured is `method.py`. A change there, but of the limits, needs a
-  higher `THOROUGH`, and the older runs do not compare any more.
+- What is measured is `method.py`. A change there, but of the limits and of the
+  repeats, needs a higher `THOROUGH`, and the older runs do not compare any more.
 - `run.json` is read by the makers of the online pages, `site/thorough-*` of the
   maintainer's benchmark reports: a renamed test or measure breaks them.

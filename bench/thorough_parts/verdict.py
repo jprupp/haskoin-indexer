@@ -104,6 +104,16 @@ def overrun(test):
     return any((share or 0) >= method.REFUSED for share in test.get("unsent", ()))
 
 
+def drive_change(old, new):
+    """The change of a plain read of the drive between two runs, when it is
+    real. A solid-state drive reads the same bytes in 41 or in 68 microseconds,
+    after the kind of cells that it wrote them to, and a run writes its files
+    once: all its rounds have one speed or the other, so their spread does not
+    show it. The cold files of two such runs do not compare."""
+    change = change_of(old, new, design.DRIVE, "speed")
+    return change if is_real(change, method.LIMITS["cold"]) else None
+
+
 def paired_runs(old, new):
     return old["campaign"] == new["campaign"]
 
@@ -114,6 +124,8 @@ def change_of(old, new, name, measure):
     measures, the plain ratio. None where there is nothing to compare."""
     a, b = old["tests"].get(name), new["tests"].get(name)
     if not a or not b or not a.get(measure) or not b.get(measure) or a["unit"] != b["unit"] or any(refused(t) or overrun(t) for t in (a, b)):
+        return None
+    if a["part"] == "cold" and name != design.DRIVE and measure in ("speed", "cpu") and drive_change(old, new):
         return None
     if a["part"] == "work":
         # Counted in one pass, as it hardly moves: no interval, and the limit alone judges
@@ -262,6 +274,9 @@ def compared(old, new, old_answers, new_answers, request_of):
     notes = notes_of(first, old) + notes_of(second, new)
     if notes:
         parts.append("**Read this first**\n\n" + "\n".join(f"- {note}" for note in notes))
+    drive = drive_change(old, new)
+    if drive:
+        parts.append(f"**The cold files are not compared**: the speed of a plain read of the drive, without a server, changed by {percent(drive[0] - 1)} ({ends(drive)}). The drive kept the files of the two runs in cells of another speed.")
     parts.append("## Scores\n\nSpeed: above 0 is better. Processor time: below 0 is better.\n\n" + (table(["Area", "Speed", "interval", "", "Processor time", "interval", ""], rows) if rows else "None."))
     for measure, title in {"speed": "Speed", **COSTS}.items():
         changes = moved(old, new, measure)

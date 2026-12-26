@@ -1,6 +1,6 @@
 # The method of the thorough benchmark: what it measures, for how long, and
-# from which change on it speaks. A change of anything here but the limits
-# makes the runs of another day no longer comparable: raise THOROUGH with it.
+# from which change on it speaks. A change of anything here but the limits and
+# the number of repeats makes the runs of another day no longer comparable: raise THOROUGH with it.
 import dataclasses, random
 
 import design
@@ -12,10 +12,12 @@ THOROUGH = 1
 # A change is real when its interval of this confidence leaves out 0, and when
 # it is above the limit of its kind of test: two runs of one build differ by
 # more than their rounds say, as a run has a day, a temperature and a layout of
-# the memory of its own
+# the memory of its own. Two runs of 42e4418, 6 hours apart, set these limits:
+# the middle test differed by 0.2 %, the worst load by 2.6 %, the worst route by
+# 2.3 %, the worst fixed rate by 7 % and the light requests alone by 19 %
 CONFIDENCE = 0.99
 SCORE_LIMIT = 0.01
-LIMITS = {"load": 0.03, "single": 0.04, "open": 0.10, "mixed": 0.10, "cold": 0.05, "sync": 0.05, "build": 0.03, "follower": 0.03, "wallet": 0.03, "overload": 0.05, "work": design.WORK_LIMIT}
+LIMITS = {"load": 0.02, "single": 0.03, "open": 0.10, "mixed": 0.20, "cold": 0.05, "sync": 0.10, "build": 0.02, "follower": 0.02, "wallet": 0.03, "overload": 0.05, "work": design.WORK_LIMIT}
 # From this share of refused requests on, a test has no speed to compare
 REFUSED = 0.01
 # The cores that other programs may keep busy, and the seconds that a round
@@ -77,7 +79,7 @@ class Method:
 FULL = Method(rounds=9, warmup=0.5, light=4, heavy=7, open=5, mixed=5, overload=10, soak=240,
               clients=(1, 2, 4, 8, 16, 32, 64, 128), heavy_clients=(1, 2, 4, 8, 16), coded_clients=(1, 4, 16, 64, 128),
               rates=(1000, 2000, 4000, 6000, 8000, 12000, 16000), beside=(0, 2, 8),
-              route_scale=2.5, route_passes=2, cold=tuple(design.COLD_LOADS), cold_passes=2, syncs=3, yardstick=4)
+              route_scale=2.5, route_passes=2, cold=tuple(design.COLD_LOADS), cold_passes=2, syncs=5, yardstick=4)
 # The same parts, short, to try a setup: its figures are not for a report
 QUICK = dataclasses.replace(FULL, rounds=1, light=1, heavy=2, open=1.5, mixed=2, overload=3, soak=10, clients=(1, 4, 64), heavy_clients=(1, 4), coded_clients=(4, 64),
                             rates=(1000, 4000, 16000), beside=(0, 2), route_scale=0.5, route_passes=1, cold=("tx1", "sync", "blocktxs"), cold_passes=1, syncs=1, yardstick=1)

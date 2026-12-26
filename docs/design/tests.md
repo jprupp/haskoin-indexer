@@ -351,7 +351,7 @@ memory the resident memory of all its processes.
 
 A run holds:
 
-- **The first sync**, three times: from an empty folder until the server
+- **The first sync**, five times: from an empty folder until the server
   answers at the height of its node.
 - **The rounds**, nine of them: each starts the server again, asks every request once, then
   asks the 52 routes one request at a time, 13 workloads with 1 to 128 clients,
@@ -380,6 +380,21 @@ round: a drift of the machine during the 4 hours weighs on both. Runs of two
 days have no such protection. A pinned program, measured in each round, shows
 how much the machine moved between them, and a change also has to pass a limit:
 a run has a day and a temperature of its own, which its rounds cannot show.
+
+Measured in the night of 26 December 2026, a run took 1 h 51 to 2 h 02. Two
+runs of `42e4418`, 6 hours apart, differed by 0.1 % or less in the score of each
+area of requests, by 0.5 % or less in those of the first builds and of the
+follower, and by 1.1 % in the wallet sync. Of the 108 loads, the middle one
+differed by 0.2 % and the worst by 2.6 %; of the 52 routes, 0.4 % and 2.3 %. The
+limits come from these two runs: 1 % for a score, 2 % for a load, 3 % for a route.
+
+The cold files are the exception. A solid-state drive reads the same bytes in 41
+microseconds from a file just written, and in 68 after it has moved them to
+slower cells. A run writes its files once, so all its rounds have one speed or
+the other: one of the two runs above looked 14 % faster on the cold files. So
+each round also times plain reads of the drive, and when their speed changed
+between two runs, the cold files are not compared and leave the score. A trim of
+the drive before a run makes this rarer.
 
 The score of everything leaves out the first sync of wallet mode, as in the
 standard benchmark: it is one long test of another mode, and would count as much
