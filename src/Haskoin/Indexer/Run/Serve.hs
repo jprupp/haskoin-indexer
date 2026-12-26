@@ -40,10 +40,10 @@ module Haskoin.Indexer.Run.Serve
   )
 where
 
-import Control.Concurrent (forkOnWithUnmask, newEmptyMVar, putMVar, readMVar, threadDelay)
+import Control.Concurrent (forkOnWithUnmask, newEmptyMVar, putMVar, readMVar)
 import Control.Concurrent.Async (Async, withAsync)
 import Control.Exception (bracket, catch)
-import Control.Monad (forever, join, void, when)
+import Control.Monad (join, void, when)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef, writeIORef)
 import Data.Streaming.Network (bindPortGen)
 import Data.String (fromString)
@@ -55,7 +55,6 @@ import Network.Socket (Socket)
 import Network.Socket qualified as Socket
 import Network.Wai (Application)
 import Network.Wai.Handler.Warp qualified as Warp
-import System.Mem (performMajorGC)
 
 -- | Runs an action with a socket bound to an address and a port, which
 -- does not listen yet ('serveBeside' makes it listen), and closes it
@@ -131,10 +130,9 @@ serveBeside tell listen onSignal work app = do
                 join (readMVar closer)
             )
   withAsync beside $ \running -> do
-    withAsync freeReceiveBuffers $ \_ ->
-      -- The backlog of Warp's own socket
-      (Socket.listen listen.socket (max 2048 Socket.maxListenQueue) >> Warp.runSettingsSocket settings listen.socket app)
-        `catch` cannotServe tell listen.host listen.port
+    -- The backlog of Warp's own socket
+    (Socket.listen listen.socket (max 2048 Socket.maxListenQueue) >> Warp.runSettingsSocket settings listen.socket app)
+      `catch` cannotServe tell listen.host listen.port
     work.halt running
   readIORef stopped
 
@@ -166,32 +164,3 @@ connectionsInTurn ::
 connectionsInTurn started connection = do
   core <- atomicModifyIORef' started (\count -> (count + 1, count))
   void (forkOnWithUnmask core connection)
-
--- | Collects the whole heap every 10 seconds while the server runs, so
--- that the memory that Warp received the requests in goes back to the
--- system.
---
--- Warp reads each connection into blocks of 16 KiB that the package recv
--- takes with @malloc@, outside GHC's heap, and that a finalizer frees once
--- the collector finds a block dead. A connection fills a block with some
--- 200 small requests, so the block outlives the minor collections, and
--- only a major collection frees it. Major collections come when the old
--- generation has doubled, and small requests add little to it: on
--- testnet4, 90 s of @\/health@ at 250,000 answers a second left 1.7 GiB
--- of blocks to free, and each minor collection copied more as they piled
--- up, so that the answers a second fell by a fifth. With this collection,
--- the same load kept the server at 330 MiB, at 283,000 answers a second
--- to the end, for 1 to 2 ms of processor time a collection (18 to 119 ms
--- on mainnet, by the size of the mempool layer, which the collector
--- copies). GHC's own major collection after 0.3 s without work frees the
--- blocks after a burst; this one is for a load with no pause. No setting
--- of Warp reaches the blocks (@docs\/design\/cost-of-questions.md@, "The cost of each
--- question").
---
--- The @stack.yaml@ of this repository links a copy of recv that takes the
--- blocks in GHC's heap, where the collector counts them and frees them
--- without this collection (@vendor\/README.md@). It stays for a build
--- without that file, such as one of the package from Hackage, which links
--- the recv of Hackage.
-freeReceiveBuffers :: IO ()
-freeReceiveBuffers = forever (threadDelay 10_000_000 >> performMajorGC)

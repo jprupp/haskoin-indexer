@@ -572,46 +572,24 @@ live data grew the same way. On mainnet, whose live data is about 650 MB
 instead of 42 MB, the blocks would pass 8 GiB first (an estimate, not
 measured).
 
-While it serves, the program makes a major collection every 10 seconds
-(`freeReceiveBuffers` in `Haskoin.Indexer.Run.Serve`). Under the same
-load, the server stayed at 330 MiB. Each collection took 1 to 2 ms of
-processor time on testnet4, whose index the collector does not copy: its
-arrays are not made of pointers. On mainnet, it also copies the mempool
-layer: 6 to 7 ms a collection with the 32,256 transactions that mainnet's
-mempool held, and 30 ms with 150,000 (measured below). Under the sync of
-wallets at 75 % of the capacity, the collection changed neither the tail
-nor the memory. GHC's own major collection after 0.3 s without work frees
-the blocks after a burst: the collection every 10 seconds is for a load
-without a pause. Warp has no setting for these blocks. `+RTS -A64m` took
-470 MiB from the start and gave 16 % fewer answers. The fix belongs to
-recv, and the build of this repository has it ("The receive buffers in
-GHC's heap", below).
+From 2026-12-05 to 2026-12-26 the program made a major collection every 10
+seconds, which kept the server at 330 MiB under the same load. Warp has no
+setting for these blocks, and `+RTS -A64m` took 470 MiB from the start and
+gave 16 % fewer answers. The fix is in recv 0.1.4, which `package.yaml`
+requires, and the collection went with it.
 
-**The receive buffers in GHC's heap, since 2026-12-05.** The build of
-`stack.yaml` links a copy of recv, the version of the snapshot, in
-`vendor/` (0.1.3, but 0.1.2 from 2026-12-13 to 2026-12-19, with the
-resolver of haskoin-core then; the measures below are of 0.1.3, with
-network 3.2.12.0).
-It differs from the release in one function: it takes each block with
-`mallocPlainForeignPtrBytes`, pinned in GHC's heap, where the collector
-counts its 16 KiB. A block that dies before a minor collection goes with
-it, with no finalizer to run. The blocks that reach the old generation
-fill it, and the major collection comes when they have doubled it: 247
-and 252 times in a run of 5 minutes of `/health` with 16 clients, where
-the recv of Hackage with the collection every 10 seconds made 69 and 71.
-On testnet4 inside 4 cores and 8 GiB, through those 5 minutes, the
-resident memory was 150 to 152 MiB with the copy, as in an idle server,
-with or without the collection every 10 seconds, against 378 to 382 MiB
-with the recv of Hackage and the collection, and 2,369 MiB at the median
-without it. The copy gave 1.3 to 1.7 % more answers a second, and on the
-sync, `/health` and one transaction at 1 to 64 clients as many as the
-recv of Hackage, inside the noise, with the same tail. 
-The collection every 10 seconds stays: a build without this `stack.yaml`,
-such as one of the package from Hackage with Cabal, links the recv of
-Hackage. The copy goes when a release of recv has the fix, and the
-collection with it (`vendor/README.md` says how). A fork of recv in a
-repository of its own, named by commit in `stack.yaml`, was rejected: one
-more repository to keep, for one function.
+**The receive buffers in GHC's heap.** recv 0.1.4 takes each block pinned in
+GHC's heap, where the collector counts its 16 KiB. A block that dies before
+a minor collection goes with it, with no finalizer to run. The blocks that
+reach the old generation fill it, and the major collection comes when they
+have doubled it: 247 and 252 times in a run of 5 minutes of `/health` with
+16 clients. On testnet4 inside 4 cores and 8 GiB, through those 5 minutes,
+the resident memory was 150 to 152 MiB, as in an idle server, with or
+without the collection every 10 seconds, against 378 to 382 MiB with the
+older recv and the collection, and 2,369 MiB at the median without it. The
+answers a second were 1.3 to 1.7 % more, and on the sync, `/health` and one
+transaction at 1 to 64 clients as many, inside the noise, with the same
+tail. (Measured with recv 0.1.3 and the same change, before its release.)
 
 On mainnet, the collector copies the mempool layer, and almost nothing
 else. A throwaway program measured one major collection on 2026-12-05,

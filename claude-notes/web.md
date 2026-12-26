@@ -38,7 +38,7 @@ comparison of the trial `store-compare`: `compare.md`.
   answers of blocks at once took 7 GB, and an error in it had no log line.
 - Many pages of 200,000 at once: flat memory, each takes 2 turns of 4.
 - Memory that grows under small requests, in `[heap]`: the 16 KiB blocks
-  of the recv of Hackage, not of `vendor/`, wait for a major collection:
+  of recv before 0.1.4 wait for a major collection:
   an `LD_PRELOAD` counter of `malloc(16384)` and `+RTS -S` show it.
 - The program folds into its index once its tip layer holds 244 blocks:
   to time HTTP on a shared index, serve `application` with `fixedSource`

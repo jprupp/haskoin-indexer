@@ -132,8 +132,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   outputs from a height is found by a search; requests about many items run
   in turns and huge ones on a thread of their own, so a light request is not
   held behind them; the time slice is 1 ms (`+RTS -C0.02 -RTS` gives GHC's
-  back); `/health` and the search of an address are cheaper; a major
-  collection every 10 seconds and a copy of recv in `vendor/` keep the
+  back); `/health` and the search of an address are cheaper; recv 0.1.4,
+  which takes its buffers in GHC's heap, keeps the
   memory bounded under a load of small requests; time-manager 0.4.2 is pinned
   for more clients than cores. Measures: `docs/design/cost-of-questions.md`.
 - A restart in 0.8 to 1.8 seconds on mainnet instead of 5 to 16: the folder

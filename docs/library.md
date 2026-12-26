@@ -18,16 +18,13 @@ own only.
 
 The library is not on Hackage. A program pins it by commit in its
 `stack.yaml`, with the packages that this repository pins, under the
-resolver of this repository (`nightly-2026-12-18`):
+resolver of this repository (`nightly-2026-12-26`):
 
 ```yaml
-resolver: nightly-2026-12-18
+resolver: nightly-2026-12-26
 extra-deps:
   - git: https://github.com/jprupp/haskoin-indexer.git
     commit: COMMIT
-    subdirs:
-      - .
-      - vendor/recv-0.1.3
   - git: https://github.com/jprupp/haskoin-core
     commit: COMMIT
   - git: https://github.com/jprupp/haskoin-client
@@ -39,10 +36,6 @@ extra-deps:
 
 - `COMMIT` is the full hash of 40 characters of the commit of this
   repository: Stack refuses a short one for a git dependency.
-- `subdirs` takes the package and the copy of recv in `vendor/`
-  ([vendor/README.md](../vendor/README.md) says why it is there).
-  Without it, the build takes recv of Hackage, and the server loses what
-  the copy gives it.
 - haskoin-core 5 and haskoin-client are not on Hackage yet: use the commits
   that this repository's `stack.yaml` names. The other packages are
   releases of Hackage that the snapshot does not have, or has in an older

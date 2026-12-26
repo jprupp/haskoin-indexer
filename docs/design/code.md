@@ -172,7 +172,6 @@ app/           the program: its options, its terminal, its exit code
   Lines          the lines that it says, warns, logs and asks, each written within a second or given up
 cbits/         the C files, `haskoin_indexer_*.c`: sha256, crc32c, scan (the scanner), route (the router), spend (the join), ids, mark, match, seen, walk, memory, signal, spawn (the start of the node)
 bench/         tools of the developers: the scans, the steps of the build and the answers, measured
-vendor/        packages with a fix that no release has yet, linked by stack.yaml: recv
 ```
 
 The machinery of the files that knows nothing of Bitcoin is in the library

@@ -1,14 +1,8 @@
 # The resolver is the one of haskoin-core and of haskoin-store, at the head
 # of their masters. hw links this package as a library, and one build has
 # one resolver: hw follows haskoin-core, so this package follows it too.
-# When haskoin-core moves to another resolver, this line moves with it, and
-# so does vendor/recv-* if recv changes version.
-resolver: nightly-2026-12-18
-# The example program of wai-websockets, on by default, is what brings
-# wai-app-static, wai-extra and aeson into the build. Nothing here uses them.
-flags:
-  wai-websockets:
-    example: false
+# When haskoin-core moves to another resolver, this line moves with it.
+resolver: nightly-2026-12-26
 ghc-options:
   "$everything": -O2
 nix:
@@ -33,26 +27,26 @@ extra-deps:
   # Now on its branch own-serial (jprupp/haskoin-core#529): bytewise in place
   # of persist; bytewise from its branch first-release until it is on Hackage.
   - git: https://github.com/jprupp/haskoin-core
-    commit: 1407a58cd317c52bef25ad8ac4071c9b725a32ba
+    commit: 0ae3a00588f26055862e8fa0a06208f794659b98
   - git: https://github.com/jprupp/bytewise
-    commit: fe45fa16a74f89222ec010f3986bed4ff486966f
+    commit: 3fcf66a455f68fe3ec12b117da6f051521039504
   # sediment, the store of the settled files, from its branch checksums
   # until it is on Hackage.
   - git: https://github.com/jprupp/sediment
-    commit: 37cc638cb2e02a313602e752cb85a82297ef1ab3
+    commit: 3c36421acece6f29bf99c29564f6cacbcb2e1219
   # haskoin-client 1.0.0: Haskoin.Store.*, the types and the JSON of the
   # answers of Haskoin Store, which were part of haskoin-core 4.
   - git: https://github.com/jprupp/haskoin-client
-    commit: e1de89fd3e31399acbbba5dbbf96f28522e072fc
+    commit: bdf288d26e70c0994c2139e332dfd17434b84570
   # What haskoin-core and haskoin-client link; master is 3.2.0 with plain IO.
   - git: https://github.com/jprupp/secp256k1-haskell
-    commit: d6d745585d3fd6656b06782eefde4122a318f812
+    commit: da72bd2700a07d8a3e2f3bf43ca09d993c97059f
   - git: https://github.com/jprupp/murmur3
-    commit: da9625037629036d5673f15426356dda23fb75a1
+    commit: 3d74585a828e3591ceac3085e7be143c2b9950c7
   # warpy describes the endpoints of Haskoin Store (haskoin-client uses it);
   # the indexer imports nothing of it.
   - git: https://github.com/jprupp/warpy
-    commit: 037a8d709e2d33552dbf2177eae59708a44bea0a
+    commit: 40e9c7b329ac0dc53554bead99d2dfa6b09ffff8
   # warpy-server, whose middleware Warpy.Compression compresses the answers
   # with zstd or gzip by the rules of Haskoin Store. The middleware sizes its
   # buffers for the body and keeps a compressor for each capability: before
@@ -60,21 +54,11 @@ extra-deps:
   # /health with a coding, against 118 MB (docs/design/http.md, "The buffers
   # and the compressors of the middleware").
   - git: https://github.com/jprupp/warpy-server
-    commit: 60e84487a7195bacef6faa1742594209a17af3b4
-  # Warp receives each connection into blocks of 16 KiB that recv takes with
-  # malloc, outside GHC's heap: a dead block waits for a major collection,
-  # which a load of small requests brings too seldom. Under /health with 16
-  # clients, the server grew from 150 to 2,899 MiB in 5 minutes, and its
-  # answers a second fell by a fifth. This copy of recv 0.1.3, the version
-  # of the snapshot, takes the blocks in GHC's heap, where the collector
-  # counts them: the server stays at 152 MiB, with 300,000 answers a second.
-  # vendor/README.md says what differs and when to delete the folder. The
-  # path has no "./": check-stack-paths of the CI rejects one that starts so.
-  - vendor/recv-0.1.3
+    commit: 2441ee1d32fc3ab7dc6f4d5ca5b7a129d5eb97f8
   # testbed, which runs the programs of a trial (the nodes, Valkey and
   # haskoin-store in containers of Podman) for as long as the trial and
   # removes what a killed run left, is not in the snapshot. Only the
   # benchmarks store-compare and cash-test-data (bench/trials) use it,
   # which are never released.
   - git: https://github.com/jprupp/testbed
-    commit: 365615f756d9a3f7bfa3cc22fd786b8ec8286429
+    commit: 72d4463689d405a73a798aadb05620a32197803d
