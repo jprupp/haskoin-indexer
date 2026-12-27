@@ -15,7 +15,8 @@
 -- The scan of step 2 leaves two kinds of records in bucket files, in the
 -- order in which it met them: one for each output that pays to an
 -- address, and one for each input that spends such an output. Step 4
--- loads a bucket, sorts each kind with the sort kernel, and must write
+-- loads a bucket, sorts each kind with the address sort kernel
+-- ("Haskoin.Indexer.Kernel.AddressSort"), and must write
 -- one record for each address. The chain has 4 billion records of the
 -- first kind and 3.6 billion of the second, so they are never turned
 -- into a value each: the functions here read them where they are, in the
@@ -24,8 +25,8 @@
 -- == The records of a bucket
 --
 -- Both start with the address key, and every number has its most
--- significant byte first, so that the sort kernel, which compares bytes,
--- orders them as numbers.
+-- significant byte first, so that the order of the bytes, which is the
+-- order of the sort, is the order of the numbers.
 --
 -- A funding record, 28 bytes, for an output that pays to the address:
 --

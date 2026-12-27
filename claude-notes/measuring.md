@@ -20,6 +20,10 @@ release build is the one to time (`## Build and test` of `CLAUDE.md`).
 - Before each whole build of mainnet, which writes 330 GB, trim the drive:
   `sudo -n /usr/local/sbin/trim-as-root` (maintainer's machine only, no
   argument, 42 s or more). Never during a timed run: take the lock of the runs.
+- The sort of step 4 alone, against `sediment_sort`, on a made-up bucket, with
+  a check of the same bytes: `bench-indexer.c` and its `README.md`, in
+  `where-time-goes-syncs/leads/sort-by-groups` of the audits folder. Run it on 8, 16 and 24
+  threads too: memory limits it there (a copy across the bucket: 1 of 26 ns on one core, 17 of 80 on 24).
 - A first build with no `--memory` plans with half of the memory that is free
   then, so its peak and its speed change from run to run (13.8 and 15.5 GiB
   on 2026-12-25): compare two programs with the same `--memory`.

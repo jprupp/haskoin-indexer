@@ -27,7 +27,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   24 cores, with the same memory. It hashes two messages at once with the SHA
   instructions of x86-64, makes the checksums of its files while it writes
   them, and writes a third less into its temporary files. So it needs 265 GB
-  of room at its peak, in place of 338.
+  of room at its peak, in place of 338. Its last step, which writes the
+  addresses, orders their records with a sort made for them: inside 4 cores
+  it takes 134 seconds in place of 160.
 - Faster first sync of wallet mode, with less memory: 13 minutes in place of
   21 for three accounts on mainnet of Bitcoin, a fifth less processor time,
   and 470 MB of memory on average in place of 687. The sync no longer stands still for

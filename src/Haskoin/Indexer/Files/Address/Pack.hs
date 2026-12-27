@@ -65,7 +65,8 @@
 --
 -- == What is checked
 --
--- The arrays come from the sort kernel, and a wrong order would give a
+-- The arrays come from the address sort kernel
+-- ("Haskoin.Indexer.Kernel.AddressSort"), and a wrong order would give a
 -- wrong record, or more bytes than the bound. So each address is
 -- checked as it is read: the keys rise, the funding records of an
 -- address rise by transaction and position, its history records do not
@@ -216,27 +217,34 @@ packBucket bucket buffer capacity from =
     orphan = "a history record of a bucket has a key without a funding record"
 
 -- | Writes the records of all the addresses of a bucket into a buffer
--- of the C heap, which starts with room for this many bytes. Each time
--- 'packBucket' stops at an address that may not fit, the action gives
--- the room of a larger buffer, from the room that the buffer has and
--- how far the records are written: it must give more, and it is where
--- a caller that counts its memory takes the difference.
+-- of the C heap that the caller made, and that has room for this many
+-- bytes at least. Each time 'packBucket' stops at an address that may
+-- not fit, the action gives the room of a larger buffer, from the room
+-- that the buffer has and how far the records are written: it must give
+-- more, and it is where a caller that counts its memory takes the
+-- difference.
 --
--- Gives the buffer, which the caller frees, and what it holds. Nothing
--- is left to free after an error.
+-- The buffer is the caller's until the call, so that the caller can
+-- work in it before: the first build sorts the records of the bucket in
+-- it ("Haskoin.Indexer.Kernel.AddressSort"), and so maps its memory
+-- once. From the call on it is this function's: it gives the buffer
+-- back with what it holds, cut to the bytes of the records, and the
+-- caller frees it, or it frees the buffer itself after an error. The
+-- cut gives the system back what the caller wrote past the records: a
+-- caller that counts its memory then holds the bytes of the records, and
+-- no more.
 --
 -- The buffer grows where it is when the C library can do that, and is
 -- copied when not: a first room that is too small costs time, never a
 -- wrong record.
-packWhole :: Bucket -> Int -> (Int -> Packed -> IO Int) -> IO (Either String (Ptr Word8, Packed))
-packWhole bucket room larger = mallocBytes first >>= \buffer -> go buffer first nothingPacked
+packWhole :: Bucket -> Ptr Word8 -> Int -> (Int -> Packed -> IO Int) -> IO (Either String (Ptr Word8, Packed))
+packWhole bucket given room larger = go given (max 1 room) nothingPacked
   where
-    first = max 1 room
     go buffer capacity from =
       (packBucket bucket buffer capacity from `onException` free buffer) >>= \case
         Left refused -> Left refused <$ free buffer
         Right packed
-          | packed.fundingsDone >= bucket.fundingCount -> pure (Right (buffer, packed))
+          | packed.fundingsDone >= bucket.fundingCount -> (\cut -> Right (cut, packed)) <$> reallocBytes buffer (max 1 packed.bytes) `onException` free buffer
           | otherwise -> do
               grown <- max (capacity + 1) <$> larger capacity packed `onException` free buffer
               moved <- reallocBytes buffer grown `onException` free buffer
@@ -253,11 +261,10 @@ packedRecords fundings histories = unsafePerformIO $
     unsafeUseAsCStringLen histories $ \(historiesAt, historyBytes) -> do
       let bucket = Bucket (castPtr fundingsAt) (fundingBytes `div` fundingSize) (castPtr historiesAt) (historyBytes `div` historySize)
       -- A small first room, so that the buffer grows on the way
-      packWhole bucket 64 (\room _ -> pure (2 * room)) >>= \case
+      mallocBytes 64 >>= \buffer -> packWhole bucket buffer 64 (\room _ -> pure (2 * room)) >>= \case
         Left refused -> pure (Left refused)
         Right (buffer, packed) -> do
-          -- A copy of its exact size: the buffer has room that is not used
-          records <- BS.copy <$> unsafePackMallocCStringLen (castPtr buffer, packed.bytes)
+          records <- unsafePackMallocCStringLen (castPtr buffer, packed.bytes)
           pure (Right (records, packed))
 
 -- | The records of one address in the arrays of its bucket: the funding

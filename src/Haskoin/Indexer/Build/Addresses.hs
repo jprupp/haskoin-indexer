@@ -51,10 +51,18 @@
 --    the bits that are read are near each other. After the sort, each
 --    record would cost a search among a million blocks and a bit at a
 --    place of half a gigabyte that the processor cannot guess.
--- 2. The sort kernel sorts the funding records by key, transaction and
---    position, and the history records by key and transaction
---    ("Sediment.Sort"). The mark is in the amount, which
---    is not in the key: it moves with its record.
+-- 2. The address sort kernel sorts the funding records by key,
+--    transaction and position, and the history records by key and
+--    transaction ("Haskoin.Indexer.Kernel.AddressSort"). It works in a
+--    spare, which holds half of the records of a kind and 4 MiB. The
+--    spare is the buffer that the address records of the bucket are
+--    written to in point 3: one allocation, which the sorts use first.
+--    The mark is in the amount, which is not in the key: it
+--    moves with its record. The sorted records must be of
+--    the bucket: the lowest and the highest key of each kind are
+--    checked, and a key of another bucket stops the step. Such a key
+--    would be out of its place in the file, which is the buckets one
+--    after the other, and no reader of the file would find its address.
 -- 3. "Haskoin.Indexer.Files.Address.Pack" writes the address records
 --    into memory, in Haskell: a kernel knows no format of the index.
 --
@@ -147,7 +155,17 @@
 -- ("Sediment.Tasks"): a bucket has its memory before any
 -- bucket after it. So the task that holds the turn, or waits for it,
 -- never waits for the memory of a later bucket, and a bucket that
--- waits for memory waits for tasks that run. A task gives the memory
+-- waits for memory waits for tasks that run. The sorts and the address
+-- records share one buffer: the sorts work in it, as their spare, and
+-- the address records are written to it when the sorts are done. It is
+-- allocated once, with the room of the address records, or with the
+-- spare when that is more, which it is for the smallest buckets only:
+-- the task counts the larger of the two. Two allocations, a spare that
+-- is freed and then the room, would count the same, but the system
+-- would give the task the memory of each: with one, the address
+-- records are written to memory that the task has touched already. When
+-- they are written, the buffer is cut to their bytes
+-- ('Haskoin.Indexer.Files.Address.Pack.packWhole'). A task gives the memory
 -- of the records of its two files back when its records are encoded,
 -- before it waits for its turn, and that of its address records when they
 -- are written and in the checksum.
@@ -191,23 +209,26 @@
 --
 -- == Speed
 --
--- Mainnet at height 978,169, with the files of step 2 out of the
--- memory of the system. The step reads 162 GB and writes 49 GB: 60
--- seconds with 24 cores and a budget of 19 GB, at a peak of 11.3 GB of
--- resident memory, and 185 seconds inside 4 cores and 8 GB with a
--- budget of 5 GB, at a peak of 3.3 GB. Both write the same bytes.
+-- Mainnet at height 980,205 (2026-12-27), with the files of step 2 out
+-- of the memory of the system. The step reads 111 GB and writes 49 GB:
+-- 50 seconds with 24 cores and a budget of 16.6 GB, at a peak of 9.8 GB
+-- of resident memory, and 134 seconds inside 4 cores and 8 GB with a
+-- budget of 5 GB, at a peak of 3.2 GB. Both write the same bytes. With
+-- the sort kernel of sediment, which the address sort kernel replaced
+-- that day, the step took 52 and 160 seconds.
 --
--- Of the time of the threads inside 4 cores: 49% in the sort kernel,
--- 21% in the reads, 18% in the encoding, 5% in the mark kernel, and 2%
--- to 3% each in the wait for the turn, the table and the writes. With
--- 24 cores the drive limits the step, at 2.7 GB a second: 25% in the
--- reads, 40% in the sort, 13% in the encoding, and 13% in the wait for
--- the turn, where a task has its records before a bucket before it
--- has.
+-- Of the time of the threads inside 4 cores: 39% in the sort kernel,
+-- 22% in the encoding, 13% in the decoding, 9% in the reads, 8% in the
+-- mark kernel, and 2% to 3% each in the wait for the turn, the table and
+-- the writes. With 24 cores the drive limits the step, at 2.2 GB a
+-- second: 28% in the sort, 13% in the encoding, 11% in the reads, 9% in
+-- the decoding, 7% in the mark kernel, 7% in the wait to read, and 20%
+-- in the wait for the turn, where a task has its records before a
+-- bucket before it has.
 --
 -- Rejected for now: a task that leaves its records to the task that
 -- has the turn and takes the next bucket, so that no thread waits. It
--- gives back at most that 13%, on a machine that its drive limits
+-- gives back at most that 20%, on a machine that its drive limits
 -- anyway, and 3% inside 4 cores. Rejected too: more tasks than
 -- processors, to fill the time of the reads. Six tasks inside 4 cores
 -- took 158 seconds, at 1 GB more of memory, but the drive of that
@@ -236,13 +257,14 @@ import Control.Concurrent.STM (TVar, atomically, check, newTVarIO, readTVar, rea
 import Control.Exception (Exception, bracket, finally, mask, onException, throwIO, try)
 import Control.Monad (foldM, forM_, unless)
 import Data.Bifunctor (first)
-import Data.Bits (clearBit, shiftR, testBit, (.&.))
+import Data.Bits (clearBit, shiftL, shiftR, testBit, (.&.), (.|.))
 import Data.ByteString qualified as BS
 import Data.ByteString.Unsafe (unsafePackCStringLen)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
+import Data.Maybe (fromMaybe)
 import Data.Vector.Unboxed qualified as VU
 import Data.Word (Word32, Word64, Word8)
-import Foreign.Marshal.Alloc (free)
+import Foreign.Marshal.Alloc (free, mallocBytes)
 import Foreign.Ptr (Ptr, castPtr, plusPtr)
 import Foreign.Storable (peekByteOff, pokeByteOff)
 import Haskoin.Block.Common (BlockHash, BlockHeight)
@@ -260,7 +282,9 @@ import Haskoin.Indexer.Files.Address.Build (fundingSize, historySize)
 import Haskoin.Indexer.Files.Address.Pack (Bucket (..), Packed (..), packWhole)
 import Haskoin.Indexer.Files.Address.Record (recordSizeAt)
 import Haskoin.Indexer.Files.Blocks (Blocks, blocksTable, entrySize, firstOutputs, firstTxs, heightOfHash, settledOutputCount, settledTxCount)
+import Haskoin.Indexer.Kernel.AddressSort (Spare (..), sortFundings, sortHistories, spareBytes)
 import Haskoin.Indexer.Kernel.Mark (markUnspent)
+import Haskoin.Indexer.Kernel.Route (Selector (Even), bucketNumbers, bucketOf)
 import Haskoin.Indexer.Node.BlocksFolder (BlocksFolder)
 import Haskoin.Indexer.Scan.AddressKey (addressKeySize)
 import Haskoin.Network.Data (KnownChain)
@@ -268,7 +292,6 @@ import Haskoin.Transaction.Common (TxHash)
 import Sediment.Checksum (checksumFile)
 import Sediment.Drive (PartReader (..), createFlat, readPart, sizesDiffer, syncFile, syncFolder, timed, withFd, withMemory, withPartReader, writeDurably, writeDurablyWith)
 import Sediment.Run (Seam, fileStart, partKeys, seamEnd)
-import Sediment.Sort (Layout (..), sortBuffer)
 import Sediment.Tasks (Room, borrowRoom, giveRoom, inThreads, newRoom, takeRoom)
 import System.IO (Handle)
 import System.Posix.Files (fileSize, getFdStatus)
@@ -721,16 +744,22 @@ encodeBucket run bucket borrow =
       (queuing, ReadCost {reading, decoding}) <- throughGate $ (<>) <$> load Fundings fundingSize fundings fundingCount <*> load Histories historySize histories historyCount
       ((marked, stop), marking) <- timed (markUnspent run.chain run.bits fundings fundingCount)
       forM_ stop $ \(rank, refusal) -> wrong (printf "its funding record %d %s" rank (refused refusal))
-      ((), sorting) <- timed $ do
-        sorted (Layout fundingSize 0 (addressKeySize + 8)) fundings fundingBytes
-        sorted (Layout historySize 0 historySize) histories historyBytes
+      -- One buffer for the spare of the sorts and then for the address
+      -- records, which are written when the sorts are done: its memory
+      -- is mapped once. The task has it, as it counts the larger of the two
+      lent <- mallocBytes (max room (spareBytes fundingCount historyCount))
+      ((), sorting) <- (`onException` free lent) . timed $ do
+        let spare = Spare lent (spareBytes fundingCount historyCount)
+        sorted "funding" (sortFundings spare) fundingSize fundings fundingCount
+        sorted "history" (sortHistories spare) historySize histories historyCount
       grown <- newIORef (0 :: Int)
       let larger had packed = do
             let more = grownRoom had packed.bytes packed.fundingsDone fundingCount
             borrow (more - had)
             atomicModifyIORef' grown (const (1, ()))
             pure more
-      (result, packing) <- timed (packWhole (Bucket fundings fundingCount histories historyCount) (run.recordsRoom (fundingBytes + historyBytes)) larger)
+      -- From here the buffer is the packer's: it frees it after an error
+      (result, packing) <- timed (packWhole (Bucket fundings fundingCount histories historyCount) lent room larger)
       (buffer, packed) <- either wrong pure result
       unless (packed.unspent == marked) . (`onException` free buffer) . wrong $
         printf "%d funding records have the mark of an unspent output, and its address records have %d unspent outputs" marked packed.unspent
@@ -741,6 +770,8 @@ encodeBucket run bucket borrow =
     historyCount = run.scanned.historyCounts VU.! bucket
     fundingBytes = fundingSize * fundingCount
     historyBytes = historySize * historyCount
+    -- The room that the address records start with
+    room = run.recordsRoom (fundingBytes + historyBytes)
     fileBytes kind = bucketBytes run.scanned kind VU.! bucket
     -- Runs the reads when the gate lets the task in, with the seconds
     -- that it waited there. Nothing in them waits for another task
@@ -751,12 +782,31 @@ encodeBucket run bucket borrow =
       either differ pure =<< readRecords kind (bucketFile run.folders kind bucket) (fileBytes kind) count (\rank -> (records `plusPtr` (size * rank), count - rank)) (\_ _ -> pure ())
     wrong :: String -> IO a
     wrong what = differ (printf "bucket %d: %s" bucket what)
-    sorted layout records size = either (wrong . ("its records could not be sorted: " <>) . show) pure =<< sortBuffer layout records size
+    bucketCount = VU.length run.scanned.fundingCounts
+    -- Where the keys of the bucket are: the kernel cuts this range into
+    -- groups, and is right whatever the range
+    numbers = fromMaybe (minBound, maxBound) (bucketNumbers bucketCount bucket)
+    -- Sorts this count of records of a kind and of this size. Then the
+    -- first has the lowest key and the last the highest: when both are
+    -- of the bucket, all are
+    sorted :: String -> ((Word32, Word32) -> Ptr Word8 -> Int -> IO Bool) -> Int -> Ptr Word8 -> Int -> IO ()
+    sorted kind sort size records count = do
+      done <- sort numbers records count
+      unless done . wrong $ printf "its %s records could not be sorted" kind
+      forM_ [rank | count > 0, rank <- [0, count - 1]] $ \rank -> do
+        number <- bucketNumber (records `plusPtr` (size * rank))
+        unless (bucketOf Even bucketCount number == Just bucket) . wrong $
+          printf "one of its %s records has the key of another bucket" kind
     refused :: MarkRefusal -> String
     refused = \case
       NoTransaction -> "names a transaction that the chain does not have"
       NoOutput -> "names an output that its block does not have"
       Marked -> "has an amount above 2^63 satoshis"
+
+-- | The number that names the bucket of a record: its first 4 bytes,
+-- most significant byte first ("Haskoin.Indexer.Kernel.Route").
+bucketNumber :: Ptr Word8 -> IO Word32
+bucketNumber record = foldl' (\number byte -> number `shiftL` 8 .|. fromIntegral (byte :: Word8)) 0 <$> mapM (peekByteOff record) [0 .. 3]
 
 -- | Places the address records of a bucket in the file: waits for the
 -- turn of the bucket, adds its entries to the table of first keys,

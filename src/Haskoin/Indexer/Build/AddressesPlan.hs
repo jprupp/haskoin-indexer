@@ -29,7 +29,8 @@
 -- files as records in memory, whose count the marker of step 2 gives,
 -- the reader of the files, which holds a part of one at a time
 -- ("Haskoin.Indexer.Build.BucketRecords", 1.4 MB), and room for its
--- address records ('bucketNeed'). So as many buckets run at once as fit
+-- address records ('bucketNeed'). The sorts work in that room before
+-- the address records are written. So as many buckets run at once as fit
 -- by their true sizes, up to the processors. A bucket that needs more
 -- than an even share of the memory runs with fewer others beside it,
 -- and one that needs nearly all of it runs alone.
@@ -94,6 +95,7 @@ import Haskoin.Indexer.Build.BucketRecords (partBytes)
 import Haskoin.Indexer.Build.ScanPlan (Machine (..))
 import Haskoin.Indexer.Build.SpendersFiles (unspentBytes)
 import Haskoin.Indexer.Files.Address.Build (fundingSize, historySize)
+import Haskoin.Indexer.Kernel.AddressSort (spareBytes)
 import Sediment.Drive (partReaderMemory)
 
 -- | The memory, in bytes, that the step holds for all its time: the
@@ -129,10 +131,22 @@ recordsRoom inputs = inputs `div` 2
 -- | What the task of a bucket takes of the shared memory, from the
 -- counts of its funding records and of its history records: these
 -- records, the reader of its files, and the room of its address records,
--- which the function gives from the bytes of the records. The step gives
--- 'recordsRoom', and a test another room.
+-- which the function gives from the bytes of the records, or the spare
+-- of the sorts when that is more. The step gives 'recordsRoom', and a
+-- test another room.
+--
+-- The larger of the two, and not their sum: they are one buffer. The
+-- sorts work in it, and the address records are written to it when the
+-- sorts are done ("Haskoin.Indexer.Build.Addresses"). The spare is half
+-- of the records of one kind and 4 MiB
+-- ('Haskoin.Indexer.Kernel.AddressSort.spareBytes'), and the room is
+-- half of the records of both kinds. So the sorts take no memory of
+-- their own, unless the records of a kind have fewer than 8 MiB: 299,594
+-- funding records or 524,288 history records. A sort into a second
+-- array as large as the first would not fit in the room: the funding
+-- records are 0.64 of the bytes of a bucket of mainnet.
 bucketNeed :: (Int -> Int) -> Int -> Int -> Int
-bucketNeed room fundings histories = inputs + partReaderMemory partBytes + room inputs
+bucketNeed room fundings histories = inputs + partReaderMemory partBytes + max (room inputs) (spareBytes fundings histories)
   where
     inputs = bucketInputs fundings histories
 

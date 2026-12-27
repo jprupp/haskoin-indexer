@@ -199,18 +199,20 @@ plansSpec = describe "addressesToFiles, with other buckets, tasks and memory" $ 
     addressed inOrder 1 ample $ \one _ ->
       -- The buckets have 507, 95, 250 and 70 funding records and 168,
       -- 49, 200 and 33 history records. The first one has 507 × 28 +
-      -- 168 × 16 = 16,884 bytes of records. With half of that for its
-      -- address records, and 1,445,888 for the reader of its files, it
-      -- takes 1,471,214. The step holds once the reader of 168 bytes of bits for
+      -- 168 × 16 = 16,884 bytes of records. The spare of its sorts,
+      -- 4,194,304 and 254 × 28 for half of the funding records, is more
+      -- than the room of its address records: with it, and 1,445,888
+      -- for the reader of its files, it takes 5,664,188. The
+      -- step holds once the reader of 168 bytes of bits for
       -- 1,343 outputs, 8,192, and 12 × 241 + 8 bytes for 241 blocks:
       -- 11,092.
-      addressed plain 3 (11092 + 1471214) $ \tight written -> do
-        fmap (\cost -> (cost.shared, cost.largestBucket)) written.cost `shouldBe` Just (1471214, 1471214)
+      addressed plain 3 (11092 + 5664188) $ \tight written -> do
+        fmap (\cost -> (cost.shared, cost.largestBucket)) written.cost `shouldBe` Just (5664188, 5664188)
         indexOf tight `shouldReturnSame` indexOf one
   it "refuses a bucket that needs one byte more than the tasks share, before it writes a file" $
     withFolderOf [] $ \out -> do
       beforeAddresses plain out
-      fmap (.marker) <$> addressesInto out 3 (11092 + 1471213) `shouldReturn` Left (BucketTooLarge 0 1471214 1471213)
+      fmap (.marker) <$> addressesInto out 3 (11092 + 5664187) `shouldReturn` Left (BucketTooLarge 0 5664188 5664187)
       doesFileExist (addressesFile (foldersIn out)) `shouldReturn` False
   it "writes the same file when each task starts with room for one byte of records, and borrows the rest" $
     addressed inOrder 1 ample $ \one _ ->
@@ -374,6 +376,16 @@ failureSpec = describe "a step 4 that stops" $ do
     afterSteps $ \out -> do
       overwriteRecords (foldersIn out) Histories 0 0 (hex "000000000000000000000001")
       differs =<< addressesInto out 1 ample
+  it "stops when a funding record of the first of 4 buckets has a key that starts with ff, which is of the last bucket" $
+    withFolderOf [] $ \out -> do
+      beforeAddresses plain out
+      overwriteRecords (foldersIn out) Fundings 0 0 (hex "ff")
+      (fmap (.marker) <$> addressesInto out 1 ample) `shouldReturn` Left (BuildFilesDiffer "bucket 0: one of its funding records has the key of another bucket")
+  it "stops when a history record of the last of 4 buckets has a key that starts with 00, which is of the first bucket" $
+    withFolderOf [] $ \out -> do
+      beforeAddresses plain out
+      overwriteRecords (foldersIn out) Histories 3 0 (hex "00")
+      (fmap (.marker) <$> addressesInto out 1 ample) `shouldReturn` Left (BuildFilesDiffer "bucket 3: one of its history records has the key of another bucket")
   it "stops when the file of the transactions that share the start of their id is not there" $
     afterSteps $ \out -> do
       removeFile (sameStartsFile (foldersIn out))

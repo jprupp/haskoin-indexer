@@ -54,6 +54,7 @@ module Haskoin.Indexer.Kernel.Route
   ( -- * The bucket of a record
     Selector (..),
     bucketOf,
+    bucketNumbers,
     RouteError (..),
 
     -- * The buffers of a task
@@ -111,6 +112,23 @@ bucketOf selector count number = case selector of
   Table table -> case table VS.!? fromIntegral number of
     Just bucket | fromIntegral bucket < count -> Just (fromIntegral bucket)
     _ -> Nothing
+
+-- | The lowest and the highest number that 'bucketOf' 'Even' gives to
+-- this bucket among this count of buckets: the range of the first 4
+-- bytes of the records of a bucket file. 'Nothing' when no number goes
+-- to the bucket: it is not one of the count, or the buckets are more
+-- than the numbers.
+--
+-- The lowest number of bucket B of C is B times 2^32 divided by C,
+-- rounded up: the first whose product with C reaches B times 2^32. The
+-- highest is the number before the lowest of the next bucket.
+bucketNumbers :: Int -> Int -> Maybe (Word32, Word32)
+bucketNumbers count bucket
+  | bucket < 0 || bucket >= count || lowest bucket >= lowest (bucket + 1) = Nothing
+  | otherwise = Just (fromInteger (lowest bucket), fromInteger (lowest (bucket + 1) - 1))
+  where
+    lowest :: Int -> Integer
+    lowest rank = (toInteger rank * 2 ^ (32 :: Int) + toInteger count - 1) `div` toInteger count
 
 -- | Why records were not routed. The order is the one of
 -- @enum haskoin_indexer_route_status@ of the C header, from 2.

@@ -53,9 +53,10 @@
 --
 -- == The bytes of a record
 --
--- A spend, a funding and a history record go to bucket files, and the
--- sort kernel sorts each bucket by a key of bytes, compared as unsigned
--- bytes ("Sediment.Sort"). So the kernel writes every
+-- A spend, a funding and a history record go to bucket files, and a
+-- later step orders the records of a bucket by a key of bytes, compared
+-- as unsigned bytes (for the funding and the history records,
+-- "Haskoin.Indexer.Kernel.AddressSort"). So the kernel writes every
 -- number of these three records with its most significant byte first,
 -- and puts what a record is sorted by at its start:
 --

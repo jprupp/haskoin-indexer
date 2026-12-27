@@ -51,8 +51,9 @@
 --   Read back ("Haskoin.Indexer.Build.BucketRecords"), a spend record has
 --   22 bytes, a funding record 28 and a history record 16 ('recordSize'),
 --   as "Haskoin.Indexer.Scan.BuildRecord" lays them out, every number with
---   its most significant byte first. The sort kernel sorts a bucket by the
---   first bytes of its records.
+--   its most significant byte first. Step 4 sorts a bucket of funding
+--   records or of history records by the first bytes of its records
+--   ("Haskoin.Indexer.Kernel.AddressSort").
 -- * @settled.dat@ is there only when the chain has a block of a doubt
 --   ('Haskoin.Indexer.Node.ChainMap.Doubt'): it names the undo record
 --   that the scan chose for each such block, a t'SettledUndo'.

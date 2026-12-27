@@ -261,9 +261,9 @@ follows them when the build is complete.
 keys of step 2. A task loads the funding records and the history records
 of its bucket, a part of a file at a time, marks the funding records whose
 output is unspent, sorts
-both kinds with the sort kernel, and writes one record for each address.
-The buckets are in key order, so the file is the records of the buckets
-one after the other.
+both kinds with the address sort kernel, and writes one record for each
+address. The buckets are in key order, so the file is the records of the
+buckets one after the other.
 
 A third of the tasks read at once, and three at least; the others wait at a
 gate until one of them has its records. Without the gate, all the tasks
@@ -283,6 +283,69 @@ so the block of a record is the block of the record before it or one near
 it, and the bits are near each other. A small kernel in C sets the top bit
 of the amount of each record whose output is unspent, in 8 ns a record.
 
+The sort is not a general one. Until 2026-12-27 the step sorted each kind
+with the sort kernel of sediment, which moves a record once for each byte
+of the key where the records of its group still differ: three times for a
+bucket of mainnet. The address sort kernel uses what is known of the
+records, as haskoin-store does in its own first build. The keys of a bucket
+are hashes in one range, so one pass deals each record to one of 1,025 to
+2,048 groups of neighbour keys, each small enough for the caches of the
+processor. An address has 2.4 funding records, so in a group a table finds
+the address of each record, and only the addresses are sorted. The scan
+wrote the records of a block file in the order of the chain, so the records
+of an address are in order already, or are a few runs that are merged. Only
+the time depends on this: one address with millions of records, keys that
+are not spread, and records in no order all come out sorted, and the bytes
+are those of the sort before. A group that is too large for the table, 4 MiB
+of it, is cut into groups again, by the next bytes of its keys and then by
+transaction number.
+
+The pass that deals the records must keep the order that the records of a
+group had, or the runs are lost. So it does not swap them in place: it
+deals the first half of the records to a spare, and the second half to the
+start of the array, where the first half was. A group is then two parts,
+and the groups are not put together: each group is sorted from its two
+parts, through 4 MiB of working memory that the caches hold, straight to
+its place in the array. The groups are sorted from the last to the first,
+so that the place of a group holds no record of another group that is
+still to be read. A first version, which swapped the records in place with
+a spare of 4 MiB alone, was 1.2 times as fast as the sort of sediment on a
+made-up bucket, on one core; this one is 1.7 to 2.5 times as fast there.
+Measured on mainnet on 2026-12-27, the step alone on the files of one scan,
+in turns with the sort of sediment, with the same bytes written each time.
+Inside 4 cores and 8 GB the step took 134 seconds in place of 160, and its
+sorts 206 seconds in place of 292, summed over the threads. On 24 cores,
+where the drive limits the step, it took 49.2 to 50.7 seconds in place of
+51.9 to 52.8, and its sorts 320 seconds in place of 416. In whole builds on
+24 cores, the step took 55.2 and 57.0 seconds in place of 59.9 and 61.1.
+The step holds 1 GB more at its peak, 3.2 GB in place of 2.4 inside 4 cores
+and 9.8 in place of 8.8 on 24: the sorts write to the buffer of the address
+records at once, where the address records filled it little by little. The
+plan counted that buffer before, so the budget is the same, and the peak of
+the build, which another step sets (step 5 on 24 cores, 14.1 GB, and step 2
+inside 4 cores), did not change.
+
+The count of the copies matters more than the work of the processor. When
+24 threads sort at once, the memory of the machine is the limit: a record
+that is copied from one place of memory to another, outside the caches,
+waits for the memory. The kernel copies a record that way once, in the
+deal. A version that put the groups together in the array before it sorted
+them, one such copy more, took nearly as long on one core and a quarter
+longer on 24. In a micro-benchmark, one made-up bucket of 8 million funding
+records for each thread, the sort of sediment, that version and the kernel
+took 42, 26 and 25 ns a record on one core, and 88, 80 and 63 ns on 24
+cores. For history records: 37, 22 and 22 ns, and 61, 52 and 42 ns.
+
+The spare is half of the records of a kind, and 4 MiB. The task has that
+memory already: the spare is the buffer that the address records of the
+bucket are written to after the sorts, which has room for half of the
+bytes of its records. So the buffer is allocated once, and the address
+records go to memory that the sorts have touched.
+
+After each sort the task looks at the lowest and the highest key: both must
+be of its bucket, or the step stops. A key of another bucket would be out
+of its place in the file, and no lookup would find its address.
+
 The records are encoded in Haskell, in a buffer, with no value for each
 record: 16 ns for a record of step 2. The size of the records of a bucket
 is known only when they are encoded. So the tasks pass a turn in bucket
@@ -293,7 +356,11 @@ are the same bytes on every machine.
 
 A task takes the memory of the records of its two files, half as much for
 its address records, and 1.4 MB for the parts of the files, from the memory
-of the step. Over the whole chain the buckets are
+of the step. The sorts work in the buffer of the address records before
+these are written, so the task counts the larger of the two, the room of
+the address records and the spare of the sorts: that is the
+room of the address records unless a kind has fewer than 8 MiB of records.
+Over the whole chain the buckets are
 fairly even, and the largest needs 1.0 GB. A bucket that needs more than
 the memory of the step is refused before any file is written: with a
 budget of 5 GB, that is a bucket of 2.9 GB of records, 4 times the largest
@@ -453,6 +520,11 @@ kernel; those of step 4 spent 40 to 49% in the sort, 21 to 25% in the reads
 and 13 to 18% in the encoding. The small machine was given a budget of 5 GB
 for each step: step 5 then makes 5 groups of buckets and reads `txids.dat`
 6 times.
+
+Since the address sort kernel (2026-12-27), step 4 alone holds 9.8 GB at
+most on 24 cores and 3.2 GB inside 4 cores, reads 111.3 GB, which the
+chunks of the bucket files made of the 161.9 GB, and its threads spend 28
+to 39% of their time in the sort.
 
 ## The build as one run
 

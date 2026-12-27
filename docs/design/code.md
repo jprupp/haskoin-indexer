@@ -207,9 +207,9 @@ start to end, listen to the node.
 
 ## The kernels in C
 
-Haskell is the language of the indexer. Seven small parts of the first build
+Haskell is the language of the indexer. Eight small parts of the first build
 do almost all of its processor work, and they are written in C (the sort of
-steps 4 and 5 is in sediment). I call them
+step 5 is in sediment). I call them
 kernels. Cabal and Stack compile C files of a package with no other tool, as
 haskoin-store does for its own.
 
@@ -259,7 +259,8 @@ haskoin-store does for its own.
   the same width, or by a table from the height to its range. It stops when
   a buffer is full, and its caller writes that buffer and calls again. It
   was added when the scan showed 11 billion records to route.
-- **The sort of steps 4 and 5** (in sediment). It sorts an array of fixed-size records in
+- **The sort of step 5** (in sediment; step 4 called it too until
+  2026-12-27, and now has a sort of its own, below). It sorts an array of fixed-size records in
   place, by a key that is a range of bytes of each record, compared as
   unsigned bytes. So a number in a key is written with its most significant
   byte first. It is a radix sort from the first byte of the key, and needs
@@ -292,6 +293,18 @@ haskoin-store does for its own.
   funding record of a bucket whose output has its bit of step 3 set. It
   knows the first transaction number and the first output number of each
   block, and no format of the index.
+
+- **The address sort of step 4.** It sorts the funding records or the
+  history records of a bucket by address key, transaction and position,
+  and gives the bytes that the sort of sediment gave. It is not a general
+  sort: it deals the records to groups of neighbour keys, finds the
+  address of each record of a group with a table, sorts the addresses
+  only, and merges the runs that the scan left for each address ("Step 4:
+  addresses", in [The first build](first-build.md)). It works in a spare
+  of half of the records of a kind and 4 MiB, memory that the task of a
+  bucket has already: the buffer of its address records. The method is the one of the first build of
+  haskoin-store. Every array comes out sorted, whatever its keys and
+  their order: only the time depends on them.
 
 Five kernels work for the questions, not for the first build:
 

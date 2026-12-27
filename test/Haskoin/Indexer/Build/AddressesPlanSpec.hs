@@ -12,7 +12,9 @@ spec :: Spec
 spec = do
   -- A reader of N bytes holds N + 4,095 bytes rounded up to 4,096: 8,192
   -- for the bits of these tests, and 1,445,888 for the 1,441,792 bytes of
-  -- a bucket file that are read at once
+  -- a bucket file that are read at once. The spare of the sorts is
+  -- 4 MiB, 4,194,304, and the half of the records of the kind that has
+  -- more bytes, rounded up to a record
   describe "heldOnce" $
     it "is 11,092 bytes for 1,343 outputs and 241 blocks" $
       -- The reader of 168 bytes of bits, 8,192, 12 × 241 for the
@@ -32,12 +34,18 @@ spec = do
       bucketInputs 3 2 `shouldBe` 116
     it "keeps room for address records of half the bytes of the records" $
       recordsRoom 116 `shouldBe` 58
-    it "takes its records, the reader of its files and the room of the address records: 1,446,062 bytes" $
-      -- 116 + 1,445,888 + 58
-      bucketNeed recordsRoom 3 2 `shouldBe` 1446062
+    it "takes its records, the reader of its files and the room of the address records, for a million records of each kind: 67,445,888 bytes" $
+      -- 28,000,000 + 16,000,000 of records, 1,445,888, and a room of
+      -- 22,000,000. The spare is less than the room: 4,194,304 +
+      -- 14,000,000 for 500,000 funding records
+      bucketNeed recordsRoom 1000000 1000000 `shouldBe` 67445888
+    it "takes the spare of the sorts in place of the room when the spare is more: 5,640,364 bytes for 3 funding records and 2 history records" $
+      -- 116 + 1,445,888 + 4,194,304 + 2 × 28 for 2 of the 3 funding
+      -- records. The room is 58
+      bucketNeed recordsRoom 3 2 `shouldBe` 5640364
     it "takes the room that another function gives" $
-      -- 116 + 1,445,888 + 1
-      bucketNeed (const 1) 3 2 `shouldBe` 1446005
+      -- 116 + 1,445,888 + 5,000,000
+      bucketNeed (const 5000000) 3 2 `shouldBe` 6446004
 
   describe "grownRoom" $ do
     it "is twice the room when no record is written yet" $
@@ -52,20 +60,22 @@ spec = do
       grownRoom 0 0 0 10 `shouldBe` 2
 
   describe "leastMemory" $ do
-    it "is what the step holds once and what its largest bucket takes: 1,457,574 bytes" $
+    it "is what the step holds once and what its largest bucket takes: 5,651,820 bytes" $
       -- The third bucket: 9 × 28 + 9 × 16 = 396 bytes of records, the
-      -- reader and 198 of room: 1,446,482. 11,092 + 1,446,482
-      leastMemory recordsRoom 1343 241 (VU.fromList [3, 3, 9]) (VU.fromList [2, 3, 9]) `shouldBe` 1457574
+      -- reader, and a spare of 4,194,304 + 5 × 28: 5,640,728. 11,092 +
+      -- 5,640,728
+      leastMemory recordsRoom 1343 241 (VU.fromList [3, 3, 9]) (VU.fromList [2, 3, 9]) `shouldBe` 5651820
     it "is what the step holds once when there is no bucket" $
       leastMemory recordsRoom 1343 241 VU.empty VU.empty `shouldBe` 11092
 
   describe "tooLarge" $ do
     it "names the first bucket that needs more than the shared memory, with what it needs" $
-      -- The first bucket needs 1,446,062 and fits. The second: 3 × 28 + 3
-      -- × 16 = 132 bytes of records, the reader and 66 of room
-      tooLarge recordsRoom 1446062 (VU.fromList [3, 3, 9]) (VU.fromList [2, 3, 9]) `shouldBe` Just (1, 1446086)
+      -- The first bucket needs 5,640,364 and fits. The second: 3 × 28 + 3
+      -- × 16 = 132 bytes of records, the reader, and a spare of
+      -- 4,194,304 + 2 × 28
+      tooLarge recordsRoom 5640364 (VU.fromList [3, 3, 9]) (VU.fromList [2, 3, 9]) `shouldBe` Just (1, 5640380)
     it "names no bucket when each one fits alone" $
-      tooLarge recordsRoom 1446086 (VU.fromList [3, 3]) (VU.fromList [2, 3]) `shouldBe` Nothing
+      tooLarge recordsRoom 5640380 (VU.fromList [3, 3]) (VU.fromList [2, 3]) `shouldBe` Nothing
     it "names no bucket when there is none" $
       tooLarge recordsRoom 0 VU.empty VU.empty `shouldBe` Nothing
 

@@ -18,8 +18,7 @@ build". The formats of the settled files have their own note.
   and `grownAt` for a process that holds memory before or during a build.
 - A new check of a step's inputs goes before `Step.startOver`, which deletes
   the manifest and the later markers, or a stuck build follows.
-- A marker codec uses `Build.Marker` (`markerBytes`, `markerFields`).
-  Its header says when the version in its first line changes.
+- A marker codec uses `Build.Marker`: its header says when its version line changes.
 - A large temporary file is read past the cache by `Drive.withPartReader`
   and `readPart`, which gives where the bytes are; plans count its memory
   with `partReaderMemory`. `txs.dat` and `blocks.dat` go through the cache.
@@ -55,8 +54,7 @@ build". The formats of the settled files have their own note.
   and the marker `complete`. `Build/SpendJoin.hs` is the slow reference of
   the kernel `Kernel/Spend.hs`.
 - The specs of the steps share `test/Haskoin/Indexer/Build/Runs.hs`
-  (`scanned`, `spent`). Its plan `plain` has ranges 0, 100,
-  200: the regtest chain of 128 blocks has an empty range past its end.
+  (`scanned`, `spent`). Its plan `plain`: 4 buckets, ranges 0, 100, 200.
 
 ## Using step 5
 
@@ -70,6 +68,8 @@ build". The formats of the settled files have their own note.
   markers of steps 2, 3 and 5 for one tip, and writes `INDEX/addresses`,
   `INDEX/addresses.keys` and `BUILD/address-file/complete`.
 - Step 5 writes `BUILD/id-file/same-starts` for it (`Build/Replaced.hs`).
+- Its sort is `Kernel.AddressSort` (design, rejections: its C header), in the buffer of the
+  address records (`encodeBucket`). Keep the order of a group; time a change as `measuring.md` says.
 - `bench/check/addresses_check.c` checks an address file against the files
   of steps 2 and 3 with no code of the indexer: its header says how.
 - `bench/check/totals_check.c` checks the unspent outputs of an index

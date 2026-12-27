@@ -77,7 +77,36 @@ spec = do
     it "gives the bucket of the table, and none past its end or for a bucket that does not exist" $
       map (bucketOf (Table (VS.fromList [1, 0, 5])) 2) [0, 1, 2, 3] `shouldBe` [Just 1, Just 0, Nothing, Nothing]
 
+  describe "bucketNumbers" $ do
+    it "gives the first of 4 buckets the numbers from 0 to 3fffffff, and the last those from c0000000 to ffffffff" $
+      map (bucketNumbers 4) [0, 3] `shouldBe` [Just (0, 0x3fffffff), Just (0xc0000000, 0xffffffff)]
+    it "gives the second of 3 buckets the numbers from 55555556 to aaaaaaaa" $
+      -- 3 × 0x55555555 = 0xffffffff, below 2^32, and 3 × 0x55555556 is
+      -- above. 3 × 0xaaaaaaaa = 0x1fffffffe, below 2 × 2^32, and 3 ×
+      -- 0xaaaaaaab is above.
+      bucketNumbers 3 1 `shouldBe` Just (0x55555556, 0xaaaaaaaa)
+    it "gives bucket 77 of 200 the numbers from 628f5c29 to 63d70a3d" $
+      -- 77 × 2^32 / 200 = 1,653,562,408.96 and 78 × 2^32 / 200 =
+      -- 1,675,037,245.44: from 1,653,562,409 to 1,675,037,245
+      bucketNumbers 200 77 `shouldBe` Just (0x628f5c29, 0x63d70a3d)
+    it "gives every number to the one bucket" $
+      bucketNumbers 1 0 `shouldBe` Just (0, 0xffffffff)
+    it "gives no number to a bucket that is not one of the count" $
+      map (uncurry bucketNumbers) [(4, 4), (4, -1), (0, 0)] `shouldBe` [Nothing, Nothing, Nothing]
+    it "gives no number to bucket 1 of 2^33 buckets, which are more than the numbers, and the number 1 to bucket 2" $
+      -- Each number has two buckets, and goes to the first: the number
+      -- N to bucket 2 N
+      map (bucketNumbers (2 ^ (33 :: Int))) [1, 2] `shouldBe` [Nothing, Just (1, 1)]
+
   modifyMaxSuccess (const 500) . describe "on generated records" $ do
+    prop "bucketOf sends the lowest and the highest number of bucketNumbers to their bucket, the number before to the bucket before and the number after to the next one" $
+      forAll ((,) <$> chooseInt (2, 5000) <*> chooseInt (0, 4999)) $ \(count, drawn) ->
+        let bucket = drawn `mod` count
+         in case bucketNumbers count bucket of
+              Nothing -> [] === [Just bucket]
+              Just (lowest, highest) ->
+                [bucketOf Even count number | number <- [lowest - 1 | bucket > 0] <> [lowest, highest] <> [highest + 1 | bucket < count - 1]]
+                  === [Just (bucket - 1) | bucket > 0] <> [Just bucket, Just bucket] <> [Just (bucket + 1) | bucket < count - 1]
     prop "routeRecords by ranges gives each bucket the records whose number, times the count of buckets, divided by 2^32, is its rank" $
       forAll routing $ \(count, capacity, size, records) ->
         routeRecords Even count capacity size (BS.concat records)

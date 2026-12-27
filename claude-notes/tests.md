@@ -55,6 +55,8 @@ of the kernels in C, and a spec that fails on CI alone.
   and `Chain.committing` takes it for a failed write.
 - `cbits/check/run.sh` runs the kernels under the address and
   undefined-behaviour sanitizers. A new kernel adds a `*_check.c` there.
+  What a check reaches: build it and its kernel with `gcc -O0 --coverage`,
+  run it, then `gcov -b` of the `.gcda`: `#####` marks a line never run.
 - An address in a form that haskoin-core may read wrong: make its text in
   Python apart from it (Base58Check), and read it offline with a node's
   `bitcoin-tx -regtest -create outaddr=0.1:TEXT`. `chain.json` of
