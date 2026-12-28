@@ -64,7 +64,7 @@ import Haskoin.Indexer.Web.Answers qualified as Publication (Publication (..))
 import Haskoin.Indexer.Web.Health (Course (..), Moment (..), defaultHealthLimits, onCourse)
 import Haskoin.Indexer.Web.Limits (defaultLimits)
 import Haskoin.Indexer.WebCalls (Reply (..), get, post, serveLayers, serveSource)
-import Haskoin.Network.Constants (btc, btcRegTest)
+import Haskoin.Network.Constants (btcRegTest)
 import Haskoin.Network.Data (Net (..), Network)
 import Haskoin.Store.Data (Balance (..))
 import Haskoin.Transaction.Common (OutPoint (..), Satoshi (..), Tx, encodeTx, txHash, txHashToHex)
@@ -177,7 +177,7 @@ healthSpec = describe "/health" $ do
   it "says that a first sync waits for the node's download, at the node's best block while the node downloads the chain" $ \made -> do
     app <- servedFirstSync made (Just NodeFacts {connections = 8, headers = 900, initial = True}) (Just SyncRun {kind = FirstSyncRuns, stage = Course.Following})
     reply <- get app "/health"
-    (reply.status, checkOf "preparation" reply.body) `shouldBe` (503, decode "{\"type\":\"preparation\",\"ok\":false,\"degraded\":false,\"text\":\"The wallet index is in its first sync. The node downloads the chain: the wallet index reads each block that the node gets, and has the node's chain once the download ends. The wallet index has read up to block 14 of 900.\",\"data\":{\"phase\":\"waiting-for-download\",\"rpc\":true,\"synced\":true,\"headers\":900,\"blocks\":null,\"index\":null,\"step\":\"The wallet index is in its first sync. The node downloads the chain: the wallet index reads each block that the node gets, and has the node's chain once the download ends. The wallet index has read up to block 14 of 900.\",\"problem\":null,\"rebuild\":null}}")
+    (reply.status, checkOf "preparation" reply.body) `shouldBe` (503, decode "{\"type\":\"preparation\",\"ok\":false,\"degraded\":false,\"text\":\"The wallet index is in its first sync. The wallet index has read up to block 14 of 900.\",\"data\":{\"phase\":\"waiting-for-download\",\"rpc\":true,\"synced\":true,\"headers\":900,\"blocks\":null,\"index\":null,\"step\":\"The wallet index is in its first sync. The wallet index has read up to block 14 of 900.\",\"problem\":null,\"rebuild\":null}}")
   it "says that a first sync waits for the node, and why, while the node has given no answer" $ \made -> do
     app <- servedFirstSync made Nothing (Just SyncRun {kind = FirstSyncRuns, stage = Course.Syncing})
     reply <- get app "/health"
@@ -276,30 +276,27 @@ handedSpec = do
 syncRuleSpec :: Spec
 syncRuleSpec = do
   it "answers when no sync runs" $
-    syncRefusal btc Nothing 52000 (Just NodeFacts {connections = 8, headers = 900000, initial = False}) `shouldBe` Nothing
+    syncRefusal Nothing 52000 (Just NodeFacts {connections = 8, headers = 900000, initial = False}) `shouldBe` Nothing
   it "refuses during the first sync, and says how far the index has read of the node's best header" $
-    syncRefusal btc (Just SyncRun {kind = FirstSyncRuns, stage = Course.Syncing}) 52000 (Just NodeFacts {connections = 8, headers = 900000, initial = False})
+    syncRefusal (Just SyncRun {kind = FirstSyncRuns, stage = Course.Syncing}) 52000 (Just NodeFacts {connections = 8, headers = 900000, initial = False})
       `shouldBe` Just "The wallet index is in its first sync. The wallet index has read up to block 52000 of 900000. It answers questions about addresses and transactions once it has the node's chain: /health says when."
   it "says the first line of the program before the first block" $
-    syncRefusal btc (Just SyncRun {kind = FirstSyncRuns, stage = Course.Syncing}) (-1) (Just NodeFacts {connections = 8, headers = 900000, initial = False})
+    syncRefusal (Just SyncRun {kind = FirstSyncRuns, stage = Course.Syncing}) (-1) (Just NodeFacts {connections = 8, headers = 900000, initial = False})
       `shouldBe` Just "The wallet index is in its first sync. The wallet index reads the node's chain, up to block 900000. It answers questions about addresses and transactions once it has the node's chain: /health says when."
-  it "says that the node downloads the chain while the index stands at the node's best block in the node's first download" $
-    syncRefusal btc (Just SyncRun {kind = FirstSyncRuns, stage = Course.Following}) 52000 (Just NodeFacts {connections = 8, headers = 900000, initial = True})
-      `shouldBe` Just "The wallet index is in its first sync. The node downloads the chain: the wallet index reads each block that the node gets, and has the node's chain once the download ends. The wallet index has read up to block 52000 of 900000. It answers questions about addresses and transactions once it has the node's chain: /health says when."
-  it "does not say the download while the index reads below the node's best block" $
-    syncRefusal btc (Just SyncRun {kind = FirstSyncRuns, stage = Course.Syncing}) 52000 (Just NodeFacts {connections = 8, headers = 900000, initial = True})
+  it "says how far the index has read, and nothing of the node's download, at the node's best block in the node's first download" $
+    syncRefusal (Just SyncRun {kind = FirstSyncRuns, stage = Course.Following}) 52000 (Just NodeFacts {connections = 8, headers = 900000, initial = True})
       `shouldBe` Just "The wallet index is in its first sync. The wallet index has read up to block 52000 of 900000. It answers questions about addresses and transactions once it has the node's chain: /health says when."
   it "still refuses at the node's best block once the download is over, until the sync has ended" $
-    syncRefusal btc (Just SyncRun {kind = FirstSyncRuns, stage = Course.Following}) 900000 (Just NodeFacts {connections = 8, headers = 900000, initial = False})
+    syncRefusal (Just SyncRun {kind = FirstSyncRuns, stage = Course.Following}) 900000 (Just NodeFacts {connections = 8, headers = 900000, initial = False})
       `shouldBe` Just "The wallet index is in its first sync. The wallet index has read up to block 900000 of 900000. It answers questions about addresses and transactions once it has the node's chain: /health says when."
   it "says why a new first sync waits for a node that deleted its blocks, which -reindex downloads again" $
-    syncRefusal btc (Just SyncRun {kind = NewSyncRuns, stage = Course.BlocksGone 2200}) (-1) (Just NodeFacts {connections = 8, headers = 2504, initial = False})
+    syncRefusal (Just SyncRun {kind = NewSyncRuns, stage = Course.BlocksGone 2200}) (-1) (Just NodeFacts {connections = 8, headers = 2504, initial = False})
       `shouldBe` Just "The wallet index is in a new first sync. The node has deleted its blocks below height 2200, and the new first sync reads every block: start the node again with -reindex, which downloads them again. The index waits for it. It answers questions about addresses and transactions once it has the node's chain: /health says when."
   it "says that a new first sync runs, and how far" $
-    syncRefusal btc (Just SyncRun {kind = NewSyncRuns, stage = Course.Syncing}) 1041 (Just NodeFacts {connections = 8, headers = 1300, initial = False})
+    syncRefusal (Just SyncRun {kind = NewSyncRuns, stage = Course.Syncing}) 1041 (Just NodeFacts {connections = 8, headers = 1300, initial = False})
       `shouldBe` Just "The wallet index is in a new first sync. The wallet index has read up to block 1041 of 1300. It answers questions about addresses and transactions once it has the node's chain: /health says when."
   it "does not say how far before the node has said anything of itself" $
-    syncRefusal btc (Just SyncRun {kind = FirstSyncRuns, stage = Course.Syncing}) 14 Nothing
+    syncRefusal (Just SyncRun {kind = FirstSyncRuns, stage = Course.Syncing}) 14 Nothing
       `shouldBe` Just "The wallet index is in its first sync. It answers questions about addresses and transactions once it has the node's chain: /health says when."
 
 duringSyncSpec :: SpecWith Small

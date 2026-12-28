@@ -131,7 +131,7 @@ import Haskoin.Indexer.Follow.Node qualified as Node (describeStage)
 import Haskoin.Indexer.Layers.Mempool (Mempool, mempoolNetwork, newestTime)
 import Haskoin.Indexer.Node.Rpc (NodeFacts (..))
 import Haskoin.Indexer.Scan.AddressKey (AddressKey)
-import Haskoin.Indexer.Wallet.Follow.Course (Stage (..), SyncWait (..), WaitReason (..), describeStage, describeSyncWait, nodeDownloads, readingLine)
+import Haskoin.Indexer.Wallet.Follow.Course (Stage (..), describeStage, nodeDownloads, readingLine)
 import Haskoin.Indexer.Wallet.Index (Wallet, WalletSync (..), newestHeight, walletStore, walletTip, walletUnknown, walletWindow)
 import Haskoin.Indexer.Wallet.Node.Kind (newSyncAdvice)
 import Haskoin.Indexer.Wallet.Rest.Block (CheckedBlock)
@@ -257,7 +257,7 @@ preparationCheck moment published run =
     newest = newestHeight published.wallet
     rpc = answers moment.node
     downloading = any (inFirstDownload moment.network) facts
-    said = maybe "" T.pack (syncSentence moment.network (Just run) newest facts)
+    said = maybe "" T.pack (syncSentence (Just run) newest facts)
     phase
       | not rpc = PrepareWaitingForNode
       | run.stage == Following, any (\known -> nodeDownloads moment.network known newest) facts = PrepareWaitingForDownload
@@ -277,36 +277,34 @@ walletCheck advice published =
   where
     warnings = published.warnings <> walletWarnings advice published
 
--- | The sentence of a sync of the index that has not ended, given the
--- network, that sync if one has not, the height of the newest block of
--- the index, -1 before the first, and what the node said of itself last,
--- if it said it: 'Nothing' when every sync has ended. It says which sync
--- runs, and how far it is, as the program says it: how far the index has
--- read of the node's best header ('readingLine'), after the node's
--- download while the index stands at the node's best block and the node
--- downloads the chain ('nodeDownloads'), or else why the index waits
+-- | The sentence of a sync of the index that has not ended, given that
+-- sync if one has not, the height of the newest block of the index, -1
+-- before the first, and what the node said of itself last, if it said
+-- it: 'Nothing' when every sync has ended. It says which sync runs, and
+-- how far it is, as the program says it: how far the index has read of
+-- the node's best header ('readingLine'), or else why the index waits
 -- ('describeStage'). With nothing from the node yet, it does not say how
 -- far. The step of the check @preparation@ of @\/health@ and the start
 -- of the refusal of a question ('Haskoin.Indexer.Wallet.Web.Refusals.syncRefusal'): one
 -- source, so that the two never disagree.
-syncSentence :: Network n -> Maybe SyncRun -> Int -> Maybe NodeFacts -> Maybe String
-syncSentence network run newest node = sentence <$> run
+--
+-- It does not say that the node downloads the chain, as the log does
+-- once ('Haskoin.Indexer.Wallet.Follow.Course.describeSyncWait'): the two
+-- heights already show that the node's chain is far ahead, the phase of
+-- the check names the download for a program, and a status that a person
+-- reads at each look must stay short.
+syncSentence :: Maybe SyncRun -> Int -> Maybe NodeFacts -> Maybe String
+syncSentence run newest node = sentence <$> run
   where
     sentence sync = unwords (opening sync.kind : progress sync.stage)
     opening = \case
       FirstSyncRuns -> "The wallet index is in its first sync."
       NewSyncRuns -> "The wallet index is in a new first sync."
     progress = \case
-      Syncing -> reading False
-      Following -> reading True
+      Syncing -> reading
+      Following -> reading
       waiting -> [describeStage waiting]
-    -- At the node's best block, the node's download says why the index
-    -- does not have the chain yet
-    reading atBest = case node of
-      Nothing -> []
-      Just facts ->
-        let best = max newest (fromIntegral facts.headers)
-         in [describeSyncWait SyncWait {why = NodeDownloads, newest, bestHeader = best} | atBest && nodeDownloads network facts newest] <> [readingLine newest best]
+    reading = [readingLine newest (max newest (fromIntegral facts.headers)) | Just facts <- [node]]
 
 -- | The tips that the checks read: the newest block of the wallet, and
 -- the newest transaction of the mempool. A wallet that has no block yet,

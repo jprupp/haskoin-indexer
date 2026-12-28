@@ -232,5 +232,5 @@ noBlockYet = "The indexer holds no block yet."
 -- then when the index answers. 'Nothing', the question is answered, when
 -- every sync has ended. The one rule of every route (the head of the
 -- module).
-syncRefusal :: Network n -> Maybe SyncRun -> Int -> Maybe NodeFacts -> Maybe String
-syncRefusal network run newest node = (<> " It answers questions about addresses and transactions once it has the node's chain: /health says when.") <$> syncSentence network run newest node
+syncRefusal :: Maybe SyncRun -> Int -> Maybe NodeFacts -> Maybe String
+syncRefusal run newest node = (<> " It answers questions about addresses and transactions once it has the node's chain: /health says when.") <$> syncSentence run newest node

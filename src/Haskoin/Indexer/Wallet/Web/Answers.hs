@@ -209,7 +209,7 @@ refuse = throwE . Refusal
 checkSync :: Serving n -> Published n -> Lookup ()
 checkSync serving published = do
   facts <- lift serving.nodeFacts
-  mapM_ refuse (syncRefusal serving.network published.syncing (newestHeight published.wallet) facts)
+  mapM_ refuse (syncRefusal published.syncing (newestHeight published.wallet) facts)
 
 -- | The newest block.
 bestOf :: (KnownNetwork n) => Network n -> Published n -> TxList -> Lookup ChainBlock

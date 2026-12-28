@@ -394,13 +394,14 @@ to the end of the sync, also after a stop and a later start:
 
 ```console
 $ curl 'http://127.0.0.1:3000/address/balances?addresses=bcrt1q7zp7skc27tyywn7g6w6z6tlsrg6chkcyt8s073'
-{"error":"user-error","message":"The wallet index is in its first sync. The node downloads the chain: the wallet index reads each block that the node gets, and has the node's chain once the download ends. The wallet index has read up to block 1000 of 2000. It answers questions about addresses and transactions once it has the node's chain: /health says when."}
+{"error":"user-error","message":"The wallet index is in its first sync. The wallet index has read up to block 1000 of 2000. It answers questions about addresses and transactions once it has the node's chain: /health says when."}
 ```
 
 The sentence says how far the index has read of the node's best
-header, and while the node downloads the chain, it says so (`The node
-downloads the chain: …`). While a new first sync waits for a node of
-yours, it says why, in the words of the log. The blocks that the index
+header. While the node downloads the chain, that header is far above the
+index, and the log says so once (`The node downloads the chain: …`).
+While a new first sync waits for a node of yours, the sentence says why,
+in the words of the log. The blocks that the index
 has read are answered meanwhile. `/health` is not healthy (503) until
 the sync has ended, whatever the height. In the place of its checks of
 the node, the blocks and the mempool, it then has a check of the type
