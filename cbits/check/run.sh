@@ -7,6 +7,10 @@
 # so a check of the scanner can also call SHA-256. A new kernel adds its
 # check here as one more *_check.c file: nothing else to change.
 #
+# Each check runs in a PID namespace of its own (unshare, unprivileged user
+# namespaces): a check that signals every process, as kill(-1) does, reaches
+# only its own.
+#
 # Usage: cbits/check/run.sh, from any folder. CC chooses the compiler
 # (cc by default), and TMPDIR where the programs are built.
 set -eu
@@ -27,6 +31,10 @@ for check in "$check_dir"/*_check.c; do
   echo "== $name"
   # shellcheck disable=SC2086 # the flags are words
   ${CC:-cc} $flags -I"$cbits" -o "$build/$name" "$check" "$cbits"/haskoin_indexer_*.c
-  "$build/$name" || status=1
+  # The shell stays as the first process of the namespace, which ignores
+  # signals it has no handler for: the check is not that process.
+  # shellcheck disable=SC2016 # the inner shell expands them
+  unshare --user --map-current-user --pid --fork --mount-proc \
+    sh -c '"$1"; exit $?' sh "$build/$name" || status=1
 done
 exit $status

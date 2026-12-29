@@ -38,8 +38,9 @@ tried are in `docs/design/managed-node.md`, "The node that the indexer runs".
   a new one so. `haskoin_indexer_spawn_paused` pauses before step 6, 11, 14.
 - The line `Confining` depends on the kernel: a case that compares the
   events of a node tells them through `lifeOnly` of `Programs`.
-- A confined child of `spawn_check` needs `/proc` in its rule: LeakSanitizer
-  reads `/proc/PID/task` at its end. A system that refuses Landlock:
+- A confined child of `spawn_check` needs `/proc` in its rule (LeakSanitizer
+  reads `/proc/PID/task` at its end), and `/nix/store` when Nix's compiler
+  built it, or it cannot start itself. A system that refuses Landlock:
   `probe_under` there, a helper under a filter of its own.
 - A case that needs a parent that SIGKILL ends: the spec program runs
   itself again (`getExecutablePath`) with `--match` of one case, which

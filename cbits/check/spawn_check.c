@@ -182,8 +182,9 @@ static void stop_children(void)
 /*
  * A rule for this check as a node: its folder "node" to write; to read
  * and run, this program and the folders of the system that its
- * sanitizers load from; /etc, /proc and /sys to read, which the
- * sanitizers read at their start; /dev/null. A real node gets no /proc.
+ * sanitizers load from, /nix/store for a compiler of Nix; /etc, /proc
+ * and /sys to read, which the sanitizers read at their start; /dev/null.
+ * A path that is not there is skipped. A real node gets no /proc.
  */
 static char *rule_paths[16];
 static int rule_reaches[16];
@@ -194,12 +195,12 @@ static void make_rule(void)
     static char node[8192], missing[8192];
     snprintf(node, sizeof node, "%s/node", folder);
     snprintf(missing, sizeof missing, "%s/not-there", folder);
-    char *paths[] = {node, self, "/usr", "/lib", "/lib64", "/bin", "/etc", "/proc", "/sys", "/dev/null",
-                           missing};
+    char *paths[] = {node,   self,    "/usr",  "/lib", "/lib64",    "/bin",  "/nix/store",
+                     "/etc", "/proc", "/sys",  "/dev/null",         missing};
     int reaches[] = {HASKOIN_INDEXER_READ_WRITE, HASKOIN_INDEXER_READ_RUN, HASKOIN_INDEXER_READ_RUN,
                      HASKOIN_INDEXER_READ_RUN,   HASKOIN_INDEXER_READ_RUN, HASKOIN_INDEXER_READ_RUN,
-                     HASKOIN_INDEXER_READ,       HASKOIN_INDEXER_READ,     HASKOIN_INDEXER_READ,
-                     HASKOIN_INDEXER_READ_WRITE, HASKOIN_INDEXER_READ};
+                     HASKOIN_INDEXER_READ_RUN,   HASKOIN_INDEXER_READ,     HASKOIN_INDEXER_READ,
+                     HASKOIN_INDEXER_READ,       HASKOIN_INDEXER_READ_WRITE, HASKOIN_INDEXER_READ};
     rule_count = (int)(sizeof paths / sizeof paths[0]);
     for (int i = 0; i < rule_count; i++) {
         rule_paths[i] = paths[i];
@@ -245,6 +246,8 @@ static const char *thirty_two_bits(void)
 {
 #ifdef __x86_64__
     pid_t pid = fork();
+    if (pid < 0)
+        return "no fork";
     if (pid == 0) {
         long result = 20; /* getpid of the 32-bit table */
         /* The kernel clears r8 to r11 on this entry */
@@ -385,6 +388,7 @@ static void caught(int number) { (void)number; }
 static pid_t helper(int death_signal, int abi, unsigned before_signal_ms, unsigned before_exec_ms, int *pid_pipe)
 {
     int ends[2];
+    *pid_pipe = -1;
     if (pipe(ends) != 0)
         return -1;
     pid_t pid = fork();
@@ -409,9 +413,13 @@ static pid_t helper(int death_signal, int abi, unsigned before_signal_ms, unsign
     return pid;
 }
 
-/* Kills a helper and reaps it */
+/* Kills a helper and reaps it. A helper that did not start is -1, and
+ * kill(-1) reaches every process of the user */
 static void kill_helper(pid_t helper_pid)
 {
+    check(helper_pid > 0, "the helper is started");
+    if (helper_pid <= 0)
+        return;
     kill(helper_pid, SIGKILL);
     waitpid(helper_pid, NULL, 0);
 }
@@ -716,8 +724,12 @@ static void confines(void)
     int step = 0, failure = 0, which;
     pid_t pid = haskoin_indexer_spawn(self, arguments, in_folder("node/linger.err"), 0, kernel_abi, filter_built,
                                       rule_count, rule_paths, rule_reaches, &step, &failure, &which);
-    sleep_ms(200);
-    kill(pid, SIGTERM);
+    if (pid > 0) {
+        sleep_ms(200);
+        /* Never kill(-1): it reaches every process of the user */
+        kill(pid, SIGTERM);
+    } else
+        printf("the start failed at step %d: %s\n", step, strerror(failure));
     check(pid > 0 && by_sigterm(end_within(pid, 5000, NULL)), "a confined child ends by SIGTERM from outside");
     stop_children();
 }
@@ -791,7 +803,8 @@ static void probe_under(long number, unsigned action, int answer[5])
     if (read(ends[0], answer, 5 * sizeof(int)) != 5 * (ssize_t)sizeof(int))
         answer[0] = -1;
     close(ends[0]);
-    waitpid(pid, NULL, 0);
+    if (pid > 0)
+        waitpid(pid, NULL, 0);
 }
 
 static void probes(void)
