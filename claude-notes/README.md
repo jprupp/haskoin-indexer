@@ -1,44 +1,31 @@
-# Rules for the notes
+# Notes on haskoin-indexer
 
-How Claude keeps the notes of this repository: the files of `claude-notes/`,
-their index under `## Feature notes` in `CLAUDE.md`, and the working notes,
-the last section of `CLAUDE.md`. Read this file at the end of a task, before
-you add, change or delete a note.
+Read a file before any work on what its line names. The `notes` skill of jprupp/haskoin says how
+the notes are kept.
 
-The notes save the next session the research this session paid for.
-`CLAUDE.md` is loaded into every session, so each of its lines costs tokens
-every time; a file here costs tokens only in the sessions that work on its
-feature.
-
-- **When to add.** Something about this repository took real effort to find
-  out (several searches, a failed build or test run, a wrong first approach),
-  and it would take that effort again. At the end of a task, ask what would
-  have saved the most effort, and write that down, or nothing.
-- **Where it goes.** What helps on one kind of feature goes to the file of
-  that feature. What helps whatever the feature goes to the working notes:
-  the build, the layout of the code, a trap that any change can fall into.
-  Tests: `tests.md`; timings: `measuring.md`. A fact has one home: another
-  file points to it.
-- **A new file.** When no file fits, create one, named after the feature. Add
-  its line to the index in the same change: the file, then when to read it,
-  in one line of a few key words. A file starts with a title and what it
-  covers. Delete a file, and its line, when nothing is left in it.
-- **What to leave out.** What one `grep` or the module names show. The story
-  of a task. What matters to one task only. The maintainer's decisions and
-  preferences, which go to memory. What the rules, the user documentation
-  or a module header already say: point to it instead. When a note covers what a memory
-  says about the repository, trim that memory to what is left.
-- **Only what was checked.** An entry states what this session saw in the
-  code or in a run. Never a guess.
-- **Form.** The task or the symptom first, then what to do. Name files and
-  functions, never line numbers. An entry of the working notes is one or two
-  lines. An entry of a file here is four lines at most. Put it under the
-  heading it fits, and add a heading only when none fits.
-- **Upkeep.** Update an entry instead of adding a second one. Fix or delete
-  an entry in the same change that makes it wrong, and at once when you find
-  one wrong.
-- **Size.** 80 lines at most for the working notes, and 120 lines at most for
-  a file here. When one is full, merge entries or drop the least useful one
-  before adding. A file that stays full is split in two, by the parts of its
-  feature.
-- **Report.** Name each change to the notes in one line of your report.
+- `working.md`: at the start of any task.
+- `node-files.md`: the node's block and undo files, their readers in `Node`.
+- `scanner.md`: scanning blocks, the scanner kernel in C and its binding.
+- `files.md`: a file of the index, `Haskoin.Indexer.Files`, `Kernel.Lookup`.
+- `first-build.md`: the first build, `Build`, the router kernel, benchmark `first-build`.
+- `answers.md`: the answers, `Settled`, reads not in memory (`Cold`, `FanOut`), benchmark `answers`.
+- `tip.md`: the tip layer, folds, base and recent joined, `Layers`, `Follow`, benchmark `follow`.
+- `faster-blocks.md`: the one-minute blocks of Bitcoin Cash, the subsidy of a block, `FasterBlocks`, `switched`.
+- `web.md`: routes, `Web`, the gate, compression, `app/` and `Run`, timing and load against haskoin-store.
+- `compression.md`: the gzip kernel, `Kernel.Gzip`, `Web.Compress`.
+- `compare.md`: the trial `store-compare` (`bench/trials`), its stage `--hw`, and their runs; `cash-test-data`, the maker of `test/data/bch-regtest`.
+- `hw.md`: a trial of `hw` against the indexer.
+- `embedded.md`: `Haskoin.Indexer.Embedded`, the entries of `Run` for a caller that goes on, the deletion of a wallet index (`Run.Delete`), the early bind of the port, `EmbeddedSpec`.
+- `managed.md`: the node the indexer runs, `Managed`, node downloads, a start with no `--node`, a spec that runs the program.
+- `node.md`: RPC, ZeroMQ, the mempool layer, `Follow.Node`, `/health`, publishing, program options, a run against a node.
+- `wallet.md`: wallet mode, `Wallet`, descriptors, the export of `hw`, a pruned regtest node.
+- `wallet-store.md`: the wallet index: window, tip layer and its match kernel, store, folds, journal, benchmark `wallet-index`.
+- `wallet-follow.md`: the follower of wallet mode, `Wallet.Follow`, its trials.
+- `wallet-rest.md`: a node's REST interface, `Node.Rest`, `Wallet.Rest`.
+- `wallet-seen.md`: the seen set, `Wallet.Seen`, its coder in C.
+- `seen-set-benchmark.md`: a run of the benchmark `seen-set`, a check of a seen set, "same bytes".
+- `wallet-web.md`: the answers of wallet mode, `Wallet.Web`, their specs.
+- `measuring.md`: a timing, a measure of speed or of allocation.
+- `standard-benchmark.md`: is a build faster or slower than another, `bench/standard.py`, `bench/standard_parts`, `ServeIndex`; the time of a first sync of wallet mode.
+- `thorough-benchmark.md`: the indexer against haskoin-store, or two commits request by request, in 2 hours, `bench/thorough.py`, `bench/thorough_parts`.
+- `tests.md`: a spec and its data, a kernel check, a failure on CI alone.

@@ -2,7 +2,7 @@
 
 A timing or a measure of speed or allocation of the indexer: how to build
 the program apart, keep runs comparable, and read what code allocates. The
-release build is the one to time (`## Build and test` of `CLAUDE.md`).
+release build is the one to time (`haskell-dev` builds without optimisation).
 
 - For a timing, compile a throwaway program apart: `stack exec -- ghc -O2
   -optc-O2 -threaded -XGHC2024 -isrc -Icbits -outputdir DIR prog.hs cbits/*.c`;

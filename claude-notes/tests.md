@@ -46,9 +46,7 @@ of the kernels in C, and a spec that fails on CI alone.
   short `Maybe String` (`StateSpec.firstFailure`), never a list of failing
   values. A list of states with their fingerprints printed lines of 30 to
   100 MB, and the spec binary grew to 47 GB, which killed the session.
-- Mutations, or any run that may fail big: the spec binary in `systemd-run
-  --user --scope -q -p MemoryMax=12G -p MemorySwapMax=0`, its output through
-  `head -c`, and the files put back by a `trap ... EXIT INT TERM`.
+- Mutations: the output through `head -c`, and the files put back by a `trap ... EXIT INT TERM`.
 - A stop of the program in a spec: `throwTo` an exception whose `toException`
   is `asyncExceptionToException` (`GateStop`, `StopsSpec.FromAfar`, thrown by
   a forked thread in `stopFromAfar`). A plain one is synchronous to `trySync`,
