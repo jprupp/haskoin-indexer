@@ -48,9 +48,9 @@ comparison of the trial `store-compare`: `compare.md`.
 - `store_timing.py` times the servers (`--server NAME URL` each, the first
   the reference) on real data, or on a WORK of `store-compare --keep`
   with `--depth 0`. `--publish WALLET` spends 90 coins: mine between runs.
-- Store 3 on testnet4 for a benchmark: the flake's programs from testbed's
-  volume (paths in `~/.cache/testbed/flakes/*`), Valkey and the store in one
-  busybox container (`Trial.Servers.storeGroup` gives the options). Its
+- Store 3 on testnet4 for a benchmark: the programs of its flake from
+  testbed's volume for Nix, Valkey and the store in one busybox container
+  (`Trial.Servers.withStore` gives the options). Its
   bootstrap from the node's files took 2 minutes to 4.2 GB (2026-12-21).
 - Rootless podman has no cpuset controller: `taskset -c CPUS podman run`
   (inherited), limit with `--memory M --memory-swap M`.

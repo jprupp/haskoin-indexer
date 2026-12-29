@@ -60,14 +60,13 @@ import Trial.Hw.Run
 import Trial.Hw.Steps
 import Trial.Hw.WalletMode
 import Trial.Nodes (Bitcoind)
-import Trial.Options (Ports (..), Settings (..))
+import Trial.Options (Ports (..))
 import Trial.Rpc (TrialFailure (..), quit)
 
 -- | The stage, with the program @hw@: a run against each server, then the
 -- end of the trial if one failed.
 hwStage :: Env -> Bitcoind -> FilePath -> IO ()
-hwStage env bitcoind program = do
-  hw <- newHw program env.settings.hwImage (env.settings.names <> "-" <> show env.settings.first)
+hwStage env bitcoind hw = do
   let modes = [WholeIndex, WalletMode] <> [PrunedWalletMode | not env.cash]
   outcomes <- forM modes $ \mode -> do
     run <- newHwRun env hw mode
@@ -88,7 +87,7 @@ hwRun run bitcoind = do
   say ("hw trial on " <> env.net <> describeMode run.mode)
   rate <- feeRate run
   withHomeOn run serverPort "hw-index" $ \index -> do
-    describeHw run.hw index >>= say
+    describeHw index >>= say
     newMnemonic run index
     prepareFunds run
     withNodeOf run bitcoind $ \pruned ->

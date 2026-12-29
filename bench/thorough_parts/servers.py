@@ -6,8 +6,8 @@ import glob, json, os, re, shutil, subprocess, sys, time, urllib.error, urllib.r
 import machine, method
 from store_load import cgroup_of, cpu_list
 
-# haskoin-store and Valkey are built by the Nix flake of the store, in the
-# volume that the trials against the store fill as well, and run in this image
+# haskoin-store and Valkey are built by the Nix flake of the store, in
+# testbed's volume for Nix, and run in this image
 NIX_IMAGE = "docker.io/nixos/nix:2.36.0@sha256:746280551ddc1c72177d1a597c05eacac86dfaa18d5d649bf86411278bcd5470"
 NIX_VOLUME = "testbed-nix-746280551ddc"
 RUN_IMAGE = "docker.io/library/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec"

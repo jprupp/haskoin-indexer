@@ -720,6 +720,7 @@ test-suite spec
     , sediment ==0.1.*
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
+    , testbed
     , text >=2.1.4 && <2.2
     , time ==1.14.*
     , time-manager >=0.4.2 && <0.6

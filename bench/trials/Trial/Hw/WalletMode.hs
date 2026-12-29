@@ -93,7 +93,7 @@ exportAccounts :: WalletServer -> Home -> IO ()
 exportAccounts server home = do
   let file = home.folder </> "export.jsonl"
   removePathForcibly file
-  void (runHw home ["exportwallet", "/root/export.jsonl"] "")
+  void (runHw home ["exportwallet", file] "")
   writeIORef server.accounts file
 
 -- | Starts wallet mode with more options, and waits until every server,

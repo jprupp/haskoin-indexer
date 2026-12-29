@@ -8,18 +8,17 @@
 -- generator of the test data of Bitcoin Cash ("Trial.Cash.TestData") runs
 -- its two nodes with it too ('withLoneNode'), on ports that testbed picks.
 --
--- A node runs for as long as the trial, through testbed's
--- "Testbed.Process": a trial that is killed leaves its nodes to the next
--- run of testbed, which stops them. Its data folder is a folder of WORK,
--- not testbed's private folder, so that a later run takes the chain again
--- (@--reuse@), and it listens on the fixed ports of the run ('Ports'),
--- which a run with @--keep@ names: the port that testbed picks goes
--- unused. It is ready when it says so on its console.
+-- testbed starts a node, and stops it at the end of the trial. Its data
+-- folder is a folder of WORK, not of testbed's, which goes with its end:
+-- a later run takes the chain again (@--reuse@). So a node ends on
+-- SIGTERM, which has it write its chain. It listens on the fixed ports of
+-- the run ('Ports'), which a run with @--keep@ names. It is ready when it
+-- says so on its console.
 --
 -- The program is the @bitcoind@ of @--bitcoind DIR@, else that of the
 -- specs for the network ("Haskoin.Indexer.TestBitcoind"): the one of the
--- @PATH@, or one downloaded once. Before it starts, testbed checks that it
--- names itself the client of the chain.
+-- @PATH@, or one downloaded once. Before it starts, it must name itself
+-- the client of the chain.
 module Trial.Nodes
   ( Bitcoind (..),
     findBitcoind,
@@ -31,18 +30,19 @@ module Trial.Nodes
   )
 where
 
-import Control.Monad (forM_)
+import Control.Exception (finally)
+import Control.Monad (forM_, unless)
+import Data.ByteString.Char8 qualified as C
 import Data.Bytewise.Json (Value (..))
 import Data.Either (isRight)
-import Data.List (isInfixOf)
 import Data.Text (Text)
 import Haskoin.Indexer.Node.Rpc (Rpc, call)
 import Haskoin.Indexer.TestBitcoind (testNode)
 import Haskoin.Network.Constants (bchRegTest, btcRegTest)
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
-import Testbed.Address (Address (..))
-import Testbed.Process qualified as P
+import Testbed (Ready (..), Workspace, command, freePort, start, stop, withWorkspace)
+import Testbed qualified
 import Trial.Cash.Tx (upgrade9Height)
 import Trial.Options (Chain (..), Ports (..), Settings (..))
 import Trial.Rpc (callNode, field, items, nodeAt, quit, rpcAuth, text)
@@ -113,9 +113,9 @@ cashRules = ["-upgrade9activationheight=" <> show upgrade9Height, "-expire=0"]
 -- port, and these options, for the length of an action; with the wallets
 -- of the folder loaded.
 withNode :: Bitcoind -> String -> FilePath -> Int -> [String] -> IO a -> IO a
-withNode program name folder port options action = do
-  createDirectoryIfMissing True folder
-  P.withProcess (nodeProcess program name folder (const port) options) (const (nodeAt port folder >>= loadWallets >> action))
+withNode program name folder port options action =
+  withWorkspace $ \workspace ->
+    withProcess workspace program name folder port options (nodeAt port folder >>= loadWallets >> action)
 
 -- | Runs a regtest node of a name in a data folder, with these options,
 -- for the length of an action that gets its RPC. Its RPC is on the port
@@ -124,29 +124,26 @@ withNode program name folder port options action = do
 -- test data ("Trial.Cash.TestData"). It loads no wallet: it may run with
 -- @-disablewallet@.
 withLoneNode :: Bitcoind -> String -> FilePath -> [String] -> (Rpc -> IO a) -> IO a
-withLoneNode program name folder options action = do
-  createDirectoryIfMissing True folder
-  P.withProcess (nodeProcess program name folder placePort options) (\running -> nodeAt (placePort (P.processPlace running)) folder >>= action)
-  where
-    placePort place = case place.address of
-      TcpPort _ port -> port
-      UnixSocket _ -> error "a node on a socket"
+withLoneNode program name folder options action =
+  withWorkspace $ \workspace -> do
+    port <- freePort workspace
+    withProcess workspace program name folder port options (nodeAt port folder >>= action)
 
--- | The process of a regtest node of a name in a data folder, with its RPC
--- on the port of its place, and these options. testbed asks its version
--- first, and refuses a program that is not the client of the chain.
-nodeProcess :: Bitcoind -> String -> FilePath -> (P.Place -> Int) -> [String] -> P.Process
-nodeProcess program name folder portOf options =
-  (P.process name program.path (P.AskVersion ["-version"] program.client))
-    { P.listen = P.ListenOnLoopback,
-      P.arguments = \place -> base (portOf place) <> options,
-      P.ready = P.ReadyOnLine "init message: Done loading",
-      P.readyWithin = 300,
-      P.stopWithin = 120,
-      P.portTaken = ("Unable to bind" `isInfixOf`)
-    }
+-- | Runs a regtest node of a name in a data folder, with its RPC on a
+-- port, and these options, from the moment that it is ready to the end of
+-- an action. A program that is not the client of the chain is refused.
+withProcess :: Workspace -> Bitcoind -> String -> FilePath -> Int -> [String] -> IO a -> IO a
+withProcess workspace program name folder port options action = do
+  (_, version, _) <- Testbed.run workspace (command program.path) ["-version"] ""
+  unless (C.pack program.client `C.isInfixOf` version) $
+    quit . concat $
+      ["the ", name, " must be ", program.client, ", which ", program.path, " is not: "]
+        <> [C.unpack (C.takeWhile (/= '\n') version)]
+  createDirectoryIfMissing True folder
+  node <- start workspace (command program.path) (arguments <> options) (Prints "init message: Done loading")
+  action `finally` stop node
   where
-    base port =
+    arguments =
       [ "-regtest",
         "-datadir=" <> folder,
         "-rpcport=" <> show port,

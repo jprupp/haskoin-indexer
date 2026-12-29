@@ -15,18 +15,18 @@ import Haskoin.Indexer.FolderLock
 import Haskoin.Indexer.Managed.Command (NodeSettings (..))
 import Haskoin.Indexer.Managed.Node (NodeFile (..), Readiness (..), parseNodeFile, withManagedNode)
 import Haskoin.Indexer.OpenedFiles (closeOpenIn)
-import Haskoin.Indexer.Programs (Started (..), eventually, fakeNode, readUntil, runsNode, startIndexer, stopNodeIn, stopStarted, withProgram)
+import Haskoin.Indexer.Programs (Built, fakeNode, runIndexer, runsNode, serveIndexer, stopNodeIn, withProgram)
 import Haskoin.Indexer.RegtestData (withFolderOf)
 import Haskoin.Network.Constants (btcRegTest)
-import System.Directory (canonicalizePath, createDirectory, createDirectoryIfMissing, doesDirectoryExist, doesFileExist, findExecutable, listDirectory, removeDirectoryRecursive)
+import System.Directory (canonicalizePath, createDirectory, createDirectoryIfMissing, doesDirectoryExist, doesFileExist, listDirectory, removeDirectoryRecursive)
 import System.Exit (ExitCode (..))
 import System.FilePath (takeDirectory, (</>))
 import System.IO (readFile')
 import System.Posix.Files (createSymbolicLink, fileMode, getFileStatus, nullFileMode, ownerExecuteMode, ownerReadMode, setFileMode, unionFileModes)
-import System.Posix.Signals (sigKILL, sigTERM, signalProcess)
 import System.Posix.User (getEffectiveUserID)
-import System.Process (CreateProcess (..), StdStream (..), getPid, proc, waitForProcess, withCreateProcess)
 import Test.Hspec
+import Testbed (Ready (..), command, kill, start, stop, withWorkspace)
+import Testbed qualified
 
 spec :: Spec
 spec = do
@@ -105,19 +105,16 @@ lockSpec = describe "the lock of a folder" $ do
       isRight <$> lockFolder locks IndexFolder index `shouldReturn` True
   it "is free again once the process that held it is killed with SIGKILL" $
     withPlaces $ \locks index -> do
-      flock <- findExecutable "flock"
-      when (flock == Nothing) (pendingWith "the machine has no command flock")
       createDirectory index
-      -- The shell locks the file, says so, then becomes sleep, which holds
-      -- it. The case waits for the line, and takes no lock before it: a
-      -- take of the case could meet the shell's, which would fail
-      let holding = (proc "sh" ["-c", "exec 9>>\"$0\" && flock 9 && echo held && exec sleep 600", index </> "lock"]) {std_out = CreatePipe}
-      withCreateProcess holding $ \_ out _ holder -> do
-        mapM_ (readUntil "held") out
+      -- flock locks the file, then becomes the shell, which says so and
+      -- becomes sleep, which holds it. The case waits for the line, and
+      -- takes no lock before it: a take of the case could meet flock's,
+      -- which would fail
+      let holding = ["--no-fork", index </> "lock", "sh", "-c", "echo held; exec sleep infinity"]
+      withWorkspace $ \workspace -> do
+        holder <- start workspace (command "flock") holding (Prints "held")
         held <- void <$> lockFolder locks IndexFolder index
-        Just pid <- getPid holder
-        signalProcess sigKILL pid
-        _ <- waitForProcess holder
+        kill holder
         freed <- isRight <$> lockFolder locks IndexFolder index
         (held, freed) `shouldBe` (Left HeldElsewhere, True)
   it "is not held by a node that the indexer starts while it holds the lock, so that the node can outlive it" $
@@ -250,8 +247,8 @@ placesSpec = describe "the lock of a folder whose filesystem cannot lock" $ do
       createDirectory locks
       setFileMode locks (ownerReadMode `unionFileModes` ownerExecuteMode)
 
--- | The program, started on folders of a scratch folder, with a home
--- folder of its own there. A program in the place of bitcoind runs
+-- | The program, started on folders of a scratch folder, which is its home
+-- folder too. A program in the place of bitcoind runs
 -- until SIGTERM (@test\/data\/managed\/fake-node.sh@), and its RPC never
 -- answers: a start with a node of its own waits, with its locks, until a
 -- signal.
@@ -260,13 +257,11 @@ programSpec = describe "a start of the program" $ do
   it "is refused while another indexer holds the folder of its index, says so, and changes nothing, with --node" $
     withProgram $ \program scratch -> do
       let index = scratch </> "index"
-          locks = scratch </> "home" </> ".haskoin-indexer" </> "locks"
+          locks = scratch </> ".haskoin-indexer" </> "locks"
       createDirectory (scratch </> "node")
       Right held <- lockFolder locks IndexFolder index
       flip finally (releaseFolder held) $ do
-        second <- startIndexer program (scratch </> "home") scratch "second" ["--net", "btcreg", "--dir", index, "--node", scratch </> "node"]
-        code <- waitForProcess second.process
-        (,,) code <$> readFile' second.output <*> readFile' second.errors
+        runIndexer program ["--net", "btcreg", "--dir", index, "--node", scratch </> "node"]
           `shouldReturn` (ExitFailure 1, "", "Another indexer runs on this folder.\n")
         (,,) <$> listDirectory index <*> (length <$> listDirectory locks) <*> listDirectory (scratch </> "node")
           `shouldReturn` (["lock"], 1, [])
@@ -278,16 +273,13 @@ programSpec = describe "a start of the program" $ do
       -- The marker that a deletion of a program that embeds the indexer
       -- writes first, and deletes last
       writeFile (index </> "deleting") ""
-      start <- startIndexer program (scratch </> "home") scratch "start" ["--net", "btcreg", "--dir", index, "--node", scratch </> "node"]
-      code <- waitForProcess start.process
-      (,,) code <$> readFile' start.output <*> readFile' start.errors
+      runIndexer program ["--net", "btcreg", "--dir", index, "--node", scratch </> "node"]
         `shouldReturn` (ExitFailure 1, "", "A deletion of the index in " <> index <> " stopped before its end: the folder holds a part of the index only, which no start uses. Delete the folder " <> index <> ".\n")
   it "writes nothing in the data folder of a node of the user's, which it does not lock" $
     withProgram $ \program scratch -> do
       createDirectory (scratch </> "node")
-      start <- startIndexer program (scratch </> "home") scratch "start" ["--net", "btcreg", "--dir", scratch </> "index", "--node", scratch </> "node"]
       -- It stops at once: the folder has no block files
-      _ <- waitForProcess start.process
+      _ <- runIndexer program ["--net", "btcreg", "--dir", scratch </> "index", "--node", scratch </> "node"]
       listDirectory (scratch </> "node") `shouldReturn` []
   it "is refused, before it locks the folder of --node-data, when that folder holds the blocks of another network and none of its own" $
     withProgram $ \program scratch -> do
@@ -295,47 +287,37 @@ programSpec = describe "a start of the program" $ do
       createDirectoryIfMissing True (node </> "blocks")
       writeFile (node </> "blocks" </> "blk00000.dat") ""
       fake <- canonicalizePath fakeNode
-      start <- startIndexer program (scratch </> "home") scratch "start" ["--net", "btcreg", "--dir", scratch </> "index", "--bitcoind", fake, "--node-data", node]
-      code <- waitForProcess start.process
-      (,,) code <$> readFile' start.errors <*> listDirectory node
+      (code, _, errors) <-
+        runIndexer program ["--net", "btcreg", "--dir", scratch </> "index", "--bitcoind", fake, "--node-data", node]
+      (code,errors,) <$> listDirectory node
         `shouldReturn` (ExitFailure 1, "The folder " <> node <> " holds the blocks of a node of another network, in " <> node <> "/blocks, and none of btcreg. The indexer runs its node of btcreg in a folder of that network only: give it another folder with --node-data.\n", ["blocks"])
   it "is refused while another indexer runs on the folder of its index with a node of its own, and starts no node" $
-    withRunning $ \running -> do
-      second <- running.start "second" "index" []
-      code <- waitForProcess second.process
-      (,,) code <$> readFile' second.output <*> readFile' second.errors
+    withRunning $ \running ->
+      runIndexer running.program (running.arguments "index")
         `shouldReturn` (ExitFailure 1, "", "Another indexer runs on this folder.\n")
   it "is refused when another indexer runs the node of the folder that it gives with --node-data" $
     withRunning $ \running -> do
-      second <- running.start "second" "index-2" ["--node-data", running.node]
-      code <- waitForProcess second.process
-      (,) code <$> readFile' second.errors
-        `shouldReturn` (ExitFailure 1, "Another indexer runs the node in " <> running.node <> ": two indexers cannot share one node. Give this one another folder for its node with --node-data, or stop the other.\n")
+      (code, _, errors) <- runIndexer running.program (running.arguments "index-2" <> ["--node-data", running.node])
+      (code, errors)
+        `shouldBe` (ExitFailure 1, "Another indexer runs the node in " <> running.node <> ": two indexers cannot share one node. Give this one another folder for its node with --node-data, or stop the other.\n")
   it "takes the folders, and the node that still runs, after a SIGKILL of the indexer that ran them, and stops that node on SIGTERM" $
     withRunning $ \running -> do
-      Just first <- getPid running.first.process
-      signalProcess sigKILL first
-      _ <- waitForProcess running.first.process
-      next <- running.start "next" "index" []
-      flip finally (stopStarted next) $ do
-        let found = "The node of the indexer runs already, with its files in " <> running.node <> ": the indexer uses it."
-        eventually (elem found . lines <$> readFile' next.output)
-        Just pid <- getPid next.process
-        signalProcess sigTERM pid
-        code <- waitForProcess next.process
-        said <- lines <$> readFile' next.output
-        Just noted <- parseNodeFile <$> readFile' (running.node </> "indexer-node")
-        ended <- not <$> runsNode running.node noted.pid
-        (code, found `elem` said, ended) `shouldBe` (ExitSuccess, True, True)
+      kill running.first
+      let found = "The node of the indexer runs already, with its files in " <> running.node <> ": the indexer uses it."
+      next <- serveIndexer running.program (running.arguments "index") (Prints found)
+      code <- stop next
+      Just noted <- parseNodeFile <$> readFile' (running.node </> "indexer-node")
+      ended <- not <$> runsNode running.node noted.pid
+      (code, ended) `shouldBe` (ExitSuccess, True)
 
 -- | What a case of 'withRunning' gets.
 data Running = Running
-  { -- | starts the program with a node of its own, given a word that
-    -- names its outputs, the folder of its index in the scratch folder,
-    -- and more arguments
-    start :: String -> FilePath -> [String] -> IO Started,
+  { program :: Built,
+    -- | the arguments of a start with a node of its own, given the folder
+    -- of its index in the scratch folder
+    arguments :: FilePath -> [String],
     -- | the indexer that runs, on the folder @index@
-    first :: Started,
+    first :: Testbed.Server,
     -- | the data folder of its node, from the root
     node :: FilePath
   }
@@ -346,13 +328,12 @@ data Running = Running
 withRunning :: (Running -> IO ()) -> IO ()
 withRunning check =
   withProgram $ \program scratch -> do
-    fake <- canonicalizePath "test/data/managed/fake-node.sh"
-    let start word index more = startIndexer program (scratch </> "home") scratch word (["--net", "btcreg", "--dir", scratch </> index, "--bitcoind", fake] <> more)
+    fake <- canonicalizePath fakeNode
+    let arguments index = ["--net", "btcreg", "--dir", scratch </> index, "--bitcoind", fake]
         node = scratch </> "index" </> "node"
-    first <- start "first" "index" []
-    flip finally (stopStarted first >> stopNodeIn node) $ do
-      eventually (doesFileExist (node </> "indexer-node"))
-      check Running {start, first, node}
+    flip finally (stopNodeIn node) $ do
+      first <- serveIndexer program (arguments "index") (Answers (void (readFile' (node </> "indexer-node"))))
+      check Running {program, arguments, first, node} `finally` stop first
 
 -- | Runs a case on a new scratch folder with the folder of the locks of
 -- the home folder, and the folder to lock, neither made. The locks that

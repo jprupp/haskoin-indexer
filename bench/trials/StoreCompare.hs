@@ -8,7 +8,7 @@
 -- on unconfirmed transactions of every kind. Both servers get the same
 -- requests, and must give the same status, type and bytes.
 --
--- > stack bench --fast haskoin-indexer:bench:store-compare --ba 'WORK --indexer BIN --store-image IMAGE'
+-- > stack bench --fast haskoin-indexer:bench:store-compare --ba 'WORK --indexer BIN --store BIN'
 --
 -- It replaces @bench\/check\/store_compare.py@, and keeps its checks
 -- (@claude-notes\/compare.md@ says how to run it). A run:
@@ -198,7 +198,7 @@ holdKept env = do
 
 -- | Stops the run that holds a WORK, by the pid that it wrote there, once
 -- its command line shows that it is of WORK, and waits for its end: it
--- stops its indexer, its containers and its nodes.
+-- stops its indexer, haskoin-store, Valkey and its nodes.
 stopKept :: FilePath -> IO ()
 stopKept work = do
   pid <- read <$> readFile (work </> "trial.pid")

@@ -4,6 +4,13 @@
 
 -- | Processes that a spec starts and waits for: the program
 -- @haskoin-indexer@ of this build, and the process of a node.
+--
+-- testbed runs the program where a case waits for its end
+-- ('runIndexer'), or for a word of it or an answer, and then stops or
+-- kills it ('serveIndexer'). A case that needs a terminal, a pipe that it
+-- reads or breaks, SIGINT, or each output by itself while the program
+-- runs starts it without testbed, which has none of these
+-- ('startAnswering', 'withPiped', 'startIndexer').
 module Haskoin.Indexer.Programs
   ( eventually,
     eventuallyGives,
@@ -23,7 +30,11 @@ module Haskoin.Indexer.Programs
     mine,
     mustCall,
     builtIndexer,
+    Built (..),
     withProgram,
+    runIndexer,
+    serveIndexer,
+    copyFolder,
     Started (..),
     startIndexer,
     startAnswering,
@@ -46,6 +57,8 @@ import Data.IORef (IORef, atomicModifyIORef')
 import Data.List (isPrefixOf)
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Text.Encoding (decodeUtf8)
 import GHC.Stack (HasCallStack)
 import Haskoin.Indexer.Audience (Audience (..))
 import Haskoin.Indexer.Backoff (waitFor)
@@ -55,7 +68,6 @@ import Haskoin.Indexer.Managed.Node (NodeEvent (..), NodeFile (..), checkNodeFol
 import Haskoin.Indexer.Managed.Nodes (LinkedNode (..), withLinkedNode)
 import Haskoin.Indexer.Managed.Sync (readiness)
 import Haskoin.Indexer.Node.Rpc (Rpc, call)
-import Haskoin.Indexer.RegtestData (withFolderOf)
 import Haskoin.Indexer.Started (Started (..), startFrom, startIndexer, startWith, stopStarted, terminate)
 import Haskoin.Indexer.TestBitcoind (WithoutNode (..), testBitcoind, withoutNode)
 import Haskoin.Network.Constants (btcRegTest)
@@ -64,6 +76,7 @@ import Network.HTTP.Types (statusCode)
 import Network.Socket qualified as Socket
 import System.Directory (canonicalizePath, doesFileExist, findExecutable, listDirectory)
 import System.Environment (getExecutablePath, lookupEnv)
+import System.Exit (ExitCode (..))
 import System.FilePath (takeDirectory, (</>))
 import System.IO (Handle, IOMode (..), hClose, hGetLine, openFile, readFile', withFile)
 import System.Posix.IO (FdOption (..), closeFd, createPipe, fdToHandle, setFdOption)
@@ -72,7 +85,8 @@ import System.Posix.Signals (sigKILL, signalProcess)
 import System.Posix.Terminal (openPseudoTerminal)
 import System.Posix.Types (Fd, ProcessID)
 import System.Process (ProcessHandle, StdStream (..), getPid, waitForProcess)
-import Test.Hspec (expectationFailure, pendingWith)
+import Test.Hspec (expectationFailure, pendingWith, shouldBe)
+import Testbed qualified
 import Text.Read (readMaybe)
 
 -- | Waits for a condition, which it checks again with a pause that grows
@@ -221,26 +235,58 @@ builtIndexer = do
   there <- doesFileExist program
   pure (if there then Just program else Nothing)
 
+-- | The built program, and the workspace of testbed in which a case runs
+-- it: every program of a workspace has ended when the case ends.
+data Built = Built
+  { path :: FilePath,
+    workspace :: Testbed.Workspace
+  }
+
 -- | Runs a case with the built program and a new scratch folder, in which
--- the case makes its folders: pending when Stack built no program.
-withProgram :: (FilePath -> FilePath -> IO ()) -> IO ()
+-- the case makes its folders: the folder of the workspace, which is the
+-- home folder of what testbed runs there. Pending when Stack built no
+-- program.
+withProgram :: (Built -> FilePath -> IO ()) -> IO ()
 withProgram action =
   builtIndexer >>= \case
     Nothing -> pendingWith "the program haskoin-indexer is not built beside the specs"
-    Just program -> withFolderOf [] $ \scratch -> canonicalizePath scratch >>= action program
+    Just path -> Testbed.withWorkspace $ \workspace ->
+      canonicalizePath (Testbed.folder workspace) >>= action Built {path, workspace}
+
+-- | Runs the program with these arguments and no terminal until it ends by
+-- itself: its exit code, its standard output and its standard error. One
+-- that does not end fails the case, at the limit of testbed.
+runIndexer :: Built -> [String] -> IO (ExitCode, String, String)
+runIndexer program arguments = do
+  (code, output, errors) <- Testbed.run program.workspace (Testbed.command program.path) arguments ""
+  pure (code, textOf output, textOf errors)
+  where
+    textOf = Text.unpack . decodeUtf8
+
+-- | Starts the program with these arguments and no terminal, and waits
+-- until it is ready. The case stops it, or its workspace kills it: with
+-- the indexer killed, a node that it started may run on ('stopNodeIn').
+serveIndexer :: Built -> [String] -> Testbed.Ready -> IO Testbed.Server
+serveIndexer program = Testbed.start program.workspace (Testbed.command program.path)
+
+-- | Copies a folder with all that it holds, as a user does with @cp -a@.
+copyFolder :: (HasCallStack) => FilePath -> FilePath -> IO ()
+copyFolder from to = Testbed.withWorkspace $ \workspace -> do
+  (code, _, errors) <- Testbed.run workspace (Testbed.command "cp") ["-a", from, to] ""
+  (code, errors) `shouldBe` (ExitSuccess, "")
 
 -- | Starts a program as 'startIndexer' does, but with a terminal as its
 -- standard input, on which a user types a line: a program that asks a
 -- question reads it as the answer. The action that closes the terminal
 -- comes with it, once the program has ended.
-startAnswering :: FilePath -> FilePath -> FilePath -> String -> [String] -> String -> IO (Started, IO ())
+startAnswering :: Built -> FilePath -> FilePath -> String -> [String] -> String -> IO (Started, IO ())
 startAnswering program home folder word arguments answer = do
   (user, terminal) <- openPseudoTerminal
   setFdOption user CloseOnExec True
   input <- fdToHandle terminal
   let output = folder </> (word <> ".out")
       errors = folder </> (word <> ".err")
-  process <- withFile output WriteMode $ \out -> withFile errors WriteMode $ \err -> startFrom (UseHandle input) program home arguments out err
+  process <- withFile output WriteMode $ \out -> withFile errors WriteMode $ \err -> startFrom (UseHandle input) program.path home arguments out err
   -- The program alone holds the terminal's end that it reads
   hClose input
   _ <- fdWrite user (C.pack (answer <> "\n"))
@@ -260,7 +306,7 @@ data Errors
 -- gets, to read, and to close as a reader that ends; its standard error is
 -- what the case asks. A program that still runs after the case is killed
 -- with SIGKILL: the end of a case that failed.
-withPiped :: FilePath -> FilePath -> FilePath -> String -> [String] -> Errors -> (ProcessHandle -> Handle -> IO ()) -> IO ()
+withPiped :: Built -> FilePath -> FilePath -> String -> [String] -> Errors -> (ProcessHandle -> Handle -> IO ()) -> IO ()
 withPiped program home folder word arguments errors action = do
   (reader, writer) <- pipe
   out <- fdToHandle writer
@@ -274,7 +320,7 @@ withPiped program home folder word arguments errors action = do
       (unread, end) <- pipe
       fill end
       (,closeFd unread) <$> fdToHandle end
-  process <- startWith program home arguments out err
+  process <- startWith program.path home arguments out err
   -- The program alone holds the ends that it writes
   hClose out >> hClose err
   output <- fdToHandle reader

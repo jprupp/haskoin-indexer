@@ -16,7 +16,7 @@
 module Main (main) where
 
 import Control.Concurrent (myThreadId, throwTo)
-import Control.Exception (AsyncException (..), bracket, handle)
+import Control.Exception (AsyncException (..), bracket, displayException, handle)
 import Control.Monad (forM_, unless)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -28,7 +28,7 @@ import System.FilePath ((</>))
 import System.IO (BufferMode (..), hPutStrLn, hSetBuffering, stderr, stdout)
 import System.Posix.Signals (Handler (..), installHandler, sigTERM)
 import System.Posix.Temp (mkdtemp)
-import Testbed.Process (ProcessError)
+import Testbed (ProgramError)
 import Trial.Cash.TestData (Made (..), generate)
 import Trial.Cash.TestData.Check (factLines, verify)
 import Trial.Rpc (TrialFailure (..))
@@ -46,7 +46,7 @@ dataFolder :: FilePath
 dataFolder = "test" </> "data" </> "bch-regtest"
 
 main :: IO ()
-main = handle (\(TrialFailure why) -> hPutStrLn stderr why >> exitFailure) . handle (\(e :: ProcessError) -> hPutStrLn stderr (show e) >> exitFailure) $ do
+main = handle (\(TrialFailure why) -> failWith why) . handle (\(e :: ProgramError) -> failWith (displayException e)) $ do
   hSetBuffering stdout LineBuffering
   -- SIGTERM stops the program as Ctrl-C does: each bracket runs, and both
   -- nodes stop
@@ -59,8 +59,7 @@ main = handle (\(TrialFailure why) -> hPutStrLn stderr why >> exitFailure) . han
       then pure Nothing
       else case settings.bitcoind of
         Nothing -> hPutStrLn stderr "--bitcoind is needed to make the data" >> exitFailure
-        -- absolute: testbed refuses a relative program, and runs each node
-        -- in a folder of its own
+        -- absolute: testbed runs each node in a folder of its own
         Just bitcoind -> do
           program <- makeAbsolute bitcoind
           workdir <- traverse makeAbsolute settings.workdir
@@ -71,6 +70,7 @@ main = handle (\(TrialFailure why) -> hPutStrLn stderr why >> exitFailure) . han
       T.putStrLn "\nChecked:"
       forM_ (factLines facts) $ \(name, said) -> T.putStrLn ("  " <> name <> ": " <> said)
   where
+    failWith why = hPutStrLn stderr why >> exitFailure
     description = "Makes the Bitcoin Cash regtest test data of haskoin-indexer with a real Bitcoin Cash Node, then checks it."
     -- the data folder of the repository, which must be there: a run from
     -- another folder would write its files where no test reads them

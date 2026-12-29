@@ -68,12 +68,10 @@
   run) makes a regtest chain, serves it with a real Haskoin Store 3 and
   with the indexer, both following one node, and asks both the same
   requests; decision 4 of `decisions.md` gives the result. testbed
-  runs the node, and Valkey and the store in containers, for as long as
-  the trial runs. The store is the one of the flake of haskoin-store at
-  its release 3.0.0 (commit 07e974cb), on haskoin-core 4.0.0, which Nix
-  builds or takes from a binary cache; `--store-image` runs the
-  store of an image instead. Both servers follow the chain while it
-  grows, and the indexer folds once. Three stages of unconfirmed
+  runs the node, Valkey and the store for as long as the trial runs.
+  `--store` names the program of haskoin-store: that decision rests on
+  its release 3.0.0 (commit 07e974cb), on haskoin-core 4.0.0. Both
+  servers follow the chain while it grows, and the indexer folds once. Three stages of unconfirmed
   transactions follow, with `/health` and `POST /transactions`. With
   `--chain bch`, the same runs on a regtest node of Bitcoin Cash Node, on
   the chain of the test data of Bitcoin Cash, with each address in every

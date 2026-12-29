@@ -16,6 +16,7 @@ module Haskoin.Indexer.Managed.WalletNodeSpec (spec) where
 
 import Control.Concurrent (readMVar, tryReadMVar)
 import Control.Exception (IOException, try)
+import Control.Monad (void)
 import Data.Bytewise.Json (Value (..), parseMaybe, (.:))
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.Maybe (fromMaybe, isJust)
@@ -39,13 +40,13 @@ import Haskoin.Indexer.Wallet.Node.Kind (NodeBlocks (..), Pruning (..))
 import Haskoin.Indexer.Wallet.Node.Prune (Reach (..))
 import Haskoin.Network.Constants (btcRegTest, btcTest4)
 import Haskoin.Network.Data (Net (..))
-import System.Directory (canonicalizePath, createDirectoryIfMissing, doesFileExist)
-import System.Environment (getEnvironment, getExecutablePath, lookupEnv)
+import System.Directory (canonicalizePath, createDirectoryIfMissing, getCurrentDirectory)
+import System.Environment (getExecutablePath, lookupEnv)
 import System.FilePath ((</>))
-import System.IO (IOMode (..), readFile', withFile)
+import System.IO (readFile')
 import System.Posix.Signals (sigKILL, sigTERM, signalProcess)
-import System.Process (CreateProcess (..), StdStream (..), getPid, proc, waitForProcess, withCreateProcess)
 import Test.Hspec
+import Testbed (Ready (..), command, kill, start, withWorkspace)
 
 spec :: Spec
 spec = do
@@ -329,22 +330,15 @@ parentSpec value = it "stands for an indexer that a kill ends" $ do
 -- folder, waits for its node, kills it with SIGKILL, and runs a case on
 -- the folder, what the node file said, and the settings of a node there.
 withKilledParent :: String -> (FilePath -> NodeFile -> (Ports -> NodeSettings 'BtcRegTest) -> IO ()) -> IO ()
-withKilledParent mode check = withFolderOf [] $ \scratch -> do
+withKilledParent mode check = withFolderOf [] $ \scratch -> withWorkspace $ \workspace -> do
   folder <- canonicalizePath scratch
   self <- getExecutablePath
-  inherited <- getEnvironment
+  -- The specs read their data from the folder of the package
+  package <- getCurrentDirectory
   binary <- canonicalizePath fakeNode
-  withFile (folder </> "parent.out") WriteMode $ \out -> do
-    let parent =
-          (proc self ["--match", "stands for an indexer that a kill ends"])
-            { env = Just ((parentVariable, mode <> " " <> folder) : inherited),
-              std_out = UseHandle out,
-              std_err = UseHandle out
-            }
-    withCreateProcess parent $ \_ _ _ process -> do
-      eventually (doesFileExist (folder </> "ready"))
-      Just (_, noted) <- parseOwnedNodeFile <$> readFile' (folder </> "indexer-node")
-      Just parentPid <- getPid process
-      signalProcess sigKILL parentPid
-      _ <- waitForProcess process
-      check folder noted (\ports -> NodeSettings {binary, folder, network = btcRegTest, ports, audience = ProgramUser})
+  let one = ["--match", "stands for an indexer that a kill ends"]
+      parent = ["-C", package, parentVariable <> "=" <> mode <> " " <> folder, self] <> one
+  indexer <- start workspace (command "env") parent (Answers (void (readFile' (folder </> "ready"))))
+  Just (_, noted) <- parseOwnedNodeFile <$> readFile' (folder </> "indexer-node")
+  kill indexer
+  check folder noted (\ports -> NodeSettings {binary, folder, network = btcRegTest, ports, audience = ProgramUser})

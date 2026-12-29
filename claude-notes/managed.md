@@ -11,7 +11,8 @@ tried are in `docs/design/managed-node.md`, "The node that the indexer runs".
   fake-node.sh` in the place of `bitcoind`: `withNode` of
   `Managed/NodeSpec`. A case on a real node gets it from `withBitcoind`
   of `Programs` (`claude-notes/tests.md`).
-- A spec that runs the program itself: `withProgram`, `startIndexer`,
+- A spec that runs the program itself: `withProgram`, then `runIndexer`
+  (it ends) and `serveIndexer` (it stays) by testbed, or `startIndexer`,
   `stopNodeIn` and `terminate` of `Programs` (a dead child may be reaped
   already, and `signalProcess` then throws). With `fake-node.sh` as
   `--bitcoind`, locks held until SIGTERM: `withRunning` of `FolderLockSpec`.

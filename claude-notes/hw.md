@@ -4,17 +4,12 @@ What to know before a trial of `hw` against the indexer: how to run it
 apart from the user's wallet, and what it asks of a server.
 
 - `hw` keeps everything in `~/.hw`, with no option for another folder,
-  and a worktree refuses a command that sets `HOME`. Run it in a container
-  with a scratch folder as `/root`: `Trial.Hw.Home` (one container of
-  testbed for each home, `sleep infinity`, commands by `podman exec -i`).
-  HW is a copy of `~/.local/bin/hw`, which the work on `hw` replaces: the
-  stage logs its sha256 and `--version` (not `version`).
-- `localhost/hw-regtest-services` is gone (haskoin-wallet 5659ebee moved
-  to the pod images of Store 3). `hw` is a build of this machine (glibc
-  2.43, libsecp256k1.so.6, GMP, zlib): `Trial.Hw.Home` builds an image of
-  testbed's BusyBox with the files of `ldd HW` in `/lib`. testbed writes a
-  recipe's files mode 644: without `COPY --chmod=755` the new loader is
-  not executable, and BusyBox's `sleep` fails with "Permission denied".
+  and a worktree refuses a command that sets `HOME`. `Trial.Hw.Home` runs
+  it by testbed, which gives each home a folder of its own as `HOME`.
+  HW is a copy of the `hw` that haskoin-wallet's build made. An older one
+  installed on the computer may not know `host-btcreg`: it then asks
+  `api.haskoin.com`, and the first `hw sync` fails. The stage logs its
+  sha256 and `--version` (not `version`).
 - Its setup reads 5 lines for one network: the networks, the default
   network, the type, the journal, the server.
 - `store-compare --hw HW` runs a whole trial, on both chains: see

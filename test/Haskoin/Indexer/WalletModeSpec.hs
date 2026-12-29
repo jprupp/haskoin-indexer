@@ -19,6 +19,7 @@
 module Haskoin.Indexer.WalletModeSpec (spec) where
 
 import Control.Exception (finally, onException, try)
+import Control.Monad (void)
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy.Char8 qualified as LC
 import Data.Bytewise.Json (Value (..), decode, object, parseMaybe, toRealFloat, (.:), (.=))
@@ -40,9 +41,10 @@ import System.FilePath ((</>))
 import System.IO (hPutStr, readFile', stderr)
 import System.Posix.Files (setFileMode)
 import System.Posix.Signals (Signal, sigINT, sigTERM, signalProcess)
-import System.Process (ProcessHandle, callProcess, getPid, getProcessExitCode, waitForProcess)
+import System.Process (ProcessHandle, getPid, waitForProcess)
 import System.Timeout (timeout)
 import Test.Hspec
+import Testbed (Ready (..), stop)
 
 spec :: Spec
 spec = describe "the program in wallet mode" $ do
@@ -99,17 +101,16 @@ questionSpec = describe "before its first sync" $ do
     withProgram $ \program scratch -> do
       accounts <- accountsIn scratch
       fake <- canonicalizePath fakeNode
-      started <- startIndexer program (scratch </> "home") scratch "start" ["--net", "btcreg", "--dir", scratch </> "index", "--bitcoind", fake, "--wallet", "--descriptors", accounts]
-      code <- waitForProcess started.process
-      errors <- lines <$> readFile' started.errors
-      (code, errors)
+      let given = ["--net", "btcreg", "--dir", scratch </> "index", "--bitcoind", fake]
+      (code, _, errors) <- runIndexer program (given <> ["--wallet", "--descriptors", accounts])
+      (code, lines errors)
         `shouldBe` (ExitFailure 1, questionLines <> ["The indexer cannot ask whether to start the first sync of wallet mode: its standard input is not a terminal. Start it once in a terminal to answer, or give --yes to say yes in advance."])
   it "starts no node and makes no wallet index when it stops without a terminal" $
     withProgram $ \program scratch -> do
       accounts <- accountsIn scratch
       fake <- canonicalizePath fakeNode
-      started <- startIndexer program (scratch </> "home") scratch "start" ["--net", "btcreg", "--dir", scratch </> "index", "--bitcoind", fake, "--wallet", "--descriptors", accounts]
-      _ <- waitForProcess started.process
+      let given = ["--net", "btcreg", "--dir", scratch </> "index", "--bitcoind", fake]
+      _ <- runIndexer program (given <> ["--wallet", "--descriptors", accounts])
       mapM (doesPathExist . ((scratch </> "index") </>)) ["node", "wallet", "wallet-1", "index-id"] `shouldReturn` [False, False, False, False]
   it "starts nothing after a no on its terminal, and says so" $
     withProgram $ \program scratch -> do
@@ -132,14 +133,11 @@ othersFolderSpec :: Spec
 othersFolderSpec = describe "on the folder of the node of a whole index, whose blocks its node would delete" $ do
   it "stops at its first start without a terminal, also with --yes, after the question in its log and a line that says what to do, with the code 1" $
     withProgram $ \program scratch -> do
-      (node, started) <- startOnWholeNode program scratch ["--yes"]
-      code <- waitForProcess started.process
-      errors <- lines <$> readFile' started.errors
-      (code, errors) `shouldBe` (ExitFailure 1, wholeQuestionLines node <> [cannotAskWhole node])
+      (node, code, errors) <- runOnWholeNode program scratch ["--yes"]
+      (code, lines errors) `shouldBe` (ExitFailure 1, wholeQuestionLines node <> [cannotAskWhole node])
   it "leaves the blocks and the node file of that folder, and makes no wallet index, when it stops without a terminal" $
     withProgram $ \program scratch -> do
-      (node, started) <- startOnWholeNode program scratch ["--yes"]
-      _ <- waitForProcess started.process
+      (node, _, _) <- runOnWholeNode program scratch ["--yes"]
       left <- (,) <$> B.length <$> B.readFile (node </> "regtest" </> "blocks" </> "blk00000.dat") <*> readFile' (node </> "indexer-node")
       made <- mapM (doesPathExist . ((scratch </> "index") </>)) ["wallet", "wallet-1", "index-id"]
       (left, made) `shouldBe` ((3000000, "pid 4242\nrpc 4001\nsequence 4002\n"), [False, False, False])
@@ -159,11 +157,10 @@ othersFolderSpec = describe "on the folder of the node of a whole index, whose b
       _ <- stopBy sigTERM first.process
       node <- wholeIndexNodeIn scratch
       port <- freePort
-      later <- startIndexer program (scratch </> "home") scratch "later" (arguments scratch bitcoind port <> ["--node-data", node, "--new-sync", "--yes"])
-      code <- waitForProcess later.process
-      errors <- lines <$> readFile' later.errors
+      (code, _, errors) <-
+        runIndexer program (arguments scratch bitcoind port <> ["--node-data", node, "--new-sync", "--yes"])
       next <- doesPathExist (scratch </> "index" </> "wallet-2")
-      (code, errors, next) `shouldBe` (ExitFailure 1, wholeFolderLines node <> [cannotAskWhole node], False)
+      (code, lines errors, next) `shouldBe` (ExitFailure 1, wholeFolderLines node <> [cannotAskWhole node], False)
 
 -- | Makes, in the scratch folder, the data folder of the stopped node of a
 -- whole index of regtest: its node file, which names no wallet index, and
@@ -176,16 +173,17 @@ wholeIndexNodeIn scratch = do
   B.writeFile (node </> "regtest" </> "blocks" </> "blk00000.dat") (B.replicate 3000000 0)
   pure node
 
--- | Starts the first start of wallet mode with no terminal, the node of
--- the indexer in the folder of 'wholeIndexNodeIn', with more arguments:
--- the folder, and the program.
-startOnWholeNode :: FilePath -> FilePath -> [String] -> IO (FilePath, Started)
-startOnWholeNode program scratch more = do
+-- | Runs the first start of wallet mode with no terminal, the node of
+-- the indexer in the folder of 'wholeIndexNodeIn', with more arguments,
+-- until it ends: the folder, the exit code, and the standard error.
+runOnWholeNode :: Built -> FilePath -> [String] -> IO (FilePath, ExitCode, String)
+runOnWholeNode program scratch more = do
   accounts <- accountsIn scratch
   node <- wholeIndexNodeIn scratch
   fake <- canonicalizePath fakeNode
-  started <- startIndexer program (scratch </> "home") scratch "start" (["--net", "btcreg", "--dir", scratch </> "index", "--bitcoind", fake, "--node-data", node, "--wallet", "--descriptors", accounts] <> more)
-  pure (node, started)
+  let given = ["--net", "btcreg", "--dir", scratch </> "index", "--bitcoind", fake, "--node-data", node]
+  (code, _, errors) <- runIndexer program (given <> ["--wallet", "--descriptors", accounts] <> more)
+  pure (node, code, errors)
 
 -- | The lines of the question before the first sync for the wallet, on
 -- regtest, with the node of the indexer in the folder of the node of a
@@ -221,22 +219,23 @@ refusalSpec = describe "a start refused" $ do
         accounts <- accountsIn scratch
         cookie <- takeWhile (/= '\n') <$> readFile' (node.folder </> "regtest" </> ".cookie")
         port <- freePort
-        started <- startIndexer program (scratch </> "home") scratch "start" ["--net", "btctest4", "--dir", scratch </> "index", "--node", node.folder, "--node-rpc", "http://" <> cookie <> "@127.0.0.1:" <> show node.ports.rpc, "--port", show port, "--wallet", "--descriptors", accounts, "--yes"]
-        timeout (backstopSeconds * 1000000) (waitForProcess started.process) `finally` stopStarted started `shouldReturn` Just (ExitFailure 1)
+        (code, _, _) <-
+          runIndexer program $
+            ["--net", "btctest4", "--dir", scratch </> "index", "--node", node.folder]
+              <> ["--node-rpc", "http://" <> cookie <> "@127.0.0.1:" <> show node.ports.rpc]
+              <> ["--port", show port, "--wallet", "--descriptors", accounts, "--yes"]
+        code `shouldBe` ExitFailure 1
   it "refuses, before its question and with the code 1, a node of the user's with prune=1 that another wallet index serves, and writes nothing in the folder of the index" $
     withPrunedNode $ \program scratch node -> do
       writeFile (node.folder </> "indexer-wallet") "index 0a1b2c3d4e5f60718293a4b5c6d7e8f9\n"
-      started <- startBeside program scratch node
-      code <- timeout (backstopSeconds * 1000000) (waitForProcess started.process) `finally` stopStarted started
-      errors <- readFile' started.errors
+      (code, _, errors) <- runIndexer program =<< firstBeside scratch node
       exists <- mapM (doesPathExist . ((scratch </> "index") </>)) ["index-id", "wallet"]
-      (code, errors, exists) `shouldBe` (Just (ExitFailure 1), servesOther node.folder, [False, False])
+      (code, errors, exists) `shouldBe` (ExitFailure 1, servesOther node.folder, [False, False])
   it "refuses an option of wallet mode without --wallet, in a folder of no index, with the code 1" $
     withProgram $ \program scratch -> do
       accounts <- accountsIn scratch
-      started <- startIndexer program (scratch </> "home") scratch "start" ["--net", "btcreg", "--dir", scratch </> "index", "--descriptors", accounts]
-      code <- waitForProcess started.process
-      errors <- readFile' started.errors
+      (code, _, errors) <-
+        runIndexer program ["--net", "btcreg", "--dir", scratch </> "index", "--descriptors", accounts]
       (code, errors) `shouldBe` (ExitFailure 1, "--descriptors is an option of wallet mode, which the first start of an index asks for with --wallet. Give --wallet with it, in a folder of its own, or start without it.\n")
   it "refuses, before its question, a folder of --node-data that holds the blocks of another network and none of its own, and writes nothing there" $
     withProgram $ \program scratch -> do
@@ -245,53 +244,47 @@ refusalSpec = describe "a start refused" $ do
       createDirectoryIfMissing True (node </> "blocks")
       writeFile (node </> "blocks" </> "blk00000.dat") ""
       fake <- canonicalizePath fakeNode
-      started <- startIndexer program (scratch </> "home") scratch "start" ["--net", "btcreg", "--dir", scratch </> "index", "--bitcoind", fake, "--node-data", node, "--wallet", "--descriptors", accounts]
-      code <- waitForProcess started.process
-      (,,) code <$> readFile' started.errors <*> listDirectory node
+      let given = ["--net", "btcreg", "--dir", scratch </> "index", "--bitcoind", fake, "--node-data", node]
+      (code, _, errors) <- runIndexer program (given <> ["--wallet", "--descriptors", accounts])
+      (code,errors,) <$> listDirectory node
         `shouldReturn` (ExitFailure 1, "The folder " <> node <> " holds the blocks of a node of another network, in " <> node <> "/blocks, and none of btcreg. The indexer runs its node of btcreg in a folder of that network only: give it another folder with --node-data.\n", ["blocks"])
 
 claimSpec :: Spec
 claimSpec = describe "beside a node of the user's that deletes its blocks on request" $ do
   it "claims a free node for its index: the file indexer-wallet of the node's folder names the id of the index" $
     withPrunedNode $ \program scratch node -> do
-      started <- startBeside program scratch node
-      let file = node.folder </> "indexer-wallet"
-      eventually (doesPathExist file) `finally` stopStarted started
+      claimOnce program scratch node
       identity <- readFile' (scratch </> "index" </> "index-id")
-      readFile' file `shouldReturn` ("index " <> identity)
+      readFile' (node.folder </> "indexer-wallet") `shouldReturn` ("index " <> identity)
   -- A copy has the same id as the index, which the claim cannot tell
   -- apart: two copies would each prune the node behind their own reads
   it "ends with the code 1 a copy of its folder started on the same node while it runs there, and goes on" $
     withPrunedNode $ \program scratch node -> do
-      first <- startBeside program scratch node
-      eventually (doesPathExist (node.folder </> "indexer-wallet")) `finally` stopStarted first
-      callProcess "cp" ["-a", scratch </> "index", scratch </> "copy"]
-      running <- startBesideWith program scratch node "running" []
-      flip finally (stopStarted running) $ do
-        caughtUp running
-        copy <- startBesideIn program scratch (scratch </> "copy") node "copy" []
-        code <- timeout (backstopSeconds * 1000000) (waitForProcess copy.process) `finally` stopStarted copy
-        said <- lines <$> readFile' copy.errors
-        alive <- getProcessExitCode running.process
-        (code, drop (length said - 1) said, alive) `shouldBe` (Just (ExitFailure 1), [copyRuns node.folder], Nothing)
+      claimOnce program scratch node
+      copyFolder (scratch </> "index") (scratch </> "copy")
+      given <- besideNode (scratch </> "index") node []
+      running <- serveIndexer program given (Prints hasChain)
+      (code, _, errors) <- runIndexer program =<< besideNode (scratch </> "copy") node []
+      let said = lines errors
+      -- One that had ended by itself would not end well here
+      ended <- stop running
+      (code, drop (length said - 1) said, ended) `shouldBe` (ExitFailure 1, [copyRuns node.folder], ExitSuccess)
   -- A yes to either question would write before the follower refused
   it "refuses, before the question of an added account and with the code 1, a node that another wallet index claimed since, and adds no account" $
     withClaimedSince $ \program scratch node -> do
       both <- bothAccountsIn scratch
-      later <- startBesideWith program scratch node "later" ["--descriptors", both, "--yes"]
-      code <- timeout (backstopSeconds * 1000000) (waitForProcess later.process) `finally` stopStarted later
-      errors <- readFile' later.errors
+      (code, _, errors) <-
+        runIndexer program =<< besideNode (scratch </> "index") node ["--descriptors", both, "--yes"]
       kept <- filter (not . ("#" `isPrefixOf`)) . lines <$> readFile' (scratch </> "index" </> "wallet-1" </> "descriptors")
-      (code, errors, length kept) `shouldBe` (Just (ExitFailure 1), servesOther node.folder, 1)
+      (code, errors, length kept) `shouldBe` (ExitFailure 1, servesOther node.folder, 1)
   it "refuses, before the question of a new first sync with an added account and with the code 1, a node that another wallet index claimed since, and keeps the index as it was" $
     withClaimedSince $ \program scratch node -> do
       both <- bothAccountsIn scratch
-      later <- startBesideWith program scratch node "later" ["--descriptors", both, "--new-sync", "--yes"]
-      code <- timeout (backstopSeconds * 1000000) (waitForProcess later.process) `finally` stopStarted later
-      errors <- readFile' later.errors
+      (code, _, errors) <-
+        runIndexer program =<< besideNode (scratch </> "index") node ["--descriptors", both, "--new-sync", "--yes"]
       next <- doesPathExist (scratch </> "index" </> "wallet-2")
       kept <- filter (not . ("#" `isPrefixOf`)) . lines <$> readFile' (scratch </> "index" </> "wallet-1" </> "descriptors")
-      (code, errors, next, length kept) `shouldBe` (Just (ExitFailure 1), servesOther node.folder, False, 1)
+      (code, errors, next, length kept) `shouldBe` (ExitFailure 1, servesOther node.folder, False, 1)
 
 -- | The line that ends a copy of the index started on a node of the
 -- user's, given the node's folder, while the index runs there.
@@ -310,41 +303,43 @@ servesOther folder =
 -- | 'withPrunedNode', after a first start of an index of the wpkh account
 -- that claimed the node, stopped; then the user freed the node, and the
 -- index 0a1b2c3d4e5f60718293a4b5c6d7e8f9 claimed it.
-withClaimedSince :: (FilePath -> FilePath -> LinkedNode -> IO ()) -> IO ()
+withClaimedSince :: (Built -> FilePath -> LinkedNode -> IO ()) -> IO ()
 withClaimedSince action = withPrunedNode $ \program scratch node -> do
-  first <- startBeside program scratch node
-  let file = node.folder </> "indexer-wallet"
-  eventually (doesPathExist file) `finally` stopStarted first
-  writeFile file "index 0a1b2c3d4e5f60718293a4b5c6d7e8f9\n"
+  claimOnce program scratch node
+  writeFile (node.folder </> "indexer-wallet") "index 0a1b2c3d4e5f60718293a4b5c6d7e8f9\n"
   action program scratch node
 
 -- | Runs a case with the built program, a scratch folder, and a regtest
 -- node of the user's that deletes its blocks on request and answers REST.
-withPrunedNode :: (FilePath -> FilePath -> LinkedNode -> IO ()) -> IO ()
+withPrunedNode :: (Built -> FilePath -> LinkedNode -> IO ()) -> IO ()
 withPrunedNode action = withProgram $ \program scratch -> withPruningUserNode (scratch </> "node") (action program scratch)
 
--- | Starts the first sync of a new index of btcreg beside a node of the
--- user's, with the answer yes.
-startBeside :: FilePath -> FilePath -> LinkedNode -> IO Started
-startBeside program scratch node = do
+-- | Runs the first sync of a new index of btcreg beside a node of the
+-- user's until the index has claimed the node, and stops it.
+claimOnce :: Built -> FilePath -> LinkedNode -> IO ()
+claimOnce program scratch node = do
+  given <- firstBeside scratch node
+  first <- serveIndexer program given (Answers (void (readFile' (node.folder </> "indexer-wallet"))))
+  void (stop first)
+
+-- | The arguments of the first sync of a new index of btcreg beside a
+-- node of the user's, with the answer yes.
+firstBeside :: FilePath -> LinkedNode -> IO [String]
+firstBeside scratch node = do
   accounts <- accountsIn scratch
-  startBesideWith program scratch node "start" ["--wallet", "--descriptors", accounts, "--yes"]
+  besideNode (scratch </> "index") node ["--wallet", "--descriptors", accounts, "--yes"]
 
--- | Starts the program on the index of btcreg of the scratch folder,
--- beside a node of the user's, with more arguments, its outputs named
--- after a word.
-startBesideWith :: FilePath -> FilePath -> LinkedNode -> String -> [String] -> IO Started
-startBesideWith program scratch = startBesideIn program scratch (scratch </> "index")
+-- | The arguments of a start on the index of btcreg of a folder, beside a
+-- node of the user's, with a free port and more arguments.
+besideNode :: FilePath -> LinkedNode -> [String] -> IO [String]
+besideNode index node more = freePort >>= \port -> besideNodeOn port index node more
 
--- | 'startBesideWith', on the index of a folder.
-startBesideIn :: FilePath -> FilePath -> FilePath -> LinkedNode -> String -> [String] -> IO Started
-startBesideIn program scratch index node word more = freePort >>= \port -> startBesideOn program scratch index node port word more
-
--- | 'startBesideIn', with the port where the program answers.
-startBesideOn :: FilePath -> FilePath -> FilePath -> LinkedNode -> Int -> String -> [String] -> IO Started
-startBesideOn program scratch index node port word more = do
+-- | 'besideNode', with the port where the program answers.
+besideNodeOn :: Int -> FilePath -> LinkedNode -> [String] -> IO [String]
+besideNodeOn port index node more = do
   cookie <- takeWhile (/= '\n') <$> readFile' (node.folder </> "regtest" </> ".cookie")
-  startIndexer program (scratch </> "home") scratch word (["--net", "btcreg", "--dir", index, "--node", node.folder, "--node-rpc", "http://" <> cookie <> "@127.0.0.1:" <> show node.ports.rpc, "--port", show port] <> more)
+  let rpc = "http://" <> cookie <> "@127.0.0.1:" <> show node.ports.rpc
+  pure (["--net", "btcreg", "--dir", index, "--node", node.folder, "--node-rpc", rpc, "--port", show port] <> more)
 
 leftSpec :: Spec
 leftSpec = describe "beside a node of the user's whose chain loses blocks" $ do
@@ -355,9 +350,10 @@ leftSpec = describe "beside a node of the user's whose chain loses blocks" $ do
       mine node.rpc 40
       accounts <- accountsIn scratch
       port <- freePort
-      started <- startBesideOn program scratch (scratch </> "index") node port "start" ["--wallet", "--descriptors", accounts, "--yes"]
-      flip finally (stopStarted started) $ do
-        _ <- eventuallyGives (== Just (200, Just 40, 40)) (blocksHealthServed port)
+      given <- besideNodeOn port (scratch </> "index") node ["--wallet", "--descriptors", accounts, "--yes"]
+      let synced = blocksHealthServed port >>= (`shouldBe` Just (200, Just 40, 40))
+      started <- serveIndexer program given (Answers synced)
+      flip finally (stop started) $ do
         Right six <- call node.rpc "getblockhash" [Number 6]
         mustCall node.rpc "invalidateblock" [six]
         -- Blocks 6 to 40 leave: the newest block and the best header are 5
@@ -413,12 +409,12 @@ runSpec = describe "on the regtest node that it runs" $ do
       payFirstAddress first
       eventually ((== Just (5000000000, 1)) <$> received first.port)
       _ <- stopBy sigTERM first.process
-      callProcess "cp" ["-a", scratch </> "index", scratch </> "copy"]
+      copyFolder (scratch </> "index") (scratch </> "copy")
       port <- freePort
-      copy <- startIndexer program (scratch </> "home") scratch "copy" ["--net", "btcreg", "--dir", scratch </> "copy", "--bitcoind", bitcoind, "--port", show port]
-      caughtUp copy
+      let onCopy = ["--net", "btcreg", "--dir", scratch </> "copy", "--bitcoind", bitcoind, "--port", show port]
+      copy <- serveIndexer program onCopy (Prints hasChain)
       -- 50 BTC: 5,000,000,000 sat
-      (received port `finally` stopStarted copy) `shouldReturn` Just (5000000000, 1)
+      (received port `finally` stop copy) `shouldReturn` Just (5000000000, 1)
   it "reads the chain again with --new-sync, from a node started once with -reindex, and answers the same balance" $
     withProgram $ \program scratch -> withBitcoind $ \bitcoind -> do
       accounts <- accountsIn scratch
@@ -564,10 +560,10 @@ withWallet answer more check = withProgram $ \program scratch -> withBitcoind $ 
 
 -- | Starts the program, with more arguments, and waits until it has the
 -- node's chain.
-startWallet :: (HasCallStack) => FilePath -> FilePath -> FilePath -> String -> [String] -> IO Wallet
+startWallet :: (HasCallStack) => Built -> FilePath -> FilePath -> String -> [String] -> IO Wallet
 startWallet program scratch bitcoind word more = do
   port <- freePort
-  started <- startIndexer program (scratch </> "home") scratch word (arguments scratch bitcoind port <> more)
+  started <- startIndexer program.path (scratch </> "home") scratch word (arguments scratch bitcoind port <> more)
   caughtUp started
   pure Wallet {process = started.process, port, node = scratch </> "index" </> "node", errors = started.errors, output = started.output}
 
@@ -576,13 +572,17 @@ startWallet program scratch bitcoind word more = do
 arguments :: FilePath -> FilePath -> Int -> [String]
 arguments scratch bitcoind port = ["--net", "btcreg", "--dir", scratch </> "index", "--bitcoind", bitcoind, "--port", show port]
 
+-- | What the program says once the wallet index has the node's chain.
+hasChain :: String
+hasChain = "The wallet index has the node's chain"
+
 -- | Waits until the standard output of a program says that the wallet
 -- index has the node's chain, up to the backstop. A case that waits in
 -- vain fails there, and shows the end of the program's log, which says
 -- why.
 caughtUp :: (HasCallStack) => Started -> IO ()
 caughtUp started =
-  eventually (any ("The wallet index has the node's chain" `isPrefixOf`) . lines <$> readFile' started.output)
+  eventually (any (hasChain `isPrefixOf`) . lines <$> readFile' started.output)
     `onException` (readFile' started.errors >>= \logged -> hPutStr stderr ("The end of the log of the program, " <> started.errors <> ":\n" <> unlines (lastLines (lines logged))))
   where
     lastLines logged = drop (length logged - 20) logged

@@ -80,7 +80,7 @@ import System.FilePath ((</>))
 import Trial.Ask (Reply (..), Source (..), ask, get)
 import Trial.Env (Env (..), rpc)
 import Trial.Hw.Home
-import Trial.Options (Ports (..), Settings (..))
+import Trial.Options (Ports (..))
 import Trial.Rpc (callNode, coins, field, integer, items, maybeField, quit, satoshisOf, text)
 import Trial.Servers (bestHash)
 import Trial.Stages (Fate (..), serverFate)
@@ -100,7 +100,8 @@ data Mode
 -- mode, and what the run gathers.
 data HwRun = HwRun
   { env :: !Env,
-    hw :: !Hw,
+    -- | the program of haskoin-wallet
+    hw :: !FilePath,
     mode :: !Mode,
     -- | the node's wallet that pays @hw@ and mines
     funds :: !Rpc,
@@ -114,7 +115,7 @@ data HwRun = HwRun
 
 -- | A new run of the stage in a mode, with the whole index and
 -- haskoin-store as its servers.
-newHwRun :: Env -> Hw -> Mode -> IO HwRun
+newHwRun :: Env -> FilePath -> Mode -> IO HwRun
 newHwRun env hw mode = do
   secret <- newIORef []
   checked <- newIORef 0
@@ -128,7 +129,7 @@ walletPort run = run.env.ports.wallet
 -- | Runs an action with a new home of a name, whose settings name the
 -- server on a port ('withHome').
 withHomeOn :: HwRun -> Int -> String -> (Home -> IO a) -> IO a
-withHomeOn run = withHome run.hw run.env.settings.work run.env.net
+withHomeOn run = withHome run.hw run.env.net
 
 -- | Prints a line of the run.
 say :: Text -> IO ()

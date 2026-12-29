@@ -68,10 +68,9 @@ extra-deps:
   # vendor/README.md says what differs and when to delete the folder. The
   # path has no "./": check-stack-paths of the CI rejects one that starts so.
   - vendor/recv-0.1.3
-  # testbed, which runs the programs of a trial (the nodes, Valkey and
-  # haskoin-store in containers of Podman) for as long as the trial and
-  # removes what a killed run left, is not in the snapshot. Only the
+  # testbed, which starts the programs that a test or a trial needs, and
+  # ends them with it, is not in the snapshot. Only the specs and the
   # benchmarks store-compare and cash-test-data (bench/trials) use it,
   # which are never released.
   - git: https://github.com/jprupp/testbed
-    commit: 365615f756d9a3f7bfa3cc22fd786b8ec8286429
+    commit: e5040c8b05f8dc137b158f735c323adf84a6bccb

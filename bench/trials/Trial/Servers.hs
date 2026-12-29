@@ -3,29 +3,24 @@
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
--- | The two servers of a trial: haskoin-store 3, with Valkey, in a group of
--- containers of testbed, and the indexer, a plain process of this build;
--- and the waits until both have a block.
+-- | The two servers of a trial: haskoin-store 3, with Valkey, and the
+-- indexer, a plain process of this build; and the waits until both have a
+-- block.
 --
 -- __haskoin-store__ follows the trial's node as the indexer does: it reads
 -- the chain over the node's RPC and from its block files, hears each
--- change over ZeroMQ, and publishes over the RPC; it has no peers. It runs
--- on the network of the machine, so that it reaches the node on the
--- loopback and serves on a fixed port; as root of its container, which
--- rootless Podman maps to the user of the trial, since the node's files are
--- that user's alone; with the node's blocks folder read-only at the same
--- path, and its database in @WORK\/store@, which a later run takes again.
--- It has no prices, which would ask a server on the Internet. Its program
--- is that of the flake of haskoin-store at 'storeFlake', or that of an
--- image of a registry (@--store-image@). Valkey listens on a socket of the
--- group, and keeps nothing on disk; it comes from the same flake, which a
--- binary cache holds.
+-- change over ZeroMQ, and publishes over the RPC; it has no peers. Its
+-- program is that of @--store BIN@, which testbed starts here: not in a
+-- container, where testbed shows a program none of the folders that the
+-- store needs, which are the blocks of the node and its own database in
+-- @WORK\/store@, which a later run takes again. It has no prices, which
+-- would ask a server on the Internet.
 --
--- Neither has an endpoint that testbed checks: the group is ready once
--- Valkey takes connections and the store answers @GET \/health@.
+-- __Valkey__ is that of the @PATH@, else that of nixpkgs in a container
+-- (testbed's 'nixpkgs'). It listens on a socket in the folder of testbed,
+-- and keeps nothing on disk.
 module Trial.Servers
-  ( storeFlake,
-    withStore,
+  ( withStore,
     Indexer (..),
     newIndexer,
     startIndexer,
@@ -37,7 +32,8 @@ module Trial.Servers
 where
 
 import Control.Concurrent (threadDelay)
-import Control.Monad (unless)
+import Control.Exception (finally)
+import Control.Monad (unless, void)
 import Data.Bytewise.Json (Value (..), decodeStrict)
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.List (isInfixOf)
@@ -49,98 +45,61 @@ import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
 import System.IO (IOMode (..))
 import System.Process (getPid)
-import Testbed.Container
+import Testbed (Ready (..), command, folder, nixpkgs, start, stop, withWorkspace)
 import Trial.Ask (Asker, Reply (..), Source (..), ask, get)
-import Trial.Options (Ports (..), Settings (..), StoreProgram (..))
+import Trial.Options (Ports (..), Settings (..))
 import Trial.Rpc (maybeField, quit, storePassword, storeUser)
-
--- | The flake of haskoin-store that gives the store and Valkey, at one
--- commit: its release 3.0.0 (the tag @v3.0.0@), on haskoin-core 4.0.0 and
--- warpy-server 0.1.0, the releases that this package links. Nix builds
--- the store on the first run of a machine, unless a binary cache that it
--- reads holds it; Valkey comes from the cache of nixpkgs.
-storeFlake :: String
-storeFlake = "github:jprupp/haskoin-store/07e974cb50fa7d0029b14b6a0414e1d461244d2d"
 
 -- | Runs Valkey and haskoin-store for the length of an action, on the
 -- network of a run (@btcreg@, @bchreg@), following the node whose blocks
--- folder is given.
+-- folder is given. The store is ready once it answers @GET \/health@.
 withStore :: Settings -> Ports -> Text -> FilePath -> Asker -> IO a -> IO a
 withStore settings ports net blocks asker action = do
-  let folder = settings.work </> "store"
-  createDirectoryIfMissing True folder
-  withGroup (storeGroup settings ports net blocks folder asker) (const action)
-
--- | The group of Valkey and haskoin-store.
-storeGroup :: Settings -> Ports -> Text -> FilePath -> FilePath -> Asker -> GroupSpec
-storeGroup settings ports net blocks folder asker =
-  (containerGroup (settings.names <> "-" <> show settings.first) [valkey, store])
-    { ready = [Accepts "redis", Probe "haskoin-store answers GET /health" (const health)],
-      -- the first run of the flake's store may wait for Nix to build it
-      readyWithin = 600
-    }
+  program <- maybe (quit "give --store BIN, the program haskoin-store of its release 3") pure settings.store
+  createDirectoryIfMissing True database
+  withWorkspace $ \workspace -> do
+    let socket = folder workspace </> "valkey.sock"
+    let server = nixpkgs "valkey" "valkey-server"
+    valkey <- start workspace server (valkeyArguments socket) (Prints "eady to accept connections")
+    store <- start workspace (command program) (storeArguments socket) (Answers health)
+    action `finally` (stop store >> stop valkey)
   where
-    valkey =
-      (container "valkey" (Flake (flakeProgram storeFlake "valkey" "bin/valkey-server") {builds = BuildsRefused}))
-        { command = ["--port", "0", "--unixsocket", socketInside "redis", "--unixsocketperm", "777", "--save", "", "--appendonly", "no"] <> eviction,
-          memory = Just settings.valkeyMemory,
-          options = ["--memory-swap", settings.valkeyMemory],
-          endpoints = [Native "redis"]
-        }
-    -- haskoin-store 3.0.0 refuses a Valkey that never evicts an entry of
-    -- its xpub cache: it wants a bound and a policy that evicts only the
-    -- keys with an expiry. Valkey reads the size of the container in
-    -- decimal units (1g is 10^9 bytes), Podman in binary ones, so the
-    -- bound is under the memory of the container.
-    eviction = ["--maxmemory", settings.valkeyMemory, "--maxmemory-policy", "volatile-lru"]
-    store =
-      (container "store" image)
-        { entrypoint,
-          memory = Just settings.storeMemory,
-          options =
-            [ "--network=host",
-              "--user",
-              "0:0",
-              "--memory-swap",
-              settings.storeMemory,
-              "--volume",
-              blocks <> ":" <> blocks <> ":ro",
-              "--volume",
-              folder <> ":" <> folder
-            ],
-          command =
-            [ "--net",
-              T.unpack net,
-              "--dir",
-              folder,
-              "--host",
-              "127.0.0.1",
-              "--port",
-              show ports.store,
-              "--node-rpc",
-              "http://" <> storeUser <> ":" <> storePassword <> "@127.0.0.1:" <> show ports.rpc <> "/",
-              "--node-blocks",
-              blocks,
-              "--redis-url",
-              "unix:" <> socketInside "redis",
-              "--block-timeout",
-              "3153600000",
-              "--tx-timeout",
-              "3153600000",
-              "--no-blockchain-info",
-              "--block-cache-mb",
-              "16",
-              "+RTS",
-              "-N2",
-              "-A8m",
-              "-RTS"
-            ]
-        }
-    (image, entrypoint) = case settings.store of
-      StoreFromFlake -> (Flake (flakeProgram storeFlake "haskoin-store" "bin/haskoin-store") {builds = BuildsAllowed}, Nothing)
-      StoreFromImage reference -> (Registry reference, Just "/bin/haskoin-store")
-    -- testbed's probe does not catch the refusal of a server that is not up
-    health = either (const False) (const True) <$> trySync (ask asker FromLoopback ports.store (get "health" "/health"))
+    database = settings.work </> "store"
+    health = void (ask asker FromLoopback ports.store (get "health" "/health"))
+    -- haskoin-store 3 refuses a Valkey that never evicts an entry of its
+    -- xpub cache: it wants a bound and a policy that evicts only the keys
+    -- with an expiry
+    valkeyArguments socket =
+      ["--port", "0", "--unixsocket", socket, "--save", "", "--appendonly", "no"]
+        <> ["--maxmemory", settings.valkeyMemory, "--maxmemory-policy", "volatile-lru"]
+    storeArguments socket =
+      [ "--net",
+        T.unpack net,
+        "--dir",
+        database,
+        "--host",
+        "127.0.0.1",
+        "--port",
+        show ports.store,
+        "--node-rpc",
+        "http://" <> storeUser <> ":" <> storePassword <> "@127.0.0.1:" <> show ports.rpc <> "/",
+        "--node-blocks",
+        blocks,
+        "--redis-url",
+        "unix:" <> socket,
+        "--block-timeout",
+        "3153600000",
+        "--tx-timeout",
+        "3153600000",
+        "--no-blockchain-info",
+        "--block-cache-mb",
+        "16",
+        "+RTS",
+        "-N2",
+        "-A8m",
+        "-M" <> settings.storeMemory,
+        "-RTS"
+      ]
 
 -- | The indexer of a run, which starts in the middle of the making of the
 -- chain, and stops at the end of the run.

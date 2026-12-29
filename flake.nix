@@ -55,9 +55,9 @@
       url = "github:jprupp/warpy-server/60e84487a7195bacef6faa1742594209a17af3b4";
       flake = false;
     };
-    # the benchmarks only
+    # the tests and the benchmarks only
     testbed = {
-      url = "github:jprupp/testbed/365615f756d9a3f7bfa3cc22fd786b8ec8286429";
+      url = "github:jprupp/testbed/e5040c8b05f8dc137b158f735c323adf84a6bccb";
       flake = false;
     };
   };
@@ -102,7 +102,7 @@
             murmur3 = final.callCabal2nix "murmur3" murmur3 { };
             warpy = final.callCabal2nix "warpy" warpy { };
             warpy-server = final.callCabal2nix "warpy-server" warpy-server { };
-            testbed = final.callCabal2nix "testbed" testbed { };
+            testbed = hl.dontCheck (final.callCabal2nix "testbed" testbed { });
             # Warp reads each connection into blocks that recv takes with
             # malloc; vendor/README.md says what this copy changes.
             recv = hl.dontCheck (final.callCabal2nix "recv" ./vendor/recv-0.1.3 { });

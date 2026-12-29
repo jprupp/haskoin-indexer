@@ -18,23 +18,17 @@ It replaced `bench/check/store_compare.py` and `hw_trial.py`, deleted on
 - The program: `.stack-work/dist/x86_64-linux/ghc-9.12.5/build/store-compare/store-compare`.
   Copy it and the indexer out of `.stack-work` before a long run: a build
   replaces both under it.
-- `store-compare WORK --indexer BIN [--chain bch] --store-image IMAGE`,
-  in the scope of 40 GB. `--help` lists the options. With no
+- `store-compare WORK --indexer BIN [--chain bch] --store BIN`, in the
+  scope of 40 GB. `--help` lists the options. With no
   `--bitcoind DIR`, the node is that of the PATH, else one downloaded
   (`TestBitcoind.testNode`, for each chain).
-- The store: by default `/bin/haskoin-store` of the flake of haskoin-store
-  at `Trial.Servers.storeFlake`, which Nix builds on a first run;
-  `--store-image` takes an image instead. Develop with the images, by
-  digest: `ghcr.io/jprupp/haskoin-pod-btcreg@sha256:0de23ceb…` and
-  `-bchreg@sha256:b2c8b827…` (the full digests: haskoin-wallet's
-  `regtest/images`). Valkey always comes from the flake, from its cache.
-  The images are another build than the flake's 3.0.0: on 2026-12-20
-  they gave 40 new differences on each chain (`OPTIONS` in `Allow`, a
-  height of 2^32 read as 0), and `hw` 0.10.0 refused them. A check
-  before a release uses the flake.
-- A new pin of `storeFlake`: check its 40 digits against
-  `git -C ../haskoin-store rev-parse`; no build or spec reads it, and a
-  wrong one stops the run at once (Nix: HTTP 422, "No commit found").
+- The store: `--store BIN`, a program of this machine, since a container of
+  testbed shows no folder of the node. Its release 3.0.0, out of WORK:
+  `nix build github:jprupp/haskoin-store/07e974cb50fa7d0029b14b6a0414e1d461244d2d#haskoin-store`.
+  Valkey is that of the PATH, else testbed's from nixpkgs.
+- The images of haskoin-pod are another build than that 3.0.0: on
+  2026-12-20 they gave 40 new differences on each chain (`OPTIONS` in
+  `Allow`, a height of 2^32 read as 0), and `hw` 0.10.0 refused them.
 - `--keep`: the trial stays alive and holds the nodes, Valkey, the store
   and the indexer (testbed ends them with it); `--stop` sends SIGTERM to
   the pid in `WORK/trial.pid`. `--reuse` asks what still answers, and
@@ -52,7 +46,7 @@ It replaced `bench/check/store_compare.py` and `hw_trial.py`, deleted on
 - After the comparison, in the same run: against the whole index, wallet
   mode, and on Bitcoin wallet mode on a pruned node, one run each, all
   of `hw_trial.py`'s checks. A failed run prints `failed: STEP: WHY`, the
-  next goes on, and the trial ends with 1. `hw.md`: the image of `hw`.
+  next goes on, and the trial ends with 1.
 - A run of the stage needs the whole comparison before it (about 10
   minutes): there is no stage alone, as `hw_trial.py` on a kept WORK was.
 - Each read of `WORK/wallet-index.err` starts at the length before the
@@ -61,8 +55,8 @@ It replaced `bench/check/store_compare.py` and `hw_trial.py`, deleted on
 
 ## What differs from the Python
 
-- `--image` (the store's image) is gone: `--store-image`, and the flake
-  by default. The default ports are 29201, not 39201.
+- `--image` (the store's image) is gone: `--store BIN`. The default ports
+  are 29201, not 39201.
 - The four addresses spread over the grid were `random.sample(names, 4)`
   with seed 7: now four spread evenly over the sorted names
   (`Trial.Requests.spread`).
@@ -75,12 +69,11 @@ It replaced `bench/check/store_compare.py` and `hw_trial.py`, deleted on
 
 ## Haskoin Store 3
 
-- It needs `--user 0:0` (the node's files are mode 600), the blocks folder
-  mounted at the same path, `hashblock` (and `sequence` or `hashtx`)
-  published, and `-maxtipage` on the node, or it waits out a first download.
+- It needs to read the node's files (mode 600), `hashblock` (and
+  `sequence` or `hashtx`) published, and `-maxtipage` on the node, or it waits out a first download.
 - Since 3.0.0 it ends at its start ("stopped before its group was ready")
   unless Valkey has `--maxmemory` above 0 and a `volatile-` policy
-  (`evictionProblem` of its `Startup.hs`): `eviction` of `Trial.Servers`.
+  (`evictionProblem` of its `Startup.hs`): `withStore` of `Trial.Servers`.
 - It compresses for the loopback, the indexer does not: a client from
   another address (`Trial.Ask.otherSource`) compares the codings.
 - Some differences come and go with the order in which the store hears

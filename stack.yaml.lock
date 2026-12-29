@@ -93,15 +93,15 @@ packages:
     commit: 60e84487a7195bacef6faa1742594209a17af3b4
     git: https://github.com/jprupp/warpy-server
 - completed:
-    commit: 365615f756d9a3f7bfa3cc22fd786b8ec8286429
+    commit: e5040c8b05f8dc137b158f735c323adf84a6bccb
     git: https://github.com/jprupp/testbed
     name: testbed
     pantry-tree:
-      sha256: b1169a423daca3c78e8341ba4089fd1f92af58f6e89ec27c88848fddcd448684
-      size: 1937
-    version: 0.3.1
+      sha256: c4742f1e483a4dcedccd9b1ecc0335274b824980cfcb702bc8e28ce640188f4a
+      size: 1473
+    version: 0.4.0
   original:
-    commit: 365615f756d9a3f7bfa3cc22fd786b8ec8286429
+    commit: e5040c8b05f8dc137b158f735c323adf84a6bccb
     git: https://github.com/jprupp/testbed
 snapshots:
 - completed:

@@ -6,10 +6,10 @@ import Data.Maybe (fromMaybe)
 import Haskoin.Indexer.FolderLock (folderIdentity, identityName)
 import Haskoin.Indexer.Managed.IndexId
 import Haskoin.Indexer.Managed.Node (otherOwner)
+import Haskoin.Indexer.Programs (copyFolder)
 import Haskoin.Indexer.RegtestData (withFolderOf)
 import System.Directory (createDirectory)
 import System.FilePath ((</>))
-import System.Process (callProcess)
 import Test.Hspec
 
 spec :: Spec
@@ -43,7 +43,7 @@ folderSpec = describe "kept in the folder of the index" $ do
     withFolderOf [] $ \scratch -> do
       createDirectory (scratch </> "index")
       writeIndexId (scratch </> "index") thisIndex
-      callProcess "cp" ["-a", scratch </> "index", scratch </> "copy"]
+      copyFolder (scratch </> "index") (scratch </> "copy")
       keptIndexId (scratch </> "copy") `shouldReturn` Right thisIndex
   it "names an index made before its file as the node file of its node names it" $
     withOldIndex $ \index old ->
@@ -51,7 +51,7 @@ folderSpec = describe "kept in the folder of the index" $ do
   it "names, in a copy made after the next start of an index made before its file, the index as the node file of its node names it" $
     withOldIndex $ \index old -> do
       _ <- keptIndexId index
-      callProcess "cp" ["-a", index, index <> "-copy"]
+      copyFolder index (index <> "-copy")
       fmap (\kept -> otherOwner kept (Just old) True) <$> keptIndexId (index <> "-copy") `shouldReturn` Right Nothing
   it "is refused when the file holds no id" $
     withFolderOf [] $ \scratch -> do

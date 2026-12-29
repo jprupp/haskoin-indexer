@@ -431,6 +431,8 @@ tests:
       - -with-rtsopts=-N
     dependencies:
       - haskoin-indexer
+      # The programs that a spec starts, and their end with it (stack.yaml)
+      - testbed
       - hspec >= 2.11.17 && < 2.12
       # The SHA-256 of haskoin-core, to compare the kernel with
       - crypton >= 1.1.5 && < 2.4
