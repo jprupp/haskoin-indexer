@@ -13,37 +13,42 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
 import Data.List (isInfixOf, isPrefixOf, isSuffixOf, sort)
+import Data.ByteString.Short (fromShort)
 import Data.Map.Strict qualified as Map
 import Data.Word (Word32)
 import Haskoin.Block.Common (BlockHash, BlockHeight)
-import Haskoin.Indexer.Answers (TxList (..), bestBlock, transactions)
+import Haskoin.Indexer.Answers (TxList (..), balances, bestBlock, transactions)
 import Haskoin.Indexer.Backoff (backstopSeconds)
+import Haskoin.Indexer.Build.FirstBuild qualified as FirstBuild
 import Haskoin.Indexer.Build.Runs (Stopped (..), builtIndex)
-import Haskoin.Indexer.Files.Manifest (decodeManifest)
+import Haskoin.Indexer.Files.Manifest (Manifest (..), decodeManifest)
 import Haskoin.Indexer.Files.Txids (idPrefix)
 import Haskoin.Indexer.Follow
 import Haskoin.Indexer.Follow.Chain (ChainProblem (..))
 import Haskoin.Indexer.Follow.Fold (FoldStep (..), removeUnnamed, undoStoppedFold)
 import Haskoin.Indexer.Follow.Join (JoinStep (..))
 import Haskoin.Indexer.Follow.Loop (lasting)
+import Haskoin.Indexer.Follow.Node (loadMempool)
 import Haskoin.Indexer.Hex (blockHash, txHash)
-import Haskoin.Indexer.Layers (Layers (..), settledLayers, tipHoldsTx)
+import Haskoin.Indexer.Layers (Layers (..), setMempool, settledLayers, tipHoldsTx)
 import Haskoin.Indexer.Layers qualified as Layers (confirmed)
-import Haskoin.Indexer.Layers.Mempool (hasTx)
-import Haskoin.Indexer.MempoolTxs (Pooled (..), doomed, doomedChild, fromChain, mempoolOf, spend)
+import Haskoin.Indexer.Layers.Mempool (Member (..), hasTx)
+import Haskoin.Indexer.MempoolTxs (Pooled (..), child, doomed, doomedChild, fromChain, mempoolOf, mh5c, spend)
 import Haskoin.Indexer.Node.BlocksFolder (BlocksFolder, openBlocksFolder)
 import Haskoin.Indexer.Node.UndoFiles (undoChecksum)
 import Haskoin.Indexer.OpenedFiles (filesOpenIn)
 import Haskoin.Indexer.RegtestAnswers (differences, everyAnswer)
 import Haskoin.Indexer.RegtestData
 import Haskoin.Indexer.RegtestIndex (fileDigests, flatFiles, followerSettings, sameBytes, settledAt, soundSums, withIndexCopy)
+import Haskoin.Indexer.Scan.AddressKey (noKeySecret)
 import Haskoin.Indexer.Settled.Blocks (ChainBlock (..))
 import Haskoin.Indexer.Settled.Confirmed (Confirmed (..))
-import Haskoin.Indexer.Settled.Index (Failure (..), IndexFile (..), describeOpenFailure, runLookup, settingsFor, withIndex)
+import Haskoin.Indexer.Settled.Index (Failure (..), Index (..), IndexFile (..), describeOpenFailure, runLookup, settingsFor, withIndex)
 import Haskoin.Indexer.Settled.Txs (idsOf)
 import Haskoin.Network.Constants (btcRegTest)
 import Haskoin.Network.Data (Net (..))
-import Haskoin.Transaction.Common (TxHash)
+import Haskoin.Store.Data (Balance (..))
+import Haskoin.Transaction.Common (Satoshi (..), TxHash)
 import Sediment.Verify (Damaged (..))
 import System.Directory (copyFile, listDirectory, renameFile)
 import System.FilePath (takeFileName, (</>))
@@ -57,6 +62,19 @@ spec = aroundAll withBuilds $ do
     it "answers every question as the index that the first build made at the best block" $ \builds -> do
       answers <- onWholeChain builds (\_ follower -> withLayers follower everyAnswer)
       fmap (`differences` builds.answers240) answers `shouldBe` Right []
+    it "answers the same with a secret of its own in its address keys, the mempool included" $ \builds ->
+      -- The other builds of this spec have no secret
+      builtIndex (\settings -> (settledAt 200 settings) {FirstBuild.addressSecret = Nothing}) blocksFolder $ \out _ -> do
+        node <- openBlocksFolder btcRegTest blocksFolder
+        let family = Map.fromList [(one.txid, (fromShort one.member.raw, one.member.time)) | one <- [spend, child]]
+        result <- withFollower (followerSettings (out </> "index")) node Nothing $ \follower ->
+          withLayers follower $ \layers -> do
+            (pool, _) <- loadMempool (const (pure ())) btcRegTest layers family
+            paid <- balances (setMempool pool layers) [mh5c]
+            answers <- everyAnswer layers
+            let unconfirmed = map (\balance -> (balance.unconfirmed, balance.txs)) <$> paid
+            pure (layers.settled.manifest.secret /= noKeySecret, answers `differences` builds.answers240, unconfirmed)
+        result `shouldBe` Right (True, [], Right [(Satoshi 2499970000, 2)])
     it "leaves settled files that answer alone as those of the first build to the height of its last fold" $ \builds -> do
       -- 40 blocks above 200, by batches of 16: a fold of 12 when the
       -- layer holds 22 blocks settles 212 at the second batch and 224 at
@@ -531,7 +549,9 @@ foldedDigests builds = either (fail . describeFollowFailure) pure =<< onWholeCha
 -- one of the text that a program in Python writes from chain.json, without
 -- the code of the indexer. The address files changed, and the manifest
 -- with them, when their amounts got the index of each output
--- (2026-12-24).
+-- (2026-12-24). The manifest changed again when it got the line of the
+-- secret of the address keys, @address-secret none@ here: without that
+-- line it has the digest that it had before.
 --
 -- The folder @follower@ is not pinned: what the follower remembers holds
 -- the stamps of the node's files, which differ with each copy of them.
@@ -543,7 +563,7 @@ folded224Digests =
     ("addresses.keys", "c93416df1abbedc251fcd7ed8d3afe577eb66399df48079592c58bdee037804b"),
     ("blocks.dat", "3a1dbab0eb3e789b31ac8aba0a2331bad368dc52a93ea8e8c6b375fc16845fdc"),
     ("ids.dat", "1761cef480257bfd3f896aee3fb0a2013727c019b97445beaf8e5eb8b9644358"),
-    ("manifest", "7a504fbf3c8a13fa34b57cd5e6952c76206ded8fc7e0ca3565c81fdfcae53b98"),
+    ("manifest", "18a9882c4f74d0fd114a21384035bff23bcc01b4fa4b401beaf8e8f99b241bff"),
     ("spenders.dat", "28a529d728de3c9faf4aecf68bb15f3f4259651894be4299405951062722d2f9"),
     ("txids", "59090bf5b6bc2a3ec7856654e9b4dfa31bdcbd0305647717401e6923464e0d9c"),
     ("txids-recent-224", "b9b5813289fb1ed3e4790b0d469f9d84a506ef38395f171cafd3704704096f21"),
@@ -562,7 +582,7 @@ joined224Digests :: [(FilePath, String)]
 joined224Digests =
   [ ("addresses-base-224", "b5c1d4af1a4a80a6be8f99375300fed1a5ac46e5841970944701ee22afdb666b"),
     ("addresses-base-224.keys", "0c9ebc4bbaa7f6c71102bbbb155e58abc51116f985a9a1b199c46f43d61ff112"),
-    ("manifest", "48d8ce5786730cde2af12644be415584036bbc350662764f2eede4ae1fabb3da"),
+    ("manifest", "ee5ad36db2b3ed5d143a42b7f05b4d5b163e695f2ff566bc6989c0e5ed2e8200"),
     ("txids-base-224", "b0c7ce2554dd6f95dcfd69c1616fdd6a552e6a036f4a9b3ac19fb2f0cc799ce1"),
     ("txids-base-224.keys", "fd103a599de427bd58079ea07a7e8bbf6a5487f9ff460ea81e523814ca12ad92")
   ]

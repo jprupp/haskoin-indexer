@@ -15,7 +15,7 @@ import Data.Set qualified as Set
 import Haskoin.Indexer.Hex (txHash)
 import Haskoin.Indexer.Layers.Mempool
 import Haskoin.Indexer.MempoolTxs
-import Haskoin.Indexer.Scan.AddressKey (AddressKey, addressKey)
+import Haskoin.Indexer.Scan.AddressKey (AddressKey, addressKey, noKeySecret)
 import Haskoin.Network.Constants (btcRegTest)
 import Haskoin.Network.Data (Net (..))
 import Haskoin.Store.Data (BlockRef (..), Prev (..), Spender (..), TxData (..), Unspent (..))
@@ -112,7 +112,7 @@ addressSpec = describe "what the mempool holds for an address" $ do
   where
     mqxiKey = keyOf mqxiScript
     mh5cKey = keyOf mh5cScript
-    keyOf script = maybe (error "no key") id (addressKey btcRegTest script) :: AddressKey
+    keyOf script = maybe (error "no key") id (addressKey noKeySecret btcRegTest script) :: AddressKey
 
 -- | The ids of the transactions, as make_txs.py gives them.
 spendId, childId, rivalId, fanId, fanAId, fanBId, fanCId, fanDId :: TxHash

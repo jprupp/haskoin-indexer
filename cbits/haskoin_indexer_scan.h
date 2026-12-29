@@ -357,6 +357,10 @@ uint32_t haskoin_indexer_scan_tx(const uint8_t *bytes, uint32_t size,
 /* Bytes of an address key. */
 #define HASKOIN_INDEXER_SCAN_ADDRESS_KEY 12
 
+/* Bytes of the secret of an index, which is hashed before the script of
+ * each address key: see haskoin_indexer_scan_address_key. */
+#define HASKOIN_INDEXER_SCAN_SECRET 16
+
 /*
  * The kinds of script that have an address on a network, besides the two
  * that every network has: a key hash (OP_DUP OP_HASH160, 20 bytes,
@@ -409,10 +413,15 @@ enum haskoin_indexer_scan_address_found {
 
 /*
  * The address key of the script field of an output: the first 12 bytes
- * of the SHA-256 of the script of its address, when it has an address on
- * a network with these kinds. Writes the key and gives
+ * of the SHA-256 of "secret" and the script of its address, when it has an
+ * address on a network with these kinds. Writes the key and gives
  * HASKOIN_INDEXER_SCAN_PLAIN_ADDRESS or HASKOIN_INDEXER_SCAN_TOKEN_ADDRESS, or gives
  * HASKOIN_INDEXER_SCAN_NO_ADDRESS and writes nothing.
+ *
+ * "secret" is the HASKOIN_INDEXER_SCAN_SECRET bytes of an index, or NULL to
+ * hash the script alone. Whoever does not know the secret of an index
+ * cannot search for two scripts that share a key in it
+ * (Haskoin.Indexer.Scan.AddressKey).
  *
  * "Has an address" is what haskoin-core 3.0.0 answers
  * (scriptToAddressBS): the script is one of the kinds above, byte for
@@ -441,19 +450,19 @@ enum haskoin_indexer_scan_address_found {
  * "script" may be NULL when "size" is 0.
  */
 int haskoin_indexer_scan_address_key(
-    const uint8_t *script, size_t size, uint32_t kinds,
+    const uint8_t *secret, const uint8_t *script, size_t size, uint32_t kinds,
     uint8_t key[HASKOIN_INDEXER_SCAN_ADDRESS_KEY]);
 
 /*
  * The same for a caller with many scripts: gives the script to a pair
  * (haskoin_indexer_sha256.h), which hashes two at once and writes the key
- * later, by haskoin_indexer_sha256_pair_finish at the latest. "script" can
- * go when the call returns, and "key" must stay.
+ * later, by haskoin_indexer_sha256_pair_finish at the latest. "secret" and
+ * "script" can go when the call returns, and "key" must stay.
  */
 struct haskoin_indexer_sha256_pair;
 int haskoin_indexer_scan_add_address_key(
-    struct haskoin_indexer_sha256_pair *hashes, const uint8_t *script,
-    size_t size, uint32_t kinds,
+    struct haskoin_indexer_sha256_pair *hashes, const uint8_t *secret,
+    const uint8_t *script, size_t size, uint32_t kinds,
     uint8_t key[HASKOIN_INDEXER_SCAN_ADDRESS_KEY]);
 
 /*
@@ -687,7 +696,7 @@ size_t haskoin_indexer_scan_records(
     const uint8_t *block_data, size_t block_size,
     const uint8_t *undo_data, size_t undo_size,
     const struct haskoin_indexer_scan_job *jobs, size_t job_count,
-    uint32_t kinds, uint32_t group_size,
+    uint32_t kinds, const uint8_t *secret, uint32_t group_size,
     struct haskoin_indexer_scan_records *records,
     struct haskoin_indexer_scan_block *results);
 

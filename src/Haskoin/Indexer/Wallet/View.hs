@@ -70,12 +70,12 @@ import Data.Vector.Unboxed qualified as VU
 import Data.Word (Word32)
 import Haskoin.Address (Address, scriptToAddressBS)
 import Haskoin.Block.Common (BlockHash, BlockHeader (..), BlockHeight)
-import Haskoin.Indexer.Answers (keyOf, unspentOrder)
+import Haskoin.Indexer.Answers (unspentOrder)
 import Haskoin.Indexer.FasterBlocks (switchAfter)
 import Haskoin.Indexer.Files.Address.Fold (Changes (..), changedData)
 import Haskoin.Indexer.Files.Address.Record (AddressData (..), Output (..))
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..))
-import Haskoin.Indexer.Scan.AddressKey (AddressKey)
+import Haskoin.Indexer.Scan.AddressKey (AddressKey, keyOfAddress, noKeySecret)
 import Haskoin.Indexer.Scan.Tokens (withoutMark)
 import Haskoin.Indexer.Settled.Txs (SettledTx (..), settledTxData)
 import Haskoin.Indexer.Wallet.Index
@@ -122,7 +122,7 @@ balanceOf address record =
 
 -- | The record of an address: none for an address with no key.
 recordOf :: Wallet n -> Address n -> IO (Either String (Maybe AddressData))
-recordOf wallet address = maybe (pure (Right Nothing)) (addressRecord wallet) (keyOf address)
+recordOf wallet address = maybe (pure (Right Nothing)) (addressRecord wallet) (keyOfAddress noKeySecret address)
 
 -- | The transactions of an address, newest first, as haskoin-store
 -- lists those of the chain: by block, then by place in the block.

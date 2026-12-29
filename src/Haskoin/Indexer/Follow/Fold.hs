@@ -208,6 +208,7 @@ foldBlocks folder before partBytes taken tell = runExceptT $ do
             ids = before.ids,
             spenders = before.spenders,
             undoGroups = GroupsFile {name = before.undoGroups.name, groupSize = before.undoGroups.groupSize, groups = before.undoGroups.groups + fromIntegral (length groups)},
+            secret = before.secret,
             txids = SortedFiles {base = before.txids.base, recent = Just txidFiles},
             addresses = SortedFiles {base = before.addresses.base, recent = Just addressFiles}
           }

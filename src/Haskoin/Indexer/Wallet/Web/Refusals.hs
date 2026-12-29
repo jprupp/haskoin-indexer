@@ -130,7 +130,7 @@ import Haskoin.Address (Address, addrToText)
 import Haskoin.Block.Common (BlockHash, blockHashToHex)
 import Haskoin.Indexer.Layers.Mempool (Mempool, addressPool)
 import Haskoin.Indexer.Node.Rpc (NodeFacts)
-import Haskoin.Indexer.Scan.AddressKey (addressScript, scriptKey)
+import Haskoin.Indexer.Scan.AddressKey (addressScript, noKeySecret, scriptKey)
 import Haskoin.Indexer.Wallet.Index (Wallet, WalletSettings (..), walletSeen, walletSettingsOf, walletTip, walletUnknown, walletWindow)
 import Haskoin.Indexer.Wallet.Node.Kind (newSyncAdvice)
 import Haskoin.Indexer.Wallet.Seen.Snapshot (seenAmong)
@@ -165,7 +165,7 @@ data Standing
 standingsOf :: Wallet n -> Mempool n -> [Address n] -> IO (Either String [Standing])
 standingsOf wallet mempool addresses = do
   let scripts = map addressScript addresses
-      keys = map (fmap scriptKey) scripts
+      keys = map (fmap (scriptKey noKeySecret)) scripts
       known = map (maybe (Just NeverUsed) (standingInMemory wallet mempool)) scripts
       asked = nubOrd [key | (Just key, Nothing) <- zip keys known]
   found <- if null asked then pure (Right []) else seenAmong (walletSeen wallet) asked
@@ -187,7 +187,7 @@ standingInMemory wallet mempool script
   | otherwise = Nothing
   where
     window = walletWindow wallet
-    key = scriptKey script
+    key = scriptKey noKeySecret script
 
 -- | The sentence that refuses the first address of a question that is
 -- refused, given the words that start a new first sync

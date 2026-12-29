@@ -154,12 +154,12 @@ blockchain.info routes of haskoin-store. They are not part of this design.
   bytes, so it is kept as two parts: the number of the first output of the
   block (8 bytes, in the table of blocks) and the position of the output in
   the block (4 bytes).
-- **Address key**: the first 12 bytes of the SHA-256 hash of the output
-  script of an address. Two different addresses share a key with a
-  probability of about 1 in 10^11 over the whole chain, and nobody can
-  search for a second address with the key of a given address (2^96
-  attempts). An output without an address (a bare public key, a data
-  output, a script that is not standard) has no key and is not in the
+- **Address key**: the first 12 bytes of the SHA-256 hash of the secret of
+  the index, then the output script of an address. Two different addresses
+  share a key with a probability of about 1 in 10^11 over the whole chain,
+  and nobody who does not know the secret can search for two that do
+  ([why](choices.md)). An output without an address (a bare public key, a
+  data output, a script that is not standard) has no key and is not in the
   address file. This is what haskoin-core and haskoin-store do.
 - **Settled block**: a block at least 100 blocks below the best block. `hw`
   uses the same limit for its own settled block.

@@ -10,20 +10,27 @@
 -- regtest nodes say which of their outputs have an address.
 module Haskoin.Indexer.Scan.KeyCases
   ( keysOfExamples,
+    keySecrets,
   )
 where
 
 import Control.Monad (forM_)
 import Data.ByteString (ByteString)
-import Data.Maybe (fromMaybe, isJust)
+import Data.ByteString qualified as BS
+import Data.Maybe (fromJust, fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Haskoin.Indexer.Hex (hex)
 import Haskoin.Indexer.RegtestData
-import Haskoin.Indexer.Scan.AddressKey (AddressKey)
+import Haskoin.Indexer.Scan.AddressKey (AddressKey, KeySecret, keySecretFromBytes, keySecretSize, noKeySecret)
 import Haskoin.Network.Constants (KnownNetwork, bch, bchRegTest, btc, btcRegTest)
 import Haskoin.Network.Data (Network)
 import Test.Hspec
+import Test.QuickCheck (Gen, arbitrary, frequency, vectorOf)
+
+-- | Secrets of address keys: mostly random ones, and no secret at times.
+keySecrets :: Gen KeySecret
+keySecrets = frequency [(1, pure noKeySecret), (4, fromJust . keySecretFromBytes . BS.pack <$> vectorOf keySecretSize arbitrary)]
 
 -- | The cases, for one function that gives the address key of a script
 -- on a network.

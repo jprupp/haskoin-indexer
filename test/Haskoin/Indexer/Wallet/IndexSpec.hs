@@ -20,7 +20,7 @@ import Haskoin.Indexer.RegtestAddresses (NodeAddress (..), nodeAddresses)
 import Haskoin.Indexer.RegtestData (Fixture (..), NodeBlock (..), NodeOutput (..), NodeTx (..), bitcoinRegtest, cashRegtest, withFolderOf)
 import Haskoin.Indexer.RegtestIndex (Regtest (..), withCashRegtestIndex, withRegtestIndex)
 import Haskoin.Indexer.RestNode (RestChain (..), loadRestChain)
-import Haskoin.Indexer.Scan.AddressKey (scriptKey)
+import Haskoin.Indexer.Scan.AddressKey (scriptKey, noKeySecret)
 import Haskoin.Indexer.Scan.Tokens (withoutMark)
 import Haskoin.Indexer.Wallet.Followed
 import Haskoin.Indexer.Wallet.Index
@@ -53,7 +53,7 @@ tokensToWatched rest =
     tx <- block.transactions,
     output <- tx.outputs,
     isJust output.tokenPrefix,
-    Set.member (scriptKey (hex output.script)) keys
+    Set.member (scriptKey noKeySecret (hex output.script)) keys
   ]
   where
     keys = Set.fromList [address.key | address <- watchedOf rest]

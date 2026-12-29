@@ -83,6 +83,7 @@ import Haskoin.Indexer.Files.UndoGroups (buildGroupSize)
 import Haskoin.Indexer.Kernel.Scan (unmaskInPlace, withBlockScans)
 import Haskoin.Indexer.Kernel.ScanRecords (Batch (..), addressKinds, withRecordScans)
 import Haskoin.Indexer.Node.BlocksFolder (BlocksFolder (..), Kind (..), fileName)
+import Haskoin.Indexer.Scan.AddressKey (KeySecret)
 import Haskoin.Indexer.Scan.Plan
 import Haskoin.Indexer.Scan.Totals
 import Sediment.Drive (mallocForReads, readFileStart)
@@ -161,13 +162,13 @@ scanFile folder blocks =
 -- record of the chain, as 'scanFile' reads a block file. A block or an
 -- undo record that passes the end of what was read is refused by the
 -- kernel.
-scanFileRecords :: BlocksFolder n -> VU.Vector Int -> FileBlocks -> (Batch -> IO ()) -> IO (FileScan RecordTotals)
-scanFileRecords folder firstTxs blocks sink =
+scanFileRecords :: KeySecret -> BlocksFolder n -> VU.Vector Int -> FileBlocks -> (Batch -> IO ()) -> IO (FileScan RecordTotals)
+scanFileRecords secret folder firstTxs blocks sink =
   withFileStart folder BlockFile blocks.file (recordsEnd blocks) $ \blockBytes got reading unmasking ->
     withFileStart folder UndoFile blocks.file (undoEnd blocks) $ \undoBytes undoGot undoReading undoUnmasking -> do
       (totals, scanning) <- timed $ do
         results <-
-          withRecordScans (addressKinds folder.network) buildGroupSize (recordCapacity blocks) blockBytes undoBytes (fileJobs firstTxs blocks) $ \batch ->
+          withRecordScans secret (addressKinds folder.network) buildGroupSize (recordCapacity blocks) blockBytes undoBytes (fileJobs firstTxs blocks) $ \batch ->
             batch.blocks <$ sink batch
         evaluate (force (fileRecordTotals (fileBlocks blocks) (concat results)))
       pure (FileScan totals (Cost got undoGot (reading + undoReading) (unmasking + undoUnmasking) scanning))
@@ -215,6 +216,8 @@ scanChain workers folder = scanFiles workers (scanFile folder)
 -- of 'scanChain', for the progress.
 scanChainRecords ::
   Int ->
+  -- | the secret of the address keys
+  KeySecret ->
   BlocksFolder n ->
   -- | 'Haskoin.Indexer.Scan.Plan.firstTxNumbers' for the chain of the
   -- files
@@ -223,8 +226,8 @@ scanChainRecords ::
   (Int -> Batch -> IO ()) ->
   (Int -> FileScan RecordTotals -> IO ()) ->
   IO (FileScan RecordTotals)
-scanChainRecords workers folder firstTxs files sink =
-  scanFiles workers (\blocks -> scanFileRecords folder firstTxs blocks (sink blocks.file)) files
+scanChainRecords workers secret folder firstTxs files sink =
+  scanFiles workers (\blocks -> scanFileRecords secret folder firstTxs blocks (sink blocks.file)) files
 
 -- | Scans each of these files with a scan of one file, with this count of
 -- workers, and gives the scans of all of them as one. Each worker takes

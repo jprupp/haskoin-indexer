@@ -19,6 +19,7 @@ import Haskoin.Indexer.Node.BlockFiles (Place (..))
 import Haskoin.Indexer.Node.BlocksFolder
 import Haskoin.Indexer.RegtestData
 import Haskoin.Indexer.RegtestReads
+import Haskoin.Indexer.Scan.AddressKey (noKeySecret)
 import Haskoin.Indexer.Scan.Chain
 import Haskoin.Indexer.Scan.Plan
 import Haskoin.Indexer.Scan.Totals
@@ -256,4 +257,4 @@ scanRecordsOf :: Int -> FilePath -> (Int -> Batch -> IO ()) -> [FileBlocks] -> I
 scanRecordsOf workers path sink files = do
   folder <- openBlocksFolder btcRegTest path
   numbers <- firstTxNumbers <$> chainOf blocksFolder
-  scanChainRecords workers folder numbers files sink (\_ _ -> pure ())
+  scanChainRecords workers noKeySecret folder numbers files sink (\_ _ -> pure ())

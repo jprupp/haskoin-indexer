@@ -57,6 +57,7 @@ manifest240 =
   \ids ids.dat\n\
   \spenders spenders.dat 6\n\
   \undo-groups undo-groups.dat 16 37\n\
+  \address-secret none\n\
   \txids-base txids txids.keys 6360 68ae37483947aca9 60608872870ac422\n\
   \addresses-base addresses addresses.keys 4647 23ec76f87f327d75 1bf5612aae2bc726\n\
   \end\n"
@@ -78,7 +79,7 @@ indexSpec = describe "firstBuild" $ do
       -- or fewer: 255 in block 131 make 16, and the 34 others of 33
       -- blocks make 21.
       sizes (out </> "index")
-        `shouldReturn` [("addresses", 4647), ("addresses.keys", 36), ("blocks.dat", 43380), ("ids.dat", 16960), ("manifest", 396), ("spenders.dat", 8058), ("txids", 6360), ("txids.keys", 28), ("txs.dat", 4240), ("undo-groups.dat", 296)]
+        `shouldReturn` [("addresses", 4647), ("addresses.keys", 36), ("blocks.dat", 43380), ("ids.dat", 16960), ("manifest", 416), ("spenders.dat", 8058), ("txids", 6360), ("txids.keys", 28), ("txs.dat", 4240), ("undo-groups.dat", 296)]
   it "runs steps 2, 3, 5 and 4 in that order, and deletes the spend records after step 3 and txids.dat after step 5" $
     builtIndex id blocksFolder $ \_ events ->
       milestones events `shouldBe` [Done ScanStep True, Done SpendersStep True, Gone SpendRecords, Done TxidsStep True, Gone IdStarts, Done AddressesStep True]
@@ -166,14 +167,17 @@ bytesSpec = describe "firstBuild, byte for byte" $ do
 -- Python writes from chain.json, without the code of the indexer. The
 -- address file changed when its amounts got the index of each output
 -- (2026-12-24): its digest is the one of the file that
--- @test\/data\/regtest\/address_file.py@ writes.
+-- @test\/data\/regtest\/address_file.py@ writes. The manifest changed
+-- again when it got the line of the secret of the address keys, which
+-- is @address-secret none@ here: without that line, each manifest has
+-- the digest that it had before.
 index240Digests :: [(FilePath, String)]
 index240Digests =
   [ ("addresses", "239a41210c85a12d37c05780509c55385ee2d2e0cddfd8b8b873823fd94df0e7"),
     ("addresses.keys", "7e626e18895cdb3a4d4a3e4314f89b330c0a6e9f9a2d1437ea783e305014798c"),
     ("blocks.dat", "3b19b25f939ac3a2348e6765e75fb33a04485fd5c5b3d3f7ff49066a9577301a"),
     ("ids.dat", "aea2a83025c57b4b039eed5f966955e0fc06884d22ffc355a7cb737b3ef7c155"),
-    ("manifest", "ea5dab578dc688ea37b0aaf94ca5aafc9807cdf09784c32ee60948b05d4e73cd"),
+    ("manifest", "4c46a7508221a32be38cef5445b4125fbed6a706d170d7287d976cd12010ee47"),
     ("spenders.dat", "e337bfe189d06184bcc4bdfb7ce45baf5ca1a578cb1fb18c2622311b121837ee"),
     ("txids", "1dfb192a8ce531d4e65967a5c2e83de5fd1de175fcefcd05fd2fee4947f55e24"),
     ("txids.keys", "508dea597fcba27f6d25c0f5cfb76d99bbe49d10a3b7d28953b3362bc92a7c01"),
@@ -189,7 +193,7 @@ cashIndex130Digests =
     ("addresses.keys", "08d59b3390632998bd48a8904b8b6b5e40c8d1a9fbf8003f56e340028bc52f6b"),
     ("blocks.dat", "323fefc3538dfcdcd3c366a749ab1cb378d5b26c7311b872ddadb549905b0d17"),
     ("ids.dat", "5aa4e59cead9955cd7f0c500bb438a7d0bd2bff35ca2fb09f20141f45ce261bf"),
-    ("manifest", "5f410d9b6f390f0f7738fe4a57c8d7561b38478fc04e04c422f4d09939cf7075"),
+    ("manifest", "b865d41eba810fd3d2b601492c4fc9632599af7bbbdea5c81982f01c06d5beac"),
     ("spenders.dat", "a2d672103c8b6ff4131f1cf7cf061d71c527cc4062899e809ac462297af96f64"),
     ("txids", "71bdc125de2b62222b5f12b7953ae63b9b6e6cdc099b4e7c22563348f3b098ac"),
     ("txids.keys", "669f778b7eeffaa83d0ccfb9b7188b5a1a4c9b88c8b981fcf9020a42b0ae8f9d"),

@@ -8,7 +8,8 @@
 -- Stability   : experimental
 -- Portability : POSIX
 --
--- The address key: the 12 bytes that name an address inside the index.
+-- The address key: the 12 bytes that name an address inside the index, and
+-- the secret of an index that is hashed into them.
 --
 -- == The problem
 --
@@ -23,9 +24,10 @@
 --
 -- == The design
 --
--- The key of an address is the first 12 bytes of the SHA-256 of its
--- output script. An address has one output script on its network, so it
--- has one key, and a wallet that asks about an address gives its script
+-- The key of an address is the first 12 bytes of the SHA-256 of the
+-- secret of the index and then the address's output script. An address
+-- has one output script on its network, so it has one key in an index,
+-- and a wallet that asks about an address gives its script
 -- ('addressScript') to get the key.
 --
 -- A script has a key when it has an address, and it has an address
@@ -42,6 +44,22 @@
 -- can search for a second script with the key of a given one (2^96
 -- attempts). With 8 bytes it would be about 6%.
 --
+-- == The secret
+--
+-- Twelve bytes are not enough against somebody who chooses both scripts,
+-- as the other party of an escrow may: after about 2^48 attempts two
+-- scripts share a key, and the index would show the coins paid to one as
+-- coins of the other. So an index has a secret of 16 random bytes, the
+-- t'KeySecret', hashed before every script, without which nobody can
+-- search for such a pair. The first build makes it, the manifest of the
+-- index keeps it, and an index built anew has another one, and so other
+-- keys.
+--
+-- 'noKeySecret' hashes the script alone. It is for tests, and for wallet
+-- mode, which watches only the scripts that its user's own keys give: no
+-- one else chooses them, so a second script with the key of one of them
+-- takes 2^96 attempts.
+--
 -- == Two implementations
 --
 -- 'addressKey' here is the definition: haskoin-core decides, and the
@@ -52,16 +70,27 @@
 -- scripts of every kind and on scripts that are close to one. Use this
 -- one for a script or two, and where no speed is needed.
 module Haskoin.Indexer.Scan.AddressKey
-  ( AddressKey (..),
+  ( -- * Keys
+    AddressKey (..),
     addressKeySize,
     addressKey,
     addressScript,
     scriptKey,
     keyOfAddress,
+
+    -- * The secret of an index
+    KeySecret,
+    keySecretSize,
+    noKeySecret,
+    newKeySecret,
+    keySecretBytes,
+    keySecretFromBytes,
   )
 where
 
+import Control.Monad (unless)
 import Data.ByteString (ByteString)
+import Data.ByteString qualified as BS
 import Data.ByteString.Short (ShortByteString, fromShort, toShort)
 import Data.ByteString.Short qualified as SBS
 import Data.Maybe (fromMaybe)
@@ -72,6 +101,7 @@ import Haskoin.Indexer.Kernel.Sha256 (sha256Start)
 import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Network.Data (Network)
 import Haskoin.Util (decodeHex, eitherToMaybe, encodeHex)
+import System.IO (IOMode (ReadMode), withBinaryFile)
 
 -- | The key of an address: 12 bytes. It is ordered as its bytes are, which
 -- is the order of the address file.
@@ -94,6 +124,44 @@ instance IsString AddressKey where
 addressKeySize :: Int
 addressKeySize = 12
 
+-- | What an index hashes before each script: 'keySecretSize' random bytes,
+-- or nothing ('noKeySecret'). See the head of the module.
+--
+-- It is shown without its bytes, so that no message and no log gives it
+-- away.
+newtype KeySecret = KeySecret ShortByteString
+  deriving (Eq)
+
+-- | Says only whether there is a secret.
+instance Show KeySecret where
+  show (KeySecret bytes) = if SBS.null bytes then "noKeySecret" else "<key secret>"
+
+-- | Bytes of a secret.
+keySecretSize :: Int
+keySecretSize = 16
+
+-- | No secret: a key is the one of the script alone.
+noKeySecret :: KeySecret
+noKeySecret = KeySecret SBS.empty
+
+-- | A new secret, from @\/dev\/urandom@.
+newKeySecret :: IO KeySecret
+newKeySecret = do
+  bytes <- withBinaryFile "/dev/urandom" ReadMode (`BS.hGet` keySecretSize)
+  unless (BS.length bytes == keySecretSize) (error "newKeySecret: /dev/urandom ended before the secret was read")
+  pure (KeySecret (toShort bytes))
+
+-- | The bytes of a secret: none for 'noKeySecret'.
+keySecretBytes :: KeySecret -> ByteString
+keySecretBytes (KeySecret bytes) = fromShort bytes
+
+-- | The secret of these bytes: 'keySecretSize' of them, or none. 'Nothing'
+-- for any other count.
+keySecretFromBytes :: ByteString -> Maybe KeySecret
+keySecretFromBytes bytes
+  | BS.length bytes `elem` [0, keySecretSize] = Just (KeySecret (toShort bytes))
+  | otherwise = Nothing
+
 -- | The key of the address of an output script on a network, or 'Nothing'
 -- for a script that has no address there.
 --
@@ -103,8 +171,8 @@ addressKeySize = 12
 -- its address is the one of the script after the prefix.
 --
 -- The network is in the type: the value only says which one is meant.
-addressKey :: forall n. (KnownNetwork n) => Network n -> ByteString -> Maybe AddressKey
-addressKey _ script = scriptKey <$> (eitherToMaybe (scriptToAddressBS @n script) >>= addressToScriptBS)
+addressKey :: forall n. (KnownNetwork n) => KeySecret -> Network n -> ByteString -> Maybe AddressKey
+addressKey secret _ script = scriptKey secret <$> (eitherToMaybe (scriptToAddressBS @n script) >>= addressToScriptBS)
 
 -- | The script of the outputs that the index lists under an address, or
 -- 'Nothing' for an address that has none: the script of its key.
@@ -122,10 +190,11 @@ addressScript address
   | isCashAddress address = Nothing
   | otherwise = addressToScriptBS address
 
--- | The first 12 bytes of the SHA-256 of a script: its address key, when
--- the script has an address. This does not look at the script.
-scriptKey :: ByteString -> AddressKey
-scriptKey = AddressKey . SBS.take addressKeySize . (.get) . sha256
+-- | The first 12 bytes of the SHA-256 of a secret and a script: the address
+-- key of the script, when it has an address. This does not look at the
+-- script.
+scriptKey :: KeySecret -> ByteString -> AddressKey
+scriptKey secret script = AddressKey (SBS.take addressKeySize (sha256 (keySecretBytes secret <> script)).get)
 
 -- | The key of an address: the 'scriptKey' of its 'addressScript', which
 -- a test compares with this.
@@ -134,13 +203,13 @@ scriptKey = AddressKey . SBS.take addressKeySize . (.get) . sha256
 -- the script are put together around the bytes that the address holds, and
 -- hashed in one call: through the operations of the script and its encoder,
 -- in haskoin-core, a key took 0.3 µs of the 3.1 of a balance.
-keyOfAddress :: Address n -> Maybe AddressKey
-keyOfAddress = \case
+keyOfAddress :: KeySecret -> Address n -> Maybe AddressKey
+keyOfAddress secret@(KeySecret before) = \case
   PubKeyAddress hash -> keyOf ("\x76\xa9\x14" <> hash.get <> "\x88\xac")
   ScriptAddress hash -> keyOf ("\xa9\x14" <> hash.get <> "\x87")
   WitnessPubKeyAddress hash -> keyOf ("\x00\x14" <> hash.get)
   WitnessScriptAddress hash -> keyOf ("\x00\x20" <> hash.get)
   Script32Address hash -> keyOf ("\xaa\x20" <> hash.get <> "\x87")
-  address -> scriptKey <$> addressScript address
+  address -> scriptKey secret <$> addressScript address
   where
-    keyOf = Just . AddressKey . sha256Start addressKeySize
+    keyOf script = Just (AddressKey (sha256Start addressKeySize (before <> script)))

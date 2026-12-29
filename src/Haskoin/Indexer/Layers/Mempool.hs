@@ -109,7 +109,7 @@ import Data.Set qualified as Set
 import Data.Word (Word64)
 import Haskoin.Address (scriptToAddressBS)
 import Haskoin.Indexer.Layers.Outputs (Coin (..), OutputStarts, outputIn)
-import Haskoin.Indexer.Scan.AddressKey (AddressKey, addressKey)
+import Haskoin.Indexer.Scan.AddressKey (AddressKey, KeySecret, addressKey)
 import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Network.Data (ChainFamily (..), KnownChain, Net, Network)
 import Haskoin.Store.Data (BlockRef (..), Prev (..), Spender (..), TxData (..), Unspent (..))
@@ -145,6 +145,10 @@ data AddressPool = AddressPool
 -- | The mempool layer: see the head of the module.
 data Mempool (n :: Net) = Mempool
   { network :: !(Network n),
+    -- | the secret of the address keys of 'addresses': that of the index
+    -- under the mempool, or 'Haskoin.Indexer.Scan.AddressKey.noKeySecret'
+    -- in wallet mode
+    secret :: !KeySecret,
     members :: !(Map TxHash Member),
     -- | the input that spends each output
     spenders :: !(Map OutPoint Spender),
@@ -154,9 +158,10 @@ data Mempool (n :: Net) = Mempool
     times :: !(Map Word64 Int)
   }
 
--- | A mempool of a network with no transaction.
-emptyMempool :: Network n -> Mempool n
-emptyMempool network = Mempool {network, members = Map.empty, spenders = Map.empty, addresses = Map.empty, times = Map.empty}
+-- | A mempool of a network with no transaction, whose address keys have
+-- this secret ("Haskoin.Indexer.Scan.AddressKey").
+emptyMempool :: KeySecret -> Network n -> Mempool n
+emptyMempool secret network = Mempool {network, secret, members = Map.empty, spenders = Map.empty, addresses = Map.empty, times = Map.empty}
 
 -- | The network of the transactions of a mempool.
 mempoolNetwork :: Mempool n -> Network n
@@ -184,9 +189,10 @@ addTx txid tx member mempool
   | otherwise =
       Mempool
         { network = mempool.network,
+          secret = mempool.secret,
           members = Map.insert txid member mempool.members,
           spenders = foldl' (\known (at, input) -> Map.insert input.outpoint Spender {txid, index = at} known) mempool.spenders (zip [0 ..] tx.inputs),
-          addresses = foldl' (\known (key, change) -> Map.alter (Just . change . maybe noPool id) key known) mempool.addresses (addressChanges mempool.network txid tx member True),
+          addresses = foldl' (\known (key, change) -> Map.alter (Just . change . maybe noPool id) key known) mempool.addresses (addressChanges mempool.secret mempool.network txid tx member True),
           times = Map.insertWith (+) member.time 1 mempool.times
         }
 
@@ -199,9 +205,10 @@ removeTx txid mempool = case Map.lookup txid mempool.members >>= \member -> (mem
   Just (member, tx) ->
     Mempool
       { network = mempool.network,
+        secret = mempool.secret,
         members = Map.delete txid mempool.members,
         spenders = foldl' (flip Map.delete) mempool.spenders [input.outpoint | input <- tx.inputs],
-        addresses = foldl' (\known (key, change) -> Map.update (nonEmpty . change) key known) mempool.addresses (addressChanges mempool.network txid tx member False),
+        addresses = foldl' (\known (key, change) -> Map.update (nonEmpty . change) key known) mempool.addresses (addressChanges mempool.secret mempool.network txid tx member False),
         times = Map.update (\count -> if count <= 1 then Nothing else Just (count - 1)) member.time mempool.times
       }
   where
@@ -214,13 +221,14 @@ removeTx txid mempool = case Map.lookup txid mempool.members >>= \member -> (mem
 -- to the address, and the outputs of the address that it spends.
 addressChanges ::
   (KnownNetwork n) =>
+  KeySecret ->
   Network n ->
   TxHash ->
   Tx n ->
   Member ->
   Bool ->
   [(AddressKey, AddressPool -> AddressPool)]
-addressChanges network txid tx member adding =
+addressChanges secret network txid tx member adding =
   [(key, \pool -> AddressPool {txs = change (Set.insert entry) (Set.delete entry) pool.txs, paid = pool.paid, spent = pool.spent}) | key <- nubOrd (map fst paying <> map fst spending)]
     <> [(key, \pool -> AddressPool {txs = pool.txs, paid = change (Map.insert outpoint (member.time, value)) (Map.delete outpoint) pool.paid, spent = pool.spent}) | (key, (outpoint, value)) <- paying]
     <> [(key, \pool -> AddressPool {txs = pool.txs, paid = pool.paid, spent = change (Map.insert outpoint value) (Map.delete outpoint) pool.spent}) | (key, (outpoint, value)) <- spending]
@@ -231,9 +239,9 @@ addressChanges network txid tx member adding =
     paying =
       [ (key, (OutPoint txid at, output.value.get))
       | (at, output) <- zip [0 ..] tx.outputs,
-        Just key <- [addressKey network output.script]
+        Just key <- [addressKey secret network output.script]
       ]
-    spending = [(key, (input.outpoint, coin.value)) | (input, coin) <- zip tx.inputs member.coins, Just key <- [addressKey network (fromShort coin.script)]]
+    spending = [(key, (input.outpoint, coin.value)) | (input, coin) <- zip tx.inputs member.coins, Just key <- [addressKey secret network (fromShort coin.script)]]
 
 -- | A pool with nothing.
 noPool :: AddressPool

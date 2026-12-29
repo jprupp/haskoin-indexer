@@ -28,7 +28,7 @@ import Haskoin.Indexer.Files.Blocks (BlockEntry (..), decodeEntry, entrySize)
 import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds, addressKinds)
 import Haskoin.Indexer.Layers.Mempool (emptyMempool)
 import Haskoin.Indexer.RegtestData (withFolderOf)
-import Haskoin.Indexer.Scan.AddressKey (AddressKey (..))
+import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), noKeySecret)
 import Haskoin.Indexer.Wallet.Added (addedPast)
 import Haskoin.Indexer.Wallet.Follow.FollowerRun (chainPaying, madeSource)
 import Haskoin.Indexer.Wallet.Index (ChainSetting (..), Wallet, WalletSettings, closeWallet, quietHooks, walletSeen, walletStore)
@@ -132,7 +132,7 @@ answersSpec = describe "what the new first sync answers once it has read the cha
     -- w7, which makes w10 enter, with its key in the seen set
     withBefore $ \(old, next) -> do
       _ <- newGeneration settings defaultWidth old next [chain]
-      standings <- followedAgain next oldChain $ \wallet -> standingsOf wallet (emptyMempool btcRegTest) (map address ["w10", "w5", "w7"])
+      standings <- followedAgain next oldChain $ \wallet -> standingsOf wallet (emptyMempool noKeySecret btcRegTest) (map address ["w10", "w5", "w7"])
       standings `shouldBe` Right [PastUnknown, Watched, Watched]
 
 frozenSpec :: Spec
@@ -188,14 +188,14 @@ addedDuringSpec = describe "an account added at a start during the new first syn
       _ <- newGeneration settings defaultWidth next again [chain, accountV]
       standings <- bracket (openedWallet settings again [chain, accountV] quietHooks) closeWallet $ \wallet -> do
         followed <- stepsOf quietHooks (madeSource paidV) wallet (connects paidV)
-        standingsOf followed (emptyMempool btcRegTest) (map address ["v1", "v0"])
+        standingsOf followed (emptyMempool noKeySecret btcRegTest) (map address ["v1", "v0"])
       standings `shouldBe` Right [Watched, Watched]
   it "with no past, added in place, is answered whole once the sync has read the chain" $
     withBeforeOf lateV $ \(old, next) -> do
       _ <- newGeneration settings defaultWidth old next [chain]
       standings <- bracket (openedWallet settings next [chain, accountV] quietHooks) closeWallet $ \wallet -> do
         followed <- stepsOf quietHooks (madeSource lateV) wallet (connects lateV)
-        standingsOf followed (emptyMempool btcRegTest) (map address ["v1", "v0"])
+        standingsOf followed (emptyMempool noKeySecret btcRegTest) (map address ["v1", "v0"])
       standings `shouldBe` Right [Watched, Watched]
   where
     paidV = chainPaying ["w0", "v1", "w1", "x3", "x4", "x5", "w2", "w3"]

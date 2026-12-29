@@ -32,7 +32,7 @@ import Haskoin.Indexer.Node.BlockFiles (Place (..))
 import Haskoin.Indexer.Node.BlocksFolder (Survey (..), openBlocksFolder)
 import Haskoin.Indexer.Node.ChainMap (ChainBlock (..), Doubt (..), Pairing (..), bestChain, chainBlock)
 import Haskoin.Indexer.RegtestData
-import Haskoin.Indexer.Scan.AddressKey (AddressKey)
+import Haskoin.Indexer.Scan.AddressKey (AddressKey, noKeySecret)
 import Haskoin.Indexer.Scan.BuildRecord
 import Haskoin.Indexer.Scan.RecordCases (loadAsked, referenceRecords)
 import Haskoin.Indexer.Scan.Totals (FailedBlock (..), Failure (..))
@@ -106,7 +106,7 @@ flatFilesSpec = describe "scanWithPlan, on the 241 blocks of the regtest chain" 
     withFolderOf [] $ \out -> do
       (folder, survey) <- surveyed blocksFolder
       told <- newIORef []
-      result <- scanWithPlan plain (foldersIn out) folder (bestChain survey.tree survey.pairing) [] (\file -> modifyIORef' told (file :))
+      result <- scanWithPlan plain noKeySecret (foldersIn out) folder (bestChain survey.tree survey.pairing) [] (\file -> modifyIORef' told (file :))
       result `shouldSatisfy` isRight
       sort <$> readIORef told `shouldReturn` [0, 1, 2, 3, 4]
 
@@ -237,7 +237,7 @@ failureSpec = describe "a failed block" $ do
       changeByte (copy </> "rev00000.dat") 5020
       folder <- openBlocksFolder btcRegTest copy
       withFolderOf [] $ \out -> do
-        result <- scanWithPlan plain (foldersIn out) folder (bestChain survey.tree survey.pairing) [] (\_ -> pure ())
+        result <- scanWithPlan plain noKeySecret (foldersIn out) folder (bestChain survey.tree survey.pairing) [] (\_ -> pure ())
         fmap (const ()) result `shouldBe` Left (BlockFailed (failedBlock121 (Refused (ScanError UndoChecksum 0))))
   it "names the block, its file and the refusal in the message of a refused block" $
     describeFailure (BlockFailed (failedBlock121 (Refused (ScanError WrongRoot 575))))

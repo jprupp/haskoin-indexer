@@ -8,11 +8,13 @@ module Haskoin.Indexer.Build.ScanFilesSpec (spec) where
 
 import Data.ByteString qualified as BS
 import Data.Either (isLeft)
+import Data.Maybe (fromJust)
 import Data.Vector.Storable qualified as VS
 import Data.Vector.Unboxed qualified as VU
 import Haskoin.Indexer.Build.ScanFiles
 import Haskoin.Indexer.Hex (blockHash, hex)
 import Haskoin.Indexer.RegtestData (withFolderOf)
+import Haskoin.Indexer.Scan.AddressKey (keySecretFromBytes, noKeySecret)
 import Haskoin.Indexer.Scan.BuildRecord (BlockResult (..), TxPlace (..))
 import Haskoin.Indexer.Scan.Summary (storedBytes)
 import System.Directory (createDirectoryIfMissing)
@@ -48,6 +50,8 @@ spec = do
             hex "201f1e1d1c1b1a191817161514131211100f0e0d0c0b0a090807060504030201",
             -- The 32 bytes of the digest of the places, as they are
             hex "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            -- No secret of the address keys: its length, 0
+            hex "00",
             -- 3 transactions, 4 inputs, 5 outputs, groups of 16 undo
             -- entries, 2 groups
             hex "0300000000000000" <> hex "0400000000000000" <> hex "0500000000000000",
@@ -77,6 +81,16 @@ spec = do
   describe "decodeMarker" $ do
     it "gives back the marker that was encoded" $
       decodeMarker (encodeMarker marker) `shouldBe` Right marker
+    it "gives back the secret of the address keys" $
+      let secret = fromJust (keySecretFromBytes (BS.pack [1 .. 16]))
+          keyed = marker {secret} :: Marker
+       in decodeMarker (encodeMarker keyed) `shouldBe` Right keyed
+    it "refuses a secret of another size than 16 bytes" $
+      -- The length of the secret is after the name of the file, the tip and
+      -- the digest of the places, 23 + 4 + 32 + 32 bytes
+      let bytes = encodeMarker marker
+       in decodeMarker (BS.take 91 bytes <> hex "0100" <> BS.drop 92 bytes)
+            `shouldBe` Left "Failed reading: the marker has a secret of another size (at byte 93)"
     it "refuses a marker that is cut" $
       decodeMarker (BS.take 146 (encodeMarker marker)) `shouldSatisfy` isLeft
     it "refuses bytes after the marker" $
@@ -94,7 +108,7 @@ spec = do
       let bytes = encodeMarker marker
        in decodeMarker (BS.dropEnd 22 bytes <> hex "1400000000000000" <> BS.takeEnd 14 bytes)
             `shouldBe` Left
-              "Failed reading: the marker is of spend records of another size (at byte 247)"
+              "Failed reading: the marker is of spend records of another size (at byte 248)"
     it "refuses the marker of a build whose totals were 48 bytes for a block, with nothing of what the coinbase pays and no size of them" $
       let bytes = encodeMarker marker
        in decodeMarker (BS.dropEnd 14 bytes <> BS.takeEnd 6 bytes) `shouldSatisfy` isLeft
@@ -103,7 +117,7 @@ spec = do
       let bytes = encodeMarker marker
        in decodeMarker (BS.dropEnd 14 bytes <> hex "3000000000000000" <> BS.takeEnd 6 bytes)
             `shouldBe` Left
-              "Failed reading: the marker is of totals of blocks of another size (at byte 255)"
+              "Failed reading: the marker is of totals of blocks of another size (at byte 256)"
     it "refuses a file of another version" $
       decodeMarker ("haskoin-indexer scan 1\n" <> BS.drop 23 (encodeMarker marker))
         `shouldBe` Left "Failed reading: not a marker of step 2 of this version (at byte 23)"
@@ -111,7 +125,7 @@ spec = do
       -- The last byte names the part: 2 is none
       decodeMarker (BS.dropEnd 1 (encodeMarker marker) <> hex "02")
         `shouldBe` Left
-          "Failed reading: the marker names a part of the files that is not one (at byte 261)"
+          "Failed reading: the marker names a part of the files that is not one (at byte 262)"
 
   describe "readMarker" $ do
     it "gives nothing in a folder that has no marker" $
@@ -183,6 +197,7 @@ spec = do
         { tipHeight = 2,
           tipHash = blockHash "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
           places = hex "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          secret = noKeySecret,
           transactions = 3,
           inputs = 4,
           outputs = 5,

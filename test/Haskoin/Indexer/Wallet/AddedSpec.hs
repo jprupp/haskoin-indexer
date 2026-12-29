@@ -23,6 +23,7 @@ import Haskoin.Address (Address)
 import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds, addressKinds)
 import Haskoin.Indexer.Layers.Mempool (emptyMempool)
 import Haskoin.Indexer.RegtestData (withFolderOf)
+import Haskoin.Indexer.Scan.AddressKey (noKeySecret)
 import Haskoin.Indexer.Wallet.Added (addedPast)
 import Haskoin.Indexer.Wallet.Follow.FollowerRun (chainPaying, madeSource)
 import Haskoin.Indexer.Wallet.Index (ChainSetting (..), Hooks (..), Wallet, WalletSettings, closeWallet, openWallet, quietHooks)
@@ -63,7 +64,7 @@ openSpec = describe "the open of an index with the chains of added accounts" $ d
       readWindow folder `shouldReturn` Right (Just (saved <> [ChainLine {label = "v", used = -1, end = 2}]))
   it "refuses an address of an added account that a folded block paid, and answers the others of its window" $
     withFollowed $ \folder -> do
-      standings <- withWallet folder [chainW, chainV] $ \wallet -> standingsOf wallet (emptyMempool btcRegTest) (map address ["v1", "v0", "v2"])
+      standings <- withWallet folder [chainW, chainV] $ \wallet -> standingsOf wallet (emptyMempool noKeySecret btcRegTest) (map address ["v1", "v0", "v2"])
       standings `shouldBe` Right [PastUnknown, Watched, Watched]
   it "keeps a payment to an added account in a block of the tip layer, which the follower reads again after the open" $
     withFollowed $ \folder -> do

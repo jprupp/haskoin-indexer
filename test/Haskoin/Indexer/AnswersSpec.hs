@@ -35,6 +35,7 @@ import Haskoin.Indexer.RegtestAnswers (bestData, dataAtHeights, latestData)
 import Haskoin.Indexer.RegtestAddresses (NodeAddress (..), addressAs, addressOf, named, namedAs, nodeAddresses)
 import Haskoin.Indexer.RegtestData (NodeBlock (..), NodeInput (..), NodeOutput (..), NodePrevout (..), NodeTx (..), changeByte, stale40)
 import Haskoin.Indexer.RegtestIndex
+import Haskoin.Indexer.Scan.AddressKey (noKeySecret)
 import Haskoin.Indexer.Settled.Index (Failure (..), IndexFile (..), runLookup)
 import Haskoin.Network.Constants (KnownNetwork, bchRegTest, btcRegTest)
 import Haskoin.Network.Data (Net (..), Network)
@@ -335,7 +336,7 @@ coinsSpec = describe "the outputs that new transactions spend" $ do
             ]
         )
   it "leave out an output that neither the chain nor the mempool has" $ \regtest ->
-    runLookup (coinsOf regtest.layers {mempool = emptyMempool btcRegTest} (const Nothing) [child.tx]) `shouldReturn` Right Map.empty
+    runLookup (coinsOf regtest.layers {mempool = emptyMempool noKeySecret btcRegTest} (const Nothing) [child.tx]) `shouldReturn` Right Map.empty
 
 readsSpec :: SpecWith (Regtest 'BtcRegTest)
 readsSpec = describe "the reads of a question" $ do

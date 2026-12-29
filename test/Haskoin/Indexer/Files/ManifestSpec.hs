@@ -5,11 +5,14 @@
 module Haskoin.Indexer.Files.ManifestSpec (spec) where
 
 import Data.ByteString (ByteString)
+import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.Either (isLeft)
 import Data.Maybe (fromJust, isNothing)
 import Haskoin.Indexer.Files.Manifest
 import Haskoin.Indexer.Hex (blockHash)
+import Haskoin.Indexer.Scan.AddressKey (keySecretFromBytes, noKeySecret)
+import Haskoin.Indexer.Scan.KeyCases (keySecrets)
 import Haskoin.Util.Arbitrary.Block (arbitraryBlockHash)
 import Sediment.Checksum (Checksum (..))
 import Test.Hspec
@@ -19,7 +22,7 @@ import Test.QuickCheck (Gen, arbitrary, chooseInt, elements, forAll, listOf1, on
 spec :: Spec
 spec = do
   describe "encodeManifest" $ do
-    it "writes an index with its recent files as 15 lines of text" $
+    it "writes an index with its recent files as 16 lines of text" $
       encodeManifest withRecent `shouldBe` BC.unlines withRecentLines
     it "writes no line for the recent files of an index that the first build just wrote" $
       encodeManifest baseOnly `shouldBe` BC.unlines baseOnlyLines
@@ -90,6 +93,13 @@ spec = do
       decodeManifest (BC.unlines (changed "undo-groups" "undo-groups undo-groups.dat 0 93765432")) `shouldSatisfy` isLeft
     it "refuses a file of undo groups without its count of groups" $
       decodeManifest (BC.unlines (changed "undo-groups" "undo-groups undo-groups.dat 16")) `shouldSatisfy` isLeft
+    it "refuses a manifest without the line of the secret: an index of before it" $
+      decodeManifest (BC.unlines (filter (not . BC.isPrefixOf "address-secret") baseOnlyLines))
+        `shouldBe` Left "the manifest has no line address-secret"
+    it "refuses a secret of 15 bytes" $
+      wrongSecret "address-secret 000102030405060708090a0b0c0d0e"
+    it "refuses a secret that is not hex" $
+      wrongSecret "address-secret 000102030405060708090a0b0c0d0e0g"
     prop "reads back what encodeManifest wrote" $
       forAll manifests $
         \manifest -> decodeManifest (encodeManifest manifest) === Right manifest
@@ -119,6 +129,7 @@ spec = do
   where
     -- This line of the base file of ids is refused, by its name
     wrongIds line = decodeManifest (BC.unlines (changed "txids-base" line)) `shouldBe` Left "the manifest has a wrong line txids-base"
+    wrongSecret line = decodeManifest (BC.unlines (changed "address-secret" line)) `shouldBe` Left "the manifest has a wrong line address-secret"
     -- The lines of the manifest without recent files, with the line of
     -- this name replaced
     changed label line = [if (label <> " ") `BC.isPrefixOf` l then line else l | l <- baseOnlyLines]
@@ -140,6 +151,7 @@ baseOnly =
       ids = name "ids.dat",
       spenders = name "spenders.dat",
       undoGroups = GroupsFile (name "undo-groups.dat") 16 93765432,
+      secret = noKeySecret,
       txids = SortedFiles (SortedFile (name "txids.1") (name "txids.1.keys") 17870532408 (Checksum 0x41c0f8e2b7d3956a) (Checksum 0x9be07713a5c2d84f)) Nothing,
       addresses = SortedFiles (SortedFile (name "addresses.1") (name "addresses.1.keys") 52204117730 (Checksum 0x73b8d60f1ea4c925) (Checksum 0x2a95e3c47f08b16d)) Nothing
     }
@@ -157,6 +169,7 @@ baseOnlyLines =
     "ids ids.dat",
     "spenders spenders.dat 6",
     "undo-groups undo-groups.dat 16 93765432",
+    "address-secret none",
     "txids-base txids.1 txids.1.keys 17870532408 41c0f8e2b7d3956a 9be07713a5c2d84f",
     "addresses-base addresses.1 addresses.1.keys 52204117730 73b8d60f1ea4c925 2a95e3c47f08b16d",
     "end"
@@ -175,6 +188,7 @@ withRecent =
       ids = name "ids.dat",
       spenders = name "spenders.dat",
       undoGroups = GroupsFile (name "undo-groups.dat") 16 93765432,
+      secret = fromJust (keySecretFromBytes (BS.pack [0 .. 15])),
       txids = SortedFiles (SortedFile (name "txids.1") (name "txids.1.keys") 17870532408 (Checksum 0x41c0f8e2b7d3956a) (Checksum 0x9be07713a5c2d84f)) (Just (SortedFile (name "txids.2") (name "txids.2.keys") 20740512 (Checksum 0x0d52ae99c7613fb8) (Checksum 0xe6f1048b3d7a25c0))),
       addresses = SortedFiles (SortedFile (name "addresses.1") (name "addresses.1.keys") 52204117730 (Checksum 0x73b8d60f1ea4c925) (Checksum 0x2a95e3c47f08b16d)) (Just (SortedFile (name "addresses.2") (name "addresses.2.keys") 80112997 (Checksum 0xc81f5a720b96ed34) (Checksum 0x5f3d0ae6918c47b2)))
     }
@@ -192,6 +206,7 @@ withRecentLines =
     "ids ids.dat",
     "spenders spenders.dat 6",
     "undo-groups undo-groups.dat 16 93765432",
+    "address-secret 000102030405060708090a0b0c0d0e0f",
     "txids-base txids.1 txids.1.keys 17870532408 41c0f8e2b7d3956a 9be07713a5c2d84f",
     "txids-recent txids.2 txids.2.keys 20740512 0d52ae99c7613fb8 e6f1048b3d7a25c0",
     "addresses-base addresses.1 addresses.1.keys 52204117730 73b8d60f1ea4c925 2a95e3c47f08b16d",
@@ -213,6 +228,7 @@ manifests =
     <*> names
     <*> names
     <*> (GroupsFile <$> names <*> chooseInt (1, 4294967295) <*> arbitrary)
+    <*> keySecrets
     <*> baseAndRecent
     <*> baseAndRecent
   where

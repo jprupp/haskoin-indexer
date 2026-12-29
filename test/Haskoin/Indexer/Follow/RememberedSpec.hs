@@ -211,7 +211,7 @@ regrouped :: FilePath -> IO ()
 regrouped path = do
   Just bytes <- readChecked path
   Right (key, summary) <- pure (decodeSummary bytes)
-  Just again <- pure (encodeSummary (SummaryKey key.hash key.block key.undo 8) summary)
+  Just again <- pure (encodeSummary (SummaryKey key.hash key.block key.undo 8 key.secret) summary)
   writeChecked path again
 
 -- | Writes the summary of a file again, with a right checksum, as a

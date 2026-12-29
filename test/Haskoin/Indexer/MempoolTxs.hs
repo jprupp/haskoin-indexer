@@ -74,6 +74,7 @@ import Haskoin.Indexer.Layers.Mempool (Coin (..), Member (..), Mempool, addTx, e
 import Haskoin.Indexer.Layers.Outputs (outputIn, outputStarts)
 import Haskoin.Indexer.RegtestAddresses (named)
 import Haskoin.Indexer.RegtestData (Fixture, NodeBlock (..), NodeInput (..), NodePrevout (..), NodeTx (..), bitcoinRegtest, loadBlockAtFrom, loadChainFrom)
+import Haskoin.Indexer.Scan.AddressKey (noKeySecret)
 import Haskoin.Network.Constants (KnownNetwork, btcRegTest)
 import Haskoin.Network.Data (KnownChain, Net (..), Network)
 import Haskoin.Transaction.Common (OutPoint (..), Tx, TxHash, decodeTx, encodeTx)
@@ -221,7 +222,7 @@ mempoolOf = mempoolOn btcRegTest
 
 -- | 'mempoolOf' on a network.
 mempoolOn :: (KnownNetwork n) => Network n -> [Pooled n] -> Mempool n
-mempoolOn network = foldl (\mempool one -> addTx one.txid one.tx one.member mempool) (emptyMempool network)
+mempoolOn network = foldl (\mempool one -> addTx one.txid one.tx one.member mempool) (emptyMempool noKeySecret network)
 
 -- | The scripts of mqxi and of mh5C, the address of the hash 11…11.
 mqxiScript, mh5cScript :: ByteString

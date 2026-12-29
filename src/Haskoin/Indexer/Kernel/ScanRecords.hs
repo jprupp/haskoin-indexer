@@ -53,7 +53,8 @@
 -- and the networks do not have the same kinds of address: an
 -- t'AddressKinds' says which. The kernel must answer as haskoin-core does:
 -- 'Haskoin.Indexer.Scan.AddressKey.addressKey' is the definition, and a
--- test compares the two on scripts of every kind. On Bitcoin Cash, the
+-- test compares the two on scripts of every kind. Both hash the secret of
+-- the index ('KeySecret') before the script. On Bitcoin Cash, the
 -- script field of an output that holds tokens starts with a token
 -- prefix: the kernel reads the prefix, gives the field the key of the
 -- script after it, and marks the amount of its funding record
@@ -96,6 +97,7 @@ where
 import Control.Exception (bracket, evaluate)
 import Data.Bits ((.|.))
 import Data.ByteString (ByteString)
+import Data.ByteString qualified as BS
 import Data.ByteString.Short qualified as SBS
 import Data.ByteString.Unsafe (unsafeUseAsCStringLen)
 import Data.List (mapAccumL)
@@ -106,13 +108,13 @@ import Foreign.C.Types (CInt (..), CSize (..))
 import Foreign.ForeignPtr (newForeignPtr_)
 import Foreign.Marshal.Alloc (allocaBytes, free)
 import Foreign.Marshal.Array (advancePtr, allocaArray, mallocArray, newArray, peekArray, pokeArray)
-import Foreign.Ptr (Ptr, WordPtr, castPtr, plusPtr, ptrToWordPtr)
+import Foreign.Ptr (Ptr, WordPtr, castPtr, nullPtr, plusPtr, ptrToWordPtr)
 import Foreign.Storable (Storable (..))
 import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Crypto.Hash (Hash256)
 import Haskoin.Indexer.Kernel.Scan (BlockPlace (..), KernelBlock (..), KernelPlace (..), Refusal (..), ScanError (..), kernelPlace, scanError)
 import Haskoin.Indexer.Networks (hasTokens)
-import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), addressKeySize)
+import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), KeySecret, addressKeySize, keySecretBytes)
 import Haskoin.Indexer.Scan.BuildRecord
 import Haskoin.Indexer.Scan.Record (pokeHash)
 import Haskoin.Network.Data (Network)
@@ -138,27 +140,38 @@ addressKinds network = AddressKinds (kind 1 (isJust network.bech32Prefix) .|. ki
 
 -- | The address key of an output script, as the kernel computes it for
 -- each output that it scans: the first 12 bytes of the SHA-256 of the
--- script of its address, or 'Nothing' for a script that has no address.
+-- secret and the script of its address, or 'Nothing' for a script that has
+-- no address.
 --
 -- It is here for the tests, which compare it with
 -- 'Haskoin.Indexer.Scan.AddressKey.addressKey', and for a caller that
 -- has many scripts. One call of the kernel for one script is not what a
 -- kernel is for.
-addressKey :: AddressKinds -> ByteString -> Maybe AddressKey
-addressKey kinds = fmap fst . outputKey kinds
+addressKey :: KeySecret -> AddressKinds -> ByteString -> Maybe AddressKey
+addressKey secret kinds = fmap fst . outputKey secret kinds
 
 -- | The address key of an output script, as 'addressKey' gives it, and
 -- whether the script holds tokens: its key is then the key of the script
 -- after the token prefix, and the record of the output carries the mark
 -- of "Haskoin.Indexer.Scan.Tokens".
-outputKey :: AddressKinds -> ByteString -> Maybe (AddressKey, Bool)
-outputKey (AddressKinds kinds) script = unsafePerformIO $
-  unsafeUseAsCStringLen script $ \(bytes, size) ->
-    allocaBytes addressKeySize $ \key -> do
-      found <- c_addressKey (castPtr bytes) (fromIntegral size) kinds key
-      if found /= 0
-        then Just . (,found == 2) . AddressKey <$> SBS.packCStringLen (castPtr key, addressKeySize)
-        else pure Nothing
+outputKey :: KeySecret -> AddressKinds -> ByteString -> Maybe (AddressKey, Bool)
+outputKey secret (AddressKinds kinds) script = unsafePerformIO $
+  withSecret secret $ \before ->
+    unsafeUseAsCStringLen script $ \(bytes, size) ->
+      allocaBytes addressKeySize $ \key -> do
+        found <- c_addressKey before (castPtr bytes) (fromIntegral size) kinds key
+        if found /= 0
+          then Just . (,found == 2) . AddressKey <$> SBS.packCStringLen (castPtr key, addressKeySize)
+          else pure Nothing
+
+-- | Runs an action with what the kernel takes for a secret: a pointer to
+-- its bytes, which the collector does not move, or NULL for none.
+withSecret :: KeySecret -> (Ptr Word8 -> IO a) -> IO a
+withSecret secret action
+  | BS.null bytes = action nullPtr
+  | otherwise = unsafeUseAsCStringLen bytes (action . castPtr . fst)
+  where
+    bytes = keySecretBytes secret
 
 -- | A block to scan with its undo record. All of it comes from the map of
 -- the chain: 'Haskoin.Indexer.Scan.Plan.blockJob' makes one.
@@ -198,9 +211,9 @@ data UndoPlace = UndoPlace
 --
 -- For a test, a request or a block of the tip. The arrays of the result
 -- are copies, which the result owns.
-scanBlockRecords :: AddressKinds -> Int -> BlockJob -> ByteString -> ByteString -> Either ScanError BlockRecords
-scanBlockRecords kinds groupSize job blockBytes undoBytes = unsafePerformIO $ do
-  scans <- withRecordScans kinds groupSize noCapacity blockBytes undoBytes [job] (traverse (traverse copyRecords) . batchBlocks)
+scanBlockRecords :: KeySecret -> AddressKinds -> Int -> BlockJob -> ByteString -> ByteString -> Either ScanError BlockRecords
+scanBlockRecords secret kinds groupSize job blockBytes undoBytes = unsafePerformIO $ do
+  scans <- withRecordScans secret kinds groupSize noCapacity blockBytes undoBytes [job] (traverse (traverse copyRecords) . batchBlocks)
   case concat scans of
     scan : _ -> pure scan
     -- Never: one job gives one result
@@ -240,8 +253,8 @@ copyRecords records = do
 -- memory of the C heap, which is freed when the scan ends, and each call
 -- of the kernel writes over the records of the call before: the action
 -- must keep nothing of a batch.
-withRecordScans :: AddressKinds -> Int -> Capacity -> ByteString -> ByteString -> [BlockJob] -> (Batch -> IO a) -> IO [a]
-withRecordScans (AddressKinds kinds) groupSize asked blockBytes undoBytes jobs action =
+withRecordScans :: KeySecret -> AddressKinds -> Int -> Capacity -> ByteString -> ByteString -> [BlockJob] -> (Batch -> IO a) -> IO [a]
+withRecordScans secret (AddressKinds kinds) groupSize asked blockBytes undoBytes jobs action = withSecret secret $ \before ->
   unsafeUseAsCStringLen blockBytes $ \(blockData, blockSize) ->
     unsafeUseAsCStringLen undoBytes $ \(undoData, undoSize) ->
       -- Memory of the C heap, as the call is safe
@@ -252,7 +265,7 @@ withRecordScans (AddressKinds kinds) groupSize asked blockBytes undoBytes jobs a
                   | from >= count = pure []
                   | otherwise = do
                       (done, counts) <- callKernel buffers $ \records ->
-                        c_scanRecords (castPtr blockData) (fromIntegral blockSize) (castPtr undoData) (fromIntegral undoSize) (jobArray `advancePtr` from) (fromIntegral (count - from)) kinds (fromIntegral (max 0 groupSize)) records (results `advancePtr` from)
+                        c_scanRecords (castPtr blockData) (fromIntegral blockSize) (castPtr undoData) (fromIntegral undoSize) (jobArray `advancePtr` from) (fromIntegral (count - from)) kinds before (fromIntegral (max 0 groupSize)) records (results `advancePtr` from)
                       -- A call that does no job could not fit its first
                       -- block, and gave it a refusal: the scan takes it
                       -- as done, and goes on. This never happens, as
@@ -516,6 +529,7 @@ foreign import ccall safe "haskoin_indexer_scan_records"
     Ptr KernelJob ->
     CSize ->
     Word32 ->
+    Ptr Word8 ->
     Word32 ->
     Ptr KernelRecords ->
     Ptr KernelBlock ->
@@ -527,6 +541,7 @@ foreign import ccall unsafe "haskoin_indexer_scan_room"
   c_room :: Word32 -> Ptr CSize -> IO ()
 
 -- | @haskoin_indexer_scan_address_key@: writes the address key of a
--- script and gives 1, or 2 when the script holds tokens, or gives 0.
+-- script, with a secret or NULL, and gives 1, or 2 when the script holds
+-- tokens, or gives 0.
 foreign import ccall unsafe "haskoin_indexer_scan_address_key"
-  c_addressKey :: Ptr Word8 -> CSize -> Word32 -> Ptr Word8 -> IO CInt
+  c_addressKey :: Ptr Word8 -> Ptr Word8 -> CSize -> Word32 -> Ptr Word8 -> IO CInt

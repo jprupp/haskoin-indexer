@@ -9,7 +9,7 @@
 | `undo-groups.dat` | group of 16 undo entries of a block, in the order of the blocks | offset of its first entry in the undo data of its block (4 bytes), CRC-32C of its bytes (4 bytes) | 0.75 GB |
 | `txids` (base and recent) | transaction, sorted by id | first 8 bytes of the id, transaction number (12 bytes) | 17.9 GB |
 | `addresses` (base and recent) | address, sorted by address key | see below | about 50 GB |
-| `manifest` | | names of the current files, checksums of the sorted ones, last settled block, counts, as lines of text | 1 kB |
+| `manifest` | | names of the current files, checksums of the sorted ones, last settled block, counts, the secret of the address keys, as lines of text | 1 kB |
 
 The first five files are flat arrays: the place of a record is its number
 times its size. A lookup is arithmetic, with no search. Their numbers have
@@ -24,6 +24,13 @@ offset. It is a file of its own, held in memory: about 0.3 GB for both
 files. A search in that table gives the place to read, so a lookup is one
 disk read, in one call of a kernel when the page is in memory ("The
 kernels in C"). No format depends on the machine.
+
+**The secret of the address keys** is 16 random bytes that the first build
+makes, hashed before each script ([why](choices.md)). The manifest holds it,
+and every later step, the follower and the answers take it from there. Who can
+read the folder of the index can read it: do not publish the manifest. An
+index of before the secret has no such line, so it does not open, and the
+program builds it again.
 
 **The record of a block** ends with the chain work in 24 bytes and what the
 coinbase pays in 8. The answer of a block needs that sum, because

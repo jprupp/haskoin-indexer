@@ -47,6 +47,7 @@ import Haskoin.Indexer.Files.UndoGroups (buildGroupSize)
 import Haskoin.Indexer.Kernel.Scan (BlockPlace (..), unmask)
 import Haskoin.Indexer.Kernel.ScanRecords (BlockJob (..), UndoPlace (..), addressKinds, capacityBytes, scanBlockRecords)
 import Haskoin.Indexer.Networks (networkNamed)
+import Haskoin.Indexer.Scan.AddressKey (KeySecret, newKeySecret)
 import Haskoin.Indexer.Node.BlockFiles (Place (..))
 import Haskoin.Indexer.Node.BlocksFolder
 import Haskoin.Indexer.Node.ChainMap
@@ -143,7 +144,9 @@ scanOn options network = do
       pure (not (null scan.totals.failed))
     Records -> do
       numbers <- evaluate (firstTxNumbers chain)
-      (scan, scanTime) <- timed (scanChainRecords count folder numbers toScan (\_ _ -> pure ()) report)
+      -- A secret of its own, as the first build makes one
+      secret <- newKeySecret
+      (scan, scanTime) <- timed (scanChainRecords count secret folder numbers toScan (\_ _ -> pure ()) report)
       printTotals scan.totals.scanned
       printRecords scan.totals
       line "scan: arrays of one file, bytes" (maximum (0 : map (capacityBytes . recordCapacity) toScan))
@@ -151,7 +154,8 @@ scanOn options network = do
       pure (not (null scan.totals.scanned.failed))
     Agree step -> do
       numbers <- evaluate (firstTxNumbers chain)
-      (agreement, scanTime) <- timed (scanFiles count (agreeFile folder numbers step) toScan report)
+      secret <- newKeySecret
+      (agreement, scanTime) <- timed (scanFiles count (agreeFile secret folder numbers step) toScan report)
       printAgreement agreement
       seconds "time: seconds" scanTime
       pure (not (null agreement.differing))
@@ -225,14 +229,14 @@ instance Monoid Agreement where
 -- | Compares the kernel with the reference on one block in this many of
 -- a file, with the numbers of 'firstTxNumbers'. The two files are read
 -- whole, up to their last record of the chain.
-agreeFile :: (KnownNetwork n) => BlocksFolder n -> VU.Vector Int -> Int -> FileBlocks -> IO Agreement
-agreeFile folder numbers step blocks = do
+agreeFile :: (KnownNetwork n) => KeySecret -> BlocksFolder n -> VU.Vector Int -> Int -> FileBlocks -> IO Agreement
+agreeFile secret folder numbers step blocks = do
   blockBytes <- start BlockFile (recordsEnd blocks)
   undoBytes <- start UndoFile (undoEnd blocks)
   let jobs = [job | (index, job) <- zip [0 :: Int ..] (fileJobs numbers blocks), index `mod` step == 0]
       one job =
-        let kernel = scanBlockRecords (addressKinds folder.network) buildGroupSize job blockBytes undoBytes
-            reference = scanRecords folder.network buildGroupSize job.block.txCount job.height job.firstTx job.previous job.merkleRoot (part job.block.offset job.block.size blockBytes) (undoRecord undoBytes <$> job.undo)
+        let kernel = scanBlockRecords secret (addressKinds folder.network) buildGroupSize job blockBytes undoBytes
+            reference = scanRecords secret folder.network buildGroupSize job.block.txCount job.height job.firstTx job.previous job.merkleRoot (part job.block.offset job.block.size blockBytes) (undoRecord undoBytes <$> job.undo)
          in Agreement
               { compared = 1,
                 txs = job.block.txCount,

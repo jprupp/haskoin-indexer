@@ -143,7 +143,7 @@ import Data.Vector.Storable qualified as VS
 import Data.Vector.Unboxed qualified as VU
 import Data.Word (Word32, Word8)
 import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds, outputKey)
-import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), addressKeySize)
+import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), addressKeySize, noKeySecret)
 import Haskoin.Indexer.Wallet.KeyTable
 import Haskoin.Script.CashToken (splitTokenData)
 
@@ -368,7 +368,7 @@ isWatchedScript kinds window = isJust . watchedKeyOf kinds window
 -- | 'isWatchedScript', with what the scanner gives of the script: its
 -- key, and whether it holds tokens.
 watchedKeyOf :: AddressKinds -> Window -> ByteString -> Maybe (AddressKey, Bool)
-watchedKeyOf kinds window field = case outputKey kinds field of
+watchedKeyOf kinds window field = case outputKey noKeySecret kinds field of
   Just found@(key, tokens) | ownsScript window key (plainScript tokens field) -> Just found
   _ -> Nothing
 

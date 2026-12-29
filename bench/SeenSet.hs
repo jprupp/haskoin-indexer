@@ -82,7 +82,7 @@ import Haskoin.Indexer.Networks (networkNamed)
 import Haskoin.Indexer.Node.BlockFiles (File (..))
 import Haskoin.Indexer.Node.BlocksFolder (openBlocksFolder, readBlock, readUndo)
 import Haskoin.Indexer.Node.UndoFiles (checksumSize)
-import Haskoin.Indexer.Scan.AddressKey (AddressKey (..))
+import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), noKeySecret)
 import Haskoin.Indexer.Scan.BuildRecord (BlockRecords (..), FundingRecord (..))
 import Haskoin.Indexer.Wallet.Seen.Coder (Width, defaultWidth, fingerprintsOf, mergeFingerprints, widthBits, widthBytes, widthOfBits)
 import Haskoin.Indexer.Wallet.Seen.Snapshot
@@ -168,7 +168,7 @@ keysOn network blocksPath index given = do
                   previous = entry.header.prev,
                   merkleRoot = entry.header.merkle
                 }
-        records <- either (\failure -> die ("the scan refuses block " <> show height <> ": " <> show failure)) pure (scanBlockRecords kinds buildGroupSize job bytes undo)
+        records <- either (\failure -> die ("the scan refuses block " <> show height <> ": " <> show failure)) pure (scanBlockRecords noKeySecret kinds buildGroupSize job bytes undo)
         evaluate (BS.concat [fromShort key | FundingRecord {key = AddressKey key} <- VS.toList records.fundings])
   -- Each fold has a slot; a worker takes the next fold once fewer than
   -- twice as many folds as workers wait to be written

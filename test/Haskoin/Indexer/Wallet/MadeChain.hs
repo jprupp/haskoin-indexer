@@ -53,7 +53,7 @@ import Haskoin.Block.Common (BlockHash, BlockHeader (..), headerHash)
 import Haskoin.Block.Merkle (buildMerkleRoot)
 import Haskoin.Crypto.Hash (sha256)
 import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds, addressKinds, outputKey)
-import Haskoin.Indexer.Scan.AddressKey (AddressKey)
+import Haskoin.Indexer.Scan.AddressKey (AddressKey, noKeySecret)
 import Haskoin.Indexer.Wallet.Rest.Block (CheckedBlock, checkBlock, describeBlockFailure)
 import Haskoin.Network.Common (putVarInt, putVarIntList)
 import Haskoin.Network.Constants (KnownNetwork, btcRegTest)
@@ -77,7 +77,7 @@ scriptOf name = BS.concat [BS.pack [0x76, 0xa9, 0x14], BS.take 20 (encode (sha25
 
 -- | The address key of a name.
 keyOfName :: AddressKinds -> String -> AddressKey
-keyOfName kinds name = maybe (error ("no key for " <> name)) fst (outputKey kinds (scriptOf name))
+keyOfName kinds name = maybe (error ("no key for " <> name)) fst (outputKey noKeySecret kinds (scriptOf name))
 
 -- | The address of a name.
 addressOfName :: (KnownNetwork n) => Network n -> String -> Address n

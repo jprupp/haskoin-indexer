@@ -51,7 +51,7 @@ import Haskoin.Indexer.Hex (blockHash, hex)
 import Haskoin.Indexer.Kernel.Scan (BlockPlace (..), ScanError)
 import Haskoin.Indexer.Kernel.ScanRecords (BlockJob (..), UndoPlace (..), addressKinds, scanBlockRecords)
 import Haskoin.Indexer.RegtestData
-import Haskoin.Indexer.Scan.AddressKey (AddressKey)
+import Haskoin.Indexer.Scan.AddressKey (AddressKey, noKeySecret)
 import Haskoin.Indexer.Scan.BuildRecord
 import Haskoin.Indexer.Scan.Reference (scanRecords)
 import Haskoin.Network.Constants (KnownNetwork)
@@ -91,14 +91,14 @@ recordGroupSize = 3
 -- | The scan of the reference in Haskell, on a network.
 referenceRecords :: (KnownNetwork n) => Network n -> Asked -> Either String BlockRecords
 referenceRecords network asked =
-  scanRecords network recordGroupSize asked.expectedTxs asked.blockHeight asked.firstNumber asked.parentHash asked.headerRoot asked.blockBytes asked.undoRecord
+  scanRecords noKeySecret network recordGroupSize asked.expectedTxs asked.blockHeight asked.firstNumber asked.parentHash asked.headerRoot asked.blockBytes asked.undoRecord
 
 -- | The scan of the kernel in C, on a network: of the block and of the
 -- undo record alone, each from its first byte. The undo data is the
 -- record without the 32 bytes of its checksum.
 kernelRecords :: Network n -> Asked -> Either ScanError BlockRecords
 kernelRecords network asked =
-  scanBlockRecords (addressKinds network) recordGroupSize job asked.blockBytes (fromMaybe BS.empty asked.undoRecord)
+  scanBlockRecords noKeySecret (addressKinds network) recordGroupSize job asked.blockBytes (fromMaybe BS.empty asked.undoRecord)
   where
     job =
       BlockJob

@@ -95,6 +95,7 @@ import Haskoin.Indexer.Node.BlocksFolder (BlocksFolder, Survey (..), openBlocksF
 import Haskoin.Indexer.Node.ChainMap (Pairing (..), bestChain)
 import Haskoin.Indexer.RegtestData
 import Haskoin.Indexer.RegtestReads
+import Haskoin.Indexer.Scan.AddressKey (noKeySecret)
 import Haskoin.Network.Constants (btcRegTest)
 import Haskoin.Network.Data (KnownChain, Net (..), Network)
 import System.Directory (doesDirectoryExist, listDirectory)
@@ -189,7 +190,7 @@ surveyed path = (,) <$> openBlocksFolder btcRegTest path <*> surveyOf path
 scanInto :: FilePath -> Plan -> FilePath -> IO (Either ScanFailure Scanned)
 scanInto out plan path = do
   (folder, survey) <- surveyed path
-  scanWithPlan plan (foldersIn out) folder (bestChain survey.tree survey.pairing) survey.pairing.doubts (\_ -> pure ())
+  scanWithPlan plan noKeySecret (foldersIn out) folder (bestChain survey.tree survey.pairing) survey.pairing.doubts (\_ -> pure ())
 
 -- | Step 2 into a new temporary folder, which must succeed: the action
 -- gets the folders and what the step gives.
@@ -210,7 +211,7 @@ scanRegtest out = scanInto out inOrder blocksFolder >>= either (fail . describeF
 -- every block of the chain of the node, which the regtest files have to
 -- block 240.
 buildSettings :: FilePath -> FirstBuild.Settings
-buildSettings out = (FirstBuild.settingsFor (foldersIn out)) {FirstBuild.processors = Just 2, FirstBuild.memory = Just (2 * 1024 * 1024 * 1024), FirstBuild.unsettledBlocks = 0}
+buildSettings out = (FirstBuild.settingsFor (foldersIn out)) {FirstBuild.processors = Just 2, FirstBuild.memory = Just (2 * 1024 * 1024 * 1024), FirstBuild.unsettledBlocks = 0, FirstBuild.addressSecret = Just noKeySecret}
 
 -- | A whole build on a folder of the regtest network: what it gives, and
 -- what it told, in its order.

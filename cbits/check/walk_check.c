@@ -343,7 +343,7 @@ static output_t expected_output(const uint8_t *bytes, size_t output_at, size_t s
             size |= (size_t)bytes[output_at + 9 + i] << (8 * i);
     output.script_at = (uint32_t)script_at;
     output.script_size = (uint32_t)size;
-    output.found = (uint8_t)haskoin_indexer_scan_address_key(bytes + script_at, size,
+    output.found = (uint8_t)haskoin_indexer_scan_address_key(NULL, bytes + script_at, size,
                                                              ALL_KINDS, output.key);
     return output;
 }

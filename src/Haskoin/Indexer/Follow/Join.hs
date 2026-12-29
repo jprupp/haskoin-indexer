@@ -240,6 +240,7 @@ joinFiles folder index partSize margin tell = do
                 ids = before.ids,
                 spenders = before.spenders,
                 undoGroups = before.undoGroups,
+                secret = before.secret,
                 txids = SortedFiles {base = SortedFile {records = idsName, keys = idsKeys, size = keysEnd idsTable, checksum = idsSum, keysChecksum = idsKeysSum}, recent = Nothing},
                 addresses = SortedFiles {base = SortedFile {records = addressesName, keys = addressesKeys, size = addressesEnd, checksum = addressesSum, keysChecksum = addressesKeysSum}, recent = Nothing}
               }

@@ -35,6 +35,7 @@ import Haskoin.Indexer.Files.Txids (candidates, idPrefix, txidKeySize)
 import Haskoin.Indexer.Hex (blockHash, hex, txHash)
 import Haskoin.Indexer.Node.BlockFiles (File, bytesFile)
 import Haskoin.Indexer.RegtestData
+import Haskoin.Indexer.Scan.AddressKey (noKeySecret)
 import Haskoin.Indexer.Scan.BuildRecord (IdPrefix (..))
 import Sediment.Checksum (Checksum (..))
 import Sediment.Run (FirstKeys, loadKeys)
@@ -346,6 +347,7 @@ withMarker transactions starts action =
         { tipHeight = 7,
           tipHash = blockHash "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
           places = BS.replicate 32 0,
+          secret = noKeySecret,
           transactions,
           inputs = 0,
           outputs = 0,

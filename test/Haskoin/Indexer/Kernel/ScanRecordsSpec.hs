@@ -26,7 +26,7 @@ import Haskoin.Indexer.Node.ChainMap (ChainMap)
 import Haskoin.Indexer.Node.UndoFiles (decodeStored)
 import Haskoin.Indexer.RegtestData
 import Haskoin.Indexer.RegtestReads (chainOf, filesOf)
-import Haskoin.Indexer.Scan.AddressKey (AddressKey)
+import Haskoin.Indexer.Scan.AddressKey (AddressKey, keySecretBytes, noKeySecret)
 import Haskoin.Indexer.Scan.AddressKey qualified as AddressKey
 import Haskoin.Indexer.Scan.BuildRecord
 import Haskoin.Indexer.Scan.ByHand (block, input, plainTx, txWith)
@@ -154,7 +154,7 @@ spec = do
       it "gives no group of undo entries to a block of one transaction" $
         fmap (VS.length . (.undoGroups)) (kernelRecords btc coinbaseOnly) `shouldBe` Right 0
       it "gives no group of undo entries when it is asked for groups of 0 entries" $
-        fmap (VS.length . (.undoGroups)) (scanBlockRecords (addressKinds btc) 0 (handJob (Just (UndoPlace 0 26))) handBlock (withChecksum parent (hex ("0101" <> spentOutput))))
+        fmap (VS.length . (.undoGroups)) (scanBlockRecords noKeySecret (addressKinds btc) 0 (handJob (Just (UndoPlace 0 26))) handBlock (withChecksum parent (hex ("0101" <> spentOutput))))
           `shouldBe` Right 0
 
     describe "refuses, with the place of what is wrong" $ do
@@ -168,10 +168,10 @@ spec = do
       it "an undo record that does not fit in the bytes that are given, before any read" $
         -- 26 bytes of undo data and 32 of checksum are given: 27 bytes of
         -- undo data would leave 31 for the checksum
-        scanBlockRecords (addressKinds btc) recordGroupSize (handJob (Just (UndoPlace 0 27))) handBlock (withChecksum parent (hex ("0101" <> spentOutput)))
+        scanBlockRecords noKeySecret (addressKinds btc) recordGroupSize (handJob (Just (UndoPlace 0 27))) handBlock (withChecksum parent (hex ("0101" <> spentOutput)))
           `shouldBe` Left (ScanError UndoOutsideBuffer 0)
       it "an undo record at a negative offset, before any read" $
-        scanBlockRecords (addressKinds btc) recordGroupSize (handJob (Just (UndoPlace (-1) 26))) handBlock (withChecksum parent (hex ("0101" <> spentOutput)))
+        scanBlockRecords noKeySecret (addressKinds btc) recordGroupSize (handJob (Just (UndoPlace (-1) 26))) handBlock (withChecksum parent (hex ("0101" <> spentOutput)))
           `shouldBe` Left (ScanError UndoOutsideBuffer 0)
 
     describe "against the reference" $ do
@@ -259,14 +259,14 @@ spec = do
           -- Block 204, the 55th block of the 78 of the file, with the
           -- hash of another block before it
           wrong = [if job.height == 204 then BlockJob job.block job.undo job.height job.firstTx parent job.merkleRoot else job | job <- jobs]
-      right <- concat <$> withRecordScans (addressKinds btcRegTest) recordGroupSize noCapacity blockBytes undoBytes jobs (mapM (traverse copyRecords) . batchBlocks)
-      scanned <- concat <$> withRecordScans (addressKinds btcRegTest) recordGroupSize noCapacity blockBytes undoBytes wrong (mapM (traverse copyRecords) . batchBlocks)
+      right <- concat <$> withRecordScans noKeySecret (addressKinds btcRegTest) recordGroupSize noCapacity blockBytes undoBytes jobs (mapM (traverse copyRecords) . batchBlocks)
+      scanned <- concat <$> withRecordScans noKeySecret (addressKinds btcRegTest) recordGroupSize noCapacity blockBytes undoBytes wrong (mapM (traverse copyRecords) . batchBlocks)
       scanned `shouldBe` [if job.height == 204 then Left (ScanError UndoChecksum 0) else one | (job, one) <- zip jobs right]
     it "gives the counts of the arrays of a batch as the sums of the counts of its blocks" $ do
       (chain, files) <- loadPlan
       blockBytes <- loadUnmaskedBlockFile 2
       undoBytes <- loadUnmaskedUndoFile 2
-      sizes <- withRecordScans (addressKinds btcRegTest) recordGroupSize (roomFor 4000000) blockBytes undoBytes (fileJobs (firstTxNumbers chain) (files !! 2)) $ \batch ->
+      sizes <- withRecordScans noKeySecret (addressKinds btcRegTest) recordGroupSize (roomFor 4000000) blockBytes undoBytes (fileJobs (firstTxNumbers chain) (files !! 2)) $ \batch ->
         pure
           ( (VS.length batch.txPlaces, VS.length batch.txIds, VS.length batch.spends, VS.length batch.fundings, VS.length batch.histories, VS.length batch.undoGroups),
             let totals = [one | Right one <- batch.blocks]
@@ -291,24 +291,25 @@ spec = do
       capacityBytes (Capacity 1 10 100 1000 10000) `shouldBe` 99068
 
   describe "addressKey" $ do
-    keysOfExamples (addressKey . addressKinds)
+    keysOfExamples (addressKey noKeySecret . addressKinds)
+    -- With any secret, the kernel and haskoin-core give the same key
     modifyMaxSuccess (const 3000) $ do
       prop "answers as haskoin-core on Bitcoin, on scripts of every kind and on scripts that are one byte away from one" $
-        forAll anyScript $ \script ->
-          counterexample (show (BS.unpack script)) $
-            addressKey (addressKinds btc) script === AddressKey.addressKey btc script
+        forAll keySecrets $ \secret -> forAll anyScript $ \script ->
+          counterexample (show (BS.unpack (keySecretBytes secret), BS.unpack script)) $
+            addressKey secret (addressKinds btc) script === AddressKey.addressKey secret btc script
       prop "answers as haskoin-core on Bitcoin Cash, on scripts of every kind and on script fields that start with a token prefix, valid, one step away from valid, or cut" $
-        forAll anyField $ \field ->
-          counterexample (show (BS.unpack field)) $
-            addressKey (addressKinds bch) field === AddressKey.addressKey bch field
+        forAll keySecrets $ \secret -> forAll anyField $ \field ->
+          counterexample (show (BS.unpack (keySecretBytes secret), BS.unpack field)) $
+            addressKey secret (addressKinds bch) field === AddressKey.addressKey secret bch field
       prop "answers as haskoin-core on Bitcoin, on script fields that start with a token prefix, which are scripts like any other there" $
-        forAll anyField $ \field ->
-          counterexample (show (BS.unpack field)) $
-            addressKey (addressKinds btc) field === AddressKey.addressKey btc field
+        forAll keySecrets $ \secret -> forAll anyField $ \field ->
+          counterexample (show (BS.unpack (keySecretBytes secret), BS.unpack field)) $
+            addressKey secret (addressKinds btc) field === AddressKey.addressKey secret btc field
       prop "says that a script field of Bitcoin Cash with a key holds tokens exactly when haskoin-core splits tokens off its front" $
         forAll anyField $ \field ->
           counterexample (show (BS.unpack field)) $
-            fmap snd (outputKey (addressKinds bch) field) === (either (const False) (isJust . fst) (splitTokenData field) <$ AddressKey.addressKey bch field)
+            fmap snd (outputKey noKeySecret (addressKinds bch) field) === (either (const False) (isJust . fst) (splitTokenData field) <$ AddressKey.addressKey noKeySecret bch field)
 
 -- | The bytes of an array of records, as the kernel wrote them.
 bytesOf :: (VS.Storable a) => VS.Vector a -> ByteString
@@ -613,5 +614,5 @@ forEachFile capacity check = do
     blockBytes <- loadUnmaskedBlockFile file.file
     undoBytes <- loadUnmaskedUndoFile file.file
     let jobs = fileJobs (firstTxNumbers chain) file
-    batches <- withRecordScans (addressKinds btcRegTest) recordGroupSize capacity blockBytes undoBytes jobs (mapM (traverse copyRecords) . batchBlocks)
+    batches <- withRecordScans noKeySecret (addressKinds btcRegTest) recordGroupSize capacity blockBytes undoBytes jobs (mapM (traverse copyRecords) . batchBlocks)
     check file.file [kernelRecords btcRegTest (asked !! fromIntegral job.height) | job <- jobs] batches

@@ -57,6 +57,7 @@ import Data.Vector.Storable.Mutable qualified as VSM
 import Data.Vector.Unboxed qualified as VU
 import Data.Vector.Unboxed.Mutable qualified as VUM
 import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds, outputKey)
+import Haskoin.Indexer.Scan.AddressKey (noKeySecret)
 import Haskoin.Indexer.Scan.Record (BlockScan (..), TxRecord (..))
 import Haskoin.Indexer.Wallet.Rest.Block (BlockFailure (..), BlockInput (..), BlockOutput (..), CheckedBlock (..), ScannedBlock (..), compactAt, littleEndian)
 
@@ -186,7 +187,7 @@ outputAt kinds bytes end place = do
     then Nothing
     else
       -- A slice of the bytes, not a copy
-      let (key, tokens) = maybe (Nothing, False) (first Just) (outputKey kinds (BS.unsafeTake size (BS.unsafeDrop script bytes)))
+      let (key, tokens) = maybe (Nothing, False) (first Just) (outputKey noKeySecret kinds (BS.unsafeTake size (BS.unsafeDrop script bytes)))
        in Just (BlockOutput {value = littleEndian bytes place 8, key, tokens, scriptAt = script, scriptSize = size}, script + size)
 
 -- | Whether bytes are too many for the places of a record, of 4 bytes.

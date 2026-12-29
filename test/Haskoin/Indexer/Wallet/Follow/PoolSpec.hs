@@ -18,7 +18,7 @@ import Haskoin.Indexer.Hex (txHash)
 import Haskoin.Indexer.Kernel.ScanRecords (addressKinds)
 import Haskoin.Indexer.Layers.Mempool (Coin, Member (..), memberIds)
 import Haskoin.Indexer.MempoolTxs
-import Haskoin.Indexer.Scan.AddressKey (addressKey)
+import Haskoin.Indexer.Scan.AddressKey (addressKey, noKeySecret)
 import Haskoin.Indexer.Wallet.Follow.Pool
 import Haskoin.Indexer.Wallet.MadeChain (scriptOf)
 import Haskoin.Indexer.Wallet.WalletRun (watching)
@@ -102,7 +102,7 @@ spec = do
     doomedParent = txHash "033f3db57cf768ff15e7876f84ab46e1670ea764a3fea0d12168aa19f2346d7a"
     mqxiKey = keyOf mqxiScript
     mh5cKey = keyOf mh5cScript
-    keyOf = fromJust . addressKey btcRegTest
+    keyOf = fromJust . addressKey noKeySecret btcRegTest
     watchingMqxi = watching [(mqxiKey, mqxiScript)]
     watchingBoth = watching [(mqxiKey, mqxiScript), (mh5cKey, mh5cScript)]
     forcedMqxi = watching [(mqxiKey, scriptOf "w0")]

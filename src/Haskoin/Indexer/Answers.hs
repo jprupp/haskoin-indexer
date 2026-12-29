@@ -94,7 +94,7 @@ module Haskoin.Indexer.Answers
 
     -- * The mempool over a chain
     -- $overlay
-    keyOf,
+
     From (From),
     limitOf,
     withMempool,
@@ -141,6 +141,7 @@ import Haskoin.Indexer.Settled.Blocks (ChainBlock, TxList (..), blockData)
 import Haskoin.Indexer.Settled.CachedTxs (cachedJson, cachedRaw, oneJson, oneRaw, withOthers)
 import Haskoin.Indexer.Settled.Confirmed (Confirmed (..))
 import Haskoin.Indexer.Settled.FullTxs (FoundTxs (..), foundTransactions, fullBlock, fullTx)
+import Haskoin.Indexer.Files.Manifest (Manifest (..))
 import Haskoin.Indexer.Settled.Index
 import Haskoin.Indexer.Settled.Rows (OutputRows, Owner (..), txParts, txRefsOf, unspentParts, unspentValues)
 import Haskoin.Indexer.Settled.Txs (Located (..), RawTx (..), SettledTx (..), findRaw, findTx)
@@ -299,7 +300,7 @@ balances layers = runLookup . inParallel layers.settled balance
   where
     balance address = withMempool (addressPool layers.mempool =<< key) <$> balanceOf address key
       where
-        key = keyOf address
+        key = keyOfAddress layers.settled.manifest.secret address
     balanceOf address maybeKey = do
       (settled, atTip) <- case maybeKey of
         Nothing -> pure (zero, TipAddress [] [])
@@ -360,10 +361,6 @@ tipAddress tip key = TipAddress {funded = tipFundings tip key, spent = tipSpent 
 tipHistory :: TipAddress -> [Word32]
 tipHistory atTip = Set.toDescList (Set.fromList (map (\output -> output.tx) atTip.funded <> map (\spent -> spent.spender) atTip.spent))
 
--- | The key of an address in the address file: none for an address that
--- no output script has ('addressScript').
-keyOf :: Address n -> Maybe AddressKey
-keyOf = keyOfAddress
 
 -- | Which part of a list a question wants, as the limits of haskoin-store
 -- say it. The list is newest first: the start is applied first, then the
@@ -481,7 +478,7 @@ addressTxs layers address = fmap (fmap valuesOf) . addressTxsBy txRefsOf layers 
 addressTxsBy :: (KnownChain n) => (VS.Vector Row -> part) -> Layers n -> Address n -> Limits -> IO (Either Failure (Listed TxRef part))
 addressTxsBy make layers address limits = runLookup $ do
   start <- fromOf layers limits
-  case (,) <$> keyOf address <*> start of
+  case (,) <$> keyOfAddress layers.settled.manifest.secret address <*> start of
     Nothing -> pure (Listed [] [])
     Just (key, from) -> do
       let (pooled, page) = afterPooled from.page (pooledTxRefs from.mempool (addressPool layers.mempool key))
@@ -524,7 +521,8 @@ unspentsBy make layers addresses limits = runLookup $ do
     Just from -> do
       -- The key of each address, with its script, which is the script of
       -- each of its outputs of the chain, and whose address it is
-      let keyed = nubOrdOn fst [(key, Owner {script, address = Just address}) | address <- addresses, Just key <- [keyOf address], Just script <- [addressScript address]]
+      let secret = layers.settled.manifest.secret
+          keyed = nubOrdOn fst [(key, Owner {script, address = Just address}) | address <- addresses, Just key <- [keyOfAddress secret address], Just script <- [addressScript address]]
           owners = V.fromList (map snd keyed)
       parts <- inParallel layers.settled (partOf from . fst) keyed
       let (pooled, page) = afterPooled from.page (sortBy unspentOrder (concatMap fst parts))

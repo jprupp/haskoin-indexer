@@ -40,6 +40,7 @@
 -- > ids ids.dat
 -- > spenders spenders.dat 6
 -- > undo-groups undo-groups.dat 16 93765432
+-- > address-secret 6fd2b0c1a94e7f3855d0219c4a7be016
 -- > txids-base txids.1 txids.1.keys 17870532408 41c0f8e2b7d3956a 9be07713a5c2d84f
 -- > txids-recent txids.2 txids.2.keys 20740512 0d52ae99c7613fb8 e6f1048b3d7a25c0
 -- > addresses-base addresses.1 addresses.1.keys 52204117730 73b8d60f1ea4c925 2a95e3c47f08b16d
@@ -76,6 +77,13 @@
 -- built again, as an index of before @ids.dat@ is. The file of undo
 -- groups has two more values: the count of undo entries of a group, and
 -- the count of its groups that count ("Haskoin.Indexer.Files.UndoGroups").
+--
+-- The line @address-secret@ is the secret of the keys of the address
+-- files, 16 bytes in hex, or the word @none@ for keys without one
+-- ("Haskoin.Indexer.Scan.AddressKey"). Everyone who reads or writes keys
+-- of this index takes it from here. The manifest of an index of before
+-- the secret has no such line: it does not decode, and the index is built
+-- again. Do not publish this line.
 --
 -- == The checksums
 --
@@ -129,6 +137,8 @@ import Data.Text.Encoding (decodeLatin1, encodeUtf8)
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash, BlockHeight, blockHashToHex, hexToBlockHash)
 import Haskoin.Indexer.Files.Spenders (spenderSize)
+import Haskoin.Indexer.Scan.AddressKey (KeySecret, keySecretBytes, keySecretFromBytes, noKeySecret)
+import Haskoin.Util (decodeHex, encodeHex)
 import Sediment.Checksum (Checksum, checksumFromHex, checksumHex)
 import Sediment.Manifest (FileName, LinesFailure (..), checkLabels, decodeLines, encodeLines, fileName, fileNameBytes, fileNameText, lineOf, number, oneValue, versionOf)
 import System.FilePath ((</>))
@@ -158,6 +168,8 @@ data Manifest = Manifest
     spenders :: !FileName,
     -- | the file of undo groups
     undoGroups :: !GroupsFile,
+    -- | the secret of the keys of the address files
+    secret :: !KeySecret,
     -- | the files of transaction ids
     txids :: !SortedFiles,
     -- | the address files
@@ -263,7 +275,8 @@ encodeManifest manifest =
       ["txs", name manifest.txs],
       ["ids", name manifest.ids],
       ["spenders", name manifest.spenders, decimal spenderSize],
-      ["undo-groups", name manifest.undoGroups.name, decimal manifest.undoGroups.groupSize, decimal manifest.undoGroups.groups]
+      ["undo-groups", name manifest.undoGroups.name, decimal manifest.undoGroups.groupSize, decimal manifest.undoGroups.groups],
+      [secretLabel, secretField manifest.secret]
     ]
       <> sorted "txids" manifest.txids
       <> sorted "addresses" manifest.addresses
@@ -273,6 +286,17 @@ encodeManifest manifest =
     name = fileNameBytes
     sorted label files = (label <> "-base") `line` Just files.base <> (label <> "-recent") `line` files.recent
     line label = maybe [] (\file -> [[label, name file.records, name file.keys, decimal file.size, checksumHex file.checksum, checksumHex file.keysChecksum]])
+    secretField secret
+      | secret == noKeySecret = noSecretField
+      | otherwise = encodeUtf8 (encodeHex (keySecretBytes secret))
+
+-- | The name of the line of the secret of the address keys.
+secretLabel :: ByteString
+secretLabel = "address-secret"
+
+-- | The word of that line for keys without a secret.
+noSecretField :: ByteString
+noSecretField = "none"
 
 -- | A manifest from its bytes. Refused: another first line, a manifest
 -- that does not end with its last line, a line that is there twice, that
@@ -286,7 +310,7 @@ decodeManifest bytes = do
     Left (Malformed why) -> Left why
     Right values -> Right values
   let labels = [label | label : _ <- values]
-      known = ["height", "block", "transactions", "outputs", "blocks", "txs", "ids", "spenders", "undo-groups", "txids-base", "txids-recent", "addresses-base", "addresses-recent"]
+      known = ["height", "block", "transactions", "outputs", "blocks", "txs", "ids", "spenders", "undo-groups", secretLabel, "txids-base", "txids-recent", "addresses-base", "addresses-recent"]
       the = lineOf values
       one :: (ByteString -> Maybe a) -> ByteString -> Either String a
       one parse = oneValue parse values
@@ -307,11 +331,15 @@ decodeManifest bytes = do
   ids <- one parseName "ids"
   spenders <- spendersFile =<< the "spenders"
   undoGroups <- undoGroupsFile =<< the "undo-groups"
+  secret <- one parseSecret secretLabel
   txids <- sorted "txids"
   addresses <- sorted "addresses"
-  pure Manifest {height, hash, txCount, outputCount, blocks, txs, ids, spenders, undoGroups, txids, addresses}
+  pure Manifest {height, hash, txCount, outputCount, blocks, txs, ids, spenders, undoGroups, secret, txids, addresses}
   where
     parseName = fileName . BC.unpack
+    parseSecret field
+      | field == noSecretField = Just noKeySecret
+      | otherwise = keySecretFromBytes =<< decodeHex (decodeLatin1 field)
     -- A table of before what its coinbases pay is not one that this
     -- version reads
     blocksFile = \case

@@ -123,14 +123,14 @@ import Data.Text qualified as T
 import Data.Vector.Unboxed qualified as VU
 import Haskoin.Address (Address)
 import Haskoin.Block.Common (BlockHash (..), BlockHeader (..), BlockHeight, blockHashToHex, headerHash)
-import Haskoin.Indexer.Answers (AnswerTxs (..), From (..), Limits (..), Start (..), TxList (..), chainSpentByMempool, keyOf, limitOf, pooledRaw, pooledTransaction, pooledTxRefs, pooledUnspents, unspentOrder, withMempool, withMempoolSpenders)
+import Haskoin.Indexer.Answers (AnswerTxs (..), From (..), Limits (..), Start (..), TxList (..), chainSpentByMempool, limitOf, pooledRaw, pooledTransaction, pooledTxRefs, pooledUnspents, unspentOrder, withMempool, withMempoolSpenders)
 import Haskoin.Indexer.Files.Address.Join (newestOfBoth)
 import Haskoin.Indexer.Files.Address.Lookup (Page (..), pageOf)
 import Haskoin.Indexer.Files.Address.Record (AddressData (..))
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..))
 import Haskoin.Indexer.Layers.Mempool (AddressPool (..), Coin (..), Member (..), Mempool, addressPool, hasTx, memberOf, outputOf, spenderOf)
 import Haskoin.Indexer.Node.Rest.Client qualified as Rest
-import Haskoin.Indexer.Scan.AddressKey (AddressKey)
+import Haskoin.Indexer.Scan.AddressKey (AddressKey, keyOfAddress, noKeySecret)
 import Haskoin.Indexer.Settled.Blocks (ChainBlock (..))
 import Haskoin.Indexer.Settled.FullTxs (FoundTxs (..))
 import Haskoin.Indexer.Settled.Index (Failure (..), Lookup, runLookup)
@@ -286,7 +286,7 @@ balancesOf :: (KnownNetwork n) => Serving n -> Published n -> [Address n] -> Loo
 balancesOf serving published addresses = do
   checkAddresses serving published addresses
   forM addresses $ \address ->
-    withMempool (keyOf address >>= poolOf published) <$> fromStore (addressBalance published.wallet address)
+    withMempool (keyOfAddress noKeySecret address >>= poolOf published) <$> fromStore (addressBalance published.wallet address)
 
 -- | What the mempool of a moment holds for an address of its wallet, by
 -- its key.
@@ -337,7 +337,7 @@ addressTxsOf :: (KnownNetwork n) => Serving n -> Published n -> Address n -> Lim
 addressTxsOf serving published address limits = do
   checkAddresses serving published [address]
   start <- fromOf published limits
-  case (,) <$> keyOf address <*> start of
+  case (,) <$> keyOfAddress noKeySecret address <*> start of
     Nothing -> pure []
     Just (key, From mempoolStart chainPage) -> do
       let pooled = pooledTxRefs mempoolStart (poolOf published key)
@@ -357,7 +357,7 @@ unspentsOf serving published addresses limits = do
   case start of
     Nothing -> pure []
     Just (From mempoolStart chainPage) -> do
-      let keyed = nubOrdOn fst [(key, address) | address <- addresses, Just key <- [keyOf address]]
+      let keyed = nubOrdOn fst [(key, address) | address <- addresses, Just key <- [keyOfAddress noKeySecret address]]
           pools = catMaybes [poolOf published key | (key, _) <- keyed]
           pooled = sortBy unspentOrder (concatMap (pooledUnspents published.mempool mempoolStart) pools)
           spentHere = Set.fromList (concatMap chainSpentByMempool pools)

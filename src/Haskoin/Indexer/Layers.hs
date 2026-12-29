@@ -126,7 +126,7 @@ data Layers (n :: Net) = Layers
 -- | The layers of an index with no block above its last settled block,
 -- and no mempool.
 settledLayers :: Index n -> Layers n
-settledLayers index = chainLayers index (emptyTip (indexBelow index)) (emptyMempool index.network)
+settledLayers index = chainLayers index (emptyTip (indexBelow index)) (emptyMempool index.manifest.secret index.network)
 
 -- | The layers of an index, of a tip layer that extends its last settled
 -- block and of a mempool, with the switch of their chain searched from
@@ -309,6 +309,9 @@ summarise layers kinds blocks = do
     -- The undo entries of a block are cut into the groups of the settled
     -- file of undo groups, to which a fold appends them
     groupSize = layers.settled.manifest.undoGroups.groupSize
+    -- The keys of the tip layer are looked up with those of the settled
+    -- files, so they have the secret of the index
+    secret = layers.settled.manifest.secret
     -- Each block at its height, with the number of its first transaction
     numbered = go (tipHeight layers.tip + 1) (tipTxCount layers.tip)
       where
@@ -317,7 +320,7 @@ summarise layers kinds blocks = do
           (block, \undo -> BlockAt {header = block.header, block = block.place, undo = Just undo, height, txCount = block.txCount, firstTx, firstOutput = 0, work = block.work})
             : go (height + 1) (firstTx + fromIntegral block.txCount) rest
     scan (block, at) = do
-      tries <- mapM (\(place, undo) -> evaluate (scanSummary kinds groupSize (at place) block.bytes undo)) block.undo
+      tries <- mapM (\(place, undo) -> evaluate (scanSummary secret kinds groupSize (at place) block.bytes undo)) block.undo
       pure $ case ([scanned | Right scanned <- tries], [why | Left why <- tries]) of
         ([one], _) -> Right one
         (one : more, _) | all (\other -> other.at.undo == one.at.undo || sameUndo block one other) more -> Right one

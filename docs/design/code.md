@@ -51,7 +51,7 @@ src/Haskoin/Indexer/
   Scan/        the scan of a block
     Record       what a scan gives: a record for each transaction, the totals
     BuildRecord  the records of step 2 of the first build, as C lays them out
-    AddressKey   pure: the address key of a script, with haskoin-core
+    AddressKey   the address key of a script, with haskoin-core, and the secret of an index
     Reference    pure: the scan with the decoder of haskoin-core
     Plan         pure: the chain by block file, the memory of a task, how many at once
     Totals       pure: a block checked against the map, the totals of a scan

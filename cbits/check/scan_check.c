@@ -57,6 +57,11 @@ typedef struct haskoin_indexer_scan_counts counts_t;
 
 static int failures = 0;
 
+/* The secret of the scans with records and of check_secret_key. It is of
+ * its exact size, which the address sanitizer guards. */
+static const uint8_t secret[HASKOIN_INDEXER_SCAN_SECRET] = {
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+
 static void fail(const char *what, int file, size_t offset, size_t at)
 {
     if (failures++ < 20)
@@ -501,7 +506,8 @@ static size_t scan_sample(const struct sample *s, struct damage d,
     *records = new_records(capacity);
     size_t done = haskoin_indexer_scan_records(
         block, d.block_size, undo, undo != NULL ? d.undo_size + CHECKSUM : 0,
-        &job, 1, HASKOIN_INDEXER_SCAN_WITNESS, GROUP_SIZE, records, result);
+        &job, 1, HASKOIN_INDEXER_SCAN_WITNESS, secret, GROUP_SIZE, records,
+        result);
     free(block);
     free(undo);
     return done;
@@ -819,7 +825,8 @@ static size_t check_records_together(const uint8_t *bytes, size_t size,
     for (size_t from = 0; from < count; calls++) {
         size_t done = haskoin_indexer_scan_records(
             bytes, size, undo_bytes, undo_size, jobs + from, count - from,
-            HASKOIN_INDEXER_SCAN_WITNESS, GROUP_SIZE, &records, results + from);
+            HASKOIN_INDEXER_SCAN_WITNESS, secret, GROUP_SIZE, &records,
+            results + from);
         if (done == 0) {
             fail("a block does not fit in arrays with the room of the "
                  "largest block",
@@ -920,15 +927,15 @@ static size_t check_records(const uint8_t *bytes, size_t size,
     jobs[count + 1].undo_size = 1;
     size_t done = haskoin_indexer_scan_records(
         bytes, size, undo_bytes, undo_size, jobs + count, 2,
-        HASKOIN_INDEXER_SCAN_WITNESS, GROUP_SIZE, &records, results);
+        HASKOIN_INDEXER_SCAN_WITNESS, secret, GROUP_SIZE, &records, results);
     if (done != 2 || results[0].status != HASKOIN_INDEXER_SCAN_OUTSIDE ||
         results[1].status != HASKOIN_INDEXER_SCAN_UNDO_OUTSIDE ||
         !no_record(&records))
         fail("a place outside its file is not refused", file, 0, done);
     /* No job, no buffer and no array */
     records_t none = {NULL, NULL, NULL, NULL, NULL, NULL, NULL, {0, 0, 0, 0, 0}, {9, 9, 9, 9, 9}};
-    if (haskoin_indexer_scan_records(NULL, 0, NULL, 0, NULL, 0, 0, GROUP_SIZE,
-                                     &none, NULL) != 0 ||
+    if (haskoin_indexer_scan_records(NULL, 0, NULL, 0, NULL, 0, 0, NULL,
+                                     GROUP_SIZE, &none, NULL) != 0 ||
         !no_record(&none))
         fail("a scan of no job does something", file, 0, 0);
     free_records(&records);
@@ -980,8 +987,8 @@ static void check_address_key(void)
                     : firsts[f] == 0x00 ? witness && (size == 22 || size == 34)
                     : firsts[f] == 0x6a ? 0
                                         : witness && size >= 4 && size <= 42;
-                if (haskoin_indexer_scan_address_key(script, size, kinds[k],
-                                                     key) != want)
+                if (haskoin_indexer_scan_address_key(NULL, script, size,
+                                                     kinds[k], key) != want)
                     fail("the address key of a script", -1, firsts[f], size);
             }
             free(script);
@@ -1023,17 +1030,17 @@ static void check_token_key(void)
         uint8_t whole[100];
         size_t size = token_field(whole, rests[r] + 1, rests[r][0]);
         uint8_t plain[HASKOIN_INDEXER_SCAN_ADDRESS_KEY];
-        haskoin_indexer_scan_address_key(whole + size - 25, 25, 0, plain);
+        haskoin_indexer_scan_address_key(NULL, whole + size - 25, 25, 0, plain);
         for (size_t cut = 0; cut <= size; cut++) {
             uint8_t *field = exact(cut);
             memcpy(field, whole, cut);
             uint8_t key[HASKOIN_INDEXER_SCAN_ADDRESS_KEY];
             int on_cash = haskoin_indexer_scan_address_key(
-                field, cut, HASKOIN_INDEXER_SCAN_SCRIPT32 | HASKOIN_INDEXER_SCAN_TOKENS, key);
+                NULL, field, cut, HASKOIN_INDEXER_SCAN_SCRIPT32 | HASKOIN_INDEXER_SCAN_TOKENS, key);
             int want = cut == size ? HASKOIN_INDEXER_SCAN_TOKEN_ADDRESS : HASKOIN_INDEXER_SCAN_NO_ADDRESS;
             if (on_cash != want || (want != HASKOIN_INDEXER_SCAN_NO_ADDRESS && memcmp(key, plain, sizeof key) != 0))
                 fail("the address key of a script field with tokens", -1, r, cut);
-            if (haskoin_indexer_scan_address_key(field, cut, HASKOIN_INDEXER_SCAN_WITNESS, key) !=
+            if (haskoin_indexer_scan_address_key(NULL, field, cut, HASKOIN_INDEXER_SCAN_WITNESS, key) !=
                 HASKOIN_INDEXER_SCAN_NO_ADDRESS)
                 fail("an address key to a script that starts with ef on Bitcoin", -1, r, cut);
             free(field);
@@ -1045,10 +1052,41 @@ static void check_token_key(void)
     uint8_t *field = exact(size);
     memcpy(field, whole, size);
     uint8_t key[HASKOIN_INDEXER_SCAN_ADDRESS_KEY];
-    if (haskoin_indexer_scan_address_key(field, size, HASKOIN_INDEXER_SCAN_TOKENS, key) !=
+    if (haskoin_indexer_scan_address_key(NULL, field, size, HASKOIN_INDEXER_SCAN_TOKENS, key) !=
         HASKOIN_INDEXER_SCAN_NO_ADDRESS)
         fail("an address key to a commitment longer than its field", -1, size, 0);
     free(field);
+}
+
+/* With a secret, the key of a script is the first bytes of the SHA-256 of
+ * the secret and the script, by one call and by a pair: for a witness
+ * program of each size, up to the longest, whose message has two blocks. */
+static void check_secret_key(void)
+{
+    for (size_t size = 4; size <= 42; size++) {
+        uint8_t *script = exact(size);
+        memset(script, 0x87, size);
+        script[0] = 0x51;
+        script[1] = (uint8_t)(size - 2);
+        uint8_t message[HASKOIN_INDEXER_SCAN_SECRET + 42];
+        memcpy(message, secret, HASKOIN_INDEXER_SCAN_SECRET);
+        memcpy(message + HASKOIN_INDEXER_SCAN_SECRET, script, size);
+        uint8_t digest[HASKOIN_INDEXER_SHA256_SIZE];
+        haskoin_indexer_sha256(digest, message, HASKOIN_INDEXER_SCAN_SECRET + size);
+        uint8_t alone[HASKOIN_INDEXER_SCAN_ADDRESS_KEY];
+        uint8_t paired[HASKOIN_INDEXER_SCAN_ADDRESS_KEY];
+        struct haskoin_indexer_sha256_pair pair;
+        haskoin_indexer_sha256_pair_init(&pair);
+        int found = haskoin_indexer_scan_address_key(
+            secret, script, size, HASKOIN_INDEXER_SCAN_WITNESS, alone);
+        int added = haskoin_indexer_scan_add_address_key(
+            &pair, secret, script, size, HASKOIN_INDEXER_SCAN_WITNESS, paired);
+        haskoin_indexer_sha256_pair_finish(&pair);
+        if (!found || !added || memcmp(alone, digest, sizeof alone) != 0 ||
+            memcmp(paired, digest, sizeof paired) != 0)
+            fail("the address key with a secret", -1, size, 0);
+        free(script);
+    }
 }
 
 int main(void)
@@ -1062,6 +1100,7 @@ int main(void)
     check_unmask(key);
     check_address_key();
     check_token_key();
+    check_secret_key();
 
     for (int file = 0; file < FILE_COUNT; file++) {
         char name[32];

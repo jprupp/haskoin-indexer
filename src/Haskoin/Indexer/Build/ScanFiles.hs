@@ -77,7 +77,10 @@
 -- that was written: neither can be computed from the other. It
 -- has the digest of the places of the chain in the node's files, so a
 -- later run sees a node that was reindexed
--- ("Haskoin.Indexer.Build.Tip").
+-- ("Haskoin.Indexer.Build.Tip"). It has the secret of the address keys
+-- that the funding and history records were made with, which the
+-- manifest of the index takes from it
+-- ("Haskoin.Indexer.Scan.AddressKey").
 --
 -- The first build deletes the temporary files of the step when no step
 -- needs them any more, a t'ScanPart' at a time. The marker then says
@@ -145,6 +148,7 @@ import Foreign.Ptr (castPtr)
 import Foreign.Storable (Storable (..))
 import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Indexer.Build.Marker (markerBytes, markerFields)
+import Haskoin.Indexer.Scan.AddressKey (KeySecret, keySecretBytes, keySecretFromBytes)
 import Haskoin.Indexer.Scan.BuildRecord (BlockResult, SpendRecord, idPrefixSize)
 import Sediment.Drive (ReadFailure (..), readDecoded)
 import System.Directory (doesFileExist)
@@ -362,6 +366,9 @@ data Marker = Marker
     -- ('Haskoin.Indexer.Build.Tip.chainPlaces'), which a reindex of the
     -- node changes.
     places :: !ByteString,
+    -- | The secret of the address keys of the funding records and of the
+    -- history records, a t'Haskoin.Indexer.Scan.AddressKey.KeySecret'.
+    secret :: !KeySecret,
     -- | the transactions of the chain: the records of @txs.dat@ and of
     -- @txids.dat@
     transactions :: !Int,
@@ -412,7 +419,8 @@ magic = "haskoin-indexer scan 2\n"
 -- record and of the totals of a block before the parts that are gone. A
 -- number is 8 bytes and a height 4, least significant byte first, a hash
 -- is its 32 bytes, and a list starts with its count in 4 bytes. A part is
--- one byte: 0 for the spend records, 1 for @txids.dat@.
+-- one byte: 0 for the spend records, 1 for @txids.dat@. The secret is one
+-- byte with its length, then its bytes.
 --
 -- These two sizes are not fields of t'Marker': they are those of this
 -- indexer, and 'decodeMarker' refuses others. So the marker of a build
@@ -423,11 +431,15 @@ magic = "haskoin-indexer scan 2\n"
 -- before the first release. Nor does it show the chunks of the bucket
 -- files, of 2026-12-25: a marker from before has no bytes of these files,
 -- so its fields are not where this decoder looks, and it does not decode.
+-- The secret of the address keys, of 2026-12-29, moved them again.
 encodeMarker :: Marker -> ByteString
 encodeMarker marker = markerBytes magic $ do
   putLE @Word32 marker.tipHeight
   put marker.tipHash
   putByteString marker.places
+  let secret = keySecretBytes marker.secret
+  put @Word8 (fromIntegral (BS.length secret))
+  putByteString secret
   mapM_ number [marker.transactions, marker.inputs, marker.outputs, marker.groupSize, marker.groups]
   list (putLE @Word32) marker.heightRanges
   mapM_ (list number) [marker.spendCounts, marker.fundingCounts, marker.historyCounts]
@@ -450,6 +462,8 @@ decodeMarker = markerFields magic "step 2" $ do
   tipHeight <- getLE @Word32
   tipHash <- get
   places <- getByteString 32
+  secretBytes <- getByteString . fromIntegral =<< get @Word8
+  secret <- maybe (fail "the marker has a secret of another size") pure (keySecretFromBytes secretBytes)
   [transactions, inputs, outputs, groupSize, groups] <- replicateM 5 number
   heightRanges <- list (getLE @Word32)
   [spendCounts, fundingCounts, historyCounts] <- replicateM 3 (list number)
@@ -460,7 +474,7 @@ decodeMarker = markerFields magic "step 2" $ do
   totalsSize <- number
   unless (totalsSize == sizeOf (undefined :: BlockResult)) (fail "the marker is of totals of blocks of another size")
   released <- mapM part . VU.toList =<< list (get @Word8)
-  pure Marker {tipHeight, tipHash, places, transactions, inputs, outputs, groupSize, groups, heightRanges, spendCounts, fundingCounts, historyCounts, spendBytes, fundingBytes, historyBytes, idBuckets, released}
+  pure Marker {tipHeight, tipHash, places, secret, transactions, inputs, outputs, groupSize, groups, heightRanges, spendCounts, fundingCounts, historyCounts, spendBytes, fundingBytes, historyBytes, idBuckets, released}
   where
     number :: Get Int
     number = fromIntegral <$> getLE @Word64

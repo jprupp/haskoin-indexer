@@ -321,7 +321,8 @@ import Haskoin.Indexer.Node.Sequence (Change (..), Meaning (..), meaningOf)
 import Haskoin.Indexer.Node.Version (NodeVersion, versionNews, wrongClient)
 import Haskoin.Indexer.Node.Zmq (ZmqError (..), ZmqMessage (..), describeZmqAddress, parseZmqAddress, reachableAddress, subscribe)
 import Haskoin.Indexer.Settled.Confirmed (Confirmed (..))
-import Haskoin.Indexer.Settled.Index (Lookup, describeFailure, runLookup)
+import Haskoin.Indexer.Files.Manifest (Manifest (..))
+import Haskoin.Indexer.Settled.Index (Index (..), Lookup, describeFailure, runLookup)
 import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Network.Data (Net, Network)
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash, TxIn (..), decodeTx)
@@ -1056,7 +1057,7 @@ loadMempool ::
   Layers n ->
   Map TxHash (ByteString, Word64) ->
   IO (Mempool n, Int)
-loadMempool logLine network layers = loadInto logLine layers (emptyMempool network)
+loadMempool logLine network layers = loadInto logLine layers (emptyMempool layers.settled.manifest.secret network)
 
 -- | A mempool with more transactions that the node gave, by their ids,
 -- as 'loadMempool' reads them, with the count of those that spend an

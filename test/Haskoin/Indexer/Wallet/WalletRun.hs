@@ -50,7 +50,7 @@ import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash)
 import Haskoin.Indexer.Files.Blocks qualified as Blocks
 import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds)
-import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), scriptKey)
+import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), scriptKey, noKeySecret)
 import Haskoin.Indexer.Wallet.Index
 import Haskoin.Indexer.Wallet.KeyTable (packKeys)
 import Haskoin.Indexer.Wallet.MadeChain (keyOfName, scriptOf)
@@ -92,7 +92,7 @@ listedChain :: ByteString -> [ByteString] -> ChainSetting
 listedChain label listed = ChainSetting {label, source = \from count -> [(i, keyAt i) | i <- [from .. from + count - 1]], scripts = (given V.!?)}
   where
     given = V.fromList listed
-    keyAt i = maybe (filler i) scriptKey (given V.!? i)
+    keyAt i = maybe (filler i) (scriptKey noKeySecret) (given V.!? i)
     -- 0xee four times, then the index: 12 bytes that no SHA-256 of a
     -- script starts with, in practice
     filler i = AddressKey (SBS.toShort (runPut (putBE (0xeeeeeeee :: Word32) >> putBE (fromIntegral i :: Word64))))

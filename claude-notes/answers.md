@@ -93,9 +93,9 @@ layer joins the answers through `Settled.Confirmed`: `claude-notes/tip.md`.
   binary is `$(stack path --dist-dir)/build/answers/answers`.
 - `answers ... time ROUNDS QUESTION` asks one question alone (a page, a
   block with its ids, a transaction in full), for `+RTS -s` of it.
-- Its KEY: the first 12 bytes of the SHA-256 of the output script, in
-  hex. Busy keys: mainnet `a51e12c0be17fb8a659556b5` (1.5 million unspent
-  outputs), testnet4 `86be243a567dfeb71f040547` (2.2 million).
+- Its KEY: 12 bytes, in hex, of SHA-256(manifest's `address-secret`, script).
+  Busy scripts, by their hash without it: mainnet `a51e12c0be17fb8a659556b5`
+  (1.5 million unspent outputs), testnet4 `86be243a567dfeb71f040547` (2.2 M).
 - `answers ... --cold gate 64 RUNS 800 SEED tx100` asks through the server's
   gate; one SEED for all bounds reads the same places. Warm, 64 clients: its
   client threads never stop, and hold their core a whole slice: a p99 of 15

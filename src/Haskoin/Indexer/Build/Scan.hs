@@ -61,7 +61,10 @@
 -- after a loss of power.
 --
 -- A run that finds the marker of the chain that it is asked to scan does
--- nothing. Any other run starts step 2 from nothing: it deletes the
+-- nothing: the keys of its files stay those of the secret of that
+-- marker, whatever secret the run is given
+-- ("Haskoin.Indexer.Scan.AddressKey"). Any other run starts step 2 from
+-- nothing: it deletes the
 -- manifest of the index and the markers of the later steps, then its
 -- own marker, then the folder @scan@ of the build folder with all that
 -- is in it, and @txs.dat@, @ids.dat@ and @undo-groups.dat@ of the index
@@ -148,6 +151,7 @@ import Haskoin.Indexer.Node.BlockFiles (Place (..))
 import Haskoin.Indexer.Node.BlocksFolder (BlocksFolder (..), Kind (..), fileName, readBlock)
 import Haskoin.Indexer.Node.ChainMap (ChainBlock (..), ChainMap, Doubt (..), LinkedBlock (..), chainBlock, chainLength, chainTip)
 import Haskoin.Indexer.Node.UndoFiles (checksumSize, decodeUndo)
+import Haskoin.Indexer.Scan.AddressKey (KeySecret)
 import Haskoin.Indexer.Scan.BuildRecord (BlockResult (..), groupCount)
 import Haskoin.Indexer.Scan.Plan (FileBlocks (..), fileBlocks, fileJobs, filesOfChain, firstGroupNumbers, firstTxNumbers, recordCapacity, recordsEnd, undoEnd)
 import Haskoin.Indexer.Scan.Totals (FailedBlock (..), Failure (..))
@@ -289,7 +293,8 @@ planOf settings chain = planScan settings.machine (chainSize firstTxs (filesOfCh
 
 -- | Step 2 of the first build, for the chain of a map and the doubts of
 -- its pairing ('Haskoin.Indexer.Node.ChainMap.doubts'), with the plan of
--- 'planOf'. See the head of the module.
+-- 'planOf' and this secret for the address keys. See the head of the
+-- module.
 --
 -- The chain must be the one that the index is built for: a caller that
 -- indexes the settled blocks only gives the map that ends at the last of
@@ -300,31 +305,33 @@ planOf settings chain = planScan settings.machine (chainSize firstTxs (filesOfCh
 scanToFiles ::
   (KnownChain n) =>
   Settings ->
+  KeySecret ->
   BlocksFolder n ->
   ChainMap ->
   [Doubt] ->
   (Int -> IO ()) ->
   IO (Either ScanFailure Scanned)
-scanToFiles settings node chain = scanWithPlan (planOf settings chain) settings.folders node chain
+scanToFiles settings secret node chain = scanWithPlan (planOf settings chain) secret settings.folders node chain
 
 -- | Step 2 with a plan that the caller gives: for a test, and for a
 -- measure of plans that 'planScan' does not make.
 scanWithPlan ::
   (KnownChain n) =>
   Plan ->
+  KeySecret ->
   ScanFolders ->
   BlocksFolder n ->
   ChainMap ->
   [Doubt] ->
   (Int -> IO ()) ->
   IO (Either ScanFailure Scanned)
-scanWithPlan plan folders node chain doubts report = do
+scanWithPlan plan secret folders node chain doubts report = do
   found <- readMarker folders
   case found of
     Just marker | marker.tipHeight == tip.height && marker.tipHash == tip.hash -> pure (Right (Scanned marker Nothing))
     _ -> try $ do
       startOver folders ScanStep
-      (marker, cost) <- scanFromNothing plan folders node chain doubts (filesOfChain chain) (writeDurably (markerFile folders) . encodeMarker) report
+      (marker, cost) <- scanFromNothing plan secret folders node chain doubts (filesOfChain chain) (writeDurably (markerFile folders) . encodeMarker) report
       pure (Scanned marker (Just cost))
   where
     tip = (chainTip chain).block
@@ -340,6 +347,7 @@ scanWithPlan plan folders node chain doubts report = do
 scanPart ::
   (KnownChain n) =>
   Plan ->
+  KeySecret ->
   ScanFolders ->
   BlocksFolder n ->
   ChainMap ->
@@ -347,9 +355,9 @@ scanPart ::
   [FileBlocks] ->
   (Int -> IO ()) ->
   IO (Either ScanFailure Scanned)
-scanPart plan folders node chain doubts files report = try $ do
+scanPart plan secret folders node chain doubts files report = try $ do
   startOver folders ScanStep
-  (marker, cost) <- scanFromNothing plan folders node chain doubts files (const (pure ())) report
+  (marker, cost) <- scanFromNothing plan secret folders node chain doubts files (const (pure ())) report
   pure (Scanned marker (Just cost))
 
 -- | Deletes these parts of the temporary files of a complete step 2:
@@ -381,6 +389,8 @@ bucketsOf plan = \case
 -- | What the tasks of a run share.
 data Run (n :: Net) = Run
   { plan :: !Plan,
+    -- | the secret of the address keys
+    secret :: !KeySecret,
     folders :: !ScanFolders,
     node :: !(BlocksFolder n),
     chain :: !ChainMap,
@@ -415,6 +425,7 @@ data Run (n :: Net) = Run
 scanFromNothing ::
   (KnownChain n) =>
   Plan ->
+  KeySecret ->
   ScanFolders ->
   BlocksFolder n ->
   ChainMap ->
@@ -423,7 +434,7 @@ scanFromNothing ::
   (Marker -> IO ()) ->
   (Int -> IO ()) ->
   IO (Marker, ScanCost)
-scanFromNothing plan folders node chain doubts files seal report = do
+scanFromNothing plan secret folders node chain doubts files seal report = do
   totals <- VSM.new blocks
   settled <- newIORef []
   createFlat (txsFile folders) (8 * transactions)
@@ -434,6 +445,7 @@ scanFromNothing plan folders node chain doubts files seal report = do
     let run =
           Run
             { plan,
+              secret,
               folders,
               node,
               chain,
@@ -596,7 +608,7 @@ scanLoaded run task loaded = do
   jobs <- settleDoubts run loaded (sortOn (.height) (fileJobs run.firstTxs loaded.blocks))
   left <- newIORef jobs
   before <- stored <$> readIORef task.cost
-  ((), whole) <- timed . void . withRecordScans run.addresses run.groupSize (recordCapacity loaded.blocks) loaded.blockBytes loaded.undoBytes jobs $ \batch -> do
+  ((), whole) <- timed . void . withRecordScans run.secret run.addresses run.groupSize (recordCapacity loaded.blocks) loaded.blockBytes loaded.undoBytes jobs $ \batch -> do
     these <- atomicModifyIORef' left (\waiting -> let (now, later) = splitAt (length batch.blocks) waiting in (later, now))
     results <- mapM (uncurry (accepted run)) (zip these batch.blocks)
     storeBatch run task (zip these results) batch
@@ -673,7 +685,7 @@ settleDoubts run loaded jobs
     settle job = case Map.lookup job.height hashes >>= \hash -> (hash,) <$> Map.lookup hash run.doubtful of
       Nothing -> pure job
       Just (hash, places) ->
-        let scanWith place = either (const Nothing) Just (scanBlockRecords run.addresses run.groupSize (withUndo job place) loaded.blockBytes loaded.undoBytes)
+        let scanWith place = either (const Nothing) Just (scanBlockRecords run.secret run.addresses run.groupSize (withUndo job place) loaded.blockBytes loaded.undoBytes)
          in case settleUndo scanWith (maybe id (:) job.undo places) of
               Settled place -> chosen job place
               -- The scan of the file refuses the block, with the reason
@@ -743,6 +755,7 @@ finish run transactions = do
       { tipHeight = tip.height,
         tipHash = tip.hash,
         places = chainPlaces run.chain,
+        secret = run.secret,
         transactions,
         inputs = summed (.inputCount),
         outputs = summed (.outputCount),

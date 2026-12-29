@@ -59,7 +59,7 @@ where
 import Data.ByteString (ByteString)
 import Haskoin.Address (Address, addressToScriptBS, payToScriptAddress)
 import Haskoin.Crypto.Keys.Extended (KeyIndex, XPubKey, pathIndex, pubSubKey, xPubAddr, xPubKeyHash, xPubWitnessAddr)
-import Haskoin.Indexer.Scan.AddressKey (AddressKey, addressKey)
+import Haskoin.Indexer.Scan.AddressKey (AddressKey, addressKey, noKeySecret)
 import Haskoin.Indexer.Wallet.Descriptor (Chain (..), ScriptType (..))
 import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Network.Data (Net (..), Network)
@@ -85,7 +85,7 @@ chainScript chain index = do
 -- | The address key of an index of a chain on a network, or 'Nothing'
 -- where the chain has no key.
 chainAddressKey :: (KnownNetwork n) => Network n -> Chain -> KeyIndex -> Maybe AddressKey
-chainAddressKey network chain index = addressKey network =<< chainScript chain index
+chainAddressKey network chain index = addressKey noKeySecret network =<< chainScript chain index
 
 -- | The address keys of the indexes of a range of a chain, the first and
 -- the last included, each with its index, in the order of the indexes: a

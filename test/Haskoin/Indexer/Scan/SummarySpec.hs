@@ -15,6 +15,7 @@ import Data.Function ((&))
 import Haskoin.Indexer.Kernel.ScanRecords (addressKinds)
 import Haskoin.Indexer.Node.BlockFiles (Place (..))
 import Haskoin.Indexer.RegtestData (cashRegtest)
+import Haskoin.Indexer.Scan.AddressKey (noKeySecret)
 import Haskoin.Indexer.Scan.RecordCases (Asked (..), atIndex, loadAskedFrom, recordGroupSize)
 import Haskoin.Indexer.Scan.Summary
 import Haskoin.Network.Constants (bchRegTest)
@@ -37,7 +38,7 @@ spec = describe "scanSummary" $
               firstOutput = 0,
               work = 0
             }
-    fmap (\scanned -> scanned.spent) (scanSummary (addressKinds bchRegTest) recordGroupSize at asked.blockBytes undo)
+    fmap (\scanned -> scanned.spent) (scanSummary noKeySecret (addressKinds bchRegTest) recordGroupSize at asked.blockBytes undo)
       `shouldBe` Right
         [ -- Tx 1, input 0: 10,000 satoshis and a minting NFT on a P2SH32
           -- script. 10,000 + 2^62 = 10,000 + 4,611,686,018,427,387,904

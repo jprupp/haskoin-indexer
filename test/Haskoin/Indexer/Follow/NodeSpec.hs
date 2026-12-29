@@ -58,6 +58,7 @@ import Haskoin.Indexer.Node.Sequence (Change (..))
 import Haskoin.Indexer.Node.Zmq (ZmqMessage (..))
 import Haskoin.Indexer.RegtestIndex (Regtest (..), withRegtestIndex)
 import Haskoin.Indexer.RpcNode (Holds (..), RpcNode (..), withRpcNode)
+import Haskoin.Indexer.Scan.AddressKey (noKeySecret)
 import Haskoin.Network.Constants (bchRegTest, btcRegTest)
 import Haskoin.Network.Data (Net (..), Network)
 import Haskoin.Transaction.Common (Tx, TxHash)
@@ -93,7 +94,7 @@ changesSpec = describe "the changes of the mempool" $ do
   it "leave the mempool as it is for a block that joins or leaves the chain" $
     mempoolSize (applyChanges (given []) [Connected someBlock, Disconnected someBlock] (mempoolOf [spend, child])) `shouldBe` 2
   where
-    empty = emptyMempool btcRegTest
+    empty = emptyMempool noKeySecret btcRegTest
     given :: [Pooled 'BtcRegTest] -> Map.Map TxHash (Tx 'BtcRegTest, Member)
     given pool = Map.fromList [(one.txid, (one.tx, one.member)) | one <- pool]
     someBlock = blockHash "0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206"
@@ -132,7 +133,7 @@ comparisonSpec = describe "a list of the node's mempool, compared with the mempo
   it "reads from the node the transactions of the list that the mempool does not have, in the order of the list" $
     (compareWith none [spend.txid, child.txid, rival.txid] (mempoolOf [spend])).missing `shouldBe` [child.txid, rival.txid]
   it "reads none that the chain of the layers holds" $
-    (compareWith (== spend.txid) [spend.txid, child.txid] (emptyMempool btcRegTest)).missing `shouldBe` [child.txid]
+    (compareWith (== spend.txid) [spend.txid, child.txid] (emptyMempool noKeySecret btcRegTest)).missing `shouldBe` [child.txid]
   it "leaves alone a transaction that both have: it is neither read again nor removed" $
     compareWith none [spend.txid] (mempoolOf [spend]) `shouldBe` Comparison {missing = [], gone = []}
   it "removes a transaction that the list does not have, and leaves its parent that the list has" $
@@ -321,11 +322,11 @@ noIndex network =
       holdsBlock = \_ hash -> hash == blockHash servedBest,
       bestBlock = \_ -> blockHash servedBest,
       tipHoldsTx = \_ _ -> False,
-      mempoolOf = \_ -> emptyMempool network,
+      mempoolOf = \_ -> emptyMempool noKeySecret network,
       makeChanges = \_ _ _ -> pure Nothing,
       addTxs = \_ _ -> pure Nothing,
-      replaceMempool = \_ -> pure (emptyMempool network, 0),
-      mendMempool = \_ _ -> pure (emptyMempool network, 0)
+      replaceMempool = \_ -> pure (emptyMempool noKeySecret network, 0),
+      mendMempool = \_ _ -> pure (emptyMempool noKeySecret network, 0)
     }
 
 -- The loop tells the timing of its node when a call left the index above

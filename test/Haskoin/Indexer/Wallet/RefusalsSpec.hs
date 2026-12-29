@@ -46,6 +46,7 @@ import Haskoin.Indexer.Node.Rpc (NodeFacts (..))
 import Haskoin.Indexer.RegtestData (Fixture (..), bitcoinRegtest, withFolderOf)
 import Haskoin.Indexer.RegtestIndex (Regtest (..), withRegtestIndex)
 import Haskoin.Indexer.RestNode (loadRestChain)
+import Haskoin.Indexer.Scan.AddressKey (noKeySecret)
 import Haskoin.Indexer.Wallet.Follow.Course qualified as Course
 import Haskoin.Indexer.Wallet.Followed (checkedOf, followedWhere)
 import Haskoin.Indexer.Wallet.Index (Wallet, WalletSync (..), closeWallet, giveReaders, newReaders, newestHash, quietHooks)
@@ -121,7 +122,7 @@ addressSpec = describe "an address" $ do
     mapM (get app) ["/address/msaXtHbwrXLeD3ebtwuq4tmSyNfGKfifdx/transactions", "/address/unspent?addresses=msaXtHbwrXLeD3ebtwuq4tmSyNfGKfifdx"]
       `shouldReturn` replicate 2 (notWatched "msaXtHbwrXLeD3ebtwuq4tmSyNfGKfifdx")
   it "writes no line in the log for a refusal, which would name the address" $ \made -> do
-    (app, logged) <- servedLogged (noNode defaultHealthLimits btcRegTest "0.1.0") made.blocks made (emptyMempool btcRegTest) onCourse []
+    (app, logged) <- servedLogged (noNode defaultHealthLimits btcRegTest "0.1.0") made.blocks made (emptyMempool noKeySecret btcRegTest) onCourse []
     _ <- get app "/address/balances?addresses=mst1KtbdcVk1VH5Fs9WsAxuM6jNsybrd2R"
     logged `shouldReturn` []
 
@@ -135,7 +136,7 @@ blockSpec = describe "a block" $ do
     get app "/transactions/block/b88dc5111e7d86ac1602e3edd9e606c6c57e430c96240c4e0983b56c421f422e"
       `shouldReturn` refused "The block b88dc5111e7d86ac1602e3edd9e606c6c57e430c96240c4e0983b56c421f422e is refused: the indexer gives the transactions of its newest blocks only."
   it "refuses the transactions of a block of its tip layer that the node no longer holds, block 14, with the node's words" $ \made -> do
-    app <- servedWith made (emptyMempool btcRegTest) Map.empty
+    app <- servedWith made (emptyMempool noKeySecret btcRegTest) Map.empty
     get app "/transactions/block/303869efab76e02efa2e1466f109e6156620b134102c7d32637d05eba2502192"
       `shouldReturn` refused "The block 303869efab76e02efa2e1466f109e6156620b134102c7d32637d05eba2502192 is refused: the node no longer holds it (Block not available (pruned data))."
   it "refuses the start of a list at a hash that it cannot place: block 5" $ \made -> do
@@ -200,7 +201,7 @@ healthSpec = describe "/health" $ do
     reply <- get app "/health"
     (reply.status, checkOf "node" reply.body) `shouldBe` (503, decode "{\"type\":\"node\",\"ok\":false,\"degraded\":false,\"text\":\"The indexer no longer follows its node. The node is of another chain.\",\"data\":{\"rpc\":true,\"zmq\":false,\"synced\":true,\"following\":false,\"stop\":\"The node is of another chain.\",\"checking\":null,\"reorganising\":false}}")
   it "stays healthy with a warning of the follower, which degrades the check of the wallet, before the sentence of the refused address" $ \made -> do
-    app <- fst <$> servedLogged (following btcRegTest 1700014600 14) made.blocks made (emptyMempool btcRegTest) onCourse ["The node is behind the index."]
+    app <- fst <$> servedLogged (following btcRegTest 1700014600 14) made.blocks made (emptyMempool noKeySecret btcRegTest) onCourse ["The node is behind the index."]
     reply <- get app "/health"
     (reply.status, checkOf "wallet" reply.body) `shouldBe` (200, decode ("{\"type\":\"wallet\",\"ok\":true,\"degraded\":true,\"text\":\"The node is behind the index. " <> refusedOne <> "\",\"data\":{\"first-sync\":null,\"height\":14,\"refused-addresses\":1}}"))
   it "gives the last block of a wallet that has none yet the time of the first block of the chain, as haskoin-store, not the time 0" $ \_ ->
@@ -352,7 +353,7 @@ servedDuringSync made = servedSyncing made 20 onCourse {reading = Just (14, 20)}
 servedSyncing :: Small -> BlockHeight -> Course -> Maybe SyncRun -> IO Application
 servedSyncing made headers course syncing = do
   let serving = (servingOf (following btcRegTest 1700014600 headers) made.blocks) {nodeFacts = pure (Just NodeFacts {connections = 8, headers, initial = False})}
-  fst <$> (serveSource defaultLimits =<< fixedWalletSource serving Published {wallet = made.wallet, mempool = emptyMempool btcRegTest, heldBack = const False, course, syncing, warnings = [], switched = Nothing})
+  fst <$> (serveSource defaultLimits =<< fixedWalletSource serving Published {wallet = made.wallet, mempool = emptyMempool noKeySecret btcRegTest, heldBack = const False, course, syncing, warnings = [], switched = Nothing})
 
 -- | The routes of a case during a sync that has not ended, beside a node
 -- that the indexer does not follow yet and that said something of itself,
@@ -360,7 +361,7 @@ servedSyncing made headers course syncing = do
 servedFirstSync :: Small -> Maybe NodeFacts -> Maybe SyncRun -> IO Application
 servedFirstSync made facts syncing = do
   let node = NodeAnswers {moment = pure (momentOf btcRegTest 1700014600 NodeState {stage = Starting, facts, held = 0, primed = False}), send = \_ -> pure (NoNode "the test has no node")}
-  fst <$> (serveSource defaultLimits =<< fixedWalletSource (servingOf node made.blocks) {nodeFacts = pure facts} Published {wallet = made.wallet, mempool = emptyMempool btcRegTest, heldBack = const False, course = onCourse, syncing, warnings = [], switched = Nothing})
+  fst <$> (serveSource defaultLimits =<< fixedWalletSource (servingOf node made.blocks) {nodeFacts = pure facts} Published {wallet = made.wallet, mempool = emptyMempool noKeySecret btcRegTest, heldBack = const False, course = onCourse, syncing, warnings = [], switched = Nothing})
 
 -- | The checks of a type of a report of @/health@: one, or none.
 checkOf :: Text -> L.ByteString -> Maybe Value
@@ -394,7 +395,7 @@ questionSpec =
       -- Blocks 15 to 17 pay w0 50 coins each; the tip layer then holds 12
       -- to 17, and 12 to 14 fold: the store commits new files
       let paying = madeChain (addressKinds btcRegTest) Map.empty (fromMaybe genesisPrev (newestHash made.wallet)) 15 0 [[coinbase h "w0"] | h <- [15 .. 17]]
-          moment wallet = Published {wallet, mempool = emptyMempool btcRegTest, heldBack = const False, course = onCourse, syncing = Nothing, warnings = [], switched = Nothing}
+          moment wallet = Published {wallet, mempool = emptyMempool noKeySecret btcRegTest, heldBack = const False, course = onCourse, syncing = Nothing, warnings = [], switched = Nothing}
           confirmedOf answers = fmap (map (\balance -> balance.confirmed.get)) <$> answers.balances [addressOfName btcRegTest "w0"]
       readers <- newReaders (\published -> published.wallet) (moment made.wallet)
       newer <- stepsOf quietHooks (sourceOf made.blocks) made.wallet [Connect one.checked | one <- paying]
@@ -503,7 +504,7 @@ servingOf node blocks =
 
 -- | The routes of a case, with an empty mempool and no node.
 served :: Small -> IO Application
-served made = servedWith made (emptyMempool btcRegTest) made.blocks
+served made = servedWith made (emptyMempool noKeySecret btcRegTest) made.blocks
 
 -- | The routes of a case, with a mempool and the blocks that the node
 -- holds, and no node.
@@ -512,7 +513,7 @@ servedWith made mempool blocks = fst <$> servedLogged (noNode defaultHealthLimit
 
 -- | The routes of a case, with the course of the follower and a node.
 servedWithNode :: Small -> Course -> NodeAnswers 'BtcRegTest -> IO Application
-servedWithNode made course node = fst <$> servedLogged node made.blocks made (emptyMempool btcRegTest) course []
+servedWithNode made course node = fst <$> servedLogged node made.blocks made (emptyMempool noKeySecret btcRegTest) course []
 
 -- | A mempool of one transaction that spends the 50 coins that block 0
 -- pays w0, and pays them to a name, less a fee of 10,000.
@@ -562,7 +563,7 @@ withRegtest action = withRegtestIndex $ \regtest -> withFolderOf [] $ \folder ->
               nodeFacts = pure Nothing,
               advice = programAdvice
             }
-    (app, _) <- serveSource defaultLimits =<< fixedWalletSource serving Published {wallet, mempool = emptyMempool bitcoinRegtest.network, heldBack = const False, course = onCourse, syncing = Nothing, warnings = [], switched = Nothing}
+    (app, _) <- serveSource defaultLimits =<< fixedWalletSource serving Published {wallet, mempool = emptyMempool noKeySecret bitcoinRegtest.network, heldBack = const False, course = onCourse, syncing = Nothing, warnings = [], switched = Nothing}
     action (regtest, app)
 
 -- | An answer of 200 in JSON.

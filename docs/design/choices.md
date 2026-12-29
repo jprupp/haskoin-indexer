@@ -14,6 +14,17 @@
   with 8 bytes, there is about a 6% chance that two addresses of the chain
   share a key. A transaction is read and checked against its full id
   anyway, so 8 bytes are enough there.
+- **Why the address key hashes a secret, and is not longer.** Those 12 bytes
+  are too few against somebody who chooses both scripts, as the other party
+  of an escrow may: after about 2^48 attempts two scripts share a key, and
+  the coins paid to one show as coins of the other. So each index hashes 16
+  random bytes of its own before every script
+  (`Haskoin.Indexer.Scan.AddressKey`), and without them nobody can tell
+  which two scripts would collide. It takes no byte in the address file, and
+  a script of up to 39 bytes, as those of the usual kinds, still fits one
+  block of SHA-256 with the secret before it. A longer key would take more
+  bytes for each address in the address file. The price: two indexes of one
+  chain have other keys, and an index of before the secret is built again.
 - **Why an unspent output is not checked against its transaction.**
   Since 2026-12-05 an unspent output comes from the record of its
   address, the table of ids and `txs.dat`, and its script is the one
@@ -24,8 +35,8 @@
   to the same form with longer pushes. The check of each output against
   its transaction, which read the transaction from the node's files,
   compared the same 12 bytes of the key, so it could not see two scripts
-  of one key either. Such a pair takes about 2^48 attempts to someone
-  who chooses both scripts. The balance of the key is then the sum of
+  of one key either. Only someone who knows the secret of the index can
+  search for such a pair. The balance of the key is then the sum of
   both, before and since. The unspent outputs of the second script came
   with their own script and address, and now come with those of the
   address asked. `hw` keeps only the coins of its own addresses, and

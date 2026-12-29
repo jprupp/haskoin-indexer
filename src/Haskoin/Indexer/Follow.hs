@@ -557,7 +557,9 @@ nextBatch follower reading links = case links of
 -- | What the summary of the block of a link is a function of, above the
 -- settled blocks of these layers.
 summaryKey :: Layers n -> Link -> SummaryKey
-summaryKey layers link = SummaryKey {hash = link.block.hash, block = link.block.place, undo = link.undo, groupSize = layers.settled.manifest.undoGroups.groupSize}
+summaryKey layers link = SummaryKey {hash = link.block.hash, block = link.block.place, undo = link.undo, groupSize = manifest.undoGroups.groupSize, secret = manifest.secret}
+  where
+    manifest = layers.settled.manifest
 
 -- | Deletes the files of the summaries of the blocks that are not in the
 -- tip layer, at the end of a start: those that a stop left.

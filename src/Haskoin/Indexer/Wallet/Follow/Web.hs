@@ -89,6 +89,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Haskoin.Indexer.Layers.Mempool (Mempool, emptyMempool, hasTx, mempoolNetwork)
+import Haskoin.Indexer.Scan.AddressKey (noKeySecret)
 import Haskoin.Indexer.Wallet.Follow.Course (Stage (..), describeStage)
 import Haskoin.Indexer.Wallet.Follow.Pool (Pool (..))
 import Haskoin.Indexer.Wallet.Follow.Steps (Follower (..))
@@ -130,7 +131,7 @@ webPublishedOf follower =
 -- out, otherwise (the head of the module).
 mempoolsOf :: Follower n -> (Mempool n, TxHash -> Bool)
 mempoolsOf follower = case follower.stage of
-  NodeBehind _ _ -> (emptyMempool (mempoolNetwork follower.pool.layer), \txid -> hasTx follower.pool.layer txid || Set.member txid follower.heldIds)
+  NodeBehind _ _ -> (emptyMempool noKeySecret (mempoolNetwork follower.pool.layer), \txid -> hasTx follower.pool.layer txid || Set.member txid follower.heldIds)
   _ -> (follower.pool.layer, const False)
 
 -- | Where the follower stands, for the checks of @\/health@: the head

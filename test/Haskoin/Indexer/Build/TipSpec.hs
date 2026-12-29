@@ -22,6 +22,7 @@ import Haskoin.Indexer.Node.BlocksFolder (Survey (..))
 import Haskoin.Indexer.Node.ChainMap (ChainBlock (..), ChainMap, LinkedBlock (..), MapError (..), chainLength, chainTip)
 import Haskoin.Indexer.RegtestData (blocksFolder)
 import Haskoin.Indexer.RegtestReads (surveyOf)
+import Haskoin.Indexer.Scan.AddressKey (noKeySecret)
 import Test.Hspec
 
 spec :: Spec
@@ -86,6 +87,7 @@ spec = beforeAll (surveyOf blocksFolder) $ do
         { tipHeight = fromIntegral height,
           tipHash = hash,
           places,
+          secret = noKeySecret,
           transactions = 0,
           inputs = 0,
           outputs = 0,

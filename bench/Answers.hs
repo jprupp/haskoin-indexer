@@ -114,7 +114,7 @@ import Haskoin.Indexer.Layers (Layers (..), confirmed, settledLayers)
 import Haskoin.Indexer.Networks (networkNamed)
 import Haskoin.Indexer.Node.BlockFiles (File (..))
 import Haskoin.Indexer.Node.BlocksFolder (openBlocksFolder)
-import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), addressKey)
+import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), KeySecret, addressKey)
 import Haskoin.Indexer.Settled.Addresses (Records (..), findRecords)
 import Haskoin.Indexer.Settled.Blocks (ChainBlock (..), storeBlock, wholeBlock)
 import Haskoin.Indexer.Settled.Confirmed (Confirmed (..))
@@ -530,9 +530,12 @@ addressOf net layers key = do
   -- from the address and not pay it
   numbers <- orDefect AddressFile =<< lift (historyNumbers index.addresses.base.file found (newest 100))
   txs <- mapM (readTx (confirmed layers) AddressFile) numbers
-  case [one | tx <- txs, output <- tx.tx.outputs, addressKey net output.script == Just key, Right one <- [scriptToAddressBS output.script]] of
+  case [one | tx <- txs, output <- tx.tx.outputs, pays index.manifest.secret output.script, Right one <- [scriptToAddressBS output.script]] of
     one : _ -> pure one
     [] -> defect AddressFile "no output of the newest 100 transactions pays the key"
+  where
+    pays :: KeySecret -> BS.ByteString -> Bool
+    pays secret script = addressKey secret net script == Just key
 
 -- | Reads of 4,096 bytes at random places of the address file, with
 -- @pread@ or from the file mapped in memory: their time, and the

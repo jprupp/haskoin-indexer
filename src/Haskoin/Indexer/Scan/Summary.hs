@@ -108,7 +108,7 @@ import Haskoin.Indexer.Kernel.Scan (BlockPlace (..), ScanError (..))
 import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds, BlockJob (..), UndoPlace (..), outputKey, scanBlockRecords)
 import Haskoin.Indexer.Node.BlockFiles (Place (..))
 import Haskoin.Indexer.Node.UndoFiles (StoredOutput (..), StoredScript (..), checksumSize, decodeStored, restoreScript)
-import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), addressKeySize)
+import Haskoin.Indexer.Scan.AddressKey (AddressKey (..), KeySecret, addressKeySize)
 import Haskoin.Indexer.Scan.BuildRecord (BlockRecords (..), BlockResult (..), HistoryRecord (..), SpendRecord (..), TxPlace (..), UndoGroup, WholeId)
 import Haskoin.Indexer.Scan.OutputIndex (withIndex)
 import Haskoin.Indexer.Scan.Tokens (marked)
@@ -162,12 +162,13 @@ data SpentOutput = SpentOutput
   deriving (Eq, Show)
 
 -- | The scan of a block and of its undo data, the 32 bytes of its
--- checksum included, with its undo entries in groups of this size: what
+-- checksum included, with the address keys of this secret and its undo
+-- entries in groups of this size: what
 -- 'scanBlockRecords' refuses, and undo data whose spent outputs are not
 -- those of the spend records, end with the reason.
-scanSummary :: AddressKinds -> Int -> BlockAt -> ByteString -> ByteString -> Either String Scanned
-scanSummary kinds groupSize at bytes undo = do
-  records <- first refused (scanBlockRecords kinds groupSize job bytes undo)
+scanSummary :: KeySecret -> AddressKinds -> Int -> BlockAt -> ByteString -> ByteString -> Either String Scanned
+scanSummary secret kinds groupSize at bytes undo = do
+  records <- first refused (scanBlockRecords secret kinds groupSize job bytes undo)
   stored <- case at.undo of
     Nothing -> pure []
     Just _ -> concat <$> decodeStored (BS.take (BS.length undo - checksumSize) undo)
@@ -198,7 +199,7 @@ scanSummary kinds groupSize at bytes undo = do
     -- built again: that costs a square root on the curve
     keyOf = \case
       PublicKeyForm _ _ -> Nothing
-      script -> either (const Nothing) (outputKey kinds) (restoreScript script)
+      script -> either (const Nothing) (outputKey secret kinds) (restoreScript script)
 
 -- | The bytes of a transaction of the block, by its position, and the
 -- count of its outputs: from its place to the place of the next one.

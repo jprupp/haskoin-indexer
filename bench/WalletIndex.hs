@@ -74,7 +74,7 @@ import GHC.Conc (getAllocationCounter, setNumCapabilities)
 import GHC.Stats (GCDetails (..), RTSStats (..), getRTSStats)
 import Haskoin.Crypto.Hash (sha256)
 import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds, addressKinds)
-import Haskoin.Indexer.Scan.AddressKey (AddressKey, scriptKey)
+import Haskoin.Indexer.Scan.AddressKey (AddressKey, noKeySecret, scriptKey)
 import Haskoin.Indexer.Wallet.Derive (addressKeys, chainScript)
 import Haskoin.Indexer.Wallet.Descriptor (Chain, Descriptor (..), parseDescriptor)
 import Haskoin.Indexer.Wallet.Index
@@ -138,7 +138,7 @@ syntheticScript chain index =
 
 -- | The key of 'syntheticScript'.
 syntheticKey :: Int -> Int -> AddressKey
-syntheticKey chain index = scriptKey (syntheticScript chain index)
+syntheticKey chain index = scriptKey noKeySecret (syntheticScript chain index)
 
 -- | A window of chains of 100,001 synthetic keys each.
 windowOf :: Int -> Window
@@ -238,7 +238,7 @@ matchCost count = do
   let indexes = [(97 * n) `mod` 100001 | n <- [0 .. count - 1]]
   paid <- evaluate (map (maybe (error "no script") id . chainScript chain . fromIntegral) indexes)
   let scripts = BS.concat paid
-      outputs = VS.fromList [BlockOutput {value = 0, key = Just (scriptKey script), tokens = False, scriptAt = at, scriptSize = BS.length script} | (at, script) <- zip (scanl (+) 0 (map BS.length paid)) paid]
+      outputs = VS.fromList [BlockOutput {value = 0, key = Just (scriptKey noKeySecret script), tokens = False, scriptAt = at, scriptSize = BS.length script} | (at, script) <- zip (scanl (+) 0 (map BS.length paid)) paid]
       bytes = VS.unsafeCast outputs :: VS.Vector Word8
   _ <- evaluate (BS.length scripts + VS.length bytes)
   (fromBlock, blockTime) <- timed (evaluate (length (filter (watchedOutput window scripts bytes) [0 .. count - 1])))

@@ -101,7 +101,7 @@ import Data.Word (Word64)
 import Haskoin.Indexer.Kernel.ScanRecords (AddressKinds)
 import Haskoin.Indexer.Layers.Mempool (AddressPool (..), Coin (..), Member (..), Mempool, addTx, addressPool, afterBlock, descendants, emptyMempool, hasTx, memberOf, memberTx, outputOf, removeTx, spenderOf, spendersOfTx)
 import Haskoin.Indexer.Layers.Outputs (OutputStarts, outputIn, outputStarts)
-import Haskoin.Indexer.Scan.AddressKey (AddressKey)
+import Haskoin.Indexer.Scan.AddressKey (AddressKey, noKeySecret)
 import Haskoin.Indexer.Wallet.Window (Window, isWatchedScript, watchedKeyOf)
 import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Network.Data (KnownChain, Net, Network)
@@ -116,7 +116,7 @@ data Pool (n :: Net) = Pool
 
 -- | No transaction, on a network.
 emptyPool :: Network n -> Pool n
-emptyPool network = Pool {layer = emptyMempool network, pending = Map.empty}
+emptyPool network = Pool {layer = emptyMempool noKeySecret network, pending = Map.empty}
 
 -- | The ids of the pending entries.
 pendingIds :: Pool n -> Set TxHash

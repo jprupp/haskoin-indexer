@@ -231,37 +231,52 @@ static int find_address(const uint8_t **script, size_t *size, uint32_t kinds)
     return HASKOIN_INDEXER_SCAN_NO_ADDRESS;
 }
 
-int haskoin_indexer_scan_address_key(const uint8_t *script, size_t size,
+/* The bytes of a secret, which may be NULL for none, as the range that is
+ * hashed before a script. */
+static struct haskoin_indexer_sha256_range secret_range(const uint8_t *secret)
+{
+    struct haskoin_indexer_sha256_range range = {
+        secret, secret != NULL ? HASKOIN_INDEXER_SCAN_SECRET : 0};
+    return range;
+}
+
+int haskoin_indexer_scan_address_key(const uint8_t *secret,
+                                     const uint8_t *script, size_t size,
                                      uint32_t kinds, uint8_t key[ADDRESS_KEY])
 {
     int found = find_address(&script, &size, kinds);
     if (found != HASKOIN_INDEXER_SCAN_NO_ADDRESS) {
         uint8_t digest[HASKOIN_INDEXER_SHA256_SIZE];
-        haskoin_indexer_sha256(digest, script, size);
+        const struct haskoin_indexer_sha256_range message[] = {
+            secret_range(secret), {script, size}};
+        haskoin_indexer_sha256_ranges(digest, message, 2);
         memcpy(key, digest, ADDRESS_KEY);
     }
     return found;
 }
 
 /* Gives the pair the address key to write in a record: the first 12 bytes
- * of the SHA-256 of a script that has an address. The script can be of a
- * short life: one with an address has fewer than 64 bytes, which the pair
- * copies. */
+ * of the SHA-256 of the secret and a script that has an address. The script
+ * can be of a short life: one with an address has fewer than 64 bytes,
+ * which the pair copies. */
 static void add_key(struct haskoin_indexer_sha256_pair *hashes,
-                    const uint8_t *script, size_t size, uint8_t key[ADDRESS_KEY])
+                    const uint8_t *secret, const uint8_t *script, size_t size,
+                    uint8_t key[ADDRESS_KEY])
 {
     struct haskoin_indexer_sha256_message message = {
-        .middle = {script, size}, .out = key, .out_size = ADDRESS_KEY};
+        .first = secret_range(secret), .middle = {script, size},
+        .out = key, .out_size = ADDRESS_KEY};
     haskoin_indexer_sha256_pair_add(hashes, &message);
 }
 
 int haskoin_indexer_scan_add_address_key(struct haskoin_indexer_sha256_pair *hashes,
+                                         const uint8_t *secret,
                                          const uint8_t *script, size_t size,
                                          uint32_t kinds, uint8_t key[ADDRESS_KEY])
 {
     int found = find_address(&script, &size, kinds);
     if (found != HASKOIN_INDEXER_SCAN_NO_ADDRESS)
-        add_key(hashes, script, size, key);
+        add_key(hashes, secret, script, size, key);
     return found;
 }
 
@@ -304,6 +319,8 @@ struct emitter {
     struct haskoin_indexer_sha256_pair *hashes;
     /* enum haskoin_indexer_scan_address_kinds */
     uint32_t kinds;
+    /* of the address keys: NULL for none */
+    const uint8_t *secret;
     /* the height of the block */
     uint32_t height;
     /* the number of the transaction at the cursor */
@@ -407,7 +424,7 @@ static void emit_spend(struct emitter *e, const uint8_t *outpoint, uint32_t inpu
         has_room(c, out->count.histories, out->capacity.histories)) {
         struct haskoin_indexer_scan_history *history =
             &out->histories[out->count.histories++];
-        add_key(e->hashes, spent.script, spent.size, history->key);
+        add_key(e->hashes, e->secret, spent.script, spent.size, history->key);
         keep_script(e, spent.script, spent.size);
         write_big_endian(history->tx, e->tx, sizeof history->tx);
     }
@@ -431,7 +448,7 @@ static void emit_funding(struct cursor *c, struct emitter *e, uint32_t index,
         amount |= (uint64_t)(index + 1) << HASKOIN_INDEXER_SCAN_INDEX_SHIFT;
     struct haskoin_indexer_scan_funding *funding =
         &out->fundings[out->count.fundings++];
-    add_key(e->hashes, script, size, funding->key);
+    add_key(e->hashes, e->secret, script, size, funding->key);
     write_big_endian(funding->tx, e->tx, sizeof funding->tx);
     write_big_endian(funding->position, e->first_output + index,
                      sizeof funding->position);
@@ -1098,7 +1115,8 @@ static void add_checksum(struct haskoin_indexer_sha256_pair *hashes,
  * the walk refused. */
 static void scan_job(const uint8_t *block_data, const uint8_t *undo_data,
                      const struct haskoin_indexer_scan_job *job,
-                     uint32_t kinds, uint32_t group_size,
+                     uint32_t kinds, const uint8_t *secret,
+                     uint32_t group_size,
                      struct haskoin_indexer_scan_records *records,
                      struct haskoin_indexer_scan_block *result)
 {
@@ -1124,6 +1142,7 @@ static void scan_job(const uint8_t *block_data, const uint8_t *undo_data,
                         .out = records,
                         .hashes = &hashes,
                         .kinds = kinds,
+                        .secret = secret,
                         .height = job->height,
                         .group_size = group_size,
                         .group = NULL};
@@ -1147,7 +1166,7 @@ size_t haskoin_indexer_scan_records(
     const uint8_t *block_data, size_t block_size,
     const uint8_t *undo_data, size_t undo_size,
     const struct haskoin_indexer_scan_job *jobs, size_t job_count,
-    uint32_t kinds, uint32_t group_size,
+    uint32_t kinds, const uint8_t *secret, uint32_t group_size,
     struct haskoin_indexer_scan_records *records,
     struct haskoin_indexer_scan_block *results)
 {
@@ -1157,8 +1176,8 @@ size_t haskoin_indexer_scan_records(
         if (status == HASKOIN_INDEXER_SCAN_OK && !fits(records, jobs[i].block.size))
             status = HASKOIN_INDEXER_SCAN_NO_ROOM;
         if (status == HASKOIN_INDEXER_SCAN_OK)
-            scan_job(block_data, undo_data, &jobs[i], kinds, group_size,
-                     records, &results[i]);
+            scan_job(block_data, undo_data, &jobs[i], kinds, secret,
+                     group_size, records, &results[i]);
         else
             refuse_block(&results[i], status, 0);
         /* The caller empties the arrays and gives this job again */

@@ -70,6 +70,7 @@ import Haskoin.Indexer.Build.TxidsFiles (TxidsMarker (..))
 import Haskoin.Indexer.Files.IdTable (idRecordSize)
 import Haskoin.Indexer.Files.Manifest (encodeManifest)
 import Haskoin.Indexer.Networks (networkNamed)
+import Haskoin.Indexer.Scan.AddressKey (newKeySecret)
 import Haskoin.Indexer.Node.BlocksFolder
 import Haskoin.Indexer.Node.ChainMap
 import Haskoin.Indexer.Scan.Plan (FileBlocks (..), filesOfChain, firstTxNumbers)
@@ -262,9 +263,12 @@ scanStep bench marker = do
         (finished, _) <- atomicModifyIORef' progress (\(n, most) -> let next = (n + 1, max most opened) in (next, next))
         hPutStrLn stderr (printf "scanned blk%05d.dat, %d of %d" number finished (length toScan))
       doubts = bench.survey.pairing.doubts
+  -- The secret of the files that are already there, or a new one, as the
+  -- first build has it
+  secret <- maybe newKeySecret (pure . (.secret)) marker
   (result, time) <- timed $ case options.fileRange of
-    Nothing -> Scan.scanWithPlan plan bench.folders bench.folder chain doubts report
-    Just _ -> Scan.scanPart plan bench.folders bench.folder chain doubts toScan report
+    Nothing -> Scan.scanWithPlan plan secret bench.folders bench.folder chain doubts report
+    Just _ -> Scan.scanPart plan secret bench.folders bench.folder chain doubts toScan report
   either (\failure -> putStrLn ("failed: " <> Scan.describeFailure failure) >> exitFailure) (`printScanned` time) result
   line "files: most open files" . snd =<< readIORef progress
   where

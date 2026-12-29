@@ -40,6 +40,7 @@ import Haskoin.Indexer.Node.BlockFiles (Place (..))
 import Haskoin.Indexer.Node.Rest.Client (Connection, Failure (..), closeConnection, defaultSettings, newConnection)
 import Haskoin.Indexer.RegtestData (Fixture (..), NodeBlock (..), bitcoinRegtest, cashRegtest)
 import Haskoin.Indexer.RestNode
+import Haskoin.Indexer.Scan.AddressKey (noKeySecret)
 import Haskoin.Indexer.Scan.BuildRecord (BlockRecords (..), BlockResult (..), FundingRecord (..), IdPrefix (..), SpendRecord (..), WholeId (..))
 import Haskoin.Indexer.Scan.RecordCases (Asked (..), atIndex, loadAskedFrom, recordGroupSize)
 import Haskoin.Indexer.Scan.Summary (BlockAt (..), Scanned (..), SpentOutput (..), scanSummary)
@@ -460,7 +461,7 @@ wholeFacts fixture asked =
       outpoints = [(spend.txid, spend.output, spend.spender, spend.input) | spend <- VS.toList scanned.records.spends]
     }
   where
-    scanned = either error id (scanSummary (addressKinds fixture.network) recordGroupSize at asked.blockBytes (fromMaybe "" asked.undoRecord))
+    scanned = either error id (scanSummary noKeySecret (addressKinds fixture.network) recordGroupSize at asked.blockBytes (fromMaybe "" asked.undoRecord))
     at =
       BlockAt
         { header = either error id (decode (BS.take 80 asked.blockBytes)),

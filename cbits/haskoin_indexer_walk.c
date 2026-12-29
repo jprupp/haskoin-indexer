@@ -117,7 +117,9 @@ static int output_at(const uint8_t *bytes, size_t end, size_t at, uint32_t kinds
         /* After the copy, which would write over a key that is there */
         record[offsetof(struct haskoin_indexer_walk_output, found)] =
             (uint8_t)haskoin_indexer_scan_add_address_key(
-                hashes, bytes + script, size, kinds,
+                /* No secret: a walk is for a wallet's own addresses, as
+                 * Haskoin.Indexer.Scan.AddressKey says */
+                hashes, NULL, bytes + script, size, kinds,
                 record + offsetof(struct haskoin_indexer_walk_output, key));
     }
     *next = script + size;

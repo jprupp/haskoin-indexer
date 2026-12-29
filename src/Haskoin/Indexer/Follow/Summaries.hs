@@ -35,7 +35,9 @@
 -- each undo record that fits it ('Haskoin.Indexer.Layers.summarise'
 -- tries each, in their order, and keeps the one that holds the spent
 -- outputs), of the network, of the count of undo entries of a group of
--- the index, and of the numbers of the chain below it:
+-- the index, of the secret of its address keys
+-- ("Haskoin.Indexer.Scan.AddressKey"), and of the numbers of the chain
+-- below it:
 -- the number of its first transaction and of its first output, the work
 -- of its chain, and the numbers of the outputs that it spends. The hash
 -- of the block names the chain below it, and so all these numbers; the
@@ -45,10 +47,12 @@
 -- the same bytes for the same block, and the follower refuses it unless
 -- every settled record is where it was. So a file holds its summary
 -- with its key, a t'SummaryKey': the hash of the block, its place, the
--- places of the undo records that fit it, in their order, and the count
--- of undo entries of a group. A summary is read only for a block of the
--- chain whose key is that one, and the follower checks that its numbers
--- follow those of the block below it.
+-- places of the undo records that fit it, in their order, the count of
+-- undo entries of a group and the secret. A summary is read only for a
+-- block of the chain whose key is that one, and the follower checks that
+-- its numbers follow those of the block below it. The folder of the
+-- follower outlives an index that is built again, which has another
+-- secret: its summaries are not read for the new index.
 --
 -- A file that is missing, cut short, changed, or of another key, is the
 -- same as no file: the block is summarised again, and its file written
@@ -75,13 +79,14 @@ import Data.List (isSuffixOf)
 import Data.Set qualified as Set
 import Data.Text qualified as T
 import Data.Vector.Storable qualified as VS
-import Data.Word (Word32, Word64)
+import Data.Word (Word32, Word64, Word8)
 import Haskoin.Block.Common (BlockHash, blockHashToHex)
 import Haskoin.Indexer.Files.Address.Build (fundingSize)
 import Haskoin.Indexer.Files.Blocks (BlockEntry (..), decodeEntry, encodeEntry, entrySize)
 import Haskoin.Indexer.Files.Txids (txidSize)
 import Haskoin.Indexer.Follow.Remembered (followerFolder, getPlace, putPlace, readChecked, writeChecked)
 import Haskoin.Indexer.Node.BlockFiles (Place)
+import Haskoin.Indexer.Scan.AddressKey (KeySecret, keySecretBytes, keySecretFromBytes)
 import Haskoin.Indexer.Scan.BuildRecord (TxPlace, UndoGroup, WholeId, groupCount, wholeIdSize)
 import Haskoin.Indexer.Scan.Summary (Summary (..), spenderSize, spentSize, storedBytes, storedRecords)
 import System.Directory (listDirectory, removeFile)
@@ -98,7 +103,9 @@ data SummaryKey = SummaryKey
     undo :: ![Place],
     -- | the count of undo entries of a group of the index, which cuts the
     -- undo entries of the block into groups
-    groupSize :: !Int
+    groupSize :: !Int,
+    -- | the secret of the address keys of the index
+    secret :: !KeySecret
   }
   deriving (Eq, Show)
 
@@ -157,19 +164,21 @@ removeQuietly path = either (\(_ :: IOException) -> ()) id <$> try (removeFile p
 -- bytes alone do not show it. Version 2, of 2026-12-24, has in the entry
 -- of the block what its coinbase pays, where version 1 had zeros of the
 -- work: read as version 2, it would give a block, and the fold that
--- settles it, a coinbase that pays nothing.
+-- settles it, a coinbase that pays nothing. Version 3, of 2026-12-29,
+-- has the secret of the address keys in its key.
 summaryMagic :: ByteString
-summaryMagic = "HIXSUMM2"
+summaryMagic = "HIXSUMM3"
 
 -- | The bytes of the summary of a block with its key, without the
 -- checksum that the file adds; 'Nothing' when its entry does not encode.
 -- Every number has its least significant byte first:
 --
--- * the 8 bytes @HIXSUMM2@;
+-- * the 8 bytes @HIXSUMM3@;
 -- * the key: the hash of the block, 32 bytes, its place, then the count
 --   of its undo places, 4 bytes, and these places, then the count of
---   undo entries of a group, 4 bytes. A place is its file, 4 bytes, its
---   offset and its size, 8 each;
+--   undo entries of a group, 4 bytes, then the length of the secret, 1
+--   byte, and the secret. A place is its file, 4 bytes, its offset and
+--   its size, 8 each;
 -- * the entry of the block, as the table of blocks holds it, 180 bytes;
 -- * the places of its transactions, their whole ids, its groups of undo
 --   entries, the records of the ids of its transactions, the outputs
@@ -187,6 +196,9 @@ encodeSummary key summary = either (const Nothing) (Just . bytes) (encodeEntry s
       putLE @Word32 (fromIntegral (length key.undo))
       mapM_ putPlace key.undo
       putLE @Word32 (fromIntegral key.groupSize)
+      let secret = keySecretBytes key.secret
+      putLE @Word8 (fromIntegral (BS.length secret))
+      putByteString secret
       putByteString entry
       mapM_ putPart [storedBytes summary.places, storedBytes summary.wholeIds, storedBytes summary.undoGroups, summary.txids, summary.spenders, summary.fundings, summary.spent]
     putPart part = putLE @Word64 (fromIntegral (BS.length part)) >> putByteString part
@@ -210,6 +222,8 @@ decodeSummary = runGet $ do
   block <- getPlace
   undo <- getLE @Word32 >>= \count -> replicateM (fromIntegral count) getPlace
   groupSize <- fromIntegral <$> getLE @Word32
+  secretBytes <- getByteString . fromIntegral =<< getLE @Word8
+  secret <- maybe (fail "the summary of a block has a secret of another size") pure (keySecretFromBytes secretBytes)
   entry <- either fail pure . decodeEntry =<< getByteString entrySize
   placeBytes <- getPart 8
   idBytes <- getPart wholeIdSize
@@ -228,7 +242,7 @@ decodeSummary = runGet $ do
   unless (VS.length undoGroups == groupCount groupSize txCount) (fail "the summary of a block has not the groups of undo entries of its transactions")
   -- The input of the coinbase spends nothing
   unless (BS.length spenders == spenderSize * (fromIntegral entry.inputCount - 1)) (fail "the summary of a block has not one spender for each input that spends")
-  pure (SummaryKey {hash, block, undo, groupSize}, Summary {entry, places, wholeIds, undoGroups, txids, spenders, fundings, spent})
+  pure (SummaryKey {hash, block, undo, groupSize, secret}, Summary {entry, places, wholeIds, undoGroups, txids, spenders, fundings, spent})
   where
     -- Bytes after their count, a whole number of records of a size
     getPart :: Int -> Get ByteString

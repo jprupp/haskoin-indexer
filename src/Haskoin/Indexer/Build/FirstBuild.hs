@@ -158,6 +158,7 @@ import Haskoin.Indexer.Files.Txids (txidSize)
 import Haskoin.Indexer.Node.BlocksFolder (BlocksFolder (..), Survey (..), SurveyError, describeSurveyError, surveyFolder, walksAtOnce)
 import Haskoin.Indexer.Node.ChainMap (BlockTree, ChainBlock (..), ChainMap, LinkedBlock (..), MapError, Pairing (..), chainBlock, chainTip, chainTo, describeMapError)
 import Haskoin.Indexer.Node.Splits (ChainMismatch, chainMismatch, describeMismatch)
+import Haskoin.Indexer.Scan.AddressKey (KeySecret, newKeySecret)
 import Haskoin.Indexer.Scan.BuildRecord (TxPlace, UndoGroup, WholeId)
 import Haskoin.Indexer.Scan.Plan (filesOfChain)
 import Haskoin.Indexer.Wallet.Mode.File (modeFilePath)
@@ -187,7 +188,12 @@ data Settings = Settings
     unsettledBlocks :: !Int,
     -- | The best block of the node, when the node says. Without it, a
     -- build that starts takes the best chain of the node's files.
-    bestBlock :: !(Maybe BlockHash)
+    bestBlock :: !(Maybe BlockHash),
+    -- | The secret of the address keys of the index
+    -- ("Haskoin.Indexer.Scan.AddressKey"). 'Nothing': a new random one,
+    -- which is what the indexer does; a test gives its own. A build that
+    -- goes on keeps the one of its scan.
+    addressSecret :: !(Maybe KeySecret)
   }
   deriving (Eq, Show)
 
@@ -211,7 +217,8 @@ settingsFor folders =
       memory = Nothing,
       temporaryFiles = DeleteTemporaryFiles,
       unsettledBlocks = unsettled,
-      bestBlock = Nothing
+      bestBlock = Nothing,
+      addressSecret = Nothing
     }
 
 -- | What the build tells its caller, in the order in which it happens.
@@ -346,6 +353,9 @@ data Run (n :: Net) = Run
     node :: !(BlocksFolder n),
     survey :: !Survey,
     chain :: !ChainMap,
+    -- | the secret of the address keys for a scan: one that runs, not
+    -- one that finds its files complete
+    secret :: !KeySecret,
     -- | what each step is given, with the machine of the build
     step :: !Step.Settings,
     -- | the memory that the process held when the machine was read
@@ -380,7 +390,8 @@ fromMarkers settings node tell = do
   machine <- lift (readMachine settings.processors settings.memory mapped)
   lift (tell (MachineRead machine))
   let tip = (chainTip chain).block.hash
-      run = Run {settings, node, survey, chain, step = Step.Settings {folders, machine}, resident, tell}
+  secret <- lift (maybe newKeySecret pure settings.addressSecret)
+  let run = Run {settings, node, survey, chain, secret, step = Step.Settings {folders, machine}, resident, tell}
   unless (recorded == Just tip) . lift $ do
     createDirectoryIfMissing True folders.build
     writeDurably (tipFile folders) (encode tip)
@@ -438,7 +449,7 @@ stepsOnce :: (KnownChain n) => Run n -> ExceptT Stop IO Manifest
 stepsOnce run = do
   scanned <-
     (.marker)
-      <$> runStep run ScanStep 0 (const (length (filesOfChain run.chain))) (\step -> Scan.scanToFiles step run.node run.chain run.survey.pairing.doubts) (Failed . ScanFailed) ScanDone
+      <$> runStep run ScanStep 0 (const (length (filesOfChain run.chain))) (\step -> Scan.scanToFiles step run.secret run.node run.chain run.survey.pairing.doubts) (Failed . ScanFailed) ScanDone
   spent <-
     (.marker)
       <$> runStep run SpendersStep 0 (const (VU.length scanned.spendCounts)) (\step -> Spenders.spendersToFiles step run.node run.survey.tree run.survey.pairing) spendersStop SpendersDone
@@ -564,6 +575,7 @@ manifestOf folders scanned spent sortedIds written = do
         ids,
         spenders,
         undoGroups = GroupsFile {name = undoGroups, groupSize = scanned.groupSize, groups = fromIntegral scanned.groups},
+        secret = scanned.secret,
         txids,
         addresses
       }

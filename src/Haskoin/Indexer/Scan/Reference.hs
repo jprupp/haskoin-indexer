@@ -96,7 +96,7 @@ import Haskoin.Block.Merkle (buildMerkleRoot)
 import Haskoin.Crypto.Hash (Hash256)
 import Haskoin.Indexer.Kernel.Crc32c (crc32cWith, portable)
 import Haskoin.Indexer.Node.UndoFiles (StoredOutput (..), StoredScript (..), checkUndo, decodeStored, entryOffsets, restoreScript)
-import Haskoin.Indexer.Scan.AddressKey (AddressKey, addressKey)
+import Haskoin.Indexer.Scan.AddressKey (AddressKey, KeySecret, addressKey)
 import Haskoin.Indexer.Scan.BuildRecord
 import Haskoin.Indexer.Scan.Record
 import Haskoin.Indexer.Scan.OutputIndex (withIndex)
@@ -210,6 +210,8 @@ record (offset, size) tx =
 -- block and its undo record give none: see the head of the module.
 scanRecords ::
   (KnownNetwork n) =>
+  -- | the secret of the address keys
+  KeySecret ->
   -- | the network, which decides the scripts that have an address
   Network n ->
   -- | the count of undo entries of a group, or 0 for no group
@@ -232,7 +234,7 @@ scanRecords ::
   -- chain is.
   Maybe ByteString ->
   Either String BlockRecords
-scanRecords network groupSize expected height firstTx previous root bytes undoRecord = do
+scanRecords secret network groupSize expected height firstTx previous root bytes undoRecord = do
   block <- decodeBlock expected bytes
   unless (block.merkleRoot == root) $ Left "the merkle root of the ids is not the one that was given"
   -- The largest number of 32 bits is kept free
@@ -250,13 +252,13 @@ scanRecords network groupSize expected height firstTx previous root bytes undoRe
   entries <- sequence [entry height number tx at.offset outputs | ((number, tx, at), outputs) <- zip spenders spent]
   fees <- in64Bits "the fees" (sum (map (.fee) entries))
   let spends = concatMap (.spends) entries
-      histories = concat [[HistoryRecord key number | key <- withoutRepeats (mapMaybe (storedKey network) outputs)] | ((number, _, _), outputs) <- zip spenders spent]
+      histories = concat [[HistoryRecord key number | key <- withoutRepeats (mapMaybe (storedKey secret network) outputs)] | ((number, _, _), outputs) <- zip spenders spent]
       -- The position of an output is its rank among the outputs of the
       -- block
       fundings =
         [ FundingRecord key number position (withIndex index (marked (scriptHoldsTokens network output.script) output.value.get))
         | (position, (number, index, output)) <- zip [0 ..] [(number, index, output) | (number, tx) <- zip numbers block.txs, (index, output) <- zip [0 ..] tx.outputs],
-          Just key <- [addressKey network output.script]
+          Just key <- [addressKey secret network output.script]
         ]
   pure
     BlockRecords
@@ -338,10 +340,10 @@ withoutRepeats = reverse . foldl' keep []
 -- stores it. A key hash and a script hash are the two short forms of a
 -- script that has an address. A public key is a script that pays to that
 -- key, which has none.
-storedKey :: (KnownNetwork n) => Network n -> StoredOutput -> Maybe AddressKey
-storedKey network output = case output.script of
+storedKey :: (KnownNetwork n) => KeySecret -> Network n -> StoredOutput -> Maybe AddressKey
+storedKey secret network output = case output.script of
   PublicKeyForm _ _ -> Nothing
-  stored -> either (const Nothing) (addressKey network) (restoreScript stored)
+  stored -> either (const Nothing) (addressKey secret network) (restoreScript stored)
 
 -- | The start of an id, from the 32 bytes of the id in the order of the
 -- hash.

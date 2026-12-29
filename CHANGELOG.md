@@ -76,6 +76,14 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   first build of mainnet no longer runs out of memory without
   `--build-memory`: the cached pages of files count as memory that is free.
 
+### Security
+- The key of an address in the index now hashes a secret of that index before
+  the script. Without it, somebody who chooses two scripts, as the other
+  party of an escrow may, could give them one key in about 2^48 attempts, and
+  the index would show the coins paid to one as coins of the other. A whole
+  index of before is built again at the next start, as with the checksums
+  above. A wallet index does not change.
+
 ## [0.1.0] - 2026-12-20
 
 ### Added
