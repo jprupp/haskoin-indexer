@@ -284,7 +284,7 @@ walletOf = OtherDetail <$> textOf <*> objectOf (2 :: Int)
 
 -- | The data of the check @fleet@, which the indexer never makes.
 fleetOf :: Gen Detail
-fleetOf = FleetDetail <$> (FleetHealth <$> arbitrary <*> arbitrary <*> arbitrary <*> arbitrary)
+fleetOf = FleetDetail <$> (FleetHealth <$> arbitrary <*> arbitrary <*> arbitrary <*> arbitrary <*> maybeOf textOf)
 
 -- | The data of the check @prices@, which the indexer never makes.
 pricesOf :: Gen Detail

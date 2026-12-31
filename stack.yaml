@@ -33,31 +33,30 @@ extra-deps:
   # Now on its branch own-serial (jprupp/haskoin-core#529): bytewise in place
   # of persist; bytewise from its branch first-release until it is on Hackage.
   - git: https://github.com/jprupp/haskoin-core
-    commit: 1407a58cd317c52bef25ad8ac4071c9b725a32ba
+    commit: c998ae4cc3c9035adb527a1bea89c5ded8a233b6
   - git: https://github.com/jprupp/bytewise
-    commit: fe45fa16a74f89222ec010f3986bed4ff486966f
-  # sediment, the store of the settled files, from its branch checksums
-  # until it is on Hackage.
+    commit: 3a0292a49f8d204d27a5cb97486e721817f5e03d
+  # sediment, the store of the settled files, until it is on Hackage.
   - git: https://github.com/jprupp/sediment
-    commit: 37cc638cb2e02a313602e752cb85a82297ef1ab3
+    commit: 76645a3a28f79e82343d0b34497630989f17844c
   # haskoin-client 1.0.0: Haskoin.Store.*, the types and the JSON of the
   # answers of Haskoin Store, which were part of haskoin-core 4.
   - git: https://github.com/jprupp/haskoin-client
-    commit: e1de89fd3e31399acbbba5dbbf96f28522e072fc
-  # What haskoin-core and haskoin-client link; master is 3.2.0 with plain IO.
+    commit: eae7d8168f0eb310c1f721db8ff32dc8b88d7328
+  # What haskoin-core and haskoin-client link; master is 3.3.0 with plain IO.
   - git: https://github.com/jprupp/secp256k1-haskell
-    commit: d6d745585d3fd6656b06782eefde4122a318f812
+    commit: 2aa48403a2bf6dcdddedba7bf8315cdc9558e552
   - git: https://github.com/jprupp/murmur3
-    commit: da9625037629036d5673f15426356dda23fb75a1
+    commit: 613e4c18dd1ac8601736c283ac046d16184a7d12
   # warpy describes the endpoints of Haskoin Store (haskoin-client uses it);
   # the indexer imports nothing of it.
   - git: https://github.com/jprupp/warpy
-    commit: 037a8d709e2d33552dbf2177eae59708a44bea0a
+    commit: 83ff50e61c92fe6bdcbe59d113085fa1a9139525
   # warpy-server, whose module Warpy.Compression has the rules by which
   # Haskoin Store compresses its answers, and the coder of zstd. The gzip is
   # the indexer's own (docs/design/http.md, "The gzip of the indexer").
   - git: https://github.com/jprupp/warpy-server
-    commit: 60e84487a7195bacef6faa1742594209a17af3b4
+    commit: b17a5a99c642e78fb3e6eae465119b4ad0e65627
   # Warp receives each connection into blocks of 16 KiB that recv takes with
   # malloc, outside GHC's heap: a dead block waits for a major collection,
   # which a load of small requests brings too seldom. Under /health with 16
@@ -73,4 +72,4 @@ extra-deps:
   # benchmarks store-compare and cash-test-data (bench/trials) use it,
   # which are never released.
   - git: https://github.com/jprupp/testbed
-    commit: e5040c8b05f8dc137b158f735c323adf84a6bccb
+    commit: 76d53fab53fe6e655cfeeae13993e93005a8a0ff

@@ -412,7 +412,7 @@ healthCases =
         ("wallet", length walletData, OtherDetail "wallet" . tree . at walletData),
         ("other", length texts, \n -> OtherDetail (at texts n) (tree "{}")),
         -- The checks that the indexer never makes: its encoder has them
-        ("fleet", 4, \n -> FleetDetail FleetHealth {rebuilding = n == 1, keeper = n == 2, conflict = n == 3, behind = n == 4}),
+        ("fleet", 4, \n -> FleetDetail FleetHealth {rebuilding = n == 1, keeper = n == 2, conflict = n == 3, behind = n == 4, generation = Nothing}),
         ("prices", 6, \n -> PricesDetail PriceHealth {ticker = at prices n, history = at prices (n + 1)})
       ]
     prices = [PriceNotAsked, PriceUp 0, PriceUp maxBound, PriceUp minBound, PriceDown Nothing, PriceDown (Just 1750149400)]

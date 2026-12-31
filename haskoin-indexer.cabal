@@ -393,10 +393,10 @@ library
       cbits/haskoin_indexer_walk.c
   build-depends:
       async >=2.2.6 && <2.3
-    , base >=4.21.2.0 && <4.22
+    , base >=4.21.2.0 && <4.23
     , bytestring >=0.12.2.0 && <0.13
     , bytewise ==0.1.*
-    , containers ==0.7.*
+    , containers >=0.7 && <0.9
     , deepseq >=1.5.1.0 && <1.6
     , directory >=1.3.10.1 && <1.4
     , filepath >=1.5.5.0 && <1.6
@@ -413,13 +413,13 @@ library
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
-    , time ==1.14.*
+    , time >=1.14 && <1.16
     , time-manager >=0.4.2 && <0.6
     , transformers >=0.6.3.0 && <0.7
     , unix >=2.8.8.0 && <2.9
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
-    , warp >=3.4.17 && <3.5
+    , warp >=3.4.17 && <3.6
     , warpy-server >=0.2.0 && <0.3
     , zlib >=0.7.1.1 && <0.8
   default-language: GHC2024
@@ -434,10 +434,10 @@ executable haskoin-indexer
   ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts "-with-rtsopts=-N -C0.001 -n256k --disable-delayed-os-memory-return"
   build-depends:
       async >=2.2.6 && <2.3
-    , base >=4.21.2.0 && <4.22
+    , base >=4.21.2.0 && <4.23
     , bytestring >=0.12.2.0 && <0.13
     , bytewise ==0.1.*
-    , containers ==0.7.*
+    , containers >=0.7 && <0.9
     , deepseq >=1.5.1.0 && <1.6
     , directory >=1.3.10.1 && <1.4
     , filepath >=1.5.5.0 && <1.6
@@ -455,13 +455,13 @@ executable haskoin-indexer
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
-    , time ==1.14.*
+    , time >=1.14 && <1.16
     , time-manager >=0.4.2 && <0.6
     , transformers >=0.6.3.0 && <0.7
     , unix >=2.8.8.0 && <2.9
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
-    , warp >=3.4.17 && <3.5
+    , warp >=3.4.17 && <3.6
     , warpy-server >=0.2.0 && <0.3
     , zlib >=0.7.1.1 && <0.8
   default-language: GHC2024
@@ -695,13 +695,13 @@ test-suite spec
       test
   ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts -with-rtsopts=-N
   build-depends:
-      QuickCheck >=2.16 && <2.18
+      QuickCheck >=2.16 && <2.20
     , async >=2.2.6 && <2.3
-    , base >=4.21.2.0 && <4.22
+    , base >=4.21.2.0 && <4.23
     , bytestring >=0.12.2.0 && <0.13
     , bytewise ==0.1.*
     , case-insensitive >=1.2.1.0 && <1.3
-    , containers ==0.7.*
+    , containers >=0.7 && <0.9
     , crypton >=1.1.5 && <2.4
     , deepseq >=1.5.1.0 && <1.6
     , directory >=1.3.10.1 && <1.4
@@ -720,15 +720,15 @@ test-suite spec
     , sediment ==0.1.*
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
-    , testbed
+    , testbed ==0.4.*
     , text >=2.1.4 && <2.2
-    , time ==1.14.*
+    , time >=1.14 && <1.16
     , time-manager >=0.4.2 && <0.6
     , transformers >=0.6.3.0 && <0.7
     , unix >=2.8.8.0 && <2.9
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
-    , warp >=3.4.17 && <3.5
+    , warp >=3.4.17 && <3.6
     , warpy-server >=0.2.0 && <0.3
     , zlib >=0.7.1.1 && <0.8
     , zstd >=0.1.4.0 && <0.2
@@ -745,10 +745,10 @@ benchmark answers
   ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts "-with-rtsopts=-N -T -C0.001 -n256k --disable-delayed-os-memory-return"
   build-depends:
       async >=2.2.6 && <2.3
-    , base >=4.21.2.0 && <4.22
+    , base >=4.21.2.0 && <4.23
     , bytestring >=0.12.2.0 && <0.13
     , bytewise ==0.1.*
-    , containers ==0.7.*
+    , containers >=0.7 && <0.9
     , deepseq >=1.5.1.0 && <1.6
     , directory >=1.3.10.1 && <1.4
     , filepath >=1.5.5.0 && <1.6
@@ -766,13 +766,13 @@ benchmark answers
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
-    , time ==1.14.*
+    , time >=1.14 && <1.16
     , time-manager >=0.4.2 && <0.6
     , transformers >=0.6.3.0 && <0.7
     , unix >=2.8.8.0 && <2.9
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
-    , warp >=3.4.17 && <3.5
+    , warp >=3.4.17 && <3.6
     , warpy-server >=0.2.0 && <0.3
     , zlib >=0.7.1.1 && <0.8
   default-language: GHC2024
@@ -802,10 +802,10 @@ benchmark cash-test-data
   ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts -with-rtsopts=-N
   build-depends:
       async >=2.2.6 && <2.3
-    , base >=4.21.2.0 && <4.22
+    , base >=4.21.2.0 && <4.23
     , bytestring >=0.12.2.0 && <0.13
     , bytewise ==0.1.*
-    , containers ==0.7.*
+    , containers >=0.7 && <0.9
     , crypton >=1.1.5 && <2.4
     , deepseq >=1.5.1.0 && <1.6
     , directory >=1.3.10.1 && <1.4
@@ -824,15 +824,15 @@ benchmark cash-test-data
     , sediment ==0.1.*
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
-    , testbed
+    , testbed ==0.4.*
     , text >=2.1.4 && <2.2
-    , time ==1.14.*
+    , time >=1.14 && <1.16
     , time-manager >=0.4.2 && <0.6
     , transformers >=0.6.3.0 && <0.7
     , unix >=2.8.8.0 && <2.9
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
-    , warp >=3.4.17 && <3.5
+    , warp >=3.4.17 && <3.6
     , warpy-server >=0.2.0 && <0.3
     , zlib >=0.7.1.1 && <0.8
   default-language: GHC2024
@@ -847,10 +847,10 @@ benchmark first-build
   ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts "-with-rtsopts=-N -T -C0.001 -n256k --disable-delayed-os-memory-return"
   build-depends:
       async >=2.2.6 && <2.3
-    , base >=4.21.2.0 && <4.22
+    , base >=4.21.2.0 && <4.23
     , bytestring >=0.12.2.0 && <0.13
     , bytewise ==0.1.*
-    , containers ==0.7.*
+    , containers >=0.7 && <0.9
     , deepseq >=1.5.1.0 && <1.6
     , directory >=1.3.10.1 && <1.4
     , filepath >=1.5.5.0 && <1.6
@@ -868,13 +868,13 @@ benchmark first-build
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
-    , time ==1.14.*
+    , time >=1.14 && <1.16
     , time-manager >=0.4.2 && <0.6
     , transformers >=0.6.3.0 && <0.7
     , unix >=2.8.8.0 && <2.9
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
-    , warp >=3.4.17 && <3.5
+    , warp >=3.4.17 && <3.6
     , warpy-server >=0.2.0 && <0.3
     , zlib >=0.7.1.1 && <0.8
   default-language: GHC2024
@@ -889,10 +889,10 @@ benchmark follow
   ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts "-with-rtsopts=-N -T -C0.001 -n256k --disable-delayed-os-memory-return"
   build-depends:
       async >=2.2.6 && <2.3
-    , base >=4.21.2.0 && <4.22
+    , base >=4.21.2.0 && <4.23
     , bytestring >=0.12.2.0 && <0.13
     , bytewise ==0.1.*
-    , containers ==0.7.*
+    , containers >=0.7 && <0.9
     , deepseq >=1.5.1.0 && <1.6
     , directory >=1.3.10.1 && <1.4
     , filepath >=1.5.5.0 && <1.6
@@ -910,13 +910,13 @@ benchmark follow
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
-    , time ==1.14.*
+    , time >=1.14 && <1.16
     , time-manager >=0.4.2 && <0.6
     , transformers >=0.6.3.0 && <0.7
     , unix >=2.8.8.0 && <2.9
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
-    , warp >=3.4.17 && <3.5
+    , warp >=3.4.17 && <3.6
     , warpy-server >=0.2.0 && <0.3
     , zlib >=0.7.1.1 && <0.8
   default-language: GHC2024
@@ -931,10 +931,10 @@ benchmark scan-chain
   ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts "-with-rtsopts=-N -T -C0.001 -n256k --disable-delayed-os-memory-return"
   build-depends:
       async >=2.2.6 && <2.3
-    , base >=4.21.2.0 && <4.22
+    , base >=4.21.2.0 && <4.23
     , bytestring >=0.12.2.0 && <0.13
     , bytewise ==0.1.*
-    , containers ==0.7.*
+    , containers >=0.7 && <0.9
     , deepseq >=1.5.1.0 && <1.6
     , directory >=1.3.10.1 && <1.4
     , filepath >=1.5.5.0 && <1.6
@@ -952,13 +952,13 @@ benchmark scan-chain
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
-    , time ==1.14.*
+    , time >=1.14 && <1.16
     , time-manager >=0.4.2 && <0.6
     , transformers >=0.6.3.0 && <0.7
     , unix >=2.8.8.0 && <2.9
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
-    , warp >=3.4.17 && <3.5
+    , warp >=3.4.17 && <3.6
     , warpy-server >=0.2.0 && <0.3
     , zlib >=0.7.1.1 && <0.8
   default-language: GHC2024
@@ -973,10 +973,10 @@ benchmark seen-set
   ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts "-with-rtsopts=-N -T -C0.001 -n256k --disable-delayed-os-memory-return"
   build-depends:
       async >=2.2.6 && <2.3
-    , base >=4.21.2.0 && <4.22
+    , base >=4.21.2.0 && <4.23
     , bytestring >=0.12.2.0 && <0.13
     , bytewise ==0.1.*
-    , containers ==0.7.*
+    , containers >=0.7 && <0.9
     , deepseq >=1.5.1.0 && <1.6
     , directory >=1.3.10.1 && <1.4
     , filepath >=1.5.5.0 && <1.6
@@ -994,13 +994,13 @@ benchmark seen-set
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
-    , time ==1.14.*
+    , time >=1.14 && <1.16
     , time-manager >=0.4.2 && <0.6
     , transformers >=0.6.3.0 && <0.7
     , unix >=2.8.8.0 && <2.9
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
-    , warp >=3.4.17 && <3.5
+    , warp >=3.4.17 && <3.6
     , warpy-server >=0.2.0 && <0.3
     , zlib >=0.7.1.1 && <0.8
   default-language: GHC2024
@@ -1013,10 +1013,10 @@ benchmark serve-index
   ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts "-with-rtsopts=-N -T -C0.001 -n256k --disable-delayed-os-memory-return"
   build-depends:
       async >=2.2.6 && <2.3
-    , base >=4.21.2.0 && <4.22
+    , base >=4.21.2.0 && <4.23
     , bytestring >=0.12.2.0 && <0.13
     , bytewise ==0.1.*
-    , containers ==0.7.*
+    , containers >=0.7 && <0.9
     , deepseq >=1.5.1.0 && <1.6
     , directory >=1.3.10.1 && <1.4
     , filepath >=1.5.5.0 && <1.6
@@ -1034,13 +1034,13 @@ benchmark serve-index
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
-    , time ==1.14.*
+    , time >=1.14 && <1.16
     , time-manager >=0.4.2 && <0.6
     , transformers >=0.6.3.0 && <0.7
     , unix >=2.8.8.0 && <2.9
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
-    , warp >=3.4.17 && <3.5
+    , warp >=3.4.17 && <3.6
     , warpy-server >=0.2.0 && <0.3
     , zlib >=0.7.1.1 && <0.8
   default-language: GHC2024
@@ -1084,11 +1084,11 @@ benchmark store-compare
   ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts -with-rtsopts=-N
   build-depends:
       async >=2.2.6 && <2.3
-    , base >=4.21.2.0 && <4.22
+    , base >=4.21.2.0 && <4.23
     , bytestring >=0.12.2.0 && <0.13
     , bytewise ==0.1.*
     , case-insensitive >=1.2.1.0 && <1.3
-    , containers ==0.7.*
+    , containers >=0.7 && <0.9
     , crypton >=1.1.5 && <2.4
     , deepseq >=1.5.1.0 && <1.6
     , directory >=1.3.10.1 && <1.4
@@ -1107,15 +1107,15 @@ benchmark store-compare
     , sediment ==0.1.*
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
-    , testbed
+    , testbed ==0.4.*
     , text >=2.1.4 && <2.2
-    , time ==1.14.*
+    , time >=1.14 && <1.16
     , time-manager >=0.4.2 && <0.6
     , transformers >=0.6.3.0 && <0.7
     , unix >=2.8.8.0 && <2.9
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
-    , warp >=3.4.17 && <3.5
+    , warp >=3.4.17 && <3.6
     , warpy-server >=0.2.0 && <0.3
     , zlib >=0.7.1.1 && <0.8
     , zstd >=0.1.4.0 && <0.2
@@ -1132,12 +1132,12 @@ benchmark wallet-index
       test
   ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts "-with-rtsopts=-N -T -C0.001 -n256k --disable-delayed-os-memory-return"
   build-depends:
-      QuickCheck >=2.16 && <2.18
+      QuickCheck >=2.16 && <2.20
     , async >=2.2.6 && <2.3
-    , base >=4.21.2.0 && <4.22
+    , base >=4.21.2.0 && <4.23
     , bytestring >=0.12.2.0 && <0.13
     , bytewise ==0.1.*
-    , containers ==0.7.*
+    , containers >=0.7 && <0.9
     , deepseq >=1.5.1.0 && <1.6
     , directory >=1.3.10.1 && <1.4
     , filepath >=1.5.5.0 && <1.6
@@ -1155,13 +1155,13 @@ benchmark wallet-index
     , stm >=2.5.3.1 && <2.6
     , streaming-commons >=0.2.3.1 && <0.3
     , text >=2.1.4 && <2.2
-    , time ==1.14.*
+    , time >=1.14 && <1.16
     , time-manager >=0.4.2 && <0.6
     , transformers >=0.6.3.0 && <0.7
     , unix >=2.8.8.0 && <2.9
     , vector >=0.13.2.0 && <0.14
     , wai >=3.2.5 && <3.3
-    , warp >=3.4.17 && <3.5
+    , warp >=3.4.17 && <3.6
     , warpy-server >=0.2.0 && <0.3
     , zlib >=0.7.1.1 && <0.8
   default-language: GHC2024

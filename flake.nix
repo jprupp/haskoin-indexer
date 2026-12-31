@@ -21,43 +21,43 @@
     # release on Hackage). When a library is released, take it from its tag
     # (github:jprupp/NAME/vX.Y.Z) and update stack.yaml likewise.
     haskoin-core = {
-      url = "github:jprupp/haskoin-core/1407a58cd317c52bef25ad8ac4071c9b725a32ba";
+      url = "github:jprupp/haskoin-core/c998ae4cc3c9035adb527a1bea89c5ded8a233b6";
       flake = false;
     };
     haskoin-client = {
-      url = "github:jprupp/haskoin-client/e1de89fd3e31399acbbba5dbbf96f28522e072fc";
+      url = "github:jprupp/haskoin-client/eae7d8168f0eb310c1f721db8ff32dc8b88d7328";
       flake = false;
     };
-    # TEMPORARY: bytewise, from its branch first-release until it is on Hackage.
+    # TEMPORARY: bytewise, until it is on Hackage.
     bytewise = {
-      url = "github:jprupp/bytewise/fe45fa16a74f89222ec010f3986bed4ff486966f";
+      url = "github:jprupp/bytewise/3a0292a49f8d204d27a5cb97486e721817f5e03d";
       flake = false;
     };
-    # TEMPORARY: sediment, the store of the settled files, from its branch
-    # checksums until it is on Hackage; stack.yaml names the same commit.
+    # TEMPORARY: sediment, the store of the settled files, until it is on Hackage;
+    # stack.yaml names the same commit.
     sediment = {
-      url = "github:jprupp/sediment/37cc638cb2e02a313602e752cb85a82297ef1ab3";
+      url = "github:jprupp/sediment/76645a3a28f79e82343d0b34497630989f17844c";
       flake = false;
     };
     secp256k1-haskell = {
-      url = "github:jprupp/secp256k1-haskell/d6d745585d3fd6656b06782eefde4122a318f812";
+      url = "github:jprupp/secp256k1-haskell/2aa48403a2bf6dcdddedba7bf8315cdc9558e552";
       flake = false;
     };
     murmur3 = {
-      url = "github:jprupp/murmur3/da9625037629036d5673f15426356dda23fb75a1";
+      url = "github:jprupp/murmur3/613e4c18dd1ac8601736c283ac046d16184a7d12";
       flake = false;
     };
     warpy = {
-      url = "github:jprupp/warpy/037a8d709e2d33552dbf2177eae59708a44bea0a";
+      url = "github:jprupp/warpy/83ff50e61c92fe6bdcbe59d113085fa1a9139525";
       flake = false;
     };
     warpy-server = {
-      url = "github:jprupp/warpy-server/60e84487a7195bacef6faa1742594209a17af3b4";
+      url = "github:jprupp/warpy-server/b17a5a99c642e78fb3e6eae465119b4ad0e65627";
       flake = false;
     };
     # the tests and the benchmarks only
     testbed = {
-      url = "github:jprupp/testbed/e5040c8b05f8dc137b158f735c323adf84a6bccb";
+      url = "github:jprupp/testbed/76d53fab53fe6e655cfeeae13993e93005a8a0ff";
       flake = false;
     };
   };

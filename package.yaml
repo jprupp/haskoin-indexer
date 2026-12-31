@@ -82,9 +82,9 @@ ghc-options:
 dependencies:
   # The walks of several files of the node at once
   - async ^>= 2.2.6
-  - base ^>= 4.21.2.0
+  - base >= 4.21.2.0 && < 4.23
   - bytestring ^>= 0.12.2.0
-  - containers ^>= 0.7
+  - containers >= 0.7 && < 0.9
   # Results evaluated whole, so that they do not keep the bytes of a file
   - deepseq ^>= 1.5.1.0
   - directory ^>= 1.3.10.1
@@ -127,7 +127,7 @@ dependencies:
   - text ^>= 2.1.4
   # The time of the system, to tell a file of the node that changed just
   # before its stamp
-  - time ^>= 1.14
+  - time >= 1.14 && < 1.16
   - transformers ^>= 0.6.3.0
   # The reads of the node's files at a place, without the buffers of a
   # Handle. A temporary folder, for the tests and for the version of a
@@ -139,7 +139,7 @@ dependencies:
   # The routes as one application, which a test runs without a socket,
   # and the server that runs it
   - wai ^>= 3.2.5
-  - warp ^>= 3.4.17
+  - warp >= 3.4.17 && < 3.6
   # The compression of the answers by the rules of Haskoin Store, which
   # uses the same module (Warpy.Compression), and the coder of zstd
   - warpy-server ^>= 0.2.0
@@ -320,7 +320,7 @@ benchmarks:
       - '"-with-rtsopts=-N -T -C0.001 -n256k --disable-delayed-os-memory-return"'
     dependencies:
       - haskoin-indexer
-      - QuickCheck >= 2.16 && < 2.18
+      - QuickCheck >= 2.16 && < 2.20
   # The comparison of the routes of the indexer with those of haskoin-store
   # 3, on a regtest chain made for it and on unconfirmed transactions of
   # every kind, with the nodes, Valkey and the store that it runs:
@@ -370,7 +370,7 @@ benchmarks:
     dependencies:
       - haskoin-indexer
       # The programs of the trial, and their end with it (stack.yaml)
-      - testbed
+      - testbed >= 0.4 && < 0.5
       # Haskoin.Indexer.Backoff of the tests fails with it
       - hspec >= 2.11.17 && < 2.12
       # The HMAC of the user of the RPC that haskoin-store is given
@@ -413,7 +413,7 @@ benchmarks:
     dependencies:
       - haskoin-indexer
       # The nodes, and their end with the program (stack.yaml)
-      - testbed
+      - testbed >= 0.4 && < 0.5
       # Haskoin.Indexer.Backoff of the tests fails with it
       - hspec >= 2.11.17 && < 2.12
       # The HMAC of the user of the RPC of Trial.Rpc
@@ -432,11 +432,11 @@ tests:
     dependencies:
       - haskoin-indexer
       # The programs that a spec starts, and their end with it (stack.yaml)
-      - testbed
+      - testbed >= 0.4 && < 0.5
       - hspec >= 2.11.17 && < 2.12
       # The SHA-256 of haskoin-core, to compare the kernel with
       - crypton >= 1.1.5 && < 2.4
-      - QuickCheck >= 2.16 && < 2.18
+      - QuickCheck >= 2.16 && < 2.20
       # The hex of a digest, as haskoin-core writes it
       - text ^>= 2.1.4
       # The names of the headers of a reply of the routes
